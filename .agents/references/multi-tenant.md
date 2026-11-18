@@ -6,43 +6,34 @@ paths:
   - 'src/modules/verticais/*/**'
 ---
 
-# Regra: Acesso a Dado Multi-tenant e Fronteira de Módulo
+# Referência: Multi-tenant, RLS e Fronteira de Módulo
 
-Backend em **JavaScript puro (ESM, Node >= 20.11)** — sem TypeScript e sem build step.
+Backend em **JavaScript puro (ESM, Node >= 20.19)** — sem TypeScript e sem build step.
 Tipagem é documental, via JSDoc; garantia de contrato é runtime (`assertModule`) + Zod na borda HTTP.
 
-Este repositório NÃO usa workspaces — a fronteira entre módulos é garantida por
-subpath imports do Node + ESLint (`eslint-plugin-boundaries`), não por impossibilidade física.
-Antes de escrever ou revisar:
+Este repositório não usa workspaces — a fronteira entre módulos é garantida por
+subpath imports do Node (`package.json#imports`) + ESLint (`eslint-plugin-boundaries` + `eslint-resolver-imports.cjs`).
 
-1. Toda query de negócio passa por `getTenantClient(tenantId, ...)`, chamado
-   SÓ de dentro de um arquivo em `adapters/`. Nunca em `controllers/` ou `services/`.
-2. Camadas só se chamam numa direção: `controller → service → adapter`.
-3. Imports SEMPRE por alias (`#core/*`, `#shared/*`, `#modules/*`, `#api/*`, declarados no
-   campo `imports` do `package.json`) — nunca caminho relativo saindo da pasta do módulo.
-   Dentro do próprio módulo, relativo é permitido (`../services/x.js`).
-4. Todo import ESM leva extensão explícita `.js` — inclusive os por alias
-   (`#core/db/tenantClient.js`) e os de `index` (`#modules/nucleo/crm/index.js`).
-5. Nenhum módulo importa de outro módulo. Se dois módulos precisam compartilhar
-   algo, isso pertence a `#core` ou `#shared`.
-6. Toda tabela nova tem `tenant_id UUID NOT NULL` + RLS habilitado + policy
-   (copiar `prisma/migrations/0001_init/rls.sql`). RLS habilitado sozinho
-   NÃO basta pra segurança real — quem conecta como dono da tabela ignora
-   RLS por padrão. `getTenantClient()` conecta como o role `app_tenant`
-   (não-dono, migration `0004_tenant_role_least_privilege`) exatamente
-   pra fechar isso; `getAdminClient()` continua no role dono, de propósito.
-   Tabela nova dentro de um schema `modulo_*` já existente é coberta
-   automaticamente (default privileges). **Schema `modulo_*` novo** (módulo
-   vertical novo) precisa dos grants `USAGE ON SCHEMA` e `ALTER DEFAULT PRIVILEGES`
-   para `app_tenant`, seguindo a migration 0004 —
-   senão as tabelas desse módulo ficam com RLS habilitado mas
-   inacessíveis (falha visível na hora, não vazamento silencioso).
-7. Depois de mudança de schema, rodar `pnpm test:rls-coverage` e
-   `pnpm test:fk-coverage` em banco isolado de teste (toda tabela com
-   `tenant_id` tem FK pra `tenants`).
-8. Antes de considerar qualquer tarefa concluída, rodar `pnpm lint` —
-   é o que pega import indevido entre módulos, já que nada impede fisicamente.
-   A regra de fronteira só enxerga os aliases `#...` por causa do resolver
-   `eslint-resolver-imports.cjs`; sem ele, nenhum import por alias é checado.
+## Regras inegociáveis
 
-Consulte `MODULE_CONTRACT.md` na raiz do repo para o contrato completo.
+1. **Gateway multi-tenant exclusivo na camada de dados**: toda query de negócio passa por `getTenantClient(tenantId, ...)`, chamado apenas em `adapters/` nos módulos (arquivos `*.repository.js`) ou `repositories/` no core. Nunca em `controllers/` ou `services/`.
+2. **Direção de camadas**: `controller → service → repository` (pasta `adapters/` nos módulos, `repositories/` em `src/core/auth/login/`). Services não executam SQL nem abrem transações diretas; construtores puros de fragmentos (`Prisma.sql`, `*.sql.js`) não equivalem a acesso ao banco.
+3. **Sem fallback de conexão**: o client tenant é inicializado sob demanda. Importar serviços não exige `TENANT_DATABASE_URL`; uma operação tenant sem essa variável deve falhar com erro de configuração. **Nunca** use `DATABASE_URL` como fallback: ela conecta como dono da tabela e ignora RLS.
+4. **`getAdminClient` restrito à plataforma**: reservado a fluxos administrativos, metadados de plataforma (`public.tenants`, ex.: fuso da empresa com `tenantId` explícito) e descoberta operacional de tenants ativos em workers. Nunca conceda acesso a `public.tenants` ao role `app_tenant` nem use `getAdminClient` para contornar RLS de módulos.
+5. **SQL seguro**: use sempre filtro explícito de `tenant_id` e SQL parametrizado por tagged template. Nunca use métodos `*Unsafe` nem concatene SQL com dados do usuário.
+6. **Imports e fronteiras**:
+   - Imports saindo da pasta do módulo usam sempre aliases (`#core/*`, `#shared/*`, `#modules/*`, `#api/*`).
+   - Dentro do próprio módulo, imports relativos são permitidos (`../services/x.js`).
+   - Todo import ESM leva extensão explícita `.js`, inclusive por alias e `index.js`.
+   - Nenhum módulo de produto importa outro módulo de produto. Código compartilhado pertence a `#core` ou `#shared`.
+7. **DDL e RLS para novas tabelas/schemas**:
+   - Toda tabela de módulo tem `tenant_id UUID NOT NULL`, FK para `tenants`, RLS habilitado, policy e referências compostas coerentes entre empresas (ver `prisma/migrations/0001_init/rls.sql`).
+   - `getTenantClient()` conecta como o role restrito `app_tenant` (não-dono, migration `0004_tenant_role_least_privilege`).
+   - Tabelas novas em schema `modulo_*` já existente herdam privilégios padrão automaticamente. **Schema `modulo_*` novo** (novo módulo/vertical) exige grants `USAGE ON SCHEMA` e `ALTER DEFAULT PRIVILEGES` para `app_tenant`, seguindo a migration `0004`.
+
+## Validação após mudanças de schema ou fronteira
+
+- Schema/DDL/RLS: rodar `pnpm test:rls-coverage`, `pnpm test:fk-coverage` e `pnpm test:tenant-isolation` em banco isolado de teste.
+- Fronteiras e imports: rodar `pnpm lint` (ou `pnpm check`).
+
+Contrato completo de módulos: [MODULE_CONTRACT.md](../../MODULE_CONTRACT.md).

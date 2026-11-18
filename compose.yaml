@@ -7,5 +7,17 @@ services:
     volumes:
       - flow_redis:/data
     restart: unless-stopped
+  postgres-test:
+    image: postgres:15
+    profiles:
+      - test
+    environment:
+      POSTGRES_USER: tester
+      POSTGRES_PASSWORD: tester_password
+      POSTGRES_DB: swas_test
+    ports:
+      - '127.0.0.1:5433:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
 volumes:
   flow_redis:

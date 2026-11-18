@@ -1,3 +1,6 @@
+/**
+ * @file Define a classe AppError e fábricas padronizadas de erros públicos HTTP da aplicação.
+ */
 import { HTTP_ERROR_STATUS_RANGE, HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
