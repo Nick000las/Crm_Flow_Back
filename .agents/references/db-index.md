@@ -1,0 +1,123 @@
+# Índice de Banco de Dados — Flow CRM Backend
+
+> Gerado automaticamente a partir de `prisma/schema.prisma` e `prisma/migrations/` (`pnpm index:agents`).
+> Consulte este mapa antes de abrir o schema completo ou procurar nomes de tabelas/schemas em queries SQL.
+
+## Modelos Prisma do Núcleo (`public`)
+
+- `public.tenants` (Prisma: `Tenant`) — id, nome, subdomain, dominioCustomizado, status, temaJson, byok, dataRegion, …
+- `public.usuarios` (Prisma: `Usuario`) — id, tenantId, nome, email, senhaHash, role, mfaAtivo, presenca, …
+- `public.codigos_verificacao` (Prisma: `CodigoVerificacao`) — id, tenantId, usuarioId, proposito, codigoHash, expiraEm, usadoEm, tentativas, …
+- `public.tenant_modules` (Prisma: `TenantModule`) — id, tenantId, moduleKey, precoMensalCentavos, configJson, enabledAt, disabledAt
+- `public.tenant_module_features` (Prisma: `TenantModuleFeature`) — id, tenantId, moduleKey, featureKey, enabledAt
+- `public.assinaturas` (Prisma: `Assinatura`) — id, tenantId, gateway, gatewaySubscriptionId, metodo, valorMensalCentavos, diaCobranca, ativa, …
+- `public.cobrancas` (Prisma: `Cobranca`) — id, tenantId, assinaturaId, valorCentavos, status, gatewayChargeId, vencimento, pagoEm, …
+- `public.payment_webhook_events` (Prisma: `PaymentWebhookEvent`) — id, gateway, eventId, eventType, payload, processado, processadoEm, createdAt
+- `public.wallets` (Prisma: `Wallet`) — id, tenantId, saldoCentavos, autoRecarga, autoRecargaValorCentavos, limiteAlertaPct, createdAt, updatedAt
+- `public.wallet_ledger` (Prisma: `WalletLedger`) — id, tenantId, walletId, tipo, valorCentavos, descricao, referenciaExterna, createdAt
+- `public.quality_rating_history` (Prisma: `QualityRatingHistory`) — id, tenantId, phoneNumberId, rating, messagingTier, capturedAt
+- `public.audit_log` (Prisma: `AuditLog`) — id, tenantId, usuarioId, acao, entidade, entidadeId, detalhes, ipOrigem, …
+
+## Tabelas Ativas por Schema (`prisma/migrations/`)
+
+### `public` (13)
+
+- `public.assinaturas` — origem: `0001_init`
+- `public.audit_log` — origem: `0001_init`
+- `public.cobrancas` — origem: `0001_init`
+- `public.codigos_verificacao` — origem: `0002_invited_user_activation`
+- `public.notificacoes` — origem: `0023_crm_inatividade`
+- `public.payment_webhook_events` — origem: `0001_init`
+- `public.quality_rating_history` — origem: `0001_init`
+- `public.tenant_module_features` — origem: `0001_init`
+- `public.tenant_modules` — origem: `0001_init`
+- `public.tenants` — origem: `0001_init`
+- `public.usuarios` — origem: `0001_init`
+- `public.wallet_ledger` — origem: `0001_init`
+- `public.wallets` — origem: `0001_init`
+
+### `modulo_crm` (34)
+
+- `modulo_crm.crm_activity` — origem: `0019_crm_atividades_eventos`
+- `modulo_crm.crm_assignment_rule` — origem: `0026_crm_distribuicao`
+- `modulo_crm.crm_cnpj_cache` — origem: `0025_crm_cnpj`
+- `modulo_crm.crm_cnpj_config` — origem: `0025_crm_cnpj`
+- `modulo_crm.crm_deal` — origem: `0037_crm_oportunidades`
+- `modulo_crm.crm_distribuicao_config` — origem: `0026_crm_distribuicao`
+- `modulo_crm.crm_duplicate_rule` — origem: `0020_crm_duplicidade`
+- `modulo_crm.crm_event` — origem: `0037_crm_oportunidades`
+- `modulo_crm.crm_field` — origem: `0012_crm_field`
+- `modulo_crm.crm_field_permission` — origem: `0012_crm_field`
+- `modulo_crm.crm_field_rule` — origem: `0012_crm_field`
+- `modulo_crm.crm_field_visibility` — origem: `0012_crm_field`
+- `modulo_crm.crm_filter_views` — origem: `0010_crm_filtros_import`
+- `modulo_crm.crm_forecast_snapshot` — origem: `0049_crm_forecast_snapshot`
+- `modulo_crm.crm_form` — origem: `0043_crm_formularios`
+- `modulo_crm.crm_form_alert` — origem: `0046_crm_form_alertas`
+- `modulo_crm.crm_form_alert_seen` — origem: `0046_crm_form_alertas`
+- `modulo_crm.crm_form_link` — origem: `0044_crm_form_link`
+- `modulo_crm.crm_form_submission` — origem: `0045_crm_form_submission`
+- `modulo_crm.crm_form_version` — origem: `0043_crm_formularios`
+- `modulo_crm.crm_layout_config` — origem: `0017_crm_layout`
+- `modulo_crm.crm_lead_event` — origem: `0019_crm_atividades_eventos`
+- `modulo_crm.crm_lgpd_config` — origem: `0028_crm_lgpd`
+- `modulo_crm.crm_option` — origem: `0016_crm_option`
+- `modulo_crm.crm_pipeline` — origem: `0036_crm_pipeline`
+- `modulo_crm.crm_rodizio_ponteiro` — origem: `0026_crm_distribuicao`
+- `modulo_crm.crm_score_band` — origem: `0027_crm_score`
+- `modulo_crm.crm_score_config` — origem: `0027_crm_score`
+- `modulo_crm.crm_score_rule` — origem: `0027_crm_score`
+- `modulo_crm.crm_user_group` — origem: `0026_crm_distribuicao`
+- `modulo_crm.crm_user_group_member` — origem: `0026_crm_distribuicao`
+- `modulo_crm.crm_user_layout_override` — origem: `0017_crm_layout`
+- `modulo_crm.import_jobs` — origem: `0010_crm_filtros_import`
+- `modulo_crm.leads` — origem: `0001_init`
+
+### `modulo_kanban_universal` (8)
+
+- `modulo_kanban_universal.activities` — origem: `0010_kanban_professional`
+- `modulo_kanban_universal.board_members` — origem: `0009_kanban_board_members`
+- `modulo_kanban_universal.boards` — origem: `0001_init`
+- `modulo_kanban_universal.card_comments` — origem: `0001_init`
+- `modulo_kanban_universal.cards` — origem: `0001_init`
+- `modulo_kanban_universal.colunas` — origem: `0001_init`
+- `modulo_kanban_universal.email_outbox` — origem: `0010_kanban_professional`
+- `modulo_kanban_universal.email_preferences` — origem: `0010_kanban_professional`
+
+### `modulo_agendamento` (3)
+
+- `modulo_agendamento.agendamentos` — origem: `0001_init`
+- `modulo_agendamento.disponibilidades` — origem: `0001_init`
+- `modulo_agendamento.links_uso_unico` — origem: `0001_init`
+
+### `modulo_assessor` (1)
+
+- `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
+
+### `modulo_atendimento` (3)
+
+- `modulo_atendimento.conversas` — origem: `0001_init`
+- `modulo_atendimento.mensagens` — origem: `0001_init`
+- `modulo_atendimento.templates_hsm` — origem: `0001_init`
+
+### `modulo_estetica_capilar` (2)
+
+- `modulo_estetica_capilar.fotos_evolucao` — origem: `0001_init`
+- `modulo_estetica_capilar.pacientes` — origem: `0001_init`
+
+### `modulo_ia` (5)
+
+- `modulo_ia.customer_summary` — origem: `0001_init`
+- `modulo_ia.dataset_harvesting` — origem: `0001_init`
+- `modulo_ia.documentos_vetores` — origem: `0001_init`
+- `modulo_ia.llm_usage` — origem: `0001_init`
+- `modulo_ia.manipulation_flags` — origem: `0001_init`
+
+### `modulo_pagamento_inchat` (1)
+
+- `modulo_pagamento_inchat.cobrancas_inchat` — origem: `0001_init`
+
+### `modulo_tatuagem` (2)
+
+- `modulo_tatuagem.anamnese` — origem: `0001_init`
+- `modulo_tatuagem.projetos` — origem: `0001_init`
