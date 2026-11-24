@@ -19,5 +19,40 @@ services:
       - '127.0.0.1:5433:5432'
     tmpfs:
       - /var/lib/postgresql/data
+
+  # Worker da fila de importação do CRM (BullMQ). Não sobe API nem Postgres:
+  # o banco é o Neon, vindo do .env.
+  worker-crm:
+    image: node:20-slim
+    working_dir: /app
+    # Instala as dependências no volume próprio do worker e sobe o consumidor.
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm worker:crm"
+    env_file: .env
+    environment:
+      # Sobrescreve o REDIS_URL do .env: dentro da rede do compose, o host é `redis`.
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - .:/app
+      - worker_crm_node_modules:/app/node_modules
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  # Varredura diária dos vínculos de card (Kanban), via `pnpm worker:kanban`.
+  worker-kanban:
+    image: node:20-slim
+    working_dir: /app
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm worker:kanban"
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - .:/app
+      - worker_kanban_node_modules:/app/node_modules
+    depends_on:
+      - redis
+    restart: unless-stopped
 volumes:
   flow_redis:
+  worker_crm_node_modules:
+  worker_kanban_node_modules:

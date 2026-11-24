@@ -37,6 +37,11 @@ const DOIS_LEADS = 2; // o lead e o mesclado nele
 const TRES_LEADS = 3; // a cadeia A → B → C
 /** No Neon, a conexão fria e a latência passam fácil dos 5 s padrão. */
 const TIMEOUT_MS = 60_000;
+/**
+ * A data da criação vem do relógio do Node e a da edição do `now()` do banco;
+ * os dois podem divergir em centenas de ms (medido: ~630 ms no Neon).
+ */
+const TOLERANCIA_RELOGIO_MS = 2_000;
 
 rodar('base legal LGPD no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
   const prisma = getAdminClient();
@@ -110,7 +115,9 @@ rodar('base legal LGPD no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
     );
 
     expect(trocada.legal_basis).toBe('execucao_contrato');
-    expect(trocada.legal_basis_at.getTime()).toBeGreaterThanOrEqual(antes.legal_basis_at.getTime());
+    expect(trocada.legal_basis_at.getTime()).toBeGreaterThanOrEqual(
+      antes.legal_basis_at.getTime() - TOLERANCIA_RELOGIO_MS,
+    );
     expect(trocada.marketing_opt_out_at).toBeInstanceOf(Date);
 
     // A mesma base de novo não mexe na data; opt-out ligado de novo mantém a da primeira vez.

@@ -5,6 +5,7 @@
 import 'dotenv/config';
 
 import { Buffer } from 'node:buffer';
+import { isIP } from 'node:net';
 
 import { z } from 'zod';
 
@@ -17,6 +18,50 @@ const DEFAULT_APP_PORT = 3_000;
 const DEFAULT_SMTP_PORT = 587;
 const DEFAULT_SMTP_TIMEOUT_MS = 10_000;
 const FORMS_TOKEN_KEY_BYTES = 32;
+const IPV4_MAX_PREFIX = 32;
+const IPV6_MAX_PREFIX = 128;
+const IPV4 = 4;
+
+/**
+ * IP ou CIDR (`10.0.0.0/8`, `::1/128`) aceito no `trustProxy` do Fastify.
+ *
+ * @param {string} valor
+ */
+function ehIpOuCidr(valor) {
+  const [ip, prefixo, ...resto] = valor.split('/');
+  const versao = isIP(ip);
+  if (versao === 0 || resto.length > 0) return false;
+  if (prefixo === undefined) return true;
+  const maximo = versao === IPV4 ? IPV4_MAX_PREFIX : IPV6_MAX_PREFIX;
+  return /^\d+$/.test(prefixo) && Number(prefixo) <= maximo;
+}
+
+/**
+ * `TRUST_PROXY`: vazio = desligado (`false`); senão, o IP ou CIDR do proxy,
+ * separado por vírgula. Número de saltos e `true` são recusados: o Fastify 5
+ * ignora saltos (não dá pra validar quem conectou), e `true` deixaria qualquer
+ * cliente forjar o `x-forwarded-for`.
+ */
+const trustProxySchema = z
+  .string()
+  .optional()
+  .transform((valor, ctx) => {
+    const bruto = valor?.trim() ?? '';
+    if (bruto === '') return false;
+
+    const lista = bruto
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (lista.length === 0 || !lista.every(ehIpOuCidr)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'TRUST_PROXY deve ser o IP ou CIDR do proxy, separado por vírgula',
+      });
+      return z.NEVER;
+    }
+    return lista;
+  });
 
 const envSchema = z
   .object({
@@ -29,9 +74,17 @@ const envSchema = z
       .min(MIN_NETWORK_PORT)
       .max(MAX_NETWORK_PORT)
       .default(DEFAULT_APP_PORT),
-    REDIS_URL: z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
+    // Vazio conta como ausente (o vitest força REDIS_URL='').
+    REDIS_URL: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
+    ),
     SOCKET_REDIS_PREFIX: z.string().min(1).default('flow-crm:socket.io'),
     CORS_ORIGIN: z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).default('*'),
+    // Proxy à frente da API (S0-01): define de onde vem `request.ip`, que é
+    // a base dos limites por IP. Desligado por padrão; produção usa o IP ou
+    // CIDR do proxy (ex.: 127.0.0.1 com Nginx/Caddy na mesma máquina).
+    TRUST_PROXY: trustProxySchema,
     JWT_SECRET: z
       .string()
       .min(
@@ -88,6 +141,15 @@ const envSchema = z
     CNPJ_LIMITE_JANELA_MS: z.coerce.number().int().positive().optional(),
   })
   .superRefine((data, ctx) => {
+    // Tempo real, filas e limite de login dependem do Redis compartilhado;
+    // só os testes rodam sem ele.
+    if (data.NODE_ENV !== 'test' && !data.REDIS_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['REDIS_URL'],
+        message: 'REDIS_URL é obrigatória fora dos testes (tempo real, filas e limite de login)',
+      });
+    }
     // Falha rápido em vez de deixar getTenantClient() conectar com URL vazia
     // e reintroduzir o bypass de RLS por acidente de configuração.
     if (data.DATABASE_URL && !data.TENANT_DATABASE_URL) {
