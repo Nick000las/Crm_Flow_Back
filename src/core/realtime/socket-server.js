@@ -107,17 +107,12 @@ export async function registerRealtime(app) {
       available = true;
     }
   } catch (error) {
+    // Fora de teste o adapter Redis é obrigatório, inclusive em
+    // desenvolvimento: sem ele o servidor não sobe.
     clients.forEach((client) => client.disconnect());
+    await io.close();
 
-    if (app.config.NODE_ENV === 'development') {
-      clients = [];
-      available = true;
-      app.log.warn('Redis indisponível; tempo real seguirá localmente sem adapter compartilhado.');
-    } else {
-      await io.close();
-
-      throw error;
-    }
+    throw error;
   }
 
   app.decorate('realtime', { io, isReady: () => available });

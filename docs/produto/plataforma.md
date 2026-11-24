@@ -1,6 +1,6 @@
 # Plataforma
 
-> Estado em 21/11/2026. Fonte: código do back (`src/core/`, `src/api/`, `src/workers/`, `scripts/`).
+> Estado em 24/11/2026. Fonte: código do back (`src/core/`, `src/api/`, `src/workers/`, `scripts/`).
 
 ## O que é
 
@@ -16,6 +16,26 @@ O acesso nasce de um convite: o usuário é criado sem senha, informa o e-mail e
 - A senha tem no mínimo 8 caracteres.
 - O e-mail é único em toda a plataforma, sem diferenciar maiúsculas de minúsculas.
 - Usuário inativo ou sem convite recebe a resposta "convite não encontrado".
+
+### Limite de tentativas no login
+
+Protege o login contra força bruta, nas duas etapas: identificar o e-mail e digitar a senha.
+
+- Senha (`POST /auth/login/password`): 5 senhas erradas para o mesmo e-mail e IP em 15 minutos bloqueiam esse par até a janela passar. Há também um teto só por IP: 30 falhas em 15 minutos. Bloqueado, o pedido nem confere a senha. Um acerto (inclusive o que segue para MFA) zera só o par.
+- Identificação (`POST /auth/login`): cada "e-mail não encontrado" conta para o IP; da 21ª em 15 minutos, o IP recebe 429. E-mail existente nunca é barrado por aqui, e outros erros (ex.: usuário inativo) não contam.
+- Toda resposta "credenciais inválidas" conta, inclusive para e-mail que não existe ou usuário inativo, para não revelar se a conta existe.
+- Bloqueado, a resposta é 429 `RATE_LIMITED`, com cabeçalho `Retry-After` em segundos. É a mesma para e-mail existente e inexistente.
+- MFA e ativação não entram aqui: já limitam 5 tentativas por código.
+- O contador fica no Redis, com chaves de hash SHA-256 do e-mail e do IP. Se o Redis cair, cada instância usa um contador em memória: o login segue funcionando, limitado por instância. O log registra só contagens, nunca o e-mail.
+
+### IP real atrás de proxy (`TRUST_PROXY`)
+
+Com a API atrás de um proxy (Nginx, Caddy), o IP do cliente vem do cabeçalho do proxy, mas só se a variável `TRUST_PROXY` disser quem é o proxy.
+
+- Vazio ou ausente: desligado.
+- Aceita só uma lista de IPs ou CIDRs do proxy, separada por vírgula (ex.: `127.0.0.1`, se o proxy roda na mesma máquina).
+- Número de saltos e `true` são recusados no boot: o Fastify 5 não confia em contagem de saltos, por segurança.
+- Com ela ligada, `request.ip` é o IP real do cliente. Isso vale para o limite do login e para o limite de `/public`.
 
 ### Segunda etapa (MFA) por código de e-mail
 
@@ -88,11 +108,15 @@ Há um servidor de tempo real (Socket.IO, só WebSocket) com namespaces autentic
 
 ### Cache com Redis
 
-Um cache simples guarda módulos e flags por 30 segundos e outras leituras caras. Cache nunca é a fonte da verdade: se o Redis cair, a leitura volta ao banco. Sem Redis (desenvolvimento e testes), usa memória do processo.
+Um cache simples guarda módulos e flags por 30 segundos e outras leituras caras. Cache nunca é a fonte da verdade: se o Redis cair, a leitura volta ao banco. Em testes, sem Redis, usa memória do processo.
+
+`REDIS_URL` é obrigatória fora dos testes (development e production). Sem ela, o servidor e os workers não sobem ("REDIS_URL é obrigatória fora dos testes"). O modo de desenvolvimento sem Redis foi removido: para rodar localmente, use o Redis do `compose.yaml`.
 
 ### Filas e workers
 
 Tarefas demoradas ou agendadas rodam em processos separados do servidor, com filas BullMQ no Redis.
+
+- O `compose.yaml` sobe `redis`, `worker-crm` e `worker-kanban` (Node 20, `pnpm install` na subida, `pnpm@11.8.0` fixado em `packageManager`). A API segue por `pnpm dev`.
 
 - `worker:crm`: importação de planilha, purga da lixeira, resumo de esfriando, snapshot semanal do forecast e enriquecimento por CNPJ.
 - `worker:kanban`: varredura diária dos vínculos de card com pessoa.
@@ -114,25 +138,29 @@ Cada empresa tem um fuso (padrão `America/Sao_Paulo`). Jobs que falam com o usu
 
 ## Estado
 
-| Feature               | Back    | Front                            | Flag          | Origem        |
-| --------------------- | ------- | -------------------------------- | ------------- | ------------- |
-| Login, convite, senha | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação      |
-| MFA por e-mail        | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação      |
-| Sessão e renovação    | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação      |
-| Papéis e RBAC         | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação      |
-| Isolamento e RLS      | pronto  | não se aplica                    | sempre ligado | Fundação      |
-| Módulos por empresa   | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação      |
-| Feature flags         | pronto  | sem handoff (contrato no código) | sempre ligado | Configurações |
-| Administração MASTER  | parcial | sem handoff (contrato no código) | sempre ligado | Fundação      |
-| Notificações (sino)   | pronto  | sem handoff (contrato no código) | sempre ligado | M9            |
-| Páginas públicas      | pronto  | handoff entregue (FM3)           | sempre ligado | FM3           |
-| Tempo real            | pronto  | handoff entregue (Kanban, M5)    | sempre ligado | Kanban        |
-| Cache                 | pronto  | não se aplica                    | sempre ligado | Fundação      |
-| Filas e workers       | parcial | não se aplica                    | sempre ligado | Fundação      |
-| Fuso da empresa       | pronto  | sem handoff (contrato no código) | sempre ligado | M9            |
-| Scripts de operação   | pronto  | não se aplica                    | sempre ligado | Fundação      |
+| Feature               | Back    | Front                            | Flag          | Origem          |
+| --------------------- | ------- | -------------------------------- | ------------- | --------------- |
+| Login, convite, senha | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| MFA por e-mail        | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Sessão e renovação    | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Papéis e RBAC         | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Isolamento e RLS      | pronto  | não se aplica                    | sempre ligado | Fundação        |
+| Módulos por empresa   | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Feature flags         | pronto  | sem handoff (contrato no código) | sempre ligado | Configurações   |
+| Administração MASTER  | parcial | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Limite de login       | pronto  | sem handoff (contrato no código) | sempre ligado | S0-01           |
+| Proxy confiável       | pronto  | não se aplica                    | sempre ligado | S0-01           |
+| Notificações (sino)   | pronto  | sem handoff (contrato no código) | sempre ligado | M9              |
+| Páginas públicas      | pronto  | handoff entregue (FM3)           | sempre ligado | FM3             |
+| Tempo real            | pronto  | handoff entregue (Kanban, M5)    | sempre ligado | Kanban          |
+| Cache                 | pronto  | não se aplica                    | sempre ligado | Fundação        |
+| Filas e workers       | parcial | não se aplica                    | sempre ligado | Fundação, S0-01 |
+| Fuso da empresa       | pronto  | sem handoff (contrato no código) | sempre ligado | M9              |
+| Scripts de operação   | pronto  | não se aplica                    | sempre ligado | Fundação        |
 
-Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers ainda não estão no `compose.yaml` nem no CI.
+Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers já estão no `compose.yaml`, mas ainda não no deploy de produção nem no CI.
+
+Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trustProxy`, agora `TRUST_PROXY`, que ainda precisa ser configurado no deploy.
 
 ## Regras e limites
 
@@ -142,6 +170,19 @@ Administração MASTER é parcial: faltam cobrança automática e exclusão com 
 - Código de ativação: 6 dígitos, 10 minutos, 5 tentativas, reenvio após 1 minuto.
 - Código de MFA: 6 dígitos, 5 minutos, 5 tentativas, reenvio após 1 minuto.
 - Senha com no mínimo 8 caracteres.
+
+**Limite de tentativas no login**
+
+- Senha: 5 falhas por e-mail e IP em 15 minutos bloqueiam o par; 30 falhas por IP em 15 minutos bloqueiam o IP.
+- Identificação de e-mail: da 21ª falha "e-mail não encontrado" por IP em 15 minutos, 429.
+- Bloqueio: 429 `RATE_LIMITED`, mensagem "Muitas tentativas. Tente de novo em alguns minutos.", `Retry-After` sempre em segundos inteiros (1 a 900), nunca data. Mesma resposta para e-mail existente e inexistente.
+- CORS expõe `Retry-After` e `Content-Disposition` (`exposedHeaders`), para o front em outra origem ler o tempo de espera e o nome do arquivo exportado.
+- MFA e ativação não entram (já limitam 5 tentativas por código).
+
+**Infraestrutura**
+
+- `TRUST_PROXY`: vazio desliga; aceita só lista de IPs e CIDRs do proxy. Número de saltos e `true` são recusados no boot.
+- `REDIS_URL` é obrigatória fora dos testes; sem ela o servidor e os workers não sobem.
 
 **Papéis**
 
@@ -180,26 +221,26 @@ Administração MASTER é parcial: faltam cobrança automática e exclusão com 
 
 > Sugestões para decidir, não decisões.
 
-| Ideia                                                         | Valor para o cliente                                     | Depende de                             | Esforço (P/M/G) |
-| ------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------- | --------------- |
-| Status da empresa passa a limitar o acesso (suspensa, atraso) | Dá consequência real ao status e evita uso sem pagar     | Decisão comercial; regra por status    | M               |
-| Cobrança e assinatura automáticas                             | Reduz trabalho manual da equipe                          | Provedor de pagamento; regra de status | G               |
-| Prazo automático antes de apagar empresa cancelada            | Evita perda acidental de dados                           | Job agendado                           | P               |
-| Tela de convite e gestão de usuários                          | O dono convida a equipe sem acionar a plataforma         | Rota de convite; limite por plano      | M               |
-| Limite de tentativas no login por senha                       | Reduz risco de força bruta; hoje só `/public` tem limite | `trustProxy` ligado                    | P               |
-| Ligar `trustProxy`                                            | O limite por IP passa a usar o IP real do cliente        | Conhecer o proxy de produção           | P               |
-| Workers no `compose.yaml` e no CI                             | Jobs sobem junto com o deploy; menos esquecimento        | Decisão de infraestrutura              | P               |
-| MFA por aplicativo autenticador                               | Segurança maior que e-mail                               | Biblioteca TOTP; recuperação de acesso | M               |
-| Papel intermediário (gerente) ou permissões por módulo        | Acesso mais fino que DONO e OPERADOR                     | Decisão de produto sobre papéis        | G               |
-| Mover o e-mail do Kanban para o worker                        | Envio não depende do servidor HTTP estar de pé           | Worker no deploy                       | M               |
+| Ideia                                                         | Valor para o cliente                                 | Depende de                             | Esforço (P/M/G) |
+| ------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- | --------------- |
+| Status da empresa passa a limitar o acesso (suspensa, atraso) | Dá consequência real ao status e evita uso sem pagar | Decisão comercial; regra por status    | M               |
+| Cobrança e assinatura automáticas                             | Reduz trabalho manual da equipe                      | Provedor de pagamento; regra de status | G               |
+| Prazo automático antes de apagar empresa cancelada            | Evita perda acidental de dados                       | Job agendado                           | P               |
+| Tela de convite e gestão de usuários                          | O dono convida a equipe sem acionar a plataforma     | Rota de convite; limite por plano      | M               |
+| Bloqueio crescente no login (espera que aumenta a cada falha) | Dificulta ataque lento sem punir quem erra pouco     | Decisão de produto sobre o tempo       | P               |
+| Workers no CI                                                 | Jobs entram no teste a cada PR; menos esquecimento   | CI rodar num PR real                   | P               |
+| MFA por aplicativo autenticador                               | Segurança maior que e-mail                           | Biblioteca TOTP; recuperação de acesso | M               |
+| Papel intermediário (gerente) ou permissões por módulo        | Acesso mais fino que DONO e OPERADOR                 | Decisão de produto sobre papéis        | G               |
+| Mover o e-mail do Kanban para o worker                        | Envio não depende do servidor HTTP estar de pé       | Worker no deploy                       | M               |
 
 ## Pendências para produção
 
-- `trustProxy` não está ligado; o limite por IP em `/public` depende dele.
-- `worker:crm` e `worker:kanban` não estão no `compose.yaml` nem no CI.
+- `TRUST_PROXY` precisa ser configurado no deploy com o IP ou CIDR do proxy. Vazio, fica desligado.
+- Workers (`worker-crm` e `worker-kanban`) já estão no `compose.yaml`; falta subi-los no deploy de produção.
 - `pnpm crm:reconcile` precisa rodar a cada deploy.
-- O CI (`pr-checks.yml`) nunca rodou num PR.
-- `REDIS_URL` e `FORMS_TOKEN_KEY` são necessários (o segundo, para gerar links de formulário).
+- O CI (`pr-checks.yml`) nunca rodou num PR real; o dono precisa abrir o PR.
+- `REDIS_URL` é obrigatória fora dos testes. `FORMS_TOKEN_KEY` é necessária para gerar links de formulário.
+- `docker compose config` não foi validado nesta máquina (sem Docker).
 
 ## Mapa técnico
 
@@ -226,4 +267,10 @@ O contrato de cada rota vive nos controllers e nos schemas Zod, não neste docum
 
 **Jobs e filas:** BullMQ sobre `REDIS_URL` (`src/core/queue/connection.js`); entrypoints em `src/workers/crm.worker.js` e `src/workers/kanban.worker.js`.
 
-**Variáveis de ambiente relevantes:** `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `TENANT_DATABASE_URL`, `REDIS_URL`, `CORS_ORIGIN`, `FRONTEND_URL`, `SMTP_*`, `FORMS_TOKEN_KEY`, `KANBAN_EMAIL_ENABLED`.
+**Limite de login:** `src/core/auth/login/services/limite-tentativas.service.js` (regras e resposta 429), `src/core/cache/contador-janela.js` (contador em Redis, com fallback em memória por instância), constante `LOGIN_RATE_LIMIT` em `src/core/auth/constants.js`. Chaves `auth:falhas:` com hash SHA-256 do e-mail e do IP.
+
+**Proxy:** `TRUST_PROXY` validado em `src/core/config/env.js` (testes em `env.test.js`) e aplicado em `src/api/app.js`.
+
+**Compose:** `compose.yaml` sobe `redis`, `worker-crm` e `worker-kanban`.
+
+**Variáveis de ambiente relevantes:** `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `TENANT_DATABASE_URL`, `REDIS_URL` (obrigatória fora dos testes), `TRUST_PROXY`, `CORS_ORIGIN`, `FRONTEND_URL`, `SMTP_*`, `FORMS_TOKEN_KEY`, `KANBAN_EMAIL_ENABLED`.

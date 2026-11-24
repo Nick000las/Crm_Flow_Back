@@ -59,6 +59,24 @@ export const REFRESH_SESSION = Object.freeze({
   TOKEN_EXPIRATION_SECONDS: REFRESH_TOKEN_EXPIRATION_DAYS * SECONDS_PER_DAY,
 });
 
+const LOGIN_LIMIT_WINDOW_MINUTES = 15;
+
+/**
+ * Limite de tentativas no login (S0-01). Janela fixa: começa na primeira
+ * falha e, quando passa, a contagem volta a zero.
+ */
+export const LOGIN_RATE_LIMIT = Object.freeze({
+  WINDOW_MS: LOGIN_LIMIT_WINDOW_MINUTES * MILLISECONDS_PER_MINUTE,
+  // senha errada para o mesmo e-mail + IP
+  MAX_PASSWORD_FAILURES_PER_EMAIL_IP: 5,
+  // senha errada vinda do mesmo IP, qualquer e-mail
+  MAX_PASSWORD_FAILURES_PER_IP: 30,
+  // "e-mail não encontrado" na identificação, por IP
+  MAX_UNKNOWN_EMAILS_PER_IP: 20,
+  KEY_PREFIX: 'auth:falhas:',
+  MESSAGE: 'Muitas tentativas. Tente de novo em alguns minutos.',
+});
+
 export const PASSWORD_POLICY = Object.freeze({
   MIN_LENGTH: 8,
   HASH_ROUNDS: 12,

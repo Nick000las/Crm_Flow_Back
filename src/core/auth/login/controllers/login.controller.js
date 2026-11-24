@@ -3,7 +3,12 @@
  * httpOnly distintos por área. Tenant e MASTER sobrevivem ao F5 sem sobrescrever a outra
  * sessão.
  */
-import { LOGIN_MFA, PASSWORD_ACTIVATION, REFRESH_SESSION } from '#core/auth/constants.js';
+import {
+  LOGIN_MFA,
+  LOGIN_RATE_LIMIT,
+  PASSWORD_ACTIVATION,
+  REFRESH_SESSION,
+} from '#core/auth/constants.js';
 import {
   signAccessToken,
   signLoginMfaToken,
@@ -40,6 +45,12 @@ import {
   verifyActivationCode as verifyActivationCodeService,
   verifyLoginMfaCode,
 } from '../services/login.service.js';
+import {
+  exigirSenhaLiberada,
+  registrarEmailNaoEncontrado,
+  registrarFalhaDeSenha,
+  zerarFalhasDeSenha,
+} from '../services/limite-tentativas.service.js';
 
 const ACTIVATION_COOKIE_NAME = 'activation_token';
 const ACTIVATION_COOKIE_PATH = '/auth/activation';
@@ -53,10 +64,25 @@ const MFA_COOKIE_PATH = '/auth/mfa';
 export async function verifyUserLoginEmail(request, response) {
   const { email } = loginBodySchema.parse(request.body);
 
-  const result = await identifyEmail({
-    email,
-    emailConfig: request.server.config,
-  });
+  let result;
+  try {
+    result = await identifyEmail({
+      email,
+      emailConfig: request.server.config,
+    });
+  } catch (error) {
+    if (!temCodigo(error, ERROR_CODES.AUTH_INVITE_NOT_FOUND)) throw error;
+    // Só "não encontrado" conta: e-mail existente nunca é barrado aqui.
+    const { total, erro } = await registrarEmailNaoEncontrado({ ip: request.ip });
+    if (!erro) throw error;
+    if (total === LOGIN_RATE_LIMIT.MAX_UNKNOWN_EMAILS_PER_IP + 1) {
+      request.log.warn(
+        { limite: 'identificacao-ip', falhas: total },
+        'Login bloqueado por excesso de tentativas',
+      );
+    }
+    throw erro;
+  }
 
   return sendSuccess(response, result);
 }
@@ -67,10 +93,23 @@ export async function verifyUserLoginEmail(request, response) {
  */
 export async function loginWithPassword(request, response) {
   const body = passwordLoginBodySchema.parse(request.body);
-  const resultado = await authenticateWithPassword({
-    ...body,
-    emailConfig: request.server.config,
-  });
+  const tentativa = { email: body.email, ip: request.ip };
+  // Bloqueado: responde 429 sem nem consultar a senha.
+  await exigirSenhaLiberada(tentativa);
+
+  let resultado;
+  try {
+    resultado = await authenticateWithPassword({
+      ...body,
+      emailConfig: request.server.config,
+    });
+  } catch (error) {
+    if (temCodigo(error, ERROR_CODES.AUTH_INVALID_CREDENTIALS)) {
+      await registrarFalhaComLog(request, tentativa);
+    }
+    throw error;
+  }
+  await zerarFalhasDeSenha(tentativa);
 
   if (resultado.mfaRequired) {
     const mfaToken = signLoginMfaToken(request.server, resultado);
@@ -87,6 +126,34 @@ export async function loginWithPassword(request, response) {
   }
 
   return sendAuthTokens(request, response, resultado);
+}
+
+/**
+ * Conta a senha errada e registra no log quando um limite acaba de ser
+ * atingido — só contagens, nunca o e-mail.
+ *
+ * @param {import('fastify').FastifyRequest} request
+ * @param {{ email: string, ip: string }} tentativa
+ */
+async function registrarFalhaComLog(request, tentativa) {
+  const falha = await registrarFalhaDeSenha(tentativa);
+  if (!falha.bloqueouEmailIp && !falha.bloqueouIp) return;
+  request.log.warn(
+    {
+      limite: falha.bloqueouIp ? 'senha-ip' : 'senha-email-ip',
+      falhasEmailIp: falha.falhasEmailIp,
+      falhasIp: falha.falhasIp,
+    },
+    'Login bloqueado por excesso de tentativas',
+  );
+}
+
+/**
+ * @param {unknown} error
+ * @param {string} code
+ */
+function temCodigo(error, code) {
+  return error instanceof AppError && error.code === code;
 }
 
 /**

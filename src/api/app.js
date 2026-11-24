@@ -15,6 +15,7 @@ import { registerNotificacoesRoutes } from '#api/routes/notificacoes.routes.js';
 import { registerJwt } from '#core/auth/plugin.js';
 import { authenticateHook } from '#core/auth/rbac.js';
 import { encerrarCache } from '#core/cache/cache.js';
+import { encerrarContadores } from '#core/cache/contador-janela.js';
 import { loadEnv, parseCorsOrigins } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
@@ -38,6 +39,26 @@ export const LIMITE_PUBLICO = Object.freeze({ POR_IP: MAX_PUBLICO_POR_IP, JANELA
 const REDIS_TIMEOUT_MS = 2000;
 
 /**
+ * Opções da instância Fastify conforme a config (exportada para o teste de
+ * encerramento rodar sem Redis).
+ *
+ * @param {ReturnType<typeof loadEnv>} config
+ * @param {boolean | object} logger
+ * @returns {import('fastify').FastifyServerOptions}
+ */
+export function opcoesDoFastify(config, logger) {
+  return {
+    logger,
+    // `TRUST_PROXY` (env.js): com proxy confiável, `request.ip` vem do
+    // `x-forwarded-for` — é o IP que os limites por IP usam.
+    trustProxy: config.TRUST_PROXY ?? false,
+    // O watcher deve reiniciar sem ficar preso em conexões HTTP do navegador.
+    // Produção preserva o encerramento gracioso de requisições em andamento.
+    ...(config.NODE_ENV === 'development' && { forceCloseConnections: true }),
+  };
+}
+
+/**
  * Application factory: não abre portas e pode ser usada em testes com inject().
  *
  * @param {{ config?: ReturnType<typeof loadEnv>, logger?: boolean | object }} [options]
@@ -45,13 +66,7 @@ const REDIS_TIMEOUT_MS = 2000;
  */
 export async function buildApp(options = {}) {
   const config = options.config ?? loadEnv();
-  const logger = comUrlSegura(options.logger ?? false);
-  const app = Fastify({
-    logger,
-    // O watcher deve reiniciar sem ficar preso em conexões HTTP do navegador.
-    // Produção preserva o encerramento gracioso de requisições em andamento.
-    ...(config.NODE_ENV === 'development' && { forceCloseConnections: true }),
-  });
+  const app = Fastify(opcoesDoFastify(config, comUrlSegura(options.logger ?? false)));
 
   app.decorate('config', config);
   app.decorateRequest('tenantContext', null);
@@ -65,6 +80,10 @@ export async function buildApp(options = {}) {
     // restrito a 'GET,HEAD,POST' — sem isso, todo PUT/DELETE da API (ex:
     // /auth/mfa, /admin/tenants/:id) é barrado no preflight pelo navegador.
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    // Front em outra origem só lê cabeçalhos fora da lista segura do CORS se
+    // forem expostos: Retry-After (429 do login e do formulário público) e
+    // Content-Disposition (nome do arquivo da exportação).
+    exposedHeaders: ['Retry-After', 'Content-Disposition'],
   });
 
   registerJwt(app, config);
@@ -108,6 +127,7 @@ export async function buildApp(options = {}) {
 
   app.addHook('onClose', async () => {
     await encerrarCache();
+    await encerrarContadores();
     await disconnectDatabase();
   });
 

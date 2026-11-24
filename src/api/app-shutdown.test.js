@@ -2,11 +2,12 @@ import { once } from 'node:events';
 import { createConnection } from 'node:net';
 import { clearTimeout, setTimeout } from 'node:timers';
 
+import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
 
 import { loadEnv } from '#core/config/env.js';
 
-import { buildApp } from './app.js';
+import { opcoesDoFastify } from './app.js';
 
 vi.mock('#core/db/tenantClient.js', () => ({
   getAdminClient: vi.fn(),
@@ -16,13 +17,17 @@ vi.mock('#core/db/tenantClient.js', () => ({
 
 const SHUTDOWN_DEADLINE_MS = 2000;
 
+// Usa só as opções do Fastify de `buildApp`: o app inteiro em desenvolvimento
+// exige Redis (tempo real), e o teste unitário não conecta em Redis.
 it('reinício em desenvolvimento encerra conexão HTTP incompleta sem travar a porta', async () => {
   const config = loadEnv({
     NODE_ENV: 'development',
+    REDIS_URL: 'redis://localhost:6379',
     JWT_SECRET: 'access-secret-with-at-least-32-characters',
     JWT_REFRESH_SECRET: 'refresh-secret-with-at-least-32-characters',
   });
-  const app = await buildApp({ config, logger: false });
+  const app = Fastify(opcoesDoFastify(config, false));
+  app.get('/health', async () => ({ status: 'ok' }));
   let socket;
   let closing;
   let timer;
