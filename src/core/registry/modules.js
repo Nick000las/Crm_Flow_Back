@@ -39,6 +39,35 @@ export function modulosRegistrados() {
 }
 
 /**
+ * Fonte de eventos (`Module.fonteDeEventos`) do módulo dono, pela `key`. O
+ * core lê os eventos por ela, sem conhecer as tabelas do módulo.
+ *
+ * @param {string} chave
+ * @returns {import('#core/types/module.js').FonteDeEventos}
+ */
+export function fonteDeEventos(chave) {
+  const fonte = modulosRegistrados().find((modulo) => modulo.key === chave)?.fonteDeEventos;
+  if (!fonte) {
+    throw new Error(`Módulo "${chave}" não registrado ou sem \`fonteDeEventos\`.`);
+  }
+  return fonte;
+}
+
+/**
+ * Todos os módulos que publicam eventos, com a `key` de cada um.
+ *
+ * @returns {{ chave: string, fonte: import('#core/types/module.js').FonteDeEventos }[]}
+ */
+export function fontesDeEventos() {
+  return modulosRegistrados()
+    .filter((modulo) => modulo.fonteDeEventos)
+    .map((modulo) => ({
+      chave: modulo.key,
+      fonte: /** @type {import('#core/types/module.js').FonteDeEventos} */ (modulo.fonteDeEventos),
+    }));
+}
+
+/**
  * 400 com o campo `modulosContratados` se alguma chave não for de um
  * módulo registrado — usado na criação do tenant e na troca de módulos.
  *

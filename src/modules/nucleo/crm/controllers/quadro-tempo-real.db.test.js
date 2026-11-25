@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '#api/app.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
+import { SEQ_ZERADO } from '#core/eventos/constants.js';
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
@@ -27,6 +28,8 @@ const SILENCIO_MS = 3_000;
 const INTERVALO_DE_ESPERA_MS = 50;
 const VALOR = 1500;
 const SEGUNDOS_POR_MINUTO = 60;
+/** O `attempts` do despacho antigo (até a 0050), que desistia na 5ª tentativa. */
+const TENTATIVAS_ANTIGAS = 5;
 const TAMANHO_SUFIXO = 8;
 const BOARD = 'crm_oportunidades';
 const FLAG_KANBAN = 'kanban_universal.quadros_entidade';
@@ -472,12 +475,26 @@ rodar('quadro em tempo real (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
       )
       RETURNING id::text
     `;
-    const situacao = async (id) => {
+    // Desde o B1, "confirmado" é o cursor do consumidor `quadro` ter passado do evento.
+    const consumido = async (id) => {
       const [linha] = await prisma.$queryRaw`
-        SELECT processed_at, attempts FROM modulo_crm.crm_event WHERE id = ${id}::uuid
+        SELECT (COALESCE(c.ultimo_txid, k.inicio_txid), COALESCE(c.ultimo_seq, ${SEQ_ZERADO}::bigint))
+          >= (e.txid, e.seq) AS consumido
+        FROM modulo_crm.crm_event e
+        JOIN public.evento_consumidor k ON k.nome = ${DESPACHO_DE_EVENTOS.CONSUMIDOR}
+        LEFT JOIN public.evento_cursor c ON c.consumidor = k.nome AND c.tenant_id = e.tenant_id
+        WHERE e.id = ${id}::uuid
       `;
+      return linha.consumido;
+    };
+    const esperarConsumido = async (id) => {
+      const limite = Date.now() + ESPERA_DO_EVENTO_MS;
 
-      return linha;
+      while (Date.now() < limite && !(await consumido(id))) {
+        await setTimeout(INTERVALO_DE_ESPERA_MS);
+      }
+
+      return consumido(id);
     };
 
     it('evento vencido é confirmado sem emitir', async () => {
@@ -485,9 +502,9 @@ rodar('quadro em tempo real (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
       const minutos = Math.ceil(DESPACHO_DE_EVENTOS.VALIDADE_SEGUNDOS / SEGUNDOS_POR_MINUTO) + 1;
       const [{ id }] = await gravarEvento(entidadeId, minutos);
 
+      expect(await esperarConsumido(id)).toBe(true);
       await setTimeout(SILENCIO_MS);
 
-      expect((await situacao(id)).processed_at).not.toBeNull();
       expect(recebidos.flatMap((evento) => evento.entidadeIds)).not.toContain(entidadeId);
     });
 
@@ -499,9 +516,9 @@ rodar('quadro em tempo real (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
         RETURNING id::text
       `;
 
+      expect(await esperarConsumido(id)).toBe(true);
       await setTimeout(SILENCIO_MS);
 
-      expect((await situacao(id)).processed_at).not.toBeNull();
       expect(recebidos.some((evento) => !evento.quadroRef)).toBe(false);
       expect(recebidos.flatMap((evento) => evento.entidadeIds)).not.toContain(entidadeId);
     });
@@ -517,27 +534,25 @@ rodar('quadro em tempo real (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
       await esperarCard(deal.id);
       await setTimeout(SILENCIO_MS);
 
-      expect(await situacao(id)).toMatchObject({ attempts: 1 });
-      expect((await situacao(id)).processed_at).not.toBeNull();
+      expect(await consumido(id)).toBe(true);
       expect(recebidos.filter((evento) => evento.entidadeIds.includes(deal.id))).toHaveLength(1);
     });
 
-    it('evento com as tentativas esgotadas não é emitido nem trava a fila', async () => {
+    it('as colunas antigas de controle não contam mais: evento com attempts esgotado é entregue', async () => {
+      const { deal } = await novoLead();
+      await esperarCard(deal.id);
+      recebidos = [];
       const [{ id }] = await prisma.$queryRaw`
         INSERT INTO modulo_crm.crm_event (tenant_id, tipo, entidade, entidade_id, payload, attempts)
         VALUES (
-          ${tenantId}::uuid, 'deal.updated', 'deal', ${randomUUID()}::uuid, '{}'::jsonb,
-          ${DESPACHO_DE_EVENTOS.MAX_TENTATIVAS}
+          ${tenantId}::uuid, 'deal.updated', 'deal', ${deal.id}::uuid,
+          ${JSON.stringify({ pipelineId: vendas.id })}::jsonb, ${TENTATIVAS_ANTIGAS}
         )
         RETURNING id::text
       `;
 
-      await setTimeout(SILENCIO_MS);
-
-      expect(await situacao(id)).toMatchObject({
-        attempts: DESPACHO_DE_EVENTOS.MAX_TENTATIVAS,
-        processed_at: null,
-      });
+      await esperarCard(deal.id);
+      expect(await esperarConsumido(id)).toBe(true);
     });
   });
 

@@ -96,7 +96,7 @@ O painel permite criar e acompanhar empresas.
 
 ### Notificações dentro do sistema (sino)
 
-Qualquer módulo pode avisar um usuário. O usuário lista as próprias notificações (paginado), marca uma ou todas como lidas e não vê as dos outros. Repetições são evitadas por uma chave: um job que roda de hora em hora gera a mesma notificação uma vez só. Hoje o CRM usa isso no resumo de leads esfriando.
+Qualquer módulo pode avisar um usuário. O usuário lista as próprias notificações (paginado), marca uma ou todas como lidas e não vê as dos outros. Repetições são evitadas por uma chave: um job que roda de hora em hora gera a mesma notificação uma vez só. Hoje o CRM usa isso no resumo de leads esfriando. O core também avisa os DONOs quando um evento de automação falha de vez (ver Eventos entre módulos, abaixo).
 
 ### Páginas públicas sem login
 
@@ -118,7 +118,7 @@ Tarefas demoradas ou agendadas rodam em processos separados do servidor, com fil
 
 - O `compose.yaml` sobe `redis`, `worker-crm` e `worker-kanban` (Node 20, `pnpm install` na subida, `pnpm@11.8.0` fixado em `packageManager`). A API segue por `pnpm dev`.
 
-- `worker:crm`: importação de planilha, purga da lixeira, resumo de esfriando, snapshot semanal do forecast e enriquecimento por CNPJ.
+- `worker:crm`: importação de planilha, purga da lixeira, resumo de esfriando, snapshot semanal do forecast, enriquecimento por CNPJ e limpeza diária de eventos entre módulos (03:30).
 - `worker:kanban`: varredura diária dos vínculos de card com pessoa.
 - Os e-mails do Kanban não usam worker: rodam dentro do servidor HTTP.
 
@@ -136,27 +136,57 @@ Cada empresa tem um fuso (padrão `America/Sao_Paulo`). Jobs que falam com o usu
 | `pnpm reconcile`     | Leva cada empresa ao estado que o código atual espera. Idempotente. Passo de deploy. |
 | `pnpm crm:reconcile` | O mesmo, só para o CRM.                                                              |
 
+## Eventos entre módulos (C1)
+
+Os módulos gravam eventos na própria transação (o `crm_event`, no CRM) e os consumidores do core os leem com cursor próprio, por tenant. Código em `src/core/eventos/`; contrato em [contratos do bot](../bot/contratos.md) (C1). Hoje há um consumidor, o `quadro` do quadro comercial, que não retém eventos.
+
+**Estado**
+
+- Consumo com cursor por consumidor e por tenant, entrega at-least-once e ordem por tenant: pronto.
+- Lista de falhos, aviso aos DONOs e limpeza diária: pronto.
+- Quadro comercial migrado para o mecanismo, como consumidor `quadro`: pronto. O Kanban não mudou.
+- Migrations `0050_core_eventos_cursor` (cursor e falhos) e `0051_core_eventos_ordem` (`seq` em `crm_event`). Tabelas: `evento_consumidor`, `evento_cursor` e `evento_falho`. `processed_at`, `attempts` e `locked_until` do `crm_event` não são mais usados.
+
+**Regras e limites**
+
+- Cada consumidor recebe todo evento dos tipos dele, independente dos outros. Tipo com curinga: `deal.*` casa todo tipo que começa com `deal.`; `*` casa tudo.
+- Entrega at-least-once: o handler precisa ser idempotente, porque o evento pode repetir.
+- Ordem por tenant pela posição `(txid, seq)`: `txid` é o id da transação do Postgres e `seq` a ordem de gravação dentro dela. O cursor só lê transações já encerradas, então nunca pula evento de transação longa. Uma transação aberta muito tempo, em qualquer lugar do banco, segura todos os consumidores, por design.
+- Consumidor novo começa do "agora" e não reprocessa o histórico. Quem já existe mantém a posição.
+- Falha: nova tentativa com espera de 30 s, dobrando a cada falha seguida, até o teto de 15 min. Um tenant com falha não segura os outros.
+- Na 5ª falha seguida, o evento vai para `evento_falho`, que guarda só o id do evento e o código do erro (nunca a mensagem), e o cursor segue.
+- Aviso aos DONOs ativos do tenant, no máximo uma vez a cada 24 h por consumidor e tenant: módulo `core`, tipo `evento_falho`, título "Falha em uma automação", corpo "Um processamento automático não conseguiu concluir. Nossa equipe já foi avisada pelos registros do sistema.", sem link. O aviso é best-effort: se falhar, o cursor não trava.
+- Reprocessamento: função `reprocessarFalhos` do core, sem rota.
+- Limpeza diária às 03:30 (São Paulo), job `limpeza-eventos` na fila `crm-manutencao` do `worker:crm`: apaga eventos com mais de 7 dias que todos os consumidores que retêm eventos já passaram. Falhos não reprocessados ficam.
+- Quadro comercial (`quadro`): não retém eventos, então a limpeza não espera por ele; aviso com mais de 5 min é descartado; até 1.000 eventos por rodada; reserva de 30 s.
+
+**Fica de fora**
+
+- Tela ou rota de eventos falhos e reprocessamento manual: hoje só a função do core. Sem data.
+- Consumidor `atendimento` do bot: entra nos marcos B4 e B6.
+
 ## Estado
 
-| Feature               | Back    | Front                            | Flag          | Origem          |
-| --------------------- | ------- | -------------------------------- | ------------- | --------------- |
-| Login, convite, senha | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| MFA por e-mail        | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Sessão e renovação    | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Papéis e RBAC         | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Isolamento e RLS      | pronto  | não se aplica                    | sempre ligado | Fundação        |
-| Módulos por empresa   | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Feature flags         | pronto  | sem handoff (contrato no código) | sempre ligado | Configurações   |
-| Administração MASTER  | parcial | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Limite de login       | pronto  | sem handoff (contrato no código) | sempre ligado | S0-01           |
-| Proxy confiável       | pronto  | não se aplica                    | sempre ligado | S0-01           |
-| Notificações (sino)   | pronto  | sem handoff (contrato no código) | sempre ligado | M9              |
-| Páginas públicas      | pronto  | handoff entregue (FM3)           | sempre ligado | FM3             |
-| Tempo real            | pronto  | handoff entregue (Kanban, M5)    | sempre ligado | Kanban          |
-| Cache                 | pronto  | não se aplica                    | sempre ligado | Fundação        |
-| Filas e workers       | parcial | não se aplica                    | sempre ligado | Fundação, S0-01 |
-| Fuso da empresa       | pronto  | sem handoff (contrato no código) | sempre ligado | M9              |
-| Scripts de operação   | pronto  | não se aplica                    | sempre ligado | Fundação        |
+| Feature                    | Back    | Front                            | Flag          | Origem          |
+| -------------------------- | ------- | -------------------------------- | ------------- | --------------- |
+| Login, convite, senha      | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| MFA por e-mail             | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Sessão e renovação         | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Papéis e RBAC              | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Isolamento e RLS           | pronto  | não se aplica                    | sempre ligado | Fundação        |
+| Módulos por empresa        | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Feature flags              | pronto  | sem handoff (contrato no código) | sempre ligado | Configurações   |
+| Administração MASTER       | parcial | sem handoff (contrato no código) | sempre ligado | Fundação        |
+| Limite de login            | pronto  | sem handoff (contrato no código) | sempre ligado | S0-01           |
+| Proxy confiável            | pronto  | não se aplica                    | sempre ligado | S0-01           |
+| Notificações (sino)        | pronto  | sem handoff (contrato no código) | sempre ligado | M9              |
+| Páginas públicas           | pronto  | handoff entregue (FM3)           | sempre ligado | FM3             |
+| Tempo real                 | pronto  | handoff entregue (Kanban, M5)    | sempre ligado | Kanban          |
+| Cache                      | pronto  | não se aplica                    | sempre ligado | Fundação        |
+| Filas e workers            | parcial | não se aplica                    | sempre ligado | Fundação, S0-01 |
+| Fuso da empresa            | pronto  | sem handoff (contrato no código) | sempre ligado | M9              |
+| Scripts de operação        | pronto  | não se aplica                    | sempre ligado | Fundação        |
+| Eventos entre módulos (C1) | pronto  | sem tela (aviso no sino)         | sempre ligado | B1              |
 
 Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers já estão no `compose.yaml`, mas ainda não no deploy de produção nem no CI.
 
@@ -207,15 +237,16 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 
 ## Fica de fora
 
-| Item                                                     | Motivo                                                    | Quando volta                           |
-| -------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------- |
-| Cobrança automática e efeito do status na conta          | Há tabelas de assinatura e cobrança, sem rotina nem regra | Sem data; depende de decisão comercial |
-| Exclusão de empresa só depois do prazo de cancelamento   | Falta o job agendado                                      | Sem data                               |
-| Tela de convite de usuários                              | Hoje só o script `create:user`                            | Sem data                               |
-| MFA por aplicativo autenticador (TOTP)                   | Decisão: só código por e-mail                             | Sem data                               |
-| Catálogo de módulos em tabela (`module_catalog`)         | O catálogo é o código                                     | Sem data                               |
-| Envio em massa e automático de links, WhatsApp e NPS     | Pertence ao plano do bot                                  | Plano do bot                           |
-| Cursor do outbox por consumidor e limpeza do `crm_event` | Não implementado                                          | M7 (segunda etapa do Kanban), sem data |
+| Item                                                   | Motivo                                                    | Quando volta                           |
+| ------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------- |
+| Cobrança automática e efeito do status na conta        | Há tabelas de assinatura e cobrança, sem rotina nem regra | Sem data; depende de decisão comercial |
+| Tela de eventos falhos e reprocessamento manual        | Hoje só a função `reprocessarFalhos` do core              | Sem data                               |
+| Consumidor `atendimento` do bot (eventos)              | Entra com o bot                                           | Marcos B4 e B6                         |
+| Exclusão de empresa só depois do prazo de cancelamento | Falta o job agendado                                      | Sem data                               |
+| Tela de convite de usuários                            | Hoje só o script `create:user`                            | Sem data                               |
+| MFA por aplicativo autenticador (TOTP)                 | Decisão: só código por e-mail                             | Sem data                               |
+| Catálogo de módulos em tabela (`module_catalog`)       | O catálogo é o código                                     | Sem data                               |
+| Envio em massa e automático de links, WhatsApp e NPS   | Pertence ao plano do bot                                  | Plano do bot                           |
 
 ## Ideias de expansão e refinamento
 
@@ -257,7 +288,7 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 
 O contrato de cada rota vive nos controllers e nos schemas Zod, não neste documento.
 
-**Tabelas do núcleo:** `tenants`, `usuarios`, `codigos_verificacao`, `tenant_modules`, `tenant_module_features`, `notificacoes`, `audit_log`, mais tabelas de assinatura e cobrança sem uso ativo (`assinaturas`, `cobrancas`, `wallets`).
+**Tabelas do núcleo:** `tenants`, `usuarios`, `codigos_verificacao`, `tenant_modules`, `tenant_module_features`, `notificacoes`, `evento_consumidor`, `evento_cursor`, `evento_falho`, `audit_log`, mais tabelas de assinatura e cobrança sem uso ativo (`assinaturas`, `cobrancas`, `wallets`).
 
 **Flags:** `tenant_module_features` (uma linha por flag ligada). O catálogo vem do `featureFlags` de cada módulo. Funções centrais: `exigirFeature`, `garantirFeature` e `featureAtiva` em `src/core/tenant/feature-flags.js`; `aoLigarFeatures` e `reconciliar` em `src/core/tenant/reconcile.js`.
 
@@ -265,7 +296,7 @@ O contrato de cada rota vive nos controllers e nos schemas Zod, não neste docum
 
 **Banco:** `getTenantClient(tenantId, cb)` (transação com `app.current_tenant`, perfil `app_tenant`, `TENANT_DATABASE_URL`) e `getAdminClient()` (perfil dono, só para administração e jobs). Gates: `test:rls-coverage`, `test:tenant-isolation`, `test:fk-coverage`.
 
-**Jobs e filas:** BullMQ sobre `REDIS_URL` (`src/core/queue/connection.js`); entrypoints em `src/workers/crm.worker.js` e `src/workers/kanban.worker.js`.
+**Jobs e filas:** BullMQ sobre `REDIS_URL` (`src/core/queue/connection.js`); entrypoints em `src/workers/crm.worker.js` e `src/workers/kanban.worker.js`. Eventos: consumo em `src/core/eventos/`; fonte e limpeza do CRM em `src/modules/nucleo/crm/services/eventos-fonte.service.js`; quadro em `quadro-eventos.service.js`.
 
 **Limite de login:** `src/core/auth/login/services/limite-tentativas.service.js` (regras e resposta 429), `src/core/cache/contador-janela.js` (contador em Redis, com fallback em memória por instância), constante `LOGIN_RATE_LIMIT` em `src/core/auth/constants.js`. Chaves `auth:falhas:` com hash SHA-256 do e-mail e do IP.
 

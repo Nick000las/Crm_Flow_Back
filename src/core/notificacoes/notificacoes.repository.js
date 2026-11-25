@@ -4,6 +4,7 @@
 import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { ROLES } from '#shared/constants/index.js';
 
 const FIRST_RESULT_INDEX = 0;
 
@@ -153,5 +154,23 @@ export function marcarTodasLidas(tenantId, usuarioId) {
         AND usuario_id = ${usuarioId}::uuid
         AND lida_em IS NULL
     `,
+  );
+}
+
+/**
+ * DONOs ativos do tenant: quem recebe o aviso que vem do core (ex.: evento
+ * que foi para a lista de falhos, `#core/eventos`). O core não importa
+ * módulo, então não usa a mesma busca do CRM.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<string[]>}
+ */
+export function listarDonosAtivos(tenantId) {
+  return getTenantClient(tenantId, (tx) =>
+    tx.$queryRaw`
+      SELECT id::text FROM usuarios
+      WHERE tenant_id = ${tenantId}::uuid AND ativo = true AND role = ${ROLES.DONO}
+      ORDER BY id
+    `.then((rows) => rows.map((row) => row.id)),
   );
 }

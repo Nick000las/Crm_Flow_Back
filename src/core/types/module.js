@@ -33,6 +33,38 @@
  *   motor do Kanban (`#core/quadros/registro.js`)
  * @property {ProvedorDeEntidade[]} [entidades]  registros que outro módulo
  *   pode referenciar sem copiar dado
+ * @property {FonteDeEventos} [fonteDeEventos]  os eventos que o módulo publica,
+ *   lidos pelos consumidores de `#core/eventos` (C1, docs/bot/contratos.md)
+ */
+
+/**
+ * Evento entregue ao consumidor (contrato C1). Só ids e chaves: nunca dado pessoal.
+ *
+ * @typedef {object} EventoCRM
+ * @property {string} id
+ * @property {string} tenantId
+ * @property {string} tipo  ex.: `deal.updated`
+ * @property {{ tipo: string, id: string }} entidade  `tipo`: `deal`, `pessoa` ou `form`
+ * @property {Record<string, string>} chaves  o payload, só com os valores string
+ * @property {string} criadoEm  ISO 8601
+ */
+
+/**
+ * Leitura dos eventos de um módulo pelo core, sem usuário (é job). A posição
+ * `{ txid, seq }` ordena os eventos de um tenant: `txid` é o id da transação que
+ * gravou (`xid8`) e `seq` a ordem de gravação (`bigint`, começa em 1), os dois
+ * em texto. `seq` zerado quer dizer "antes de todo evento deste txid". O core só pede `txid < ateTxid`, um ponto em que toda transação
+ * anterior já terminou: assim o cursor nunca pula evento.
+ *
+ * @typedef {object} FonteDeEventos
+ * @property {(consulta: { desdeTxid: string | null, ateTxid: string | null }) => Promise<string[]>} tenantsComEventos
+ *   tenants com algum evento de `txid` em `[desdeTxid, ateTxid)` (nulo: sem limite daquele lado)
+ * @property {(consulta: { tenantId: string, depois: { txid: string, seq: string }, ateTxid: string, limite: number }) => Promise<(EventoCRM & { txid: string, seq: string })[]>} ler
+ *   até `limite` eventos do tenant com `(txid, seq) > depois` e `txid < ateTxid`, em ordem `(txid, seq)`
+ * @property {(consulta: { tenantId: string, ids: string[] }) => Promise<(EventoCRM & { txid: string, seq: string })[]>} lerPorIds
+ *   os eventos do tenant com esses ids (reprocessar falhos); o apagado não volta
+ * @property {(consulta: { tenantId: string, ate: { txid: string, seq: string }, antesDe: Date, preservar: string[] }) => Promise<number>} limpar
+ *   apaga os eventos do tenant com `(txid, seq) <= ate` e criados antes de `antesDe`, menos os ids de `preservar`
  */
 
 /**
@@ -84,6 +116,12 @@ const METODOS_DO_QUADRO = Object.freeze([
   'criar',
 ]);
 const METODOS_DA_ENTIDADE = Object.freeze(['descrever', 'rotaFicha', 'resolverVinculos']);
+const METODOS_DA_FONTE_DE_EVENTOS = Object.freeze([
+  'tenantsComEventos',
+  'ler',
+  'lerPorIds',
+  'limpar',
+]);
 
 /**
  * @param {string} chaveDoModulo
@@ -198,6 +236,20 @@ export function assertModule(candidato) {
   );
 
   assertProvedores(mod.key, 'entidades', mod.entidades, ['tipo'], METODOS_DA_ENTIDADE);
+
+  if (mod.fonteDeEventos !== undefined) {
+    if (!mod.fonteDeEventos || typeof mod.fonteDeEventos !== 'object') {
+      throw new Error(`Módulo "${mod.key}" inválido: \`fonteDeEventos\` deve ser um objeto.`);
+    }
+    const faltando = METODOS_DA_FONTE_DE_EVENTOS.find(
+      (metodo) => typeof mod.fonteDeEventos?.[metodo] !== 'function',
+    );
+    if (faltando) {
+      throw new Error(
+        `Módulo "${mod.key}" inválido: \`fonteDeEventos\` exige o método \`${faltando}\`.`,
+      );
+    }
+  }
 
   return /** @type {Module} */ (mod);
 }

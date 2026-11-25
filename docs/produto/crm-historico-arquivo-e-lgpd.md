@@ -146,15 +146,14 @@ Notas: no opt-out, "parcial" quer dizer que o registro existe mas nada o consome
 
 ## Fica de fora
 
-| Item                                                                              | Motivo                                                                             | Quando volta                           |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------- |
-| Limpar dados pessoais do titular em outros módulos (atendimento, agendamento, IA) | A fronteira de módulo impede o CRM de mexer neles; precisa de um evento do core    | Sem data                               |
-| Restrição por papel para arquivar, excluir e restaurar                            | Hoje qualquer papel pode; não foi tratado como regra                               | A decidir pelo dono                    |
-| Gravar origem "formulário", "WhatsApp" e "API"                                    | Opções reservadas para canais que ainda não existem                                | Quando o canal existir                 |
-| Envio de marketing respeitando o opt-out                                          | O CRM não dispara mensagens; envio em massa e automático faz parte do plano do bot | Com o plano do bot                     |
-| Limpeza do histórico de eventos do outbox (`crm_event`)                           | Não existe rotina de limpeza                                                       | M7 (segunda etapa do Kanban), sem data |
-| Anonimização parcial de respostas de formulário (guarda de prontuário)            | A anonimização apaga todos os valores da resposta                                  | Depende do parecer do jurídico         |
-| Excluir oportunidade de vez                                                       | Decisão P9: só arquivar e lixeira; apagar só junto com a purga do lead             | Sem data                               |
+| Item                                                                              | Motivo                                                                             | Quando volta                   |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------ |
+| Limpar dados pessoais do titular em outros módulos (atendimento, agendamento, IA) | A fronteira de módulo impede o CRM de mexer neles; precisa de um evento do core    | Sem data                       |
+| Restrição por papel para arquivar, excluir e restaurar                            | Hoje qualquer papel pode; não foi tratado como regra                               | A decidir pelo dono            |
+| Gravar origem "formulário", "WhatsApp" e "API"                                    | Opções reservadas para canais que ainda não existem                                | Quando o canal existir         |
+| Envio de marketing respeitando o opt-out                                          | O CRM não dispara mensagens; envio em massa e automático faz parte do plano do bot | Com o plano do bot             |
+| Anonimização parcial de respostas de formulário (guarda de prontuário)            | A anonimização apaga todos os valores da resposta                                  | Depende do parecer do jurídico |
+| Excluir oportunidade de vez                                                       | Decisão P9: só arquivar e lixeira; apagar só junto com a purga do lead             | Sem data                       |
 
 ## Ideias de expansão e refinamento
 
@@ -169,7 +168,6 @@ Notas: no opt-out, "parcial" quer dizer que o registro existe mas nada o consome
 | Aviso antes da purga ("este lead será apagado em N dias")                                       | Reduz perda por esquecimento                                     | Notificações do core; job de aviso                     | M               |
 | Aplicar o opt-out em envios (quando existir envio de campanha ou WhatsApp)                      | Dá efeito real à marca que hoje é só registro                    | Plano do bot / canal de envio                          | M               |
 | Gravar origem "formulário" quando o formulário criar ou identificar a pessoa                    | Rastreia melhor de onde veio cada dado                           | Decisão de produto sobre formulários que criam pessoas | P               |
-| Limpeza periódica do histórico de eventos do quadro (`crm_event`)                               | Evita crescimento sem limite da tabela                           | Definir prazo e política de retenção                   | P               |
 | Exportar os dados de um titular (acesso e portabilidade)                                        | Atende o outro lado do pedido do titular, além de anonimizar     | Parecer do jurídico; decisão do dono                   | M               |
 
 ## Mapa técnico

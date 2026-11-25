@@ -33,14 +33,40 @@ export const EVENTOS_PESSOA = Object.freeze({
   ANONIMIZADA: 'person.anonymized',
 });
 
-/** Despacho do outbox para quem está com o quadro aberto (M5). */
+/**
+ * Despacho do outbox para quem está com o quadro aberto (M5), pelo cursor do
+ * consumidor `quadro` (`#core/eventos`, B1). A reserva e a espera são do core.
+ */
 export const DESPACHO_DE_EVENTOS = Object.freeze({
-  /** Sem confirmação nesse prazo, outra instância pode pegar o evento. */
-  RESERVA_SEGUNDOS: 30,
-  /** A entrega é só um aviso: desiste depois disso, sem travar a fila. */
-  MAX_TENTATIVAS: 5,
+  /** Nome do consumidor em `evento_consumidor`. */
+  CONSUMIDOR: 'quadro',
+  /** Todo tipo: o quadro decide pela entidade o que vira aviso. */
+  TIPOS: Object.freeze(['*']),
   /** Mais antigo que isso não é emitido: quem abre o quadro já lê o estado atual. */
   VALIDADE_SEGUNDOS: 300,
+});
+
+/**
+ * `crm_event.entidade` → `EventoCRM.entidade.tipo` do contrato C1. Entidade
+ * fora daqui sai com o próprio nome.
+ */
+export const ENTIDADE_DO_EVENTO_CRM = Object.freeze({
+  deal: 'deal',
+  person: 'pessoa',
+  form_link: 'form',
+  form_submission: 'form',
+});
+
+/**
+ * Limpeza diária do outbox (B1): apaga o que todo consumidor que retém
+ * eventos já passou, com mais de 7 dias (`#core/eventos`). Às 3h30, depois da
+ * purga da lixeira.
+ */
+export const LIMPEZA_EVENTOS = Object.freeze({
+  AGENDAMENTO_ID: 'crm-limpeza-eventos',
+  JOB: 'limpeza-eventos',
+  CRON: '30 3 * * *',
+  FUSO: 'America/Sao_Paulo',
 });
 
 /** O que o CRM publica no motor do Kanban (M3). */

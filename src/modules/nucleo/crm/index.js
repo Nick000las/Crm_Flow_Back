@@ -26,9 +26,11 @@ import { registrarRotasRegras } from './controllers/regras.controller.js';
 import { registrarRotasScore } from './controllers/score.controller.js';
 import { registrarRotasUsuarios } from './controllers/usuarios.controller.js';
 import { exigirVisibilidade } from './controllers/visibilidade.hook.js';
+import { fonteDeEventosDoCrm } from './services/eventos-fonte.service.js';
 import { aoLigarFeaturesDoCrm } from './services/forecast-flag.service.js';
 import { provedorDePessoa } from './services/pessoa-entidade.service.js';
 import { provedorComercial, provedorDeOportunidade } from './services/quadro-comercial.service.js';
+import { registrarConsumidorDoQuadro } from './services/quadro-eventos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
 
 /** @type {import('#core/types/module.js').Module} */
@@ -41,6 +43,8 @@ export const crmModule = {
   aoLigarFeatures: aoLigarFeaturesDoCrm,
   entidades: [provedorDePessoa, provedorDeOportunidade],
   quadros: [provedorComercial],
+  // O outbox `crm_event`, lido pelos consumidores de `#core/eventos` (C1).
+  fonteDeEventos: fonteDeEventosDoCrm,
   // Sem login, sob `/public`: a página do link de formulário (FM3). Cada rota
   // descobre o tenant pelo token e confere módulo e flag.
   registerPublicRoutes(app) {
@@ -49,6 +53,9 @@ export const crmModule = {
   // Autenticação e módulo contratado já são aplicados por `#api/app.js`
   // a todo módulo, antes destas rotas.
   async registerRoutes(app) {
+    // O tempo real do quadro consome o outbox pelo cursor `quadro` (B1). O
+    // despacho roda no servidor HTTP, então o consumidor nasce aqui.
+    registrarConsumidorDoQuadro();
     // Antes das rotas: hook só vale para as registradas depois dele.
     app.addHook('preHandler', exigirVisibilidade);
     registrarRotasLeads(app);

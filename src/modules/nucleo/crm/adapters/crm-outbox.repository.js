@@ -1,15 +1,20 @@
 /**
  * @file ADAPTER: outbox `modulo_crm.crm_event` (migration 0037).
  */
+import { Prisma } from '@prisma/client';
+
 import { getAdminClient } from '#core/db/tenantClient.js';
 
-import { DESPACHO_DE_EVENTOS, ENTIDADE_DO_EVENTO_DA_PESSOA } from '../constants.js';
+import { ENTIDADE_DO_EVENTO_DA_PESSOA } from '../constants.js';
+import { paraEventoCRM } from './crm-evento.read-model.js';
 
 /**
- * ADAPTER: outbox `modulo_crm.crm_event` (migration 0037). A escrita é sempre
- * dentro da transação de quem mudou o dado: evento e mudança entram juntos ou
- * nenhum dos dois. Por isso recebe `tx`, nunca abre conexão própria. O despacho
- * lê todos os tenants, sem usuário: por isso usa o cliente administrativo.
+ * ADAPTER: outbox `modulo_crm.crm_event` (migrations 0037, 0050 e 0051). A escrita é
+ * sempre dentro da transação de quem mudou o dado: evento e mudança entram
+ * juntos ou nenhum dos dois. Por isso recebe `tx`, nunca abre conexão própria.
+ * O `txid` (posição dos consumidores) vem do DEFAULT `pg_current_xact_id()`.
+ * O consumo (`#core/eventos`) lê todos os tenants, sem usuário: por isso usa o
+ * cliente administrativo.
  *
  * O payload leva só ids e chaves de status, nunca dado pessoal.
  *
@@ -45,64 +50,84 @@ export function publicarEventoDaPessoa(tx, tenantId, leadId, tipo) {
   });
 }
 
-/**
- * Reserva eventos pendentes. `SKIP LOCKED` deixa várias instâncias drenarem sem
- * pegar o mesmo evento.
- *
- * @param {number} limite
- * @returns {Promise<{ id: string, tenant_id: string, entidade: string, entidade_id: string, payload: Record<string, any>, recente: boolean }[]>}
- */
-export function reservarEventos(limite) {
-  const { RESERVA_SEGUNDOS, MAX_TENTATIVAS, VALIDADE_SEGUNDOS } = DESPACHO_DE_EVENTOS;
+/** Colunas de `paraEventoCRM`. Texto fixo deste arquivo: único motivo pra `Prisma.raw`. */
+const COLUNAS_DO_EVENTO = Prisma.raw(`
+  id::text, tenant_id::text, tipo, entidade, entidade_id::text, payload, txid::text, seq::text,
+  occurred_at AT TIME ZONE current_setting('TimeZone') AS criado_em
+`);
 
-  return getAdminClient().$queryRaw`
-    WITH
-      proximos AS (
-        SELECT
-          id
-        FROM
-          modulo_crm.crm_event
-        WHERE
-          processed_at IS NULL
-          AND attempts < ${MAX_TENTATIVAS}
-          AND (
-            locked_until IS NULL
-            OR locked_until < CURRENT_TIMESTAMP
-          )
-        ORDER BY
-          occurred_at
-        LIMIT
-          ${limite}
-        FOR UPDATE
-          SKIP LOCKED
-      )
-    UPDATE modulo_crm.crm_event e
-    SET
-      locked_until = CURRENT_TIMESTAMP + make_interval(secs => ${RESERVA_SEGUNDOS}),
-      attempts = e.attempts + 1
+/**
+ * Fonte de eventos do CRM para `#core/eventos` (`Module.fonteDeEventos`). É
+ * leitura entre tenants feita por job, sem usuário: cliente administrativo,
+ * com `tenant_id` no WHERE sempre que o assunto é um tenant.
+ *
+ * Tenants com evento de `txid` em `[desdeTxid, ateTxid)`; nulo: sem limite.
+ *
+ * @param {{ desdeTxid: string | null, ateTxid: string | null }} consulta
+ * @returns {Promise<string[]>}
+ */
+export async function tenantsComEventos({ desdeTxid, ateTxid }) {
+  const desde = desdeTxid === null ? Prisma.empty : Prisma.sql`AND txid >= ${desdeTxid}::xid8`;
+  const ate = ateTxid === null ? Prisma.empty : Prisma.sql`AND txid < ${ateTxid}::xid8`;
+  const linhas = await getAdminClient().$queryRaw`
+    SELECT DISTINCT
+      tenant_id::text
     FROM
-      proximos
+      modulo_crm.crm_event
     WHERE
-      e.id = proximos.id
-    RETURNING
-      e.id::text,
-      e.tenant_id::text,
-      e.entidade,
-      e.entidade_id::text,
-      e.payload,
-      e.occurred_at > CURRENT_TIMESTAMP - make_interval(secs => ${VALIDADE_SEGUNDOS}) AS recente
+      TRUE ${desde} ${ate}
   `;
+  return linhas.map((linha) => linha.tenant_id);
 }
 
-/** @param {string[]} ids */
-export function confirmarEventos(ids) {
+/**
+ * Até `limite` eventos do tenant depois de `depois`, abaixo de `ateTxid`, na
+ * ordem do cursor: `(txid, seq)`, que dentro da transação é a ordem de gravação.
+ *
+ * @param {{ tenantId: string, depois: { txid: string, seq: string }, ateTxid: string, limite: number }} consulta
+ */
+export async function lerEventos({ tenantId, depois, ateTxid, limite }) {
+  const linhas = await getAdminClient().$queryRaw`
+    SELECT ${COLUNAS_DO_EVENTO} FROM modulo_crm.crm_event
+    WHERE tenant_id = ${tenantId}::uuid AND txid < ${ateTxid}::xid8
+      AND (txid, seq) > (${depois.txid}::xid8, ${depois.seq}::bigint)
+    ORDER BY txid, seq
+    LIMIT ${limite}
+  `;
+  return linhas.map(paraEventoCRM);
+}
+
+/**
+ * @param {{ tenantId: string, ids: string[] }} consulta
+ */
+export async function lerEventosPorIds({ tenantId, ids }) {
+  if (ids.length === 0) return [];
+  const linhas = await getAdminClient().$queryRaw`
+    SELECT ${COLUNAS_DO_EVENTO} FROM modulo_crm.crm_event
+    WHERE tenant_id = ${tenantId}::uuid AND id = ANY(${ids}::uuid[])
+    ORDER BY txid, seq
+  `;
+  return linhas.map(paraEventoCRM);
+}
+
+/**
+ * Apaga do tenant o que está até `ate` (inclusive) e foi criado antes de
+ * `antesDe`, menos `preservar`. `occurred_at` é `timestamp` sem fuso, na hora
+ * da sessão: `antesDe` é convertido para a mesma referência.
+ *
+ * @param {{ tenantId: string, ate: { txid: string, seq: string }, antesDe: Date, preservar: string[] }} consulta
+ * @returns {Promise<number>}
+ */
+export function limparEventos({ tenantId, ate, antesDe, preservar }) {
   return getAdminClient().$executeRaw`
-    UPDATE modulo_crm.crm_event
-    SET
-      processed_at = CURRENT_TIMESTAMP,
-      locked_until = NULL
+    DELETE FROM modulo_crm.crm_event
     WHERE
-      id = ANY (${ids}::UUID[])
+      tenant_id = ${tenantId}::uuid
+      AND (txid, seq) <= (${ate.txid}::xid8, ${ate.seq}::bigint)
+      AND occurred_at < (
+        ${antesDe}::timestamptz AT TIME ZONE current_setting('TimeZone')
+      )
+      AND id <> ALL (${preservar}::uuid[])
   `;
 }
 

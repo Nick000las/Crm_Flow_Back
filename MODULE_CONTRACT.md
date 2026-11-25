@@ -192,6 +192,7 @@ Todo módulo exporta, do seu `index.js`, um objeto que satisfaz:
  * @property {string[]} [featureFlags]     // catálogo de flags, prefixadas pela key
  * @property {(tenantId: string) => Promise<unknown>} [reconciliar]
  * @property {(tenantId: string, chaves: string[]) => Promise<unknown>} [aoLigarFeatures]
+ * @property {FonteDeEventos} [fonteDeEventos]  // eventos lidos por #core/eventos
  */
 ```
 
@@ -302,6 +303,48 @@ Tempo real em `ProvedorDeQuadro`, opcional:
   o evento depois de um prazo, e entregar o mesmo evento duas vezes é aceitável;
 - `buscarCards(ctx, quadroRef, { ids, filtros })` relê os cards apontados, com as
   permissões de quem pede. Quem faltar sai da tela.
+
+### Publicar eventos: `fonteDeEventos`
+
+Um módulo que grava eventos (outbox na própria transação, como o
+`modulo_crm.crm_event`) os expõe aos consumidores de `#core/eventos` (C1,
+`docs/bot/contratos.md`) pelo campo opcional `fonteDeEventos`. O core não lê
+tabela de módulo: lê por aqui, e acha a fonte pela `key` do módulo
+(`fonteDeEventos(key)`, `#core/registry/modules.js`). O contrato está em
+`src/core/types/module.js` (`FonteDeEventos`, `EventoCRM`) e `assertModule`
+exige as quatro funções:
+
+- `tenantsComEventos({ desdeTxid, ateTxid })`: tenants com evento de `txid`
+  em `[desdeTxid, ateTxid)` (nulo: sem limite daquele lado);
+- `ler({ tenantId, depois, ateTxid, limite })`: até `limite` eventos do
+  tenant com `(txid, seq) > depois` e `txid < ateTxid`, em ordem `(txid, seq)`;
+- `lerPorIds({ tenantId, ids })`: para reprocessar a lista de falhos;
+- `limpar({ tenantId, ate, antesDe, preservar })`: apaga `(txid, seq) <= ate`
+  criados antes de `antesDe`, menos os ids de `preservar`. Devolve quantos.
+
+Regras:
+
+- **Posição é `(txid, seq)`**, nunca a hora: `txid` é o id da transação que
+  gravou (`xid8`, `DEFAULT pg_current_xact_id()`) e `seq` a ordem de gravação
+  (`bigint` identity, desempata eventos da mesma transação). Os dois trafegam
+  como texto. O core só pede `txid` abaixo do xmin do banco, ponto em que toda
+  transação anterior já terminou. `seq` zerado numa posição quer dizer "antes
+  de todo evento deste txid";
+- cada evento sai como `EventoCRM`:
+  `{ id, tenantId, tipo, entidade: { tipo, id }, chaves, criadoEm }`, mais o
+  `txid` e o `seq`. `chaves` são só valores string e
+  nunca dado pessoal;
+- é leitura de job, sem usuário, entre tenants: o adapter usa o cliente
+  administrativo e filtra `tenant_id` sempre que o assunto é um tenant.
+
+Quem consome registra um consumidor no processo
+(`registrarConsumidor({ nome, fonte, tipos, lote, handler, retemEventos })`,
+`#core/eventos/eventos.js`). A entrega é at-least-once e em ordem por tenant:
+o handler precisa ser idempotente. Depois de 5 falhas seguidas, o evento vai
+para `evento_falho`, o cursor segue e os DONOs ativos recebem um aviso (no
+máximo um a cada 24 h por consumidor e tenant). O quadro comercial do CRM é o
+consumidor `quadro`, que entrega fora do handler (`reservarLote` /
+`confirmarLote`).
 
 ## 8. Testes esperados
 

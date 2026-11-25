@@ -3,12 +3,16 @@
  */
 import { Worker } from 'bullmq';
 
+import { MODULES } from '#api/modules.js';
 import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
+import { limparEventosProcessados, sincronizarConsumidores } from '#core/eventos/eventos.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
+import { registrarModulos } from '#core/registry/modules.js';
 import {
   CNPJ_FILA,
   IMPORT_FILA,
+  LIMPEZA_EVENTOS,
   MANUTENCAO_FILA,
   NOTIFICACAO_ESFRIANDO,
   PURGA_LIXEIRA,
@@ -22,6 +26,7 @@ import {
   opcoesDoWorkerCnpj,
   processarEnriquecimento,
 } from '#modules/nucleo/crm/services/cnpj-enriquecimento.service.js';
+import { agendarLimpezaDeEventos } from '#modules/nucleo/crm/services/eventos-fonte.service.js';
 import {
   agendarSnapshotsDoForecast,
   executarSnapshotsDoForecast,
@@ -43,8 +48,10 @@ import {
  *   disputaria o pool do Neon com o servidor HTTP.
  * - `crm-manutencao`: jobs agendados ao subir, despachados pelo nome — a
  *   purga diária da lixeira (M5, docs/produto/crm-historico-arquivo-e-lgpd.md) e o
- *   resumo de leads esfriando, de hora em hora (M9), e o snapshot semanal
- *   do forecast, também de hora em hora (FC3).
+ *   resumo de leads esfriando, de hora em hora (M9), o snapshot semanal
+ *   do forecast, também de hora em hora (FC3), e a limpeza diária do outbox
+ *   de eventos (B1, `#core/eventos`), que lê as fontes pelos módulos
+ *   registrados.
  * - `crm-cnpj`: enriquecimento automático por CNPJ (M11b), com rate limit
  *   do provedor; erro transitório volta pra fila com espera crescente.
  */
@@ -68,10 +75,19 @@ const JOBS_DE_MANUTENCAO = Object.freeze({
     resumir: (relatorio) =>
       `snapshot do forecast: ${relatorio.gravados} gravado(s), ${relatorio.pulados} pulado(s) em ${relatorio.tenants} tenant(s)`,
   },
+  [LIMPEZA_EVENTOS.JOB]: {
+    executar: () => limparEventosProcessados(),
+    resumir: (relatorio) =>
+      `limpeza de eventos: ${relatorio.apagados} apagado(s) em ${relatorio.tenants} tenant(s)`,
+  },
 });
 
 async function main() {
   const config = loadEnv();
+  // A limpeza de eventos lê cada fonte pelo módulo dono (`Module.fonteDeEventos`).
+  registrarModulos(MODULES);
+  // Os consumidores do atendimento entram no B4/B6; hoje não há nenhum neste processo.
+  await sincronizarConsumidores();
   const conexao = () => criarConexaoRedis({ paraWorker: true, redisUrl: config.REDIS_URL });
 
   const importacao = new Worker(
@@ -140,6 +156,7 @@ async function main() {
   await agendarPurgaDaLixeira(config.REDIS_URL);
   await agendarResumoDeEsfriando(config.REDIS_URL);
   await agendarSnapshotsDoForecast(config.REDIS_URL);
+  await agendarLimpezaDeEventos(config.REDIS_URL);
 
   const encerrar = async () => {
     await Promise.all([importacao.close(), manutencao.close(), cnpj.close()]);
