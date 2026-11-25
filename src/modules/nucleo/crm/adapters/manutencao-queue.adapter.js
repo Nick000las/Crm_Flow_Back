@@ -8,6 +8,7 @@ import { Queue } from 'bullmq';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 
 import {
+  LIMPEZA_EVENTOS,
   MANUTENCAO_FILA,
   NOTIFICACAO_ESFRIANDO,
   PURGA_LIXEIRA,
@@ -17,7 +18,8 @@ import {
 /**
  * ADAPTER: agenda os jobs de manutenção do CRM na fila (BullMQ) — a purga
  * diária da lixeira (M5), o resumo de leads esfriando, de hora em hora
- * (M9), e o snapshot semanal do forecast, também de hora em hora (FC3). O
+ * (M9), o snapshot semanal do forecast, também de hora em hora (FC3), e a
+ * limpeza diária do outbox de eventos (B1). O
  * consumidor é `src/workers/crm.worker.js`, que chama isto ao
  * subir: `upsertJobScheduler` é idempotente, então reiniciar o worker (ou
  * subir mais de um) não duplica o agendamento.
@@ -81,5 +83,19 @@ export function agendarSnapshotSemanal(redisUrl) {
     SNAPSHOT_FORECAST.AGENDAMENTO_ID,
     { pattern: SNAPSHOT_FORECAST.CRON },
     SNAPSHOT_FORECAST.JOB,
+  );
+}
+
+/**
+ * Uma vez por dia (B1): apaga do outbox o que os consumidores já passaram.
+ *
+ * @param {string} redisUrl
+ */
+export function agendarLimpezaDiariaDeEventos(redisUrl) {
+  return agendar(
+    redisUrl,
+    LIMPEZA_EVENTOS.AGENDAMENTO_ID,
+    { pattern: LIMPEZA_EVENTOS.CRON, tz: LIMPEZA_EVENTOS.FUSO },
+    LIMPEZA_EVENTOS.JOB,
   );
 }

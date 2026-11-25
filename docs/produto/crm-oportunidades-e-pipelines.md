@@ -75,7 +75,7 @@ O dono decide quais pipelines o OPERADOR enxerga; DONO e MASTER veem tudo. Vale 
 
 ### Eventos para o tempo real
 
-Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`), só com ids e chaves de status, sem dado pessoal. Quem consome é o [quadro comercial](crm-quadro-comercial.md).
+Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`), só com ids e chaves de status, sem dado pessoal. Quem consome é o [quadro comercial](crm-quadro-comercial.md), pelo consumidor `quadro` de `#core/eventos`, com cursor próprio. A limpeza diária apaga eventos com mais de 7 dias já lidos por todos os consumidores que retêm eventos.
 
 | Entidade   | Eventos                                                                                                                                 |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -126,21 +126,19 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 
 ## Fica de fora
 
-| Item                                                               | Motivo                                                           | Quando volta                        |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------- |
-| Segunda venda (D6): juntar ao card de pós-venda ou criar outro     | Depende de decisão de produto                                    | Depois do M5, sem data              |
-| Lista e export de oportunidades                                    | Só existe lista e export de pessoas                              | Sem marco                           |
-| Campos personalizados na oportunidade (`custom_fields`, `entity`)  | Os campos personalizados são da pessoa                           | Sem marco                           |
-| Campo por pipeline                                                 | O conjunto de campos é único para o CRM                          | Sem marco                           |
-| Rótulos do ciclo de vida configuráveis                             | Fixos no código                                                  | Sem marco                           |
-| Ordenar pelas colunas do ciclo                                     | Só filtro                                                        | Sem marco                           |
-| Colunas do ciclo nos cards do quadro e no export                   | Só existem na tabela de leads                                    | Sem marco                           |
-| Evento `person.lifecycle_changed`                                  | Não foi preciso: as colunas são calculadas na leitura            | Sem marco                           |
-| Contadores guardados na pessoa                                     | Substituídos pelo cálculo na leitura                             | Sem marco                           |
-| Restrição por papel de arquivar e excluir                          | Hoje qualquer papel faz                                          | Sem marco                           |
-| Limpeza do `crm_event` (eventos processados)                       | A tabela só cresce                                               | Marco M7 do Kanban                  |
-| Cursor do outbox por consumidor                                    | Um único consumidor (o quadro)                                   | Quando houver um segundo consumidor |
-| D4 em `POST /crm/leads/duplicados` e no resumo diário de esfriando | Limitação assumida; os dias de esfriar vêm só do pipeline padrão | Sem marco                           |
+| Item                                                               | Motivo                                                           | Quando volta           |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------------- |
+| Segunda venda (D6): juntar ao card de pós-venda ou criar outro     | Depende de decisão de produto                                    | Depois do M5, sem data |
+| Lista e export de oportunidades                                    | Só existe lista e export de pessoas                              | Sem marco              |
+| Campos personalizados na oportunidade (`custom_fields`, `entity`)  | Os campos personalizados são da pessoa                           | Sem marco              |
+| Campo por pipeline                                                 | O conjunto de campos é único para o CRM                          | Sem marco              |
+| Rótulos do ciclo de vida configuráveis                             | Fixos no código                                                  | Sem marco              |
+| Ordenar pelas colunas do ciclo                                     | Só filtro                                                        | Sem marco              |
+| Colunas do ciclo nos cards do quadro e no export                   | Só existem na tabela de leads                                    | Sem marco              |
+| Evento `person.lifecycle_changed`                                  | Não foi preciso: as colunas são calculadas na leitura            | Sem marco              |
+| Contadores guardados na pessoa                                     | Substituídos pelo cálculo na leitura                             | Sem marco              |
+| Restrição por papel de arquivar e excluir                          | Hoje qualquer papel faz                                          | Sem marco              |
+| D4 em `POST /crm/leads/duplicados` e no resumo diário de esfriando | Limitação assumida; os dias de esfriar vêm só do pipeline padrão | Sem marco              |
 
 ## Ideias de expansão e refinamento
 
@@ -158,7 +156,6 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | D4 também nos duplicados e no resumo de esfriando      | Sem vazar pessoa de pipeline oculto                         | Ajuste de consulta                 | P               |
 | Dias de esfriar por pipeline                           | Hoje valem só os do padrão                                  | Mudar a leitura do resumo          | M               |
 | Restringir arquivar e excluir por papel                | Operador não esconde negócio por engano                     | Decisão do dono sobre quais papéis | P               |
-| Limpeza do `crm_event`                                 | Tabela não cresce sem fim                                   | Job de manutenção                  | P               |
 
 ## Mapa técnico
 

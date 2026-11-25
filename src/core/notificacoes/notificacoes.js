@@ -6,6 +6,7 @@ import { erroNaoEncontrado } from '#core/errors/app-error.js';
 
 import {
   inserirNotificacoes,
+  listarDonosAtivos,
   listarNotificacoesDoUsuario,
   marcarNotificacaoLida,
   marcarTodasLidas,
@@ -30,6 +31,16 @@ import {
  */
 export function criarNotificacoes(tenantId, itens) {
   return inserirNotificacoes(tenantId, itens);
+}
+
+/**
+ * DONOs ativos do tenant, para um aviso do core que não tem módulo dono.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<string[]>}
+ */
+export function donosAtivosDoTenant(tenantId) {
+  return listarDonosAtivos(tenantId);
 }
 
 /**

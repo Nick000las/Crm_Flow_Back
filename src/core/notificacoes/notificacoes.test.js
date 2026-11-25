@@ -7,6 +7,7 @@ import { listarNotificacoesDoUsuario, marcarNotificacaoLida } from './notificaco
 
 vi.mock('./notificacoes.repository.js', () => ({
   inserirNotificacoes: vi.fn(),
+  listarDonosAtivos: vi.fn(),
   listarNotificacoesDoUsuario: vi.fn(),
   marcarNotificacaoLida: vi.fn(),
   marcarTodasLidas: vi.fn(),

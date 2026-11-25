@@ -71,6 +71,23 @@ describe('assertModule — featureFlags e reconciliar', () => {
     ).toThrow(/método `descrever`/);
   });
 
+  it('valida a fonte de eventos: objeto com as quatro funções', () => {
+    const fonte = {
+      tenantsComEventos: async () => [],
+      ler: async () => [],
+      lerPorIds: async () => [],
+      limpar: async () => 0,
+    };
+    expect(() => assertModule({ ...base, fonteDeEventos: fonte })).not.toThrow();
+    expect(() => assertModule({ ...base, fonteDeEventos: 'crm_event' })).toThrow(/objeto/);
+    expect(() => assertModule({ ...base, fonteDeEventos: null })).toThrow(/objeto/);
+    for (const metodo of Object.keys(fonte)) {
+      expect(() =>
+        assertModule({ ...base, fonteDeEventos: { ...fonte, [metodo]: undefined } }),
+      ).toThrow(new RegExp(`fonteDeEventos\` exige o método \`${metodo}`));
+    }
+  });
+
   it('todo módulo registrado passa no contrato e as flags não se repetem', () => {
     const modulos = MODULES.map(assertModule);
     const flags = modulos.flatMap((modulo) => modulo.featureFlags ?? []);

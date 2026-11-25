@@ -44,6 +44,9 @@ describeWithDatabase('Cobertura de RLS multi-tenant', () => {
   const TABELAS_GLOBAIS = [
     // M11b: cache da Receita por CNPJ, compartilhado entre tenants (migration 0025).
     { schema: 'modulo_crm', tabela: 'crm_cnpj_cache' },
+    // B1: consumidores de eventos, configuração da plataforma (migration
+    // 0050). Só o admin escreve; o `app_tenant` não recebe GRANT.
+    { schema: 'public', tabela: 'evento_consumidor' },
   ];
 
   it.each(TABELAS_GLOBAIS)(

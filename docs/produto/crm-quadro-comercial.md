@@ -62,7 +62,7 @@ Cada coluna pagina por cursor opaco (campo de ordenação mais id), sem `OFFSET`
 
 ### Tempo real
 
-Quem tem o quadro aberto recebe aviso quando algo muda em qualquer lugar do CRM: ficha, tabela, edição em massa, importação, distribuição, venda ganha que cria atendimento, alerta de formulário. O aviso leva só ids; a tela relê os cards pela API, com o filtro e as permissões de quem vê (o que não vier saiu do quadro, do filtro ou do alcance). A fonte é o outbox do CRM, e não há canal ou Redis dedicado ao quadro.
+Quem tem o quadro aberto recebe aviso quando algo muda em qualquer lugar do CRM: ficha, tabela, edição em massa, importação, distribuição, venda ganha que cria atendimento, alerta de formulário. O aviso leva só ids; a tela relê os cards pela API, com o filtro e as permissões de quem vê (o que não vier saiu do quadro, do filtro ou do alcance). A fonte é o outbox do CRM, e não há canal ou Redis dedicado ao quadro. O quadro é o consumidor `quadro` de `#core/eventos`, com cursor próprio; por não reter eventos, a limpeza não espera por ele.
 
 - Entra na sala quem consegue abrir o quadro (módulo, flags e visibilidade por pipeline).
 - Selo "esfriando" e score não geram aviso: atualizam ao reler o card.
@@ -116,12 +116,12 @@ Um card de projeto do Kanban pode ser vinculado a uma pessoa do CRM. A aba "Proj
 
 - Reler cards por ids: máximo de 100 por chamada.
 - O despacho leva até 1.000 eventos por rodada; atraso acima de 5 minutos descarta o aviso e a tela só vê ao reler.
-- Reserva do evento: 30 s, até 5 tentativas.
+- Reserva do evento: 30 s; sem confirmação nesse prazo, o evento volta para a fila do consumidor.
 - Desempenho medido em 06/11/2026 (20 mil oportunidades, da máquina local ao banco de dev, sem Redis): uma coluna por vez fica entre 371 e 455 ms no p95. **A tela inteira não fica abaixo de 500 ms no p95**: 602 ms com 1 usuário e 1,6 s com 5. O tempo vem da rede (cerca de quatro idas e voltas por transação, 12 requisições para abrir 6 colunas), não do volume.
 
 **Pendências para produção**
 
-- Os workers `worker:crm` e `worker:kanban` não estão no `compose.yaml` nem no CI. Sem o do Kanban, o nome some na leitura, mas a referência do vínculo fica.
+- Os workers `worker:crm` e `worker:kanban` estão no `compose.yaml` (B0), mas não no CI. Sem o do Kanban rodando, o nome some na leitura, mas a referência do vínculo fica.
 - `pnpm crm:reconcile` precisa rodar no deploy (cria o campo Valor).
 - `REDIS_URL` é obrigatório: fora dos testes, o servidor não sobe sem ele (tempo real com Redis Adapter).
 - O CI (`pr-checks.yml`) nunca rodou num PR.
@@ -136,8 +136,6 @@ Um card de projeto do Kanban pode ser vinculado a uma pessoa do CRM. A aba "Proj
 | Segunda venda (D6): juntar ao card de pós-venda ou criar outro | Depende de decisão de produto              | Depois do M5, sem data      |
 | Core Web Vitals no p75 com 20 mil oportunidades                | Só se mede com a tela publicada            | Quando a tela estiver no ar |
 | Rota única de abertura do quadro                               | Só se a medição na mesma região não bastar | Condicional                 |
-| Limpeza do `crm_event`                                         | A tabela só cresce                         | M7                          |
-| Cursor do outbox por consumidor                                | Só há um consumidor                        | Quando houver um segundo    |
 | Cards de oportunidade no vínculo de projeto                    | Decisão D3: oportunidade não é vinculável  | Sem marco                   |
 | D4 nos duplicados e no resumo diário de esfriando              | Limitação assumida                         | Sem marco                   |
 
