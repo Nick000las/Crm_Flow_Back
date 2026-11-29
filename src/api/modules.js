@@ -3,6 +3,7 @@
  * adicionar uma linha aqui. Ver MODULE_CONTRACT.md, seção 9.
  */
 import { agendamentoModule } from '#modules/nucleo/agendamento/index.js';
+import { atendimentoModule } from '#modules/nucleo/atendimento/index.js';
 import { crmModule } from '#modules/nucleo/crm/index.js';
 import { kanbanUniversalModule } from '#modules/nucleo/kanban-universal/index.js';
 import { pagamentoInChatModule } from '#modules/nucleo/pagamento-inchat/index.js';
@@ -22,6 +23,7 @@ export const MODULES = [
   kanbanUniversalModule,
   agendamentoModule,
   pagamentoInChatModule,
+  atendimentoModule,
 
   // Verticais — Bloco 1.1
   esteticaCapilarModule,

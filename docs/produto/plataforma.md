@@ -1,6 +1,6 @@
 # Plataforma
 
-> Estado em 24/11/2026. Fonte: código do back (`src/core/`, `src/api/`, `src/workers/`, `scripts/`).
+> Estado em 29/11/2026. Fonte: código do back (`src/core/`, `src/api/`, `src/workers/`, `scripts/`).
 
 ## O que é
 
@@ -74,7 +74,7 @@ Cada empresa só enxerga os próprios dados. A garantia é do banco de dados (se
 
 ### Módulos por empresa
 
-A empresa só usa os módulos contratados. A checagem acontece no servidor a cada requisição de módulo (esconder o menu na tela não basta); sem o módulo, a resposta é 403 `MODULE_NOT_ENABLED`. Os módulos registrados hoje são: CRM, Kanban Universal, Agendamento, Pagamento in-chat, Estética capilar e Tatuagem. O catálogo de módulos é o código (`src/api/modules.js`), não uma tabela.
+A empresa só usa os módulos contratados. A checagem acontece no servidor a cada requisição de módulo (esconder o menu na tela não basta); sem o módulo, a resposta é 403 `MODULE_NOT_ENABLED`. Os módulos registrados hoje são: CRM, Kanban Universal, Atendimento, Agendamento, Pagamento in-chat, Estética capilar e Tatuagem. O catálogo de módulos é o código (`src/api/modules.js`), não uma tabela.
 
 - Desligar um módulo preserva o histórico (a linha fica marcada como desligada) e o módulo volta se for contratado de novo.
 - Contratar ou reativar um módulo roda o ajuste inicial dele (por exemplo, os campos padrão do CRM).
@@ -119,10 +119,11 @@ Um cache simples guarda módulos e flags por 30 segundos e outras leituras caras
 
 Tarefas demoradas ou agendadas rodam em processos separados do servidor, com filas BullMQ no Redis.
 
-- O `compose.yaml` sobe `redis`, `worker-crm` e `worker-kanban` (Node 20, `pnpm install` na subida, `pnpm@11.8.0` fixado em `packageManager`). A API segue por `pnpm dev`.
+- O `compose.yaml` sobe `redis`, `worker-crm`, `worker-kanban` e `worker-atendimento` (Node 20, `pnpm install` na subida, `pnpm@11.8.0` fixado em `packageManager`). A API segue por `pnpm dev`.
 
 - `worker:crm`: importação de planilha, purga da lixeira, resumo de esfriando, snapshot semanal do forecast, enriquecimento por CNPJ e limpeza diária de eventos entre módulos (03:30).
 - `worker:kanban`: varredura diária dos vínculos de card com pessoa.
+- `worker:atendimento`: esqueleto (B4). Sobe e conecta ao Redis, mas ainda não processa fila; as filas do canal entram no B6. Ver [Atendimento](atendimento.md).
 - Os e-mails do Kanban não usam worker: rodam dentro do servidor HTTP.
 
 ### Fuso horário da empresa
@@ -306,6 +307,6 @@ O contrato de cada rota vive nos controllers e nos schemas Zod, não neste docum
 
 **Proxy:** `TRUST_PROXY` validado em `src/core/config/env.js` (testes em `env.test.js`) e aplicado em `src/api/app.js`.
 
-**Compose:** `compose.yaml` sobe `redis`, `worker-crm` e `worker-kanban`.
+**Compose:** `compose.yaml` sobe `redis`, `worker-crm`, `worker-kanban` e `worker-atendimento`.
 
 **Variáveis de ambiente relevantes:** `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `TENANT_DATABASE_URL`, `REDIS_URL` (obrigatória fora dos testes), `TRUST_PROXY`, `CORS_ORIGIN`, `FRONTEND_URL`, `SMTP_*`, `FORMS_TOKEN_KEY`, `KANBAN_EMAIL_ENABLED`.
