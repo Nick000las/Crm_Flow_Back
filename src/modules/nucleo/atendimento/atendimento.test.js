@@ -7,6 +7,7 @@ import {
   MODULO_ATENDIMENTO,
   PENDENCIAS_DO_ATENDIMENTO,
 } from './constants.js';
+import { autorizarArquivo } from './services/arquivos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
 
 const mocks = vi.hoisted(() => ({
@@ -99,5 +100,42 @@ describe('reconciliar do atendimento', () => {
     const texto = JSON.stringify(await reconciliarTenant(TENANT));
     expect(texto).not.toContain(BOT_ID);
     expect(texto).not.toContain(TENANT);
+  });
+});
+
+describe('autorizarArquivo do atendimento (regra provisória do B5)', () => {
+  const ARQUIVO = {
+    arquivoId: '00000000-0000-4000-8000-0000000000f1',
+    tenantId: TENANT,
+    modulo: MODULO_ATENDIMENTO,
+  };
+  const pessoa = {
+    tenantId: TENANT,
+    usuarioId: '00000000-0000-4000-8000-0000000000c1',
+    papel: 'OPERADOR',
+    origem: 'usuario',
+  };
+
+  it('está no módulo e libera pessoa do tenant, em qualquer papel humano', () => {
+    expect(atendimentoModule.autorizarArquivo).toBe(autorizarArquivo);
+    for (const papel of ['MASTER', 'DONO', 'OPERADOR']) {
+      expect(autorizarArquivo({ ...pessoa, papel }, ARQUIVO)).toBe(true);
+    }
+  });
+
+  it('o BOT não lê mídia', () => {
+    expect(
+      autorizarArquivo({ ...pessoa, papel: 'BOT', origem: 'bot', usuarioId: BOT_ID }, ARQUIVO),
+    ).toBe(false);
+    expect(autorizarArquivo({ ...pessoa, papel: 'BOT' }, ARQUIVO)).toBe(false);
+  });
+
+  it('nega job do sistema, outro tenant e arquivo de outro módulo', () => {
+    expect(autorizarArquivo({ ...pessoa, origem: 'sistema' }, ARQUIVO)).toBe(false);
+    expect(
+      autorizarArquivo({ ...pessoa, tenantId: '00000000-0000-4000-8000-000000000002' }, ARQUIVO),
+    ).toBe(false);
+    expect(autorizarArquivo(pessoa, { ...ARQUIVO, modulo: 'crm' })).toBe(false);
+    expect(autorizarArquivo(pessoa, undefined)).toBe(false);
   });
 });

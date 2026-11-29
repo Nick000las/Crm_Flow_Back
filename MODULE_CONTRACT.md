@@ -196,6 +196,7 @@ Todo módulo exporta, do seu `index.js`, um objeto que satisfaz:
  * @property {(tenantId: string, chaves: string[]) => Promise<unknown>} [aoLigarFeatures]
  * @property {FonteDeEventos} [fonteDeEventos]  // eventos lidos por #core/eventos
  * @property {ApiPublica} [apiPublica]      // funções que outro módulo chama, por obterApiPublica(key)
+ * @property {AutorizarArquivo} [autorizarArquivo]  // quem lê os arquivos do módulo (C5)
  */
 ```
 
@@ -332,6 +333,27 @@ await crm.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone });
 - Erros saem como `AppError` (400 de validação, 403, 404, 409), como nas rotas.
 - O exemplo de referência é `src/modules/nucleo/crm/public-api.js`, com a lógica
   em `services/api-publica.service.js`.
+
+### Autorizar leitura de arquivo: `autorizarArquivo`
+
+Um módulo que guarda arquivo no armazenamento privado do core
+(`#core/armazenamento/armazenamento.js`, C5 em `docs/bot/contratos.md`) decide
+quem pode ler o arquivo pelo campo opcional `autorizarArquivo`:
+
+```js
+autorizarArquivo(ator, { arquivoId, tenantId, modulo }); // -> boolean | Promise<boolean>
+```
+
+- `urlAssinada` acha o arquivo no tenant pela RLS (outro tenant ou inexistente
+  dá 404) e só então chama o gancho do módulo gravado no arquivo (`modulo`).
+  `tenantId` e `modulo` são os do arquivo.
+- Só `true` libera. Módulo sem o gancho, gancho que devolve outra coisa ou que
+  lança: 403.
+- `assertModule` exige função, se o campo vier. O typedef é `AutorizarArquivo`
+  em `src/core/types/module.js`; o core acha o gancho por
+  `autorizadorDeArquivo(key)` (`#core/registry/modules.js`).
+- O exemplo é o do atendimento (`services/arquivos.service.js`): por enquanto
+  libera só pessoa do tenant, nunca o BOT.
 
 ### Publicar eventos: `fonteDeEventos`
 

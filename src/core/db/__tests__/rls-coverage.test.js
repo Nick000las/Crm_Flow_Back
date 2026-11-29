@@ -47,6 +47,9 @@ describeWithDatabase('Cobertura de RLS multi-tenant', () => {
     // B1: consumidores de eventos, configuração da plataforma (migration
     // 0050). Só o admin escreve; o `app_tenant` não recebe GRANT.
     { schema: 'public', tabela: 'evento_consumidor' },
+    // B5: controle do alerta de cota do armazenamento, da plataforma
+    // (migration 0054). Só o admin escreve; o `app_tenant` não recebe GRANT.
+    { schema: 'public', tabela: 'armazenamento_alerta' },
   ];
 
   it.each(TABELAS_GLOBAIS)(

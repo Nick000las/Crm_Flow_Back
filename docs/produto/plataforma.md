@@ -169,6 +169,38 @@ Os módulos gravam eventos na própria transação (o `crm_event`, no CRM) e os 
 - Tela ou rota de eventos falhos e reprocessamento manual: hoje só a função do core. Sem data.
 - Consumidor `atendimento` do bot: entra nos marcos B4 e B6.
 
+## Armazenamento de arquivos (C5)
+
+Armazenamento privado de arquivos do core, para qualquer módulo; o primeiro é o atendimento (mídia da conversa). Código em `src/core/armazenamento/`; contrato em [contratos do bot](../bot/contratos.md) (C5). Provedor: Backblaze B2 pela API S3, configurado só por variável de ambiente.
+
+**Estado**
+
+- `guardarArquivo`, `urlAssinada`, `excluirArquivo`, `excluirPorIds` e `excluirArquivosDoTenant`: pronto (B5).
+- Uso por tenant, alerta de cota por e-mail aos MASTER e `GET /admin/armazenamento`: pronto.
+- Reprocesso das exclusões que o provedor recusou: job simples no `worker:atendimento`, a cada 15 min.
+- Migration `0054_core_arquivos`: tabelas `arquivos`, `armazenamento_uso` e `armazenamento_alerta`. A `0071_atendimento_arquivo_fk` liga `mensagens.arquivo_id` a `arquivos`.
+- Fumaça contra o B2 de verdade: teste manual (`STORAGE_SMOKE=1`), ainda não rodado.
+
+**Regras e limites**
+
+- Bucket privado. A chave do objeto é `tenantId/modulo/arquivoId`, sem o nome original. Leitura só por URL assinada, de no máximo 300 s (padrão 300 s; pedido acima disso é limitado a 300 s).
+- Tipos aceitos (decisão do dono, 29/11/2026): `image/jpeg` (jpg, jpeg), `image/png` (png), `image/webp` (webp), `audio/ogg` (ogg, opus), `audio/mpeg` (mp3), `audio/mp4` (m4a, mp4), `audio/aac` (aac), `audio/amr` (amr), `video/mp4` (mp4), `video/3gpp` (3gp) e `application/pdf` (pdf). O MIME vale sem os parâmetros (`audio/ogg; codecs=opus` é `audio/ogg`).
+- Teto de 16 MB por arquivo (16 × 1024 × 1024 bytes), contado na leitura do conteúdo; o tamanho informado não é confiado.
+- Varredura simples: se vier nome com extensão, ela tem de ser uma das do MIME; os bytes iniciais têm de bater com a assinatura do tipo (JPEG, PNG, RIFF....WEBP, OggS, %PDF, `ftyp` no byte 4 para MP4, M4A e 3GP, ID3 ou sync 0xFFE para MP3, #!AMR para AMR; para AAC, sync ADTS 0xFFF ou ADIF).
+- Recusa: 400 `VALIDATION_ERROR`, com o campo (`mime`, `nome`, `tamanho` ou `conteudo`) e o motivo em `details.motivo`: `tipo_nao_aceito`, `extensao_nao_bate`, `acima_do_teto`, `assinatura_nao_bate` ou `sem_conteudo`. Nada é gravado.
+- Sem provedor (`STORAGE_*` ausentes), com a cota no teto ou acima, ou com o provedor falhando (rede, 5xx): o arquivo é registrado como `indisponivel`, com `motivo` `sem_provedor`, `cota_estourada` ou `falha_provedor`, e nada é lançado. A conversa segue só em texto.
+- Quem lê: o módulo dono decide (`autorizarArquivo`). Arquivo de outro tenant ou inexistente: 404. Módulo sem gancho ou que nega: 403. Arquivo indisponível, excluído ou com a retenção vencida (`retencao_ate`): 404, na hora, mesmo antes de o job do B8 apagar. O `Content-Type` da resposta é o MIME gravado; imagem, áudio e vídeo abrem `inline`, PDF vem como anexo com nome neutro (`<id>.pdf`).
+- Excluir apaga no provedor, marca `excluido` com a data e desconta o uso; é idempotente. Se o provedor falha, a linha fica `excluido` com pendência e o worker tenta de novo. O uso é descontado na hora da marcação.
+- Cota total da plataforma: `STORAGE_COTA_BYTES`, padrão 10 GB (10⁹ bytes por GB). Uso registrado por tenant (bytes e quantidade dos arquivos disponíveis).
+- Alerta aos MASTER ativos pelo SMTP do projeto. Aos 80%: assunto "CRMFlow: armazenamento em 80% da cota", corpo "O armazenamento de arquivos está em X% da cota (Y GB de Z GB). Ao chegar a 100%, arquivos novos ficam indisponíveis e as conversas seguem só em texto." No máximo um e-mail por nível e por dia (dia de São Paulo), controlado no banco. Aos 100%, o mesmo e-mail com "100%" no assunto, também um por dia enquanto estiver estourado (decisão do dono, 29/11/2026). Sem SMTP, só log. O log não leva dado pessoal.
+- `GET /admin/armazenamento` (só MASTER): `{ usadoBytes, cotaBytes, percentual, porTenant: [{ tenantId, nome, bytes, arquivos }] }`, do maior para o menor uso.
+- Excluir a empresa apaga as linhas (CASCADE), não os objetos no provedor, que ficam órfãos no bucket. Pendente para o B8 (decisão do dono, 29/11/2026): chamar `excluirArquivosDoTenant` antes de excluir a empresa.
+
+**Fica de fora**
+
+- A cascata de exclusão na anonimização (C4) e na retenção de conversa: o lote existe, quem chama entra no B8.
+- Tela do uso de armazenamento: só a rota do MASTER. Sem data.
+
 ## Estado
 
 | Feature                     | Back    | Front                              | Flag                                                     | Origem          |
@@ -192,6 +224,7 @@ Os módulos gravam eventos na própria transação (o `crm_event`, no CRM) e os 
 | Fuso da empresa             | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | M9              |
 | Scripts de operação         | pronto  | não se aplica                      | sempre ligado                                            | Fundação        |
 | Eventos entre módulos (C1)  | pronto  | sem tela (aviso no sino)           | sempre ligado                                            | B1              |
+| Armazenamento de arquivos   | pronto  | sem tela (rota do MASTER)          | sempre ligado (sem `STORAGE_*`, arquivo indisponível)    | B5              |
 
 Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers já estão no `compose.yaml`, mas ainda não no deploy de produção nem no CI.
 
@@ -277,23 +310,25 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 - O CI (`pr-checks.yml`) nunca rodou num PR real; o dono precisa abrir o PR.
 - `REDIS_URL` é obrigatória fora dos testes. `FORMS_TOKEN_KEY` é necessária para gerar links de formulário.
 - `docker compose config` não foi validado nesta máquina (sem Docker).
+- Armazenamento: criar o bucket privado no B2 e uma application key restrita a ele, preencher as cinco `STORAGE_*` no deploy (servidor e `worker-atendimento`) e rodar a fumaça com `STORAGE_SMOKE=1`. Conferir no B2 a URL pré-assinada com `response-content-type` e `response-content-disposition`.
+- O termo e a política de privacidade precisam citar o armazenamento no exterior (B2 não tem região no Brasil).
 
 ## Mapa técnico
 
 **Rotas principais**
 
-| Área           | Rotas                                                                                                                                                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Auth           | `POST /auth/login`, `POST /auth/login/password`, `POST /auth/activation/verify`, `POST /auth/activation/password`, `POST /auth/mfa/verify`, `POST /auth/refresh`, `POST /auth/logout`                                                                  |
-| Conta          | `GET /auth/session`, `GET /auth/me`, `GET /auth/settings`, `PUT /auth/mfa`, `DELETE /auth/mfa`                                                                                                                                                         |
-| Admin (MASTER) | `POST` e `GET /admin/tenants`, `GET`, `PUT` e `DELETE /admin/tenants/:id`, `PUT /admin/tenants/:id/status`, `PUT /admin/tenants/:id/modules`, `DELETE /admin/tenants/:id/modules/:moduleKey`, `GET /admin/features`, `PUT /admin/tenants/:id/features` |
-| Notificações   | `GET /notificacoes`, `POST /notificacoes/:id/lida`, `POST /notificacoes/lidas`                                                                                                                                                                         |
-| Saúde          | `GET /health`                                                                                                                                                                                                                                          |
-| Públicas       | `/public/*`, registradas por cada módulo (`registerPublicRoutes`)                                                                                                                                                                                      |
+| Área           | Rotas                                                                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth           | `POST /auth/login`, `POST /auth/login/password`, `POST /auth/activation/verify`, `POST /auth/activation/password`, `POST /auth/mfa/verify`, `POST /auth/refresh`, `POST /auth/logout`                                                                                              |
+| Conta          | `GET /auth/session`, `GET /auth/me`, `GET /auth/settings`, `PUT /auth/mfa`, `DELETE /auth/mfa`                                                                                                                                                                                     |
+| Admin (MASTER) | `POST` e `GET /admin/tenants`, `GET`, `PUT` e `DELETE /admin/tenants/:id`, `PUT /admin/tenants/:id/status`, `PUT /admin/tenants/:id/modules`, `DELETE /admin/tenants/:id/modules/:moduleKey`, `GET /admin/features`, `PUT /admin/tenants/:id/features`, `GET /admin/armazenamento` |
+| Notificações   | `GET /notificacoes`, `POST /notificacoes/:id/lida`, `POST /notificacoes/lidas`                                                                                                                                                                                                     |
+| Saúde          | `GET /health`                                                                                                                                                                                                                                                                      |
+| Públicas       | `/public/*`, registradas por cada módulo (`registerPublicRoutes`)                                                                                                                                                                                                                  |
 
 O contrato de cada rota vive nos controllers e nos schemas Zod, não neste documento.
 
-**Tabelas do núcleo:** `tenants`, `usuarios`, `codigos_verificacao`, `tenant_modules`, `tenant_module_features`, `notificacoes`, `evento_consumidor`, `evento_cursor`, `evento_falho`, `audit_log`, mais tabelas de assinatura e cobrança sem uso ativo (`assinaturas`, `cobrancas`, `wallets`).
+**Tabelas do núcleo:** `tenants`, `usuarios`, `codigos_verificacao`, `tenant_modules`, `tenant_module_features`, `notificacoes`, `evento_consumidor`, `evento_cursor`, `evento_falho`, `arquivos`, `armazenamento_uso`, `armazenamento_alerta`, `audit_log`, mais tabelas de assinatura e cobrança sem uso ativo (`assinaturas`, `cobrancas`, `wallets`).
 
 **Flags:** `tenant_module_features` (uma linha por flag ligada). O catálogo vem do `featureFlags` de cada módulo. Funções centrais: `exigirFeature`, `garantirFeature` e `featureAtiva` em `src/core/tenant/feature-flags.js`; `aoLigarFeatures` e `reconciliar` em `src/core/tenant/reconcile.js`.
 
@@ -309,4 +344,6 @@ O contrato de cada rota vive nos controllers e nos schemas Zod, não neste docum
 
 **Compose:** `compose.yaml` sobe `redis`, `worker-crm`, `worker-kanban` e `worker-atendimento`.
 
-**Variáveis de ambiente relevantes:** `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `TENANT_DATABASE_URL`, `REDIS_URL` (obrigatória fora dos testes), `TRUST_PROXY`, `CORS_ORIGIN`, `FRONTEND_URL`, `SMTP_*`, `FORMS_TOKEN_KEY`, `KANBAN_EMAIL_ENABLED`.
+**Variáveis de ambiente relevantes:** `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `TENANT_DATABASE_URL`, `REDIS_URL` (obrigatória fora dos testes), `TRUST_PROXY`, `CORS_ORIGIN`, `FRONTEND_URL`, `SMTP_*`, `FORMS_TOKEN_KEY`, `KANBAN_EMAIL_ENABLED`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_KEY_ID`, `STORAGE_APP_KEY` (as cinco juntas ou nenhuma), `STORAGE_FORCE_PATH_STYLE`, `STORAGE_COTA_BYTES`.
+
+**Armazenamento:** `src/core/armazenamento/armazenamento.js` (funções públicas e alerta), `armazenamento.repository.js` (SQL), `tipos.js` (varredura), `provedores/s3.js` (SDK S3 `@aws-sdk/client-s3` e `@aws-sdk/s3-request-presigner` 3.1169.0), `testing/s3-falso.js` (fake para testes), `constants.js`. Rota em `src/api/routes/admin-armazenamento.routes.js`. Testes: `armazenamento.test.js`, `tipos.test.js`, `provedores/s3.test.js`, `armazenamento.db.test.js` (`CRM_DB_TESTS=1`) e `armazenamento.smoke.test.js` (`STORAGE_SMOKE=1`).

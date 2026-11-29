@@ -23,6 +23,25 @@ const IPV6_MAX_PREFIX = 128;
 const IPV4 = 4;
 
 /**
+ * Armazenamento de arquivos (C5): as cinco que, juntas, ligam o provedor S3.
+ * Com uma presente, as cinco são obrigatórias (`superRefine` abaixo).
+ */
+export const VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS = Object.freeze([
+  'STORAGE_ENDPOINT',
+  'STORAGE_REGION',
+  'STORAGE_BUCKET',
+  'STORAGE_KEY_ID',
+  'STORAGE_APP_KEY',
+]);
+
+/** Texto opcional: vazio conta como ausente. */
+const textoOpcional = () =>
+  z.preprocess(
+    (valor) => (valor === '' ? undefined : valor),
+    z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
+  );
+
+/**
  * IP ou CIDR (`10.0.0.0/8`, `::1/128`) aceito no `trustProxy` do Fastify.
  *
  * @param {string} valor
@@ -139,6 +158,27 @@ const envSchema = z
     // padrão do módulo.
     CNPJ_LIMITE_MAX: z.coerce.number().int().positive().optional(),
     CNPJ_LIMITE_JANELA_MS: z.coerce.number().int().positive().optional(),
+    // Armazenamento privado de arquivos (C5, B5), pela API S3. Tudo opcional:
+    // sem o provedor, o arquivo é registrado como indisponível (`sem_provedor`).
+    STORAGE_ENDPOINT: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z.string().url('STORAGE_ENDPOINT deve ser uma URL').optional(),
+    ),
+    STORAGE_REGION: textoOpcional(),
+    STORAGE_BUCKET: textoOpcional(),
+    STORAGE_KEY_ID: textoOpcional(),
+    STORAGE_APP_KEY: textoOpcional(),
+    // Endereço do bucket no caminho (`endpoint/bucket/chave`), para S3 local
+    // de teste; o padrão é o subdomínio.
+    STORAGE_FORCE_PATH_STYLE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    // Teto total da plataforma, em bytes; sem ela, o padrão do core.
+    STORAGE_COTA_BYTES: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z.coerce.number().int().positive().optional(),
+    ),
   })
   .superRefine((data, ctx) => {
     // Tempo real, filas e limite de login dependem do Redis compartilhado;
@@ -159,6 +199,19 @@ const envSchema = z
         message:
           'TENANT_DATABASE_URL é obrigatório quando DATABASE_URL está definido — getTenantClient() não pode usar o role de dono.',
       });
+    }
+    // Provedor de arquivos pela metade: falha no boot em vez de cair em
+    // `sem_provedor` sem ninguém perceber.
+    const presentes = VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS.filter((nome) => data[nome] !== undefined);
+    if (presentes.length > 0 && presentes.length < VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS.length) {
+      const faltando = VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS.filter((nome) => data[nome] === undefined);
+      for (const nome of faltando) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [nome],
+          message: `o armazenamento de arquivos exige ${VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS.join(', ')} juntas; falta ${nome}`,
+        });
+      }
     }
   });
 

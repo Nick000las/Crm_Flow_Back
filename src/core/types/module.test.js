@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODULES } from '#api/modules.js';
-import { obterApiPublica, registrarModulos } from '#core/registry/modules.js';
+import { autorizadorDeArquivo, obterApiPublica, registrarModulos } from '#core/registry/modules.js';
 import { assertModule } from './module.js';
 
 const base = { key: 'crm', name: 'CRM', registerRoutes() {} };
@@ -91,6 +91,24 @@ describe('assertModule — featureFlags e reconciliar', () => {
     expect(() => assertModule({ ...base, apiPublica: { ler: () => null, versao: 1 } })).toThrow(
       /apiPublica\.versao` deve ser função/,
     );
+  });
+
+  it('autorizarArquivo é opcional; se vier, é função', () => {
+    expect(() => assertModule({ ...base, autorizarArquivo: () => true })).not.toThrow();
+    expect(() => assertModule({ ...base, autorizarArquivo: true })).toThrow(
+      /autorizarArquivo\(ator, arquivo\)` deve ser função/,
+    );
+  });
+
+  it('autorizadorDeArquivo acha o gancho pela key; sem gancho ou sem módulo, null', () => {
+    const gancho = () => true;
+    registrarModulos([
+      { ...base, autorizarArquivo: gancho },
+      { ...base, key: 'sem_gancho' },
+    ]);
+    expect(autorizadorDeArquivo('crm')).toBe(gancho);
+    expect(autorizadorDeArquivo('sem_gancho')).toBeNull();
+    expect(autorizadorDeArquivo('nenhum')).toBeNull();
   });
 
   it('obterApiPublica acha a API pela key e lança sem módulo ou sem API', () => {

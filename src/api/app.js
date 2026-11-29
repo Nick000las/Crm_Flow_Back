@@ -8,10 +8,12 @@ import Fastify from 'fastify';
 import { Redis } from 'ioredis';
 
 import { MODULES } from '#api/modules.js';
+import { registerAdminArmazenamentoRoutes } from '#api/routes/admin-armazenamento.routes.js';
 import { registerAdminTenantRoutes } from '#api/routes/admin-tenants.routes.js';
 import { registerAuthRoutes } from '#api/routes/auth.routes.js';
 import { registerHealthRoutes } from '#api/routes/health.routes.js';
 import { registerNotificacoesRoutes } from '#api/routes/notificacoes.routes.js';
+import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { registerJwt } from '#core/auth/plugin.js';
 import { authenticateHook } from '#core/auth/rbac.js';
 import { encerrarCache } from '#core/cache/cache.js';
@@ -97,6 +99,8 @@ export async function buildApp(options = {}) {
   // O core (provisionamento, flags, reconcile) lê a lista daqui — não
   // pode importar `#api/modules.js`.
   registrarModulos(modules);
+  // Provedor de arquivos (C5) pelas `STORAGE_*`; sem elas, `sem_provedor`.
+  configurarArmazenamento({ config });
 
   registerHealthRoutes(app, {
     appName: config.APP_NAME,
@@ -105,6 +109,7 @@ export async function buildApp(options = {}) {
 
   registerAuthRoutes(app);
   registerAdminTenantRoutes(app);
+  registerAdminArmazenamentoRoutes(app);
   registerNotificacoesRoutes(app);
 
   await registrarRotasPublicas(app, modules, config);
