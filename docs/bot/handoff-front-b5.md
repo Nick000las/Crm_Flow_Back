@@ -15,9 +15,9 @@ DONO e OPERADOR recebem 403; sem token, 401.
 {
   "statusCode": 200,
   "data": {
-    "usadoBytes": 5368709120,
+    "usadoBytes": 5370000000,
     "cotaBytes": 10000000000,
-    "percentual": 53.69,
+    "percentual": 53.7,
     "porTenant": [{ "tenantId": "uuid", "nome": "Empresa X", "bytes": 4000000000, "arquivos": 812 }]
   }
 }
@@ -25,7 +25,10 @@ DONO e OPERADOR recebem 403; sem token, 401.
 
 - `porTenant` vem do maior para o menor uso.
 - `cotaBytes` é o teto total da plataforma (padrão 10 GB, decimal: 10.000.000.000 bytes).
-- `percentual` é um número com até 2 casas, de 0 a 100 ou mais (acima de 100 = cota estourada).
+- Tudo na base decimal: 1 GB = 1.000.000.000 bytes. No exemplo, `usadoBytes` 5.370.000.000 é "5,37 GB" de "10 GB". Formate os bytes na mesma base.
+- `porTenant` traz **só as empresas com algum uso** (bytes ou arquivos acima de zero). Empresa sem arquivo não aparece; não é erro.
+- `percentual` vem **cortado** em até 2 casas, nunca arredondado para cima (99,999% vem 99.99). É o mesmo valor que decide o alerta e que aparece no e-mail, então a tela e o e-mail sempre concordam: mostre o número como vem, sem arredondar de novo.
+- O aviso de 80% vale com `percentual >= 80`, e o alerta de 100% com `percentual >= 100` (cota estourada: arquivos novos ficam indisponíveis).
 
 ## Como mostrar (sugestão)
 

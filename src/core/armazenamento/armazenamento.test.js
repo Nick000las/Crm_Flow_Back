@@ -518,6 +518,43 @@ describe('alerta de cota', () => {
   });
 });
 
+describe('um percentual só: tela, nível e e-mail cortam igual', () => {
+  /** Um byte abaixo do limite: a tela não pode mostrar o limite sem o alerta. */
+  const UM_BYTE = 1;
+  const OITENTA_POR_CENTO = 0.8;
+  const ABAIXO_DE_80 = COTA_PADRAO_BYTES * OITENTA_POR_CENTO - UM_BYTE;
+  const ABAIXO_DE_100 = COTA_PADRAO_BYTES - UM_BYTE;
+  const PERCENTUAL_CORTADO_80 = 79.99;
+  const PERCENTUAL_CORTADO_100 = 99.99;
+
+  it('logo abaixo de 80%: a tela mostra 79,99 e não há alerta', async () => {
+    repo.totalUsado.mockResolvedValue(ABAIXO_DE_80);
+    repo.usoPorTenant.mockResolvedValue([]);
+    expect((await resumoDoArmazenamento()).percentual).toBe(PERCENTUAL_CORTADO_80);
+    expect(await verificarAlertaDeCota({ usado: ABAIXO_DE_80 })).toEqual({
+      nivel: null,
+      enviados: 0,
+    });
+  });
+
+  it('logo abaixo de 100%: a tela mostra 99,99 e o nível é 80, não 100', async () => {
+    repo.totalUsado.mockResolvedValue(ABAIXO_DE_100);
+    repo.usoPorTenant.mockResolvedValue([]);
+    expect((await resumoDoArmazenamento()).percentual).toBe(PERCENTUAL_CORTADO_100);
+    expect((await verificarAlertaDeCota({ usado: ABAIXO_DE_100 })).nivel).toBe(AVISO);
+  });
+
+  it('o e-mail mostra o mesmo valor cortado, com vírgula', async () => {
+    configurarArmazenamento({ config: SMTP, provedor });
+    repo.emailsDosMasterAtivos.mockResolvedValue(['m1@plataforma.test']);
+    await verificarAlertaDeCota({ usado: ABAIXO_DE_100 });
+    expect(smtp.sendPlatformEmail).toHaveBeenCalledWith(
+      SMTP,
+      expect.objectContaining({ text: expect.stringContaining('está em 99,99% da cota') }),
+    );
+  });
+});
+
 describe('resumo do MASTER', () => {
   it('soma, cota, percentual e a lista por tenant', async () => {
     const USADO = BYTES_POR_GB;

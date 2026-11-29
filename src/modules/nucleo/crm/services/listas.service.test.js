@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { garantirFeature } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import {
@@ -27,6 +28,8 @@ import {
 vi.mock('../adapters/crm-options.repository.js', async () =>
   (await import('../testing/listas.fixture.js')).mockRepositorioOpcoes(),
 );
+
+vi.mock('#core/tenant/feature-flags.js', () => ({ garantirFeature: vi.fn() }));
 
 // O service lê as listas do resolver; aqui elas vêm direto da fixture,
 // ajustável por teste.
@@ -80,6 +83,7 @@ describe('criarOpcao', () => {
           color: '#123ABC',
           category: null,
           probabilidadePadrao: null,
+          staleDays: null,
           position: POSICAO_FINAL,
         },
       ],
@@ -152,6 +156,49 @@ describe('criarOpcao', () => {
   });
 });
 
+describe('criarOpcao com staleDays (S0-11)', () => {
+  it('aberto grava os dias; fechado com dias → 400; sem o campo nasce desligado', async () => {
+    inserirOpcoes.mockResolvedValue([{ id: 'nova' }]);
+    await criarOpcao(TENANT, TIPOS_LISTA.STATUS, {
+      label: 'Triagem',
+      category: CATEGORIAS_STATUS.ABERTO,
+      staleDays: DIAS_PARA_ESFRIAR,
+    });
+    expect(inserirOpcoes.mock.calls.at(-1)[2][0]).toMatchObject({ staleDays: DIAS_PARA_ESFRIAR });
+
+    await expect(
+      criarOpcao(TENANT, TIPOS_LISTA.STATUS, {
+        label: 'Fechou',
+        category: CATEGORIAS_STATUS.GANHO,
+        staleDays: DIAS_PARA_ESFRIAR,
+      }),
+    ).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      fields: { staleDays: expect.any(Array) },
+    });
+
+    await criarOpcao(TENANT, TIPOS_LISTA.STATUS, {
+      label: 'Sem dias',
+      category: CATEGORIAS_STATUS.ABERTO,
+    });
+    expect(inserirOpcoes.mock.calls.at(-1)[2][0]).toMatchObject({ staleDays: null });
+  });
+
+  it('sem a flag → 403 antes de gravar', async () => {
+    const semFlag = Object.assign(new Error('flag'), { statusCode: HTTP_STATUS.FORBIDDEN });
+    vi.mocked(garantirFeature).mockRejectedValueOnce(semFlag);
+    inserirOpcoes.mockClear();
+    await expect(
+      criarOpcao(TENANT, TIPOS_LISTA.STATUS, {
+        label: 'Triagem',
+        category: CATEGORIAS_STATUS.ABERTO,
+        staleDays: DIAS_PARA_ESFRIAR,
+      }),
+    ).rejects.toBe(semFlag);
+    expect(inserirOpcoes).not.toHaveBeenCalled();
+  });
+});
+
 describe('atualizarOpcao', () => {
   it('desativar o único status "perdido" ativo → 409; com outro perdido ativo, pode', async () => {
     const perdido = opcao(TIPOS_LISTA.STATUS, 'perdido');
@@ -203,6 +250,22 @@ describe('atualizarOpcao', () => {
     await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { staleDays: DIAS_PARA_ESFRIAR });
     await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, ganho.id, { staleDays: null });
     expect(atualizarOpcaoRepository).toHaveBeenCalledTimes(CHAMADAS_ESPERADAS);
+  });
+
+  it('gravar dias sem a flag crm.inatividade → 403, antes de gravar; sem staleDays a flag nem é consultada', async () => {
+    const novo = opcao(TIPOS_LISTA.STATUS, 'novo');
+    const semFlag = Object.assign(new Error('flag'), { statusCode: HTTP_STATUS.FORBIDDEN });
+    vi.mocked(garantirFeature).mockRejectedValueOnce(semFlag);
+    await expect(
+      atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { staleDays: null }),
+    ).rejects.toBe(semFlag);
+    expect(garantirFeature).toHaveBeenCalledWith(TENANT, 'crm.inatividade');
+    expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
+
+    vi.mocked(garantirFeature).mockClear();
+    atualizarOpcaoRepository.mockResolvedValue(novo);
+    await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { label: 'Outro' });
+    expect(garantirFeature).not.toHaveBeenCalled();
   });
 
   it('mudar a categoria do único "ganho" pra aberto também é barrado', async () => {

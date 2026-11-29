@@ -61,6 +61,7 @@ export const criarOpcaoBodySchema = z
     color: cor.optional(),
     category: categoria.optional(),
     probabilidadePadrao: probabilidadePadrao.optional(),
+    staleDays: diasParaEsfriarSchema.optional(),
   })
   .strict();
 
