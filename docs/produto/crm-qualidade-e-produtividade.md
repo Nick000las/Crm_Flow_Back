@@ -68,13 +68,15 @@ Define quem fica responsável por um lead novo, por regras e por rodízio. Fica 
 
 ### Lead esfriando
 
-Mostra quais leads estão sem interação há tempo demais. O DONO define, para cada status em aberto, em quantos dias sem interação o lead esfria (de 1 a 365; sem valor, o status não esfria). Status de ganho ou perdido não esfria.
+Mostra quais leads estão sem interação há tempo demais. O DONO define, para cada status em aberto, em quantos dias sem interação o lead esfria (de 1 a 365; sem valor, o status não esfria). Status de ganho ou perdido não esfria. Os dias são configurados por pipeline: cada pipeline (Vendas, Atendimento e os criados depois) tem os seus, e o lead esfria pelo status da oportunidade principal, no pipeline dela. O resumo diário e o filtro "Esfriando" valem para todos os pipelines.
 
 - A regra é calculada na leitura, nunca gravada: mudar os dias, o relógio ou uma atividade vale na próxima consulta. Lead esfriando aparece com a data desde quando esfria, no detalhe, e como filtro "Esfriando" (busca, export e views salvas). A view "Esfriando" já vem pronta, como view do sistema.
 - A contagem parte da última interação (ou da criação) e é empurrada para a frente pela atividade agendada em aberto mais distante: uma atividade agendada pausa a contagem até a data dela; se venceu sem ser concluída, a contagem recomeça dali.
 - O que zera o relógio: mudar o status e concluir uma atividade. Editar outro campo, agendar ou reabrir atividade não zera.
 - Lead arquivado ou na lixeira nunca esfria.
-- Sugestões que já vêm semeadas na lista de status: Novo 1 dia, Em contato 3, Qualificado 5, Proposta 7, Negociação 7.
+- Sugestões que já vêm semeadas na lista de status do pipeline padrão: Novo 1 dia, Em contato 3, Qualificado 5, Proposta 7, Negociação 7.
+- Pipeline novo já nasce com dias nos status em aberto, e os fechados ficam desligados. Vendas novo: Novo 1 dia (a mesma sugestão do padrão). Atendimento: Aguardando início 1 dia e Em atendimento 5 (sem equivalente em Vendas, seguem Novo e Qualificado). Pipelines que já existiam não mudam: o DONO ajusta em Configurações.
+- Os dias de um pipeline podem ser mudados em `GET`/`PUT /crm/configuracoes/inatividade?pipelineId=` (sem o parâmetro, vale o pipeline padrão; pipeline inexistente dá 404) ou status a status, pelo `staleDays` do `PUT /crm/configuracoes/pipelines/:id/status/:opcaoId` (`null` desliga; só status em aberto aceita dias).
 - Com a flag desligada, o lead não traz a informação e o filtro `esfriando` é recusado (a flag é exigida).
 
 ### Notificações do CRM
@@ -151,7 +153,7 @@ Nota: "parcial" no follow-up significa que existe só o campo, sem lembrete. O p
 **Esfriando**
 
 - Dias entre 1 e 365 por status em aberto. Decisão do dono: calcular na leitura, sem guardar nada no lead e sem job de recálculo; resumo diário por usuário, e os sem responsável vão aos DONOs.
-- A configuração dos dias lê e grava só os status do pipeline padrão (Vendas). O cálculo (leitura do lead, filtro e resumo diário) usa o status da oportunidade principal no pipeline dela; para uma oportunidade em outro pipeline, a contagem só funciona se aquela opção tiver dias, e não existe rota para configurar isso. A visibilidade por pipeline (D4) também não vale no resumo diário.
+- A configuração dos dias vale por pipeline (S0-11, B3): `?pipelineId=` na rota de inatividade ou `staleDays` no status do pipeline; sem o parâmetro, o pipeline padrão. O cálculo (leitura do lead, filtro e resumo diário) usa o status da oportunidade principal no pipeline dela. A visibilidade por pipeline (D4) ainda não vale no resumo diário.
 
 **Atividades**
 
@@ -167,7 +169,6 @@ Nota: "parcial" no follow-up significa que existe só o campo, sem lembrete. O p
 | Score de engajamento (com decaimento)                   | O plano previa; a entrega ficou só nas regras sobre dados do lead        | Sem data                                                    |
 | Lembrete do próximo follow-up                           | O follow-up é só um campo de data                                        | Sem data                                                    |
 | Restrição por papel para arquivar, excluir e atividades | Hoje qualquer papel pode; não foi tratado como regra                     | A decidir pelo dono                                         |
-| Dias de esfriar por pipeline                            | A configuração dos dias usa só o pipeline padrão                         | Sem data                                                    |
 | Campos personalizados na edição em massa                | Fora do escopo da edição em massa                                        | Ver [busca e dados em massa](crm-busca-e-dados-em-massa.md) |
 | Desfazer uma mesclagem                                  | Não existe; o secundário não volta da lixeira                            | Sem data                                                    |
 
@@ -178,7 +179,6 @@ Nota: "parcial" no follow-up significa que existe só o campo, sem lembrete. O p
 | Ideia                                                                                            | Valor para o cliente                                                          | Depende de                                            | Esforço (P/M/G) |
 | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ----------------------------------------------------- | --------------- |
 | Lembrete do próximo follow-up no sino (e/ou "atividades de hoje")                                | O vendedor deixa de depender da própria memória; usa um campo que já existe   | Serviço de notificações do core, job agendado         | M               |
-| Configurar dias de esfriar por pipeline                                                          | Atendimento e outros pipelines passam a esfriar de verdade                    | Tela e rota de configuração por pipeline              | M               |
 | Presença e peso na distribuição                                                                  | Rodízio justo para quem está de férias ou atende mais                         | Alguém passar a atualizar a presença do usuário       | M               |
 | Duplicidade aproximada por nome + empresa                                                        | Pega o mesmo contato digitado de formas diferentes                            | `pg_trgm` no banco e nova regra de duplicidade        | G               |
 | Provedor pago de CNPJ (SERPRO)                                                                   | Mais confiabilidade e sem limite de uso do provedor gratuito                  | Adapter do provedor e contrato                        | M               |
@@ -198,7 +198,7 @@ Nota: "parcial" no follow-up significa que existe só o campo, sem lembrete. O p
 | CNPJ         | `GET /crm/cnpj/:cnpj`, `GET` e `PUT /crm/configuracoes/cnpj`                                                                                              |
 | Score        | `GET` e `PUT /crm/configuracoes/score`, `POST /crm/configuracoes/score/recalcular`                                                                        |
 | Distribuição | `GET` e `PUT /crm/configuracoes/distribuicao`, `POST /crm/configuracoes/distribuicao/grupos`, `PUT` e `DELETE /crm/configuracoes/distribuicao/grupos/:id` |
-| Esfriando    | `GET` e `PUT /crm/configuracoes/inatividade`; filtro `esfriando` em `POST /crm/leads/search`                                                              |
+| Esfriando    | `GET` e `PUT /crm/configuracoes/inatividade` (com `?pipelineId=` opcional); filtro `esfriando` em `POST /crm/leads/search`                                |
 | Atividades   | `GET /crm/atividades/tipos`, `GET` e `POST /crm/leads/:id/atividades`, `PUT` e `DELETE /crm/leads/:id/atividades/:atividadeId`                            |
 | Notificações | Do core: `GET /notificacoes`, `POST /notificacoes/:id/lida`, `POST /notificacoes/lidas`                                                                   |
 

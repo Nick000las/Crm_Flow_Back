@@ -45,6 +45,8 @@ const PROBABILIDADE_QUALQUER = 30;
 const FORA_DO_FIXO = 90;
 const PROBABILIDADE_DO_ABERTO = 50;
 const FORA_DO_PERDIDO = 20;
+const DIAS_PARA_ESFRIAR = 2;
+const CHAMADAS_ESPERADAS = 2;
 
 /** @param {string} kind @param {string} key */
 const opcao = (kind, key) => listas[kind].find((item) => item.key === key);
@@ -187,6 +189,20 @@ describe('atualizarOpcao', () => {
     ).rejects.toMatchObject({ fields: { probabilidadePadrao: expect.any(Array) } });
 
     expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
+  });
+
+  it('dias para esfriar (S0-11): só status aberto; null desliga em qualquer um', async () => {
+    const ganho = opcao(TIPOS_LISTA.STATUS, 'ganho');
+    await expect(
+      atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, ganho.id, { staleDays: DIAS_PARA_ESFRIAR }),
+    ).rejects.toMatchObject({ fields: { staleDays: expect.any(Array) } });
+    expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
+
+    const novo = opcao(TIPOS_LISTA.STATUS, 'novo');
+    atualizarOpcaoRepository.mockResolvedValue(novo);
+    await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { staleDays: DIAS_PARA_ESFRIAR });
+    await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, ganho.id, { staleDays: null });
+    expect(atualizarOpcaoRepository).toHaveBeenCalledTimes(CHAMADAS_ESPERADAS);
   });
 
   it('mudar a categoria do único "ganho" pra aberto também é barrado', async () => {

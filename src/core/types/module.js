@@ -35,6 +35,16 @@
  *   pode referenciar sem copiar dado
  * @property {FonteDeEventos} [fonteDeEventos]  os eventos que o módulo publica,
  *   lidos pelos consumidores de `#core/eventos` (C1, docs/bot/contratos.md)
+ * @property {ApiPublica} [apiPublica]  as funções que outro módulo pode chamar,
+ *   obtidas por `obterApiPublica(key)` (`#core/registry/modules.js`), nunca por
+ *   import de arquivo do módulo (ex.: a API do CRM para o atendimento, C3)
+ */
+
+/**
+ * Porta de um módulo para os outros: um objeto só de funções. Quem chama passa
+ * o `Ator` (C2) e o tenant vem dele; o contrato de cada função é do módulo dono.
+ *
+ * @typedef {Record<string, (...args: any[]) => unknown>} ApiPublica
  */
 
 /**
@@ -277,5 +287,30 @@ export function assertModule(candidato) {
     }
   }
 
+  assertApiPublica(mod.key, mod.apiPublica);
+
   return /** @type {Module} */ (mod);
+}
+
+/**
+ * `apiPublica`, se existir: objeto (não array) com ao menos uma função, e só funções.
+ *
+ * @param {string} chaveDoModulo
+ * @param {unknown} api
+ */
+function assertApiPublica(chaveDoModulo, api) {
+  if (api === undefined) return;
+  if (!api || typeof api !== 'object' || Array.isArray(api)) {
+    throw new Error(`Módulo "${chaveDoModulo}" inválido: \`apiPublica\` deve ser um objeto.`);
+  }
+  const nomes = Object.keys(api);
+  if (nomes.length === 0) {
+    throw new Error(`Módulo "${chaveDoModulo}" inválido: \`apiPublica\` não pode ser vazia.`);
+  }
+  const naoFuncao = nomes.find((nome) => typeof api[nome] !== 'function');
+  if (naoFuncao !== undefined) {
+    throw new Error(
+      `Módulo "${chaveDoModulo}" inválido: \`apiPublica.${naoFuncao}\` deve ser função.`,
+    );
+  }
 }

@@ -1,6 +1,3 @@
-/**
- * @file Gateway multi-tenant Prisma: expõe getTenantClient (role app_tenant com RLS), getAdminClient e shutdown dos pools.
- */
 import { PrismaClient } from '@prisma/client';
 
 /**
@@ -29,7 +26,6 @@ function getTenantPrisma() {
   }
 
   const url = process.env.TENANT_DATABASE_URL;
-
   if (!url) {
     throw new Error(
       'TENANT_DATABASE_URL não configurada — o acesso multi-tenant exige uma conexão com role restrito.',
@@ -37,7 +33,6 @@ function getTenantPrisma() {
   }
 
   tenantPrisma = new PrismaClient({ datasources: { db: { url } } });
-
   return tenantPrisma;
 }
 
@@ -45,21 +40,21 @@ function getTenantPrisma() {
  * @template T
  * @param {string} tenantId
  * @param {(tx: import('@prisma/client').Prisma.TransactionClient) => Promise<T>} callback
+ * @param {{ timeout?: number }} [opcoes]  `timeout` (ms) da transação interativa, para
+ *   quem a segura de propósito por mais que o padrão do Prisma (ex.: uma trava)
  * @returns {Promise<T>}
  */
-export async function getTenantClient(tenantId, callback) {
+export async function getTenantClient(tenantId, callback, opcoes = {}) {
   if (!isValidUuid(tenantId)) {
     throw new Error(`tenantId inválido recebido pelo gateway multi-tenant: "${tenantId}"`);
   }
-
-  return getTenantPrisma().$transaction(async (tx) => {
-    await tx.$executeRaw`
-      SELECT
-        set_config('app.current_tenant', ${tenantId}, TRUE)
-    `;
-
-    return callback(tx);
-  });
+  return getTenantPrisma().$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_tenant', ${tenantId}, true)`;
+      return callback(tx);
+    },
+    opcoes.timeout === undefined ? undefined : { timeout: opcoes.timeout },
+  );
 }
 
 /**

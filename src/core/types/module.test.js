@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-
 import { MODULES } from '#api/modules.js';
-
+import { obterApiPublica, registrarModulos } from '#core/registry/modules.js';
 import { assertModule } from './module.js';
 
 const base = { key: 'crm', name: 'CRM', registerRoutes() {} };
@@ -28,7 +27,6 @@ describe('assertModule — featureFlags e reconciliar', () => {
 
   it('registerPublicRoutes é opcional, mas se vier precisa ser função', () => {
     expect(() => assertModule({ ...base, registerPublicRoutes() {} })).not.toThrow();
-
     expect(() => assertModule({ ...base, registerPublicRoutes: '/f' })).toThrow(
       /registerPublicRoutes/,
     );
@@ -53,19 +51,15 @@ describe('assertModule — featureFlags e reconciliar', () => {
       tipo: 'oportunidade',
       ...metodos(['descrever', 'rotaFicha', 'resolverVinculos']),
     };
-
     expect(() => assertModule({ ...base, quadros: [quadro], entidades: [entidade] })).not.toThrow();
 
     expect(() => assertModule({ ...base, quadros: quadro })).toThrow(/deve ser um array/);
-
     expect(() => assertModule({ ...base, quadros: [{ ...quadro, mover: undefined }] })).toThrow(
       /método `mover`/,
     );
-
     expect(() => assertModule({ ...base, quadros: [{ ...quadro, entidadeTipo: '' }] })).toThrow(
       /`entidadeTipo`/,
     );
-
     expect(() =>
       assertModule({ ...base, entidades: [{ ...entidade, descrever: undefined }] }),
     ).toThrow(/método `descrever`/);
@@ -88,10 +82,31 @@ describe('assertModule — featureFlags e reconciliar', () => {
     }
   });
 
+  it('apiPublica é opcional; se vier, é um objeto não vazio só de funções', () => {
+    expect(() => assertModule({ ...base, apiPublica: { ler: async () => null } })).not.toThrow();
+    expect(() => assertModule({ ...base, apiPublica: 'crm' })).toThrow(/apiPublica` deve ser um/);
+    expect(() => assertModule({ ...base, apiPublica: null })).toThrow(/objeto/);
+    expect(() => assertModule({ ...base, apiPublica: [() => null] })).toThrow(/objeto/);
+    expect(() => assertModule({ ...base, apiPublica: {} })).toThrow(/vazia/);
+    expect(() => assertModule({ ...base, apiPublica: { ler: () => null, versao: 1 } })).toThrow(
+      /apiPublica\.versao` deve ser função/,
+    );
+  });
+
+  it('obterApiPublica acha a API pela key e lança sem módulo ou sem API', () => {
+    const api = { ler: async () => null };
+    registrarModulos([
+      { ...base, apiPublica: api },
+      { ...base, key: 'sem_api' },
+    ]);
+    expect(obterApiPublica('crm')).toBe(api);
+    expect(() => obterApiPublica('sem_api')).toThrow(/sem `apiPublica`/);
+    expect(() => obterApiPublica('nenhum')).toThrow(/não registrado/);
+  });
+
   it('todo módulo registrado passa no contrato e as flags não se repetem', () => {
     const modulos = MODULES.map(assertModule);
     const flags = modulos.flatMap((modulo) => modulo.featureFlags ?? []);
-
     expect(new Set(flags).size).toBe(flags.length);
   });
 });

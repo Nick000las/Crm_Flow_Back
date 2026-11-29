@@ -1150,7 +1150,24 @@ describe('Inatividade (M9, flag crm.inatividade)', () => {
       payload,
     });
     expect(dono.statusCode).toBe(HTTP_STATUS.OK);
-    expect(salvarInatividade).toHaveBeenCalledWith(TENANT, payload);
+    expect(salvarInatividade).toHaveBeenCalledWith(TENANT, payload, undefined);
+
+    const PIPELINE = '00000000-0000-0000-0000-0000000000a1';
+    const doPipeline = await app.inject({
+      method: 'PUT',
+      url: `${URL}?pipelineId=${PIPELINE}`,
+      headers: autorizado(tokenDono),
+      payload,
+    });
+    expect(doPipeline.statusCode).toBe(HTTP_STATUS.OK);
+    expect(salvarInatividade).toHaveBeenLastCalledWith(TENANT, payload, PIPELINE);
+
+    const invalido = await app.inject({
+      method: 'GET',
+      url: `${URL}?pipelineId=nao-e-uuid`,
+      headers: autorizado(tokenDono),
+    });
+    expect(invalido.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
   });
 
   it('forma do body: mapa vazio, dias fora de 1–365, fracionado ou texto → 400', async () => {

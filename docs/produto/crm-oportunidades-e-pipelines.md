@@ -126,19 +126,19 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 
 ## Fica de fora
 
-| Item                                                               | Motivo                                                           | Quando volta           |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------------- |
-| Segunda venda (D6): juntar ao card de pós-venda ou criar outro     | Depende de decisão de produto                                    | Depois do M5, sem data |
-| Lista e export de oportunidades                                    | Só existe lista e export de pessoas                              | Sem marco              |
-| Campos personalizados na oportunidade (`custom_fields`, `entity`)  | Os campos personalizados são da pessoa                           | Sem marco              |
-| Campo por pipeline                                                 | O conjunto de campos é único para o CRM                          | Sem marco              |
-| Rótulos do ciclo de vida configuráveis                             | Fixos no código                                                  | Sem marco              |
-| Ordenar pelas colunas do ciclo                                     | Só filtro                                                        | Sem marco              |
-| Colunas do ciclo nos cards do quadro e no export                   | Só existem na tabela de leads                                    | Sem marco              |
-| Evento `person.lifecycle_changed`                                  | Não foi preciso: as colunas são calculadas na leitura            | Sem marco              |
-| Contadores guardados na pessoa                                     | Substituídos pelo cálculo na leitura                             | Sem marco              |
-| Restrição por papel de arquivar e excluir                          | Hoje qualquer papel faz                                          | Sem marco              |
-| D4 em `POST /crm/leads/duplicados` e no resumo diário de esfriando | Limitação assumida; os dias de esfriar vêm só do pipeline padrão | Sem marco              |
+| Item                                                               | Motivo                                                                | Quando volta           |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------- | ---------------------- |
+| Segunda venda (D6): juntar ao card de pós-venda ou criar outro     | Depende de decisão de produto                                         | Depois do M5, sem data |
+| Lista e export de oportunidades                                    | Só existe lista e export de pessoas                                   | Sem marco              |
+| Campos personalizados na oportunidade (`custom_fields`, `entity`)  | Os campos personalizados são da pessoa                                | Sem marco              |
+| Campo por pipeline                                                 | O conjunto de campos é único para o CRM                               | Sem marco              |
+| Rótulos do ciclo de vida configuráveis                             | Fixos no código                                                       | Sem marco              |
+| Ordenar pelas colunas do ciclo                                     | Só filtro                                                             | Sem marco              |
+| Colunas do ciclo nos cards do quadro e no export                   | Só existem na tabela de leads                                         | Sem marco              |
+| Evento `person.lifecycle_changed`                                  | Não foi preciso: as colunas são calculadas na leitura                 | Sem marco              |
+| Contadores guardados na pessoa                                     | Substituídos pelo cálculo na leitura                                  | Sem marco              |
+| Restrição por papel de arquivar e excluir                          | Hoje qualquer papel faz                                               | Sem marco              |
+| D4 em `POST /crm/leads/duplicados` e no resumo diário de esfriando | Limitação assumida: o resumo conta também pipeline que o papel não vê | Sem marco              |
 
 ## Ideias de expansão e refinamento
 
@@ -154,7 +154,6 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | Campos próprios por pipeline                           | Atendimento pede dados que a venda não pede                 | Modelo de campos por entidade      | G               |
 | Subir o limite de 5 pipelines                          | Negócios com mais de duas esteiras                          | Teste de carga do quadro           | P               |
 | D4 também nos duplicados e no resumo de esfriando      | Sem vazar pessoa de pipeline oculto                         | Ajuste de consulta                 | P               |
-| Dias de esfriar por pipeline                           | Hoje valem só os do padrão                                  | Mudar a leitura do resumo          | M               |
 | Restringir arquivar e excluir por papel                | Operador não esconde negócio por engano                     | Decisão do dono sobre quais papéis | P               |
 
 ## Mapa técnico
@@ -188,7 +187,7 @@ Contratos (corpos e respostas) vivem no código: `controllers/oportunidades.cont
 - Os joins exigem o mesmo tenant, o vínculo ao contato e o mesmo pipeline para resolver o status (a mesma chave pode existir em quadros diferentes).
 - Contagem, paginação e filtros usam a mesma fonte; a lista segue a data de criação, e o id desempata para estabilizar páginas.
 - Com pipeline oculto para o papel (D4), `fonteLeadsVisivel(ocultos)` devolve os campos comerciais nulos já na leitura, e `condicaoPessoaVisivel` decide se a pessoa aparece.
-- A inatividade (lead esfriando) resolve o status levando em conta o pipeline.
+- A inatividade (lead esfriando) resolve o status levando em conta o pipeline, e os dias são configurados por pipeline (`?pipelineId=`; ver [qualidade e produtividade](crm-qualidade-e-produtividade.md)). Pipeline novo nasce com dias sugeridos nos status em aberto.
 - Listas de status e de motivos de perda contam usos em todas as oportunidades do tenant, inclusive as não principais, para proteger contra excluir opção em uso.
 - Toda escrita comercial passa pelo service único de oportunidade, inclusive a que chega por `/crm/leads`. Campos comerciais não voltam a ser colunas do contato.
 - No quadro e no forecast a leitura é diferente de propósito: lê a própria oportunidade, não a principal.

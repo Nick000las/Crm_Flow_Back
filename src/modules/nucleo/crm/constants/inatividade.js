@@ -22,6 +22,17 @@ export const SUGESTAO_DIAS_ESFRIAR = Object.freeze({
 });
 
 /**
+ * Sugestões dos status do pipeline Atendimento, que não têm equivalente em
+ * Vendas. `aguardando` espera o início como o `novo` de Vendas (1 dia);
+ * `em_atendimento` é trabalho em andamento como o `qualificado` (5 dias).
+ * Concluído e cancelado são fechados e ficam desligados.
+ */
+export const SUGESTAO_DIAS_ESFRIAR_ATENDIMENTO = Object.freeze({
+  aguardando: 1,
+  em_atendimento: 5,
+});
+
+/**
  * Resumo diário no sino: o job roda de hora em hora e, em cada tenant, só
  * a partir das 8h no fuso dele. A chave de dedup (com a data local) faz
  * cada usuário receber um por dia, mesmo com o worker parado às 8h.

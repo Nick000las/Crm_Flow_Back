@@ -21,7 +21,8 @@
  * - `constants/lgpd.js`: base legal, origem do registro e anonimização;
  * - `constants/formularios.js`: campos elegíveis, política de escrita e limites;
  * - `constants/forecast.js`: o que o forecast precisa e os limites dele;
- * - `constants/acoes.js`: permissões por ação e o ator BOT (C2).
+ * - `constants/acoes.js`: permissões por ação e o ator BOT (C2);
+ * - `constants/api-publica.js`: a API pública para o atendimento (C3, C7).
  */
 export * from './constants/arquivo.js';
 export * from './constants/pipelines.js';
@@ -43,3 +44,4 @@ export * from './constants/lgpd.js';
 export * from './constants/formularios.js';
 export * from './constants/forecast.js';
 export * from './constants/acoes.js';
+export * from './constants/api-publica.js';

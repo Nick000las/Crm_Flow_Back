@@ -10,6 +10,7 @@ import {
   inserirPipelinePadrao,
 } from '../adapters/crm-pipelines.repository.js';
 import {
+  CATEGORIAS_STATUS,
   PIPELINES,
   STATUS_DE_VENDAS_NOVO,
   STATUS_DO_ATENDIMENTO,
@@ -83,6 +84,15 @@ describe('criarPipeline', () => {
       PIPELINES.LIMITE_POR_TENANT,
       STATUS_DE_VENDAS_NOVO,
     );
+  });
+
+  it('os modelos de status nascem com dias de esfriar só nos abertos', () => {
+    for (const modelo of [STATUS_DE_VENDAS_NOVO, STATUS_DO_ATENDIMENTO]) {
+      for (const status of modelo) {
+        const aberto = status.category === CATEGORIAS_STATUS.ABERTO;
+        expect(status.staleDays !== undefined, status.key).toBe(aberto);
+      }
+    }
   });
 
   it('acima do limite: 400 no campo pipeline', async () => {

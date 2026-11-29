@@ -54,6 +54,21 @@ export function fonteDeEventos(chave) {
 }
 
 /**
+ * API pública (`Module.apiPublica`) do módulo dono, pela `key`. É o único
+ * jeito de um módulo chamar outro: nenhum importa arquivo do outro.
+ *
+ * @param {string} chaveDoModulo
+ * @returns {import('#core/types/module.js').ApiPublica}
+ */
+export function obterApiPublica(chaveDoModulo) {
+  const api = modulosRegistrados().find((modulo) => modulo.key === chaveDoModulo)?.apiPublica;
+  if (!api) {
+    throw new Error(`Módulo "${chaveDoModulo}" não registrado ou sem \`apiPublica\`.`);
+  }
+  return api;
+}
+
+/**
  * Todos os módulos que publicam eventos, com a `key` de cada um.
  *
  * @returns {{ chave: string, fonte: import('#core/types/module.js').FonteDeEventos }[]}
