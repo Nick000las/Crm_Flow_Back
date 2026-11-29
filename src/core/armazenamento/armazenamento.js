@@ -444,18 +444,25 @@ export async function reprocessarExclusoesPendentes({ limite = EXCLUSAO_PENDENTE
 }
 
 /**
+ * Percentual de uso **cortado** (nunca arredondado para cima) em
+ * `CASAS_DO_PERCENTUAL` casas, em conta inteira para não sofrer com ponto
+ * flutuante. É o único percentual: a tela, o nível do alerta e o e-mail usam
+ * este valor, então "chegou a 80%" ou "a 100%" vale igual nos três, e 100%
+ * coincide com o momento em que arquivo novo fica indisponível.
+ *
  * @param {number} usado
  * @param {number} cota
  */
 function percentualDe(usado, cota) {
-  return (usado / cota) * CEM_POR_CENTO;
+  const fator = BASE_DECIMAL ** ALERTA_DE_COTA.CASAS_DO_PERCENTUAL;
+  return Math.floor((usado * CEM_POR_CENTO * fator) / cota) / fator;
 }
 
-/** @param {number} valor @param {number} casas */
-function arredondar(valor, casas) {
-  const fator = BASE_DECIMAL ** casas;
-  return Math.round(valor * fator) / fator;
-}
+/** Percentual no formato do e-mail (pt-BR, até as casas do percentual). @param {number} valor */
+const percentualEmTexto = (valor) =>
+  new Intl.NumberFormat('pt-BR', {
+    maximumFractionDigits: ALERTA_DE_COTA.CASAS_DO_PERCENTUAL,
+  }).format(valor);
 
 /**
  * Resumo do MASTER (`GET /admin/armazenamento`): uso total, cota, percentual e
@@ -467,7 +474,7 @@ export async function resumoDoArmazenamento() {
   return {
     usadoBytes,
     cotaBytes,
-    percentual: arredondar(percentualDe(usadoBytes, cotaBytes), ALERTA_DE_COTA.CASAS_DO_PERCENTUAL),
+    percentual: percentualDe(usadoBytes, cotaBytes),
     porTenant,
   };
 }
@@ -494,17 +501,17 @@ export async function verificarAlertaDeCota({ usado, agora }) {
   if (nivel === null) return { nivel: null, enviados: 0 };
   if (!(await reservarAlerta(nivel, agora))) return { nivel, enviados: 0 };
 
-  const percentualInteiro = String(Math.floor(percentual));
+  const percentualDoTexto = percentualEmTexto(percentual);
   if (!smtpConfigurado(config)) {
     console.warn(
-      `[armazenamento] cota em ${percentualInteiro}% (nível ${nivel}%); sem SMTP, o alerta fica só no log`,
+      `[armazenamento] cota em ${percentualDoTexto}% (nível ${nivel}%); sem SMTP, o alerta fica só no log`,
     );
     return { nivel, enviados: 0 };
   }
 
   const assunto = ALERTA_DE_COTA.assunto(nivel);
   const texto = ALERTA_DE_COTA.corpo({
-    percentual: percentualInteiro,
+    percentual: percentualDoTexto,
     usadoGb: emGb(usado),
     cotaGb: emGb(cotaBytes),
   });

@@ -569,7 +569,22 @@ describe('Configurações → Listas (M3, flag crm.listas)', () => {
     });
     expect(atualizarOpcao).toHaveBeenCalledWith(TENANT, 'status', OPCAO, { ativo: false });
 
+    // `staleDays` (S0-11) passa pela borda no POST e no PUT; a flag é regra do service.
+    const comDias = await app.inject({
+      method: 'POST',
+      url: '/crm/configuracoes/listas/status',
+      headers: autorizado(tokenDono),
+      payload: { label: 'Triagem', category: 'aberto', staleDays: DIAS_ESFRIAR.MIN },
+    });
+    expect(comDias.statusCode).toBe(HTTP_STATUS.CREATED);
+    expect(criarOpcao).toHaveBeenLastCalledWith(TENANT, 'status', {
+      label: 'Triagem',
+      category: 'aberto',
+      staleDays: DIAS_ESFRIAR.MIN,
+    });
+
     for (const [url, payload] of [
+      ['/crm/configuracoes/listas/status', { label: 'X', category: 'aberto', staleDays: 0 }],
       ['/crm/configuracoes/listas/inventada', { label: 'X' }],
       ['/crm/configuracoes/listas/tag', { label: 'X', color: 'azul' }],
       ['/crm/configuracoes/listas/tag', { label: 'X', key: 'forcada' }],

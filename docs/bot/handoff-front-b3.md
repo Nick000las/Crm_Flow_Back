@@ -54,7 +54,20 @@ Corpo: `{ "staleDays": 5 }`, `{ "staleDays": null }` ou outros campos da ediçã
 - `staleDays` aceita de 1 a 365 (inteiro) ou `null` (desliga). Só vale para status com categoria `aberto`.
 - Status `ganho` ou `perdido` com número dá 400 (`error.fields.staleDays`, "Status da categoria \"<categoria>\" não esfria"). Com `null`, passa.
 - Mostre o campo de dias só quando a categoria do status for `aberto`. Se o usuário trocar a categoria para ganho ou perdido, envie `staleDays: null` no mesmo PUT.
+- **Gravar dias exige a flag `crm.inatividade`.** Com `staleDays` no corpo (inclusive `null`) e a flag desligada, o PUT responde 403 `FEATURE_NOT_ENABLED` (`error.details.featureKey` = `"crm.inatividade"`) e não grava nada. Sem `staleDays` no corpo, a flag não importa e os outros campos salvam normalmente. Só mostre o campo de dias se a flag estiver ligada.
 - **A resposta deste PUT não traz `staleDays`.** Não tente atualizar o campo com o retorno dele. Depois de salvar, releia os dias por `GET /crm/configuracoes/inatividade?pipelineId=`.
+
+### Criar status com dias
+
+`POST /crm/configuracoes/pipelines/:id/status` (e `POST /crm/configuracoes/listas/status`, para o pipeline padrão) aceita `staleDays` opcional, de 1 a 365.
+
+- Só para categoria `aberto`. Status `ganho` ou `perdido` com número dá 400 (`error.fields.staleDays`).
+- Com `staleDays` e a flag `crm.inatividade` desligada: 403 `FEATURE_NOT_ENABLED`, sem criar o status.
+- Sem o campo, o status nasce com os dias desligados (`null`), como antes.
+
+### Status fechado com `dias` no GET
+
+O `GET /crm/configuracoes/inatividade` pode trazer `dias` com número num status `ganho` ou `perdido` (um valor de antes de a categoria mudar). É inerte: status fechado não esfria. O front ignora esse valor e mostra esses status sem campo editável.
 
 ### Dias sugeridos em pipeline novo
 

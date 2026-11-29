@@ -1,19 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encerrarCache } from '#core/cache/cache.js';
+import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import { buscarOpcoesDoTenant, inserirOpcoes } from '../adapters/crm-options.repository.js';
 import { buscarDiasPorStatus } from '../adapters/crm-inatividade.repository.js';
 import {
+  CRM_FEATURES,
+  MODULO_CRM,
   PIPELINES,
   SUGESTAO_DIAS_ESFRIAR,
   SUGESTAO_DIAS_ESFRIAR_ATENDIMENTO,
   TIPOS_LISTA,
   TIPOS_PIPELINE,
 } from '../constants.js';
-import { criarPipeline } from './pipelines.service.js';
+import { atualizarStatus, criarPipeline, criarStatus } from './pipelines.service.js';
 import { reconciliarTenant } from './reconcile.service.js';
 
 /**
@@ -155,6 +158,43 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
       // o teste anterior inseriu `novo` direto, sem dias
       [STATUS_DE_VENDAS]: null,
     });
+  });
+
+  it('dias de esfriar exigem a flag crm.inatividade; POST aceita staleDays (aberto)', async () => {
+    const DIAS = 4;
+    const pipeline = (await buscarPipelines(tenantId)).find((item) => item.nome === 'Recompra');
+    const dias = async () =>
+      Object.fromEntries(
+        (await buscarDiasPorStatus(tenantId, pipeline.id)).map((opcao) => [opcao.key, opcao.dias]),
+      );
+    const novo = { label: 'Triagem', category: 'aberto', staleDays: DIAS };
+
+    // Sem a flag: 403 FEATURE_NOT_ENABLED e nada gravado; sem staleDays segue normal.
+    await expect(criarStatus(tenantId, pipeline.id, novo)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      details: { featureKey: CRM_FEATURES.INATIVIDADE },
+    });
+    const [existente] = await buscarDiasPorStatus(tenantId, pipeline.id);
+    await expect(
+      atualizarStatus(tenantId, pipeline.id, existente.id, { staleDays: null }),
+    ).rejects.toMatchObject({ statusCode: HTTP_STATUS.FORBIDDEN });
+    expect(Object.keys(await dias())).not.toContain('triagem');
+    await expect(
+      criarStatus(tenantId, pipeline.id, { label: 'Sem dias', category: 'aberto' }),
+    ).resolves.toMatchObject({ key: 'sem_dias' });
+    expect((await dias())['sem_dias']).toBeNull();
+
+    // Com a flag: aberto grava os dias; fechado com dias é 400.
+    await prisma.tenantModuleFeature.createMany({
+      data: [{ tenantId, moduleKey: MODULO_CRM, featureKey: CRM_FEATURES.INATIVIDADE }],
+      skipDuplicates: true,
+    });
+    await invalidarFeatures(tenantId);
+    await criarStatus(tenantId, pipeline.id, novo);
+    expect((await dias()).triagem).toBe(DIAS);
+    await expect(
+      criarStatus(tenantId, pipeline.id, { label: 'Fechou', category: 'ganho', staleDays: DIAS }),
+    ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
   });
 
   it('limite de 5: pedidos simultâneos não passam juntos', async () => {

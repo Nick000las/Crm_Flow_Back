@@ -1,4 +1,5 @@
 import { erroDeConflito, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
+import { garantirFeature } from '#core/tenant/feature-flags.js';
 import { slugify } from '#shared/text/slugify.js';
 import {
   atualizarOpcao as atualizarOpcaoRepository,
@@ -12,6 +13,7 @@ import {
 import {
   CATEGORIAS_OBRIGATORIAS,
   CATEGORIAS_STATUS,
+  CRM_FEATURES,
   COLUNA_DA_LISTA,
   LISTA_DO_CAMPO,
   LISTA_TIPOS_LISTA,
@@ -78,20 +80,22 @@ export async function listarListas(tenantId) {
 /**
  * @param {string} tenantId
  * @param {string} kind
- * @param {{ label: string, color?: string | null, category?: string, probabilidadePadrao?: number }} dados
+ * @param {{ label: string, color?: string | null, category?: string, probabilidadePadrao?: number, staleDays?: number | null }} dados
  * @param {{ pipelineId?: string }} [escopo]  status de outro pipeline; sem ele, o padrão
  * @returns {Promise<OpcaoLista>}
  */
 export async function criarOpcao(
   tenantId,
   kind,
-  { label, color = null, category, probabilidadePadrao },
+  { label, color = null, category, probabilidadePadrao, staleDays },
   { pipelineId } = {},
 ) {
+  await exigirFlagDosDias(tenantId, staleDays);
   const opcoes = await opcoesDaLista(tenantId, kind, pipelineId);
   const nome = garantirLabelLivre(opcoes, label);
   validarCategoria(kind, category, { obrigatoria: true });
   validarProbabilidadePadrao(kind, category, probabilidadePadrao);
+  validarDiasParaEsfriar(kind, category, staleDays);
 
   const key = chaveUnica(slugify(nome) || KEY_PADRAO, new Set(opcoes.map((opcao) => opcao.key)));
   const [criada] = await inserirOpcoes(
@@ -104,6 +108,7 @@ export async function criarOpcao(
         color,
         category: category ?? null,
         probabilidadePadrao: probabilidadePadrao ?? null,
+        staleDays: staleDays ?? null,
         position: await proximaPosicao(tenantId, kind, pipelineId),
       },
     ],
@@ -128,6 +133,7 @@ export async function criarOpcao(
  * @returns {Promise<OpcaoLista>}
  */
 export async function atualizarOpcao(tenantId, kind, opcaoId, mudancas, { pipelineId } = {}) {
+  await exigirFlagDosDias(tenantId, mudancas.staleDays);
   const opcoes = await opcoesDaLista(tenantId, kind, pipelineId);
   const atual = opcoes.find((opcao) => opcao.id === opcaoId);
   if (!atual) throw opcaoNaoEncontrada();
@@ -438,6 +444,18 @@ function validarProbabilidadePadrao(kind, categoria, probabilidade) {
       `Status da categoria "${categoria}" tem sempre ${fixa}% de probabilidade`,
     );
   }
+}
+
+/**
+ * Gravar dias de esfriar (inclusive `null`) exige a flag `crm.inatividade`;
+ * sem `staleDays` no corpo, a flag não é consultada.
+ *
+ * @param {string} tenantId
+ * @param {number | null | undefined} dias
+ */
+async function exigirFlagDosDias(tenantId, dias) {
+  if (dias === undefined) return;
+  await garantirFeature(tenantId, CRM_FEATURES.INATIVIDADE);
 }
 
 /**
