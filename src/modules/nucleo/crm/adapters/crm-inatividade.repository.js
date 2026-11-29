@@ -1,8 +1,19 @@
+import { Prisma } from '@prisma/client';
 import { getTenantClient } from '#core/db/tenantClient.js';
 import { ROLES } from '#shared/constants/index.js';
 import { condicaoEsfriando } from './crm-inatividade.sql.js';
 import { FONTE_LEADS } from './crm-lead-read-model.js';
 import { pipelinePadraoSql } from './crm-pipelines.repository.js';
+
+/**
+ * O pipeline da configuração: o informado ou, sem ele, o padrão.
+ *
+ * @param {string} tenantId
+ * @param {string | null | undefined} pipelineId
+ */
+function pipelineDaConfiguracao(tenantId, pipelineId) {
+  return Prisma.sql`COALESCE(${pipelineId ?? null}::uuid, ${pipelinePadraoSql(tenantId)})`;
+}
 
 /**
  * ADAPTER: lead esfriando (M9) — os dias por status (`crm_option.stale_days`)
@@ -16,19 +27,21 @@ import { pipelinePadraoSql } from './crm-pipelines.repository.js';
  */
 
 /**
- * Os status do tenant (ativos e inativos), na ordem configurada, com os dias.
+ * Os status de um pipeline (ativos e inativos), na ordem configurada, com os
+ * dias. Sem `pipelineId`, o do pipeline padrão.
  *
  * @param {string} tenantId
+ * @param {string} [pipelineId]
  * @returns {Promise<DiasDoStatus[]>}
  */
-export function buscarDiasPorStatus(tenantId) {
+export function buscarDiasPorStatus(tenantId, pipelineId) {
   return getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
       SELECT id, key, label, color, category, is_active AS ativo, stale_days AS dias
       FROM modulo_crm.crm_option
       WHERE tenant_id = ${tenantId}::uuid AND kind = 'status'
-        AND pipeline_id = ${pipelinePadraoSql(tenantId)}
+        AND pipeline_id = ${pipelineDaConfiguracao(tenantId, pipelineId)}
       ORDER BY position, created_at, id
     `,
   );
@@ -42,7 +55,7 @@ export function buscarDiasPorStatus(tenantId) {
  * @param {Record<string, number | null>} diasPorKey
  * @returns {Promise<number>} quantas opções mudaram
  */
-export function definirDiasPorStatus(tenantId, diasPorKey) {
+export function definirDiasPorStatus(tenantId, diasPorKey, pipelineId) {
   const entradas = Object.entries(diasPorKey);
   if (entradas.length === 0) return Promise.resolve(0);
   return getTenantClient(
@@ -55,7 +68,7 @@ export function definirDiasPorStatus(tenantId, diasPorKey) {
         ${entradas.map(([, dias]) => dias)}::int[]
       ) AS v(key, dias)
       WHERE o.tenant_id = ${tenantId}::uuid AND o.kind = 'status' AND o.key = v.key
-        AND o.pipeline_id = ${pipelinePadraoSql(tenantId)}
+        AND o.pipeline_id = ${pipelineDaConfiguracao(tenantId, pipelineId)}
         AND o.stale_days IS DISTINCT FROM v.dias
     `,
   );

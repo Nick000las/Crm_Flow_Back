@@ -6,7 +6,9 @@ import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { buscarCandidatos } from '../adapters/crm-duplicates.repository.js';
 import { transicionarStatus, buscarImportJob } from '../adapters/import-jobs.repository.js';
+import { contarEsfriandoPorResponsavel } from '../adapters/crm-inatividade.repository.js';
 import { condicaoEsfriando } from '../adapters/crm-inatividade.sql.js';
+import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import {
   buscarLeadPorId,
   buscarLeadsComFiltro,
@@ -22,6 +24,7 @@ import {
   OPCOES_SUGERIDAS,
   REGRAS_DO_SISTEMA,
   SUGESTAO_DIAS_ESFRIAR,
+  SUGESTAO_DIAS_ESFRIAR_ATENDIMENTO,
 } from '../constants.js';
 import { arquivarLead, excluirLead, restaurarLead } from './arquivo.service.js';
 import { editarAtividade, listarAtividades, registrarAtividade } from './atividades.service.js';
@@ -53,6 +56,8 @@ import {
 } from './leads.service.js';
 import { obterLayout, salvarMeu, salvarPadrao } from './layout.service.js';
 import { excluirOpcao, listarListas } from './listas.service.js';
+import { criarOportunidade } from './oportunidades.service.js';
+import { atualizarStatus } from './pipelines.service.js';
 import { reconciliarTenant } from './reconcile.service.js';
 
 /**
@@ -79,6 +84,7 @@ const ORDEM_SEGMENTO = 40;
 /** O teste do M7 encadeia import, mesclagem e histórico: bem mais idas ao banco. */
 const TIMEOUT_TESTE_LONGO_MS = 30_000;
 const LINHA_PLANILHA_ANA = 2;
+const DIAS_ESFRIAR_DIA_MS = 86_400_000;
 
 // Todo teste aqui vai várias vezes ao banco: no Neon, a conexão fria e a
 // latência passam fácil dos 5 s padrão do vitest.
@@ -832,6 +838,87 @@ rodar('campos do CRM no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_TESTE_LONGO_
       expect(notificacoes.map((notificacao) => [notificacao.usuario_id, notificacao.tipo])).toEqual(
         esperadas,
       );
+    },
+    TIMEOUT_TESTE_LONGO_MS,
+  );
+
+  it(
+    'Esfriando por pipeline (S0-11): dias do Atendimento, 404 e o resumo valem fora do padrão',
+    async () => {
+      const DIAS_DO_STATUS = 2;
+      const DIAS_PARADO = 3;
+      const DIA_MS = DIAS_ESFRIAR_DIA_MS;
+      const PIPELINE_INEXISTENTE = randomUUID();
+      const pipelines = await buscarPipelines(tenantId);
+      const atendimento = pipelines.find((pipeline) => !pipeline.padrao);
+      const diasDe = async (pipelineId) =>
+        Object.fromEntries(
+          (await listarInatividade(tenantId, pipelineId)).map((opcao) => [opcao.key, opcao.dias]),
+        );
+      const padraoAntes = await diasDe(undefined);
+
+      // Pipeline desconhecido: 404, no GET e no PUT.
+      await expect(listarInatividade(tenantId, PIPELINE_INEXISTENTE)).rejects.toMatchObject({
+        statusCode: HTTP_STATUS.NOT_FOUND,
+      });
+      await expect(
+        salvarInatividade(tenantId, { status: { em_atendimento: 1 } }, PIPELINE_INEXISTENTE),
+      ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
+
+      // PUT por pipeline: só o Atendimento muda; o padrão fica como estava.
+      expect((await diasDe(atendimento.id)).em_atendimento).toBe(
+        SUGESTAO_DIAS_ESFRIAR_ATENDIMENTO.em_atendimento,
+      );
+      await expect(
+        salvarInatividade(tenantId, { status: { concluido: DIAS_DO_STATUS } }, atendimento.id),
+      ).rejects.toThrow('não esfria');
+      const salvos = await salvarInatividade(
+        tenantId,
+        { status: { em_atendimento: DIAS_DO_STATUS } },
+        atendimento.id,
+      );
+      expect(salvos.find((opcao) => opcao.key === 'em_atendimento')?.dias).toBe(DIAS_DO_STATUS);
+      expect(await diasDe(undefined)).toEqual(padraoAntes);
+
+      // PUT de status do pipeline aceita `staleDays` (aberto; null desliga).
+      const aguardando = salvos.find((opcao) => opcao.key === 'aguardando');
+      await atualizarStatus(tenantId, atendimento.id, aguardando.id, { staleDays: DIAS_DO_STATUS });
+      expect((await diasDe(atendimento.id)).aguardando).toBe(DIAS_DO_STATUS);
+      await atualizarStatus(tenantId, atendimento.id, aguardando.id, { staleDays: null });
+      expect((await diasDe(atendimento.id)).aguardando).toBeNull();
+      const concluido = salvos.find((opcao) => opcao.key === 'concluido');
+      await expect(
+        atualizarStatus(tenantId, atendimento.id, concluido.id, { staleDays: DIAS_DO_STATUS }),
+      ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
+
+      // Aceite: oportunidade parada 3 dias no Atendimento (limite de 2) esfria e entra no resumo.
+      const { id: leadId } = await registrarNovoLead(
+        tenantId,
+        { nome: 'M9 atendimento', email: 'm9-atendimento@smoke.test', status: 'novo' },
+        usuarioId,
+      );
+      const oportunidade = await criarOportunidade(
+        tenantId,
+        leadId,
+        { pipelineId: atendimento.id, status: 'em_atendimento' },
+        usuarioId,
+      );
+      const parado = new Date(Date.now() - DIAS_PARADO * DIA_MS);
+      await prisma.$executeRaw`
+        UPDATE modulo_crm.leads
+        SET principal_deal_id = ${oportunidade.id}::uuid, ultima_interacao_em = ${parado}
+        WHERE id = ${leadId}::uuid
+      `;
+      const lead = await buscarLeadPorId(tenantId, leadId, { inatividade: new Date() });
+      expect(lead.esfriando_desde).toEqual(new Date(parado.getTime() + DIAS_DO_STATUS * DIA_MS));
+      const { itens } = await pesquisarLeads(tenantId, {
+        esfriando: true,
+        filtros: [],
+        paginacao: { pagina: 1, tamanho: TAMANHO_PAGINA },
+      });
+      expect(itens.some((item) => item.id === leadId)).toBe(true);
+      const contagens = await contarEsfriandoPorResponsavel(tenantId, new Date());
+      expect(contagens.reduce((soma, contagem) => soma + contagem.total, 0)).toBe(1);
     },
     TIMEOUT_TESTE_LONGO_MS,
   );

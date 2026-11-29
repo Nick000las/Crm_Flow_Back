@@ -1,6 +1,6 @@
 # Histórico, arquivo e LGPD
 
-> Estado em 21/11/2026. Fonte: código do back (`src/modules/nucleo/crm/...`).
+> Estado em 28/11/2026. Fonte: código do back (`src/modules/nucleo/crm/...`).
 
 ## O que é
 
@@ -66,14 +66,14 @@ Cada oportunidade tem arquivar, desarquivar, excluir e restaurar. Não há regra
 Quatro campos do sistema registram a base da LGPD de cada lead: Base legal, Data da base legal, Origem do registro e Opt-out de marketing. A base legal é escolhida entre cinco valores fixos que vêm da lei (consentimento, legítimo interesse, execução de contrato, obrigação legal e outra), não de uma lista editável do tenant.
 
 - A data da base legal, a origem e a data do opt-out são carimbadas pelo sistema e são só leitura: não entram no payload nem no mapeamento do import. Trocar a base legal renova a data; mandar a mesma de novo não mexe; limpar apaga as duas.
-- Os carimbos valem sempre, com ou sem a flag: o cadastro feito à mão fica com origem "manual" e o import com "importação". As origens "formulário", "WhatsApp" e "API" existem como opção, mas nenhum fluxo do back as grava hoje. Leads antigos ficam sem origem.
+- Os carimbos valem sempre, com ou sem a flag: o cadastro feito à mão fica com origem "manual" e o import com "importação". A pessoa criada pelo Assistente no canal fica com "WhatsApp" ou "Instagram" (B3, [Assistente](crm-assistente.md)). As origens "formulário" e "API" existem como opção, mas nenhum fluxo do back as grava hoje. Leads antigos ficam sem origem.
 - A flag `crm.lgpd` liga a configuração: o DONO define uma base legal padrão (aplicada só ao cadastro manual sem base informada) e se a base legal é obrigatória. A obrigatoriedade é a do próprio campo, que o formulário e o import já exigem.
 - No import, um passo extra deixa escolher a base legal do lote, que vale nas linhas sem base própria e cobre o campo mesmo quando a coluna não é mapeada. Informar a base do lote exige a flag.
 - Ao salvar a configuração, os campos LGPD são ligados no detalhe, na tabela e no filtro (e a Base legal também no formulário de criação). O DONO pode escondê-los depois em Configurações, Campos.
 
 ### Opt-out de marketing
 
-O lead pode ser marcado como "não quero receber marketing" por um sim ou não no cadastro. Ligar grava a data; ligar de novo mantém a data da primeira vez; desligar apaga a data. Hoje é só um registro: nenhum envio de mensagem do CRM consulta essa marca, porque o CRM ainda não dispara campanhas.
+O lead pode ser marcado como "não quero receber marketing" por um sim ou não no cadastro. Ligar grava a data; ligar de novo mantém a data da primeira vez; desligar apaga a data. O CRM não dispara campanhas, mas a API pública (B3, C7) expõe a consulta `podeReceberMarketing`, que o atendimento chama antes de todo envio de marketing: pessoa em opt-out, anonimizada, arquivada ou na lixeira não recebe. O Assistente registra o opt-out pedido na conversa ("PARAR") sem precisar de ação liberada, mantendo a data da primeira vez. Detalhes em [Assistente](crm-assistente.md).
 
 ### Anonimização (pedido do titular)
 
@@ -150,7 +150,7 @@ Notas: no opt-out, "parcial" quer dizer que o registro existe mas nada o consome
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------ |
 | Limpar dados pessoais do titular em outros módulos (atendimento, agendamento, IA) | A fronteira de módulo impede o CRM de mexer neles; precisa de um evento do core    | Sem data                       |
 | Restrição por papel para arquivar, excluir e restaurar                            | Hoje qualquer papel pode; não foi tratado como regra                               | A decidir pelo dono            |
-| Gravar origem "formulário", "WhatsApp" e "API"                                    | Opções reservadas para canais que ainda não existem                                | Quando o canal existir         |
+| Gravar origem "formulário" e "API"                                                | Opções reservadas para canais que ainda não existem                                | Quando o canal existir         |
 | Envio de marketing respeitando o opt-out                                          | O CRM não dispara mensagens; envio em massa e automático faz parte do plano do bot | Com o plano do bot             |
 | Anonimização parcial de respostas de formulário (guarda de prontuário)            | A anonimização apaga todos os valores da resposta                                  | Depende do parecer do jurídico |
 | Excluir oportunidade de vez                                                       | Decisão P9: só arquivar e lixeira; apagar só junto com a purga do lead             | Sem data                       |

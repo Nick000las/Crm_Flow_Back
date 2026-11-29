@@ -12,6 +12,7 @@ import {
   LISTA_TIPOS_LISTA,
   PADRAO_COR,
 } from '../constants.js';
+import { diasParaEsfriarSchema } from './inatividade.schema.js';
 
 const PROBABILIDADE_MINIMA = 0;
 
@@ -70,6 +71,7 @@ export const atualizarOpcaoBodySchema = z
     color: cor.optional(),
     category: categoria.optional(),
     probabilidadePadrao: probabilidadePadrao.optional(),
+    staleDays: diasParaEsfriarSchema.optional(),
     ativo: z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' }).optional(),
   })
   .strict()

@@ -177,6 +177,8 @@ comportamento de verdade, não só a flag.
 - **Nenhum módulo importa de outro módulo.** Se `crm` e `kanban-universal`
   precisarem compartilhar algo, isso pertence a `#core` ou `#shared`, nunca
   um importando o outro direto. `eslint-plugin-boundaries` aplica isso.
+  Para **chamar** outro módulo (não compartilhar código), o dono expõe
+  `apiPublica` e quem chama a obtém pelo registro do core (seção 7).
 
 ## 7. O contrato do objeto `Module`
 
@@ -193,6 +195,7 @@ Todo módulo exporta, do seu `index.js`, um objeto que satisfaz:
  * @property {(tenantId: string) => Promise<unknown>} [reconciliar]
  * @property {(tenantId: string, chaves: string[]) => Promise<unknown>} [aoLigarFeatures]
  * @property {FonteDeEventos} [fonteDeEventos]  // eventos lidos por #core/eventos
+ * @property {ApiPublica} [apiPublica]      // funções que outro módulo chama, por obterApiPublica(key)
  */
 ```
 
@@ -303,6 +306,32 @@ Tempo real em `ProvedorDeQuadro`, opcional:
   o evento depois de um prazo, e entregar o mesmo evento duas vezes é aceitável;
 - `buscarCards(ctx, quadroRef, { ids, filtros })` relê os cards apontados, com as
   permissões de quem pede. Quem faltar sai da tela.
+
+### Ser chamado por outro módulo: `apiPublica`
+
+Um módulo que outro precisa chamar (ex.: o atendimento criando pessoa e
+oportunidade no CRM, C3 em `docs/bot/contratos.md`) expõe um objeto só de
+funções no campo opcional `apiPublica`. Quem chama nunca importa arquivo do
+dono: pede a API ao registro do core, depois de `registrarModulos`:
+
+```js
+import { obterApiPublica } from '#core/registry/modules.js';
+
+const crm = obterApiPublica('crm');
+await crm.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone });
+```
+
+- `assertModule` confere ao subir: objeto (não array), não vazio, e todo valor
+  é função. O typedef é `ApiPublica` em `src/core/types/module.js`.
+- `obterApiPublica(key)` lança se o módulo não está registrado ou não expõe API.
+- Cada função recebe o `Ator` (C2) e o tenant vem **só** dele, nunca de um
+  argumento solto. A função confere a ação (`exigir`) e chama os services do
+  próprio módulo, para que regras, histórico, outbox e autoria sejam os mesmos
+  das rotas. Ela confere também o módulo ativo no tenant do ator, porque não
+  passa pelo `exigirModuloAtivo` do HTTP.
+- Erros saem como `AppError` (400 de validação, 403, 404, 409), como nas rotas.
+- O exemplo de referência é `src/modules/nucleo/crm/public-api.js`, com a lógica
+  em `services/api-publica.service.js`.
 
 ### Publicar eventos: `fonteDeEventos`
 

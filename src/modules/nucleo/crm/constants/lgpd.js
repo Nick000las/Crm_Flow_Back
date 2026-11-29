@@ -26,13 +26,16 @@ export const OPCOES_BASE_LEGAL = Object.freeze([
 export const LISTA_BASES_LEGAIS = Object.freeze(OPCOES_BASE_LEGAL.map((opcao) => opcao.key));
 
 /**
- * Por onde o lead entrou — gravada pelo back, só leitura. `formulario`,
- * `whatsapp` e `api` ficam reservadas pros canais que ainda não existem.
+ * Por onde o lead entrou — gravada pelo back, só leitura. `whatsapp` e
+ * `instagram`: criada pelo Assistente no canal (API pública, C3).
+ * `formulario` e `api` ficam reservadas pros canais que ainda não existem.
+ * Espelha o CHECK `chk_leads_origem_registro` (migrations 0028 e 0053).
  */
 export const ORIGENS_REGISTRO = Object.freeze({
   FORMULARIO: 'formulario',
   IMPORTACAO: 'importacao',
   WHATSAPP: 'whatsapp',
+  INSTAGRAM: 'instagram',
   MANUAL: 'manual',
   API: 'api',
 });
@@ -41,6 +44,7 @@ export const OPCOES_ORIGEM_REGISTRO = Object.freeze([
   Object.freeze({ key: ORIGENS_REGISTRO.FORMULARIO, label: 'Formulário' }),
   Object.freeze({ key: ORIGENS_REGISTRO.IMPORTACAO, label: 'Importação' }),
   Object.freeze({ key: ORIGENS_REGISTRO.WHATSAPP, label: 'WhatsApp' }),
+  Object.freeze({ key: ORIGENS_REGISTRO.INSTAGRAM, label: 'Instagram' }),
   Object.freeze({ key: ORIGENS_REGISTRO.MANUAL, label: 'Manual' }),
   Object.freeze({ key: ORIGENS_REGISTRO.API, label: 'API' }),
 ]);
