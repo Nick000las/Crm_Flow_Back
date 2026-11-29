@@ -27,7 +27,8 @@ import { registrarRotasScore } from './controllers/score.controller.js';
 import { registrarRotasUsuarios } from './controllers/usuarios.controller.js';
 import { exigirVisibilidade } from './controllers/visibilidade.hook.js';
 import { fonteDeEventosDoCrm } from './services/eventos-fonte.service.js';
-import { aoLigarFeaturesDoCrm } from './services/forecast-flag.service.js';
+import { registrarRotasAssistente } from './controllers/assistente.controller.js';
+import { aoLigarFeaturesDoCrm } from './services/assistente.service.js';
 import { provedorDePessoa } from './services/pessoa-entidade.service.js';
 import { provedorComercial, provedorDeOportunidade } from './services/quadro-comercial.service.js';
 import { registrarConsumidorDoQuadro } from './services/quadro-eventos.service.js';
@@ -39,7 +40,8 @@ export const crmModule = {
   name: 'CRM de Vendas',
   featureFlags: Object.values(CRM_FEATURES),
   reconciliar: reconciliarTenant,
-  // Ligar `crm.forecast` liga os campos de que o forecast precisa (FC1).
+  // Ligar `crm.forecast` liga os campos de que o forecast precisa (FC1);
+  // ligar `crm.assistente` cria o usuário técnico do Assistente (C2).
   aoLigarFeatures: aoLigarFeaturesDoCrm,
   entidades: [provedorDePessoa, provedorDeOportunidade],
   quadros: [provedorComercial],
@@ -78,6 +80,7 @@ export const crmModule = {
     registrarRotasLgpd(app);
     registrarRotasFormularios(app);
     registrarRotasForecast(app);
+    registrarRotasAssistente(app);
     await registrarRotasImportExport(app);
   },
 };

@@ -8,22 +8,23 @@ O CRMFlow é um SaaS B2B multi-tenant: cada empresa cliente (tenant) tem seus da
 
 ## Papéis e modelo de acesso
 
-| Papel    | Quem é                          | Alcance resumido                                                             |
-| -------- | ------------------------------- | ---------------------------------------------------------------------------- |
-| MASTER   | Equipe da plataforma            | Painel `/admin/*` (empresas, módulos, flags); nos módulos, conta como gestão |
-| DONO     | Dono do negócio do cliente      | Gestão: escreve a configuração do CRM e gere os quadros do Kanban            |
-| OPERADOR | Usuário comum                   | Trabalho do dia a dia, dentro do que a gestão libera                         |
-| Gestão   | DONO e MASTER (`PAPEIS_GESTAO`) | Em geral, a escrita de configuração é só da gestão e a leitura é de todos    |
+| Papel    | Quem é                          | Alcance resumido                                                                        |
+| -------- | ------------------------------- | --------------------------------------------------------------------------------------- |
+| MASTER   | Equipe da plataforma            | Painel `/admin/*` (empresas, módulos, flags); nos módulos, conta como gestão            |
+| DONO     | Dono do negócio do cliente      | Gestão: escreve a configuração do CRM e gere os quadros do Kanban                       |
+| OPERADOR | Usuário comum                   | Trabalho do dia a dia, dentro do que a gestão libera                                    |
+| BOT      | Usuário técnico do Assistente   | Sem login; age só no que o dono libera em Configurações → Assistente (`crm.assistente`) |
+| Gestão   | DONO e MASTER (`PAPEIS_GESTAO`) | Em geral, a escrita de configuração é só da gestão e a leitura é de todos               |
 
 O acesso é decidido em camadas. Cada camada só restringe a anterior.
 
-| Camada                       | Quem decide | Efeito                                                                                                       | Onde está                                                     |
-| ---------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| 1. Módulo contratado         | MASTER      | Sem o módulo, 403 `MODULE_NOT_ENABLED` no servidor                                                           | [Plataforma](plataforma.md)                                   |
-| 2. Flag por funcionalidade   | MASTER      | Liberação gradual e kill switch, não cobrança; desligada, 403 `FEATURE_NOT_ENABLED`                          | [Plataforma](plataforma.md)                                   |
-| 3. Papel                     | Fixo (RBAC) | Conferido antes da flag: o operador recebe sempre o mesmo 403 nas rotas de gestão                            | [Plataforma](plataforma.md)                                   |
-| 4. Permissão por campo       | DONO        | Só para o OPERADOR: editar, só ver ou oculto; campo sensível nasce oculto (`crm.permissoes`)                 | [Pessoas e campos](crm-pessoas-e-campos.md)                   |
-| 5. Visibilidade por pipeline | DONO        | O OPERADOR não vê os pipelines ocultos em nenhum lugar: quadro, tabela, ficha, busca, totais e forecast (D4) | [Oportunidades e pipelines](crm-oportunidades-e-pipelines.md) |
+| Camada                       | Quem decide | Efeito                                                                                                           | Onde está                                                     |
+| ---------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 1. Módulo contratado         | MASTER      | Sem o módulo, 403 `MODULE_NOT_ENABLED` no servidor                                                               | [Plataforma](plataforma.md)                                   |
+| 2. Flag por funcionalidade   | MASTER      | Liberação gradual e kill switch, não cobrança; desligada, 403 `FEATURE_NOT_ENABLED`                              | [Plataforma](plataforma.md)                                   |
+| 3. Papel                     | Fixo (RBAC) | Conferido antes da flag: o operador recebe sempre o mesmo 403 nas rotas de gestão                                | [Plataforma](plataforma.md)                                   |
+| 4. Permissão por campo       | DONO        | Para OPERADOR e BOT: editar, só ver ou oculto; campo sensível nasce oculto (`crm.permissoes` e `crm.assistente`) | [Pessoas e campos](crm-pessoas-e-campos.md)                   |
+| 5. Visibilidade por pipeline | DONO        | O OPERADOR não vê os pipelines ocultos em nenhum lugar: quadro, tabela, ficha, busca, totais e forecast (D4)     | [Oportunidades e pipelines](crm-oportunidades-e-pipelines.md) |
 
 No Kanban há ainda a equipe de cada quadro, com editor ou leitor por participante ([Kanban](kanban.md)).
 
@@ -41,6 +42,7 @@ No Kanban há ainda a equipe de cada quadro, com editor ou leitor por participan
 | Quadro comercial          | Oportunidades como cards por pipeline, mover com regras, filtros, ordem, tempo real                   | pronto; desempenho da abertura em aberto                                                   | handoff entregue; aviso `saiuDoFiltro` e medição na tela pendentes                | `crm.quadro_comercial` + `kanban_universal.quadros_entidade`                                        | [crm-quadro-comercial.md](crm-quadro-comercial.md)                   |
 | Formulários               | Formulários versionados, link pessoal, página pública, resposta na ficha, termo, alertas              | pronto; parada do jurídico antes de tenant real                                            | handoff entregue                                                                  | `crm.formularios`                                                                                   | [crm-formularios.md](crm-formularios.md)                             |
 | Forecast                  | Probabilidade padrão, previsão mensal, blocos, lista, ação em massa, snapshots, assertividade         | pronto                                                                                     | handoff entregue                                                                  | `crm.forecast`                                                                                      | [crm-forecast.md](crm-forecast.md)                                   |
+| Assistente                | Usuário técnico BOT, ações liberáveis, permissões por campo do BOT e autoria "Assistente"             | pronto; API pública do atendimento no B3                                                   | handoff B2                                                                        | `crm.assistente`                                                                                    | [Assistente](crm-assistente.md)                                      |
 | Eventos entre módulos     | Consumo de eventos com cursor por consumidor, falhos com aviso aos DONOs e limpeza diária             | pronto; tela de falhos pendente                                                            | sem tela (aviso no sino)                                                          | sempre ligado                                                                                       | [plataforma.md](plataforma.md)                                       |
 
 ## Flags
@@ -66,6 +68,7 @@ Todas são de rollout e kill switch, ligadas por empresa pelo MASTER. Não são 
 | `crm.quadro_comercial`              | Quadro comercial (precisa também de `kanban_universal.quadros_entidade`)                | [Quadro comercial](crm-quadro-comercial.md)                                                                 |
 | `crm.formularios`                   | Formulários, links, página pública, respostas e alertas                                 | [Formulários](crm-formularios.md)                                                                           |
 | `crm.forecast`                      | Forecast, snapshots e assertividade; ao ligar, liga Data prevista e Probabilidade       | [Forecast](crm-forecast.md)                                                                                 |
+| `crm.assistente`                    | Assistente: usuário técnico, ações liberáveis e permissões por campo do BOT             | [Assistente](crm-assistente.md), [Pessoas e campos](crm-pessoas-e-campos.md)                                |
 | `kanban_universal.quadros_entidade` | Quadros publicados por outros módulos no Kanban (hoje o quadro comercial)               | [Kanban](kanban.md), [Quadro comercial](crm-quadro-comercial.md)                                            |
 | `kanban_universal.vinculo_entidade` | Vínculo de card de projeto com pessoa do CRM e aba Projetos na ficha                    | [Kanban](kanban.md), [Quadro comercial](crm-quadro-comercial.md)                                            |
 
@@ -116,6 +119,7 @@ Os nomes `crm.deals_v1`, `forms_v1` e `forecast_v1`, que aparecem nos planos ant
 - **Jurídico dos formulários:** revisar termo, fluxo de menor e política de exclusão antes de ligar `crm.formularios` em tenant real. A anonimização apaga **todos** os valores da resposta, o que conflita com a guarda de prontuário. Ver [Formulários](crm-formularios.md) e [Histórico, arquivo e LGPD](crm-historico-arquivo-e-lgpd.md).
 - **Status da empresa não bloqueia login nem API.** O único efeito é a página pública de formulário sumir para empresa suspensa ou cancelada. Ver [Plataforma](plataforma.md).
 - **Regras dependem de `crm.regras`.** A regra "motivo da perda obrigatório em Perdido" e o erro `CAMPOS_OBRIGATORIOS` ao mover ou mudar status só valem com `crm.regras` ligada. Com a flag desligada, nenhuma regra vale, nem a do sistema. Ver [Oportunidades](crm-oportunidades-e-pipelines.md) e [Quadro comercial](crm-quadro-comercial.md).
+- **Kanban e o Assistente:** o seletor de membros do Kanban lista usuários ativos sem filtrar o papel, então o usuário técnico BOT aparece nele. Pendência do dev do Kanban; o CRM não mexeu no Kanban. Ver [Assistente](crm-assistente.md).
 
 **Infraestrutura e deploy**
 

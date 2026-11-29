@@ -36,7 +36,9 @@ export function listarPermissoes(tenantId) {
  *
  * @param {string} tenantId
  * @param {string} papel
- * @param {{ campoId: string, acesso: string }[]} restricoes  só `view`/`hidden`
+ * @param {{ campoId: string, acesso: string }[]} restricoes  o que difere do padrão do papel:
+ *   `view`/`hidden` (ou `edit` de sensível) para o OPERADOR; `view`/`edit` para o BOT, cujo
+ *   padrão é `hidden`
  */
 export function substituirPermissoesDoPapel(tenantId, papel, restricoes) {
   return getTenantClient(tenantId, async (tx) => {

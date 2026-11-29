@@ -163,7 +163,9 @@ export async function listarHistorico(
     id: evento.id,
     tipo: evento.tipo,
     categorias: categoriasDoEvento(evento),
-    autor: evento.autor_id ? { id: evento.autor_id, nome: evento.autor_nome } : null,
+    autor: evento.autor_id
+      ? { id: evento.autor_id, nome: evento.autor_nome, papel: evento.autor_papel }
+      : null,
     criadoEm: evento.created_at,
     detalhes: detalhesVisiveis(evento, cnpjVisivel),
     diff: (evento.diff ?? []).map(descrever).filter(Boolean),

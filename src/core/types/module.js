@@ -159,15 +159,41 @@ function assertProvedores(chaveDoModulo, contrato, provedores, identificadores, 
 }
 
 /**
- * @typedef {'MASTER' | 'DONO' | 'OPERADOR'} Role
+ * Papel de `usuarios.role` (espelha `ROLES` em `#shared/constants/index.js`).
+ * `BOT` é o usuário técnico do Assistente (C2): existe só como `Ator`, nunca
+ * num `TenantContext`. Não há JWT de BOT (`ROLES_VALIDOS` não o aceita).
+ *
+ * @typedef {'MASTER' | 'DONO' | 'OPERADOR' | 'BOT'} Role
+ *
+ * Quem fez a requisição, vindo do JWT. `role` nunca é `BOT`.
  *
  * @typedef {object} TenantContext
  * @property {string} tenantId
  * @property {string} userId
- * @property {Role} role
+ * @property {Exclude<Role, 'BOT'>} role
  */
 
-/** Papéis aceitos em `TenantContext.role` (espelha `ROLES` em `#shared/constants/index.js`). */
+/**
+ * Quem executa uma ação de negócio (contrato C2, docs/bot/contratos.md). É a
+ * entrada de `podeExecutar`/`exigir` (`crm/services/acoes.service.js`) e da
+ * API pública do CRM (C3).
+ *
+ * - `origem: 'usuario'`: pessoa logada; `papel` é o do token.
+ * - `origem: 'bot'`: o Assistente; `papel` é `BOT` e `usuarioId` é o do usuário
+ *   técnico do tenant, gravado como autor no histórico e nas atividades.
+ * - `origem: 'sistema'`: job ou rotina interna, sem pessoa por trás.
+ *
+ * @typedef {object} Ator
+ * @property {string} tenantId
+ * @property {string} usuarioId
+ * @property {Role} papel
+ * @property {'usuario' | 'bot' | 'sistema'} origem
+ */
+
+/**
+ * Papéis aceitos em `TenantContext.role`, ou seja, num JWT. `BOT` fica de fora
+ * de propósito: o usuário técnico não faz login.
+ */
 export const ROLES_VALIDOS = Object.freeze(['MASTER', 'DONO', 'OPERADOR']);
 
 /**

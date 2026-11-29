@@ -1,6 +1,6 @@
 # CRM: pessoas e campos
 
-> Estado em 21/11/2026. Fonte: código do back (`src/modules/nucleo/crm/`).
+> Estado em 24/11/2026. Fonte: código do back (`src/modules/nucleo/crm/`).
 
 ## O que é
 
@@ -95,8 +95,8 @@ Cada pessoa tem um responsável, que precisa ser um usuário ativo da empresa.
 
 O dono marca um campo como sensível para escondê-lo do operador, por exemplo uma informação de saúde coletada em formulário.
 
-- **Efeito:** o OPERADOR não vê nem edita o campo, com ou sem a flag `crm.permissoes`. DONO e MASTER veem tudo.
-- **Liberação:** com `crm.permissoes` ligada, o dono pode liberar o campo para o operador.
+- **Efeito:** o OPERADOR não vê nem edita o campo, com ou sem a flag `crm.permissoes`. O BOT também não vê nem edita, a menos que o dono libere. DONO e MASTER veem tudo.
+- **Liberação:** com `crm.permissoes` ligada, o dono pode liberar o campo para o operador; com `crm.assistente` ligada, pode liberar para o BOT.
 - **Export:** o campo sensível só sai se pedido pelo nome, nunca nas colunas padrão.
 - **Quem pode ser sensível:** personalizados e campos da Camada 2 editáveis. Nome, contato e demais campos da Camada 1 não podem. Os campos de LGPD carimbados pelo sistema também não.
 - **Uso em formulários:** o campo sensível não é preenchido por quem responde o link. Veja [Formulários](crm-formularios.md).
@@ -150,11 +150,13 @@ O dono define como a pessoa aparece, e cada usuário pode ajustar o seu.
 
 O dono decide, campo a campo, o que o operador faz: editar, só ver ou nem ver.
 
-- **Quem é configurável:** só o OPERADOR. DONO e MASTER ignoram e veem e editam tudo. A API já usa o papel como chave, para quando houver papéis novos.
-- **Acessos:** editar (padrão), só ver e oculto. O padrão de campo sensível é oculto.
+- **Quem é configurável:** o OPERADOR (com `crm.permissoes`) e o BOT (com `crm.assistente`, veja [Assistente](crm-assistente.md)). DONO e MASTER ignoram e veem e editam tudo. A API usa o papel como chave.
+- **Acessos:** editar (padrão), só ver e oculto. O padrão de campo sensível é oculto. Para o BOT, o padrão é oculto em todo campo e vale a lista de permitidos (abaixo).
+- **Colunas por flag:** a tela mostra a coluna de um papel só com a flag dele ligada: `crm.permissoes` para o OPERADOR e `crm.assistente` para o BOT. Com só `crm.assistente`, a matriz tem só a coluna BOT. Gravar um papel com a flag desligada dá 403 `FEATURE_NOT_ENABLED`, e nada é gravado.
+- **BOT (lista de permitidos):** o BOT só vê o que tem linha: `só ver` (pode ler) ou `editar` (pode ler e escrever). Sem linha, todo campo é oculto para ele, inclusive o Nome, e todo campo é configurável, inclusive o Nome. Não valem para ele o Nome sempre editável nem a regra de e-mail ou telefone. Com `crm.assistente` desligada, ele não vê nenhum campo, mesmo com linhas gravadas.
 - **Leitura:** o campo oculto some de tudo: pessoa, lista, campos, filtro, histórico, layout e busca textual (e-mail, telefone e identificador ocultos deixam de ser pesquisados).
 - **Escrita:** mandar um campo "só ver" ou oculto devolve 403 listando os campos. Nada é ignorado em silêncio. Na edição em massa, a conferência é uma só, antes de mexer em qualquer pessoa.
-- **Travas:** o Nome é sempre editável. E-mail e telefone não podem ficar travados os dois ao mesmo tempo.
+- **Travas (só OPERADOR):** o Nome é sempre editável. E-mail e telefone não podem ficar travados os dois ao mesmo tempo. Para o BOT, nenhuma das duas regras vale.
 - **Obrigatoriedade:** não vale para quem não pode preencher o campo.
 - **Import e export:** são só de gestão e não sofrem restrição.
 - **Rótulos são públicos:** a lista de campos e seus nomes continua visível a todos. Ela traz rótulos, não dados.
@@ -177,7 +179,7 @@ O dono decide, campo a campo, o que o operador faz: editar, só ver ou nem ver.
 | Listas configuráveis           | pronto | sem handoff (contrato no plano de Configurações) | `crm.listas`                                                 | M3             |
 | Probabilidade padrão do status | pronto | handoff entregue                                 | sempre ligado; `crm.forecast` liga os campos                 | FC1            |
 | Layout da ficha e da tabela    | pronto | sem handoff (contrato no plano de Configurações) | `crm.layout`                                                 | M4             |
-| Permissões por campo           | pronto | sem handoff (contrato no plano de Configurações) | `crm.permissoes`                                             | M13            |
+| Permissões por campo           | pronto | handoff B2 (coluna BOT); OPERADOR sem handoff    | `crm.permissoes` (OPERADOR); `crm.assistente` (BOT)          | M13, B2        |
 
 ## Regras e limites
 
@@ -219,7 +221,7 @@ O dono decide, campo a campo, o que o operador faz: editar, só ver ou nem ver.
 - Só Motivo da perda nasce ligado entre os campos da Camada 2 (07/11/2026).
 - Escrita em campo proibido dá 403, não é ignorada.
 - Obrigatoriedade não vale para quem não pode preencher.
-- Só o operador tem permissão configurável.
+- Só OPERADOR (com `crm.permissoes`) e BOT (com `crm.assistente`) têm permissão configurável (24/11/2026).
 - Ligar o forecast liga Data prevista e Probabilidade (19/11/2026).
 
 ## Fica de fora
@@ -228,7 +230,7 @@ O dono decide, campo a campo, o que o operador faz: editar, só ver ou nem ver.
 | ------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------- |
 | Campo personalizado na oportunidade (`custom_fields` e `entity` no campo) | O personalizado vale só para a pessoa; a oportunidade tem colunas próprias | Sem data                    |
 | Campo por pipeline                                                        | Campos são da empresa, não de um pipeline                                  | Sem data                    |
-| Papéis configuráveis além do operador                                     | DONO e MASTER ignoram permissão; não há outro papel                        | Quando surgir um papel novo |
+| Papéis configuráveis além de OPERADOR e BOT                               | DONO e MASTER ignoram permissão; não há outro papel                        | Quando surgir um papel novo |
 | Restrição por papel de arquivar, excluir e atividades                     | Hoje qualquer papel pode                                                   | Sem data                    |
 | Reativar um campo personalizado excluído                                  | Excluir só desativa; não há rota de reativação                             | Sem data                    |
 | Rótulos do ciclo de vida configuráveis                                    | Lead, Em negociação e Cliente são rótulos sugeridos ao front, fixos        | Sem data                    |
@@ -251,24 +253,24 @@ O dono decide, campo a campo, o que o operador faz: editar, só ver ou nem ver.
 
 **Rotas** (tudo sob `/crm`; leitura de qualquer papel, escrita de gestão, salvo o cadastro)
 
-| Método e caminho                                                                                        | Para que serve                                                       |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `GET/POST /leads`, `GET/PUT/DELETE /leads/:id`                                                          | Cadastro (a lista é a busca sem filtro, veja o outro doc)            |
-| `GET /leads/fields?contexto=`                                                                           | Campos ativos no recorte do papel                                    |
-| `GET /usuarios`                                                                                         | Responsáveis possíveis                                               |
-| `GET/POST /field-definitions`, `PUT/DELETE /field-definitions/:id`                                      | Campos personalizados (escrita: gestão)                              |
-| `GET /configuracoes/campos`, `PUT /configuracoes/campos/:id`                                            | Configuração de um campo (nome, obrigatório, visibilidade, sensível) |
-| `PUT /configuracoes/campos/ordem`, `POST /configuracoes/campos/ordem/padrao`                            | Reordenar e voltar ao padrão                                         |
-| `GET /configuracoes/listas`, `POST/PUT/DELETE /configuracoes/listas/:tipo[/:id]`, `PUT .../:tipo/ordem` | Listas (`crm.listas`)                                                |
-| `GET/POST /configuracoes/regras`, `PUT/DELETE /configuracoes/regras/:id`                                | Regras (`crm.regras`)                                                |
-| `GET/PUT /configuracoes/permissoes`                                                                     | Permissões por campo (`crm.permissoes`, só gestão)                   |
-| `GET /layout`, `PUT /layout/padrao`, `PUT/DELETE /layout/meu`                                           | Layout (`crm.layout`)                                                |
+| Método e caminho                                                                                        | Para que serve                                                                            |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET/POST /leads`, `GET/PUT/DELETE /leads/:id`                                                          | Cadastro (a lista é a busca sem filtro, veja o outro doc)                                 |
+| `GET /leads/fields?contexto=`                                                                           | Campos ativos no recorte do papel                                                         |
+| `GET /usuarios`                                                                                         | Responsáveis possíveis                                                                    |
+| `GET/POST /field-definitions`, `PUT/DELETE /field-definitions/:id`                                      | Campos personalizados (escrita: gestão)                                                   |
+| `GET /configuracoes/campos`, `PUT /configuracoes/campos/:id`                                            | Configuração de um campo (nome, obrigatório, visibilidade, sensível)                      |
+| `PUT /configuracoes/campos/ordem`, `POST /configuracoes/campos/ordem/padrao`                            | Reordenar e voltar ao padrão                                                              |
+| `GET /configuracoes/listas`, `POST/PUT/DELETE /configuracoes/listas/:tipo[/:id]`, `PUT .../:tipo/ordem` | Listas (`crm.listas`)                                                                     |
+| `GET/POST /configuracoes/regras`, `PUT/DELETE /configuracoes/regras/:id`                                | Regras (`crm.regras`)                                                                     |
+| `GET/PUT /configuracoes/permissoes`                                                                     | Permissões por campo (OPERADOR com `crm.permissoes`; BOT com `crm.assistente`; só gestão) |
+| `GET /layout`, `PUT /layout/padrao`, `PUT/DELETE /layout/meu`                                           | Layout (`crm.layout`)                                                                     |
 
 O contrato de entrada e saída de cada rota mora nos controllers (`controllers/*.controller.js`) e nos schemas Zod (`schemas/*.schema.js`). Não está copiado aqui.
 
-**Tabelas** (schema `modulo_crm`, todas com RLS): `leads` (Camadas 1 e 2 em colunas, Camada 3 em `custom_fields` pelo id do campo), `crm_field`, `crm_field_visibility` (um contexto por linha), `crm_field_rule`, `crm_field_permission`, `crm_option` (listas, com `kind`), `crm_layout_config`, `crm_user_layout_override`.
+**Tabelas** (schema `modulo_crm`, todas com RLS): `leads` (Camadas 1 e 2 em colunas, Camada 3 em `custom_fields` pelo id do campo), `crm_field`, `crm_field_visibility` (um contexto por linha), `crm_field_rule`, `crm_field_permission` (OPERADOR e BOT), `crm_option` (listas, com `kind`), `crm_layout_config`, `crm_user_layout_override`.
 
-**Flags:** `crm.listas`, `crm.layout`, `crm.regras`, `crm.permissoes`. `crm.forecast` liga dois campos pelo gancho `aoLigarFeatures`.
+**Flags:** `crm.listas`, `crm.layout`, `crm.regras`, `crm.permissoes` (coluna do OPERADOR), `crm.assistente` (coluna do BOT). `crm.forecast` liga dois campos pelo gancho `aoLigarFeatures`.
 
 **Services centrais:** `field-schema.service.js` (resolver único e cache), `configuracoes-campos.service.js`, `field-definitions.service.js`, `tipos-campo.service.js` (validar, normalizar, converter, texto de busca), `primeiro-nome.service.js`, `regras*.service.js`, `listas.service.js`, `layout.service.js`, `permissoes.service.js` (schema do papel). As constantes ficam em `constants/campos.js`, `listas.js`, `layout.js`, `regras.js` e `permissoes.js`.
 

@@ -1,9 +1,14 @@
 /**
- * @file Documentos brasileiros. CNPJ inclui o alfanumérico (IN RFB 2.229/2024): 12 posições
- * [0-9A-Z] + 2 dígitos verificadores, cada caractere valendo o código ASCII − 48 no cálculo
- * (0–9 = 0–9, A = 17 … Z = 42).
+ * Papéis de `usuarios.role`. `BOT` é o usuário técnico do Assistente (C2,
+ * `#core/tenant/usuario-bot.js`): sem senha e sem login, nunca vem num JWT
+ * (`ROLES_VALIDOS` em `#core/types/module.js` não o aceita).
  */
-export const ROLES = Object.freeze({ MASTER: 'MASTER', DONO: 'DONO', OPERADOR: 'OPERADOR' });
+export const ROLES = Object.freeze({
+  MASTER: 'MASTER',
+  DONO: 'DONO',
+  OPERADOR: 'OPERADOR',
+  BOT: 'BOT',
+});
 
 export const TENANT_STATUS = Object.freeze({
   TRIAL: 'trial',

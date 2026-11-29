@@ -3,7 +3,7 @@
  */
 import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { featureAtiva, garantirFeature } from '#core/tenant/feature-flags.js';
-import { HTTP_STATUS } from '#shared/constants/index.js';
+import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { formatarTelefoneBR } from '#shared/formatters/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
@@ -143,7 +143,8 @@ export async function buscarLeadFormatado(tenantId, leadId, { papel } = {}) {
  * @param {CriarLeadInput} input
  * @param {string} [usuarioId] quem está criando — vira o responsável
  *   quando `input.usuarioResponsavelId` não vem (com a distribuição
- *   automática do M12 ligada, quem decide são as regras)
+ *   automática do M12 ligada, quem decide são as regras). Criador BOT (C2) não
+ *   vira responsável: sem distribuição, a pessoa nasce sem responsável
  * @param {{ papel?: string, oportunidade?: { pipelineId: string, status: string } }} [acesso]
  *   papel de quem cria (M13: campo que ele não edita no payload → 403; obrigatório
  *   que ele não edita não é exigido); `oportunidade`: criar pelo quadro, onde a
@@ -193,8 +194,13 @@ export async function registrarNovoLead(tenantId, entrada, usuarioId, acesso = {
   const { input: comListas, tagsNovas } = await resolverOpcoesDoLead(schema.listas, input);
 
   // O criador já veio de um token válido deste tenant — só um responsável
-  // escolhido explicitamente precisa ser conferido.
-  if (input.usuarioResponsavelId && input.usuarioResponsavelId !== usuarioId) {
+  // escolhido explicitamente precisa ser conferido. O BOT (C2) nunca é
+  // responsável: nem como padrão, nem escolhido (a validação o recusa).
+  const criadorPodeSerResponsavel = papel !== ROLES.BOT;
+  if (
+    input.usuarioResponsavelId &&
+    (input.usuarioResponsavelId !== usuarioId || !criadorPodeSerResponsavel)
+  ) {
     await validarResponsavel(tenantId, input.usuarioResponsavelId);
   }
 
@@ -223,7 +229,7 @@ export async function registrarNovoLead(tenantId, entrada, usuarioId, acesso = {
       ...comCustomFieldsArmazenaveis(comListas, definicoes),
       usuarioResponsavelId: atribuicao
         ? atribuicao.usuarioId
-        : (input.usuarioResponsavelId ?? usuarioId),
+        : (input.usuarioResponsavelId ?? (criadorPodeSerResponsavel ? usuarioId : null)),
       atribuidoPorRegraId: atribuicao?.regraId ?? null,
     },
     {

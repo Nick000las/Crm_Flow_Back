@@ -37,7 +37,9 @@ function formatarAtividade(linha) {
     notas: linha.notas,
     agendadaPara: linha.agendada_para,
     concluidaEm: linha.concluida_em,
-    autor: linha.autor_id ? { id: linha.autor_id, nome: linha.autor_nome } : null,
+    autor: linha.autor_id
+      ? { id: linha.autor_id, nome: linha.autor_nome, papel: linha.autor_papel }
+      : null,
     criadoEm: linha.created_at,
     atualizadoEm: linha.updated_at,
   };

@@ -153,6 +153,7 @@ describe('listarHistorico', () => {
           tipo: 'atualizado',
           autor_id: 'u-1',
           autor_nome: 'Dono',
+          autor_papel: 'DONO',
           created_at: new Date('2026-10-16T12:00:00Z'),
           diff: [
             { campo: 'status', antes: 'novo', depois: 'ganho' },
@@ -172,7 +173,7 @@ describe('listarHistorico', () => {
     expect(itens[0]).toMatchObject({
       id: 'ev-1',
       tipo: 'atualizado',
-      autor: { id: 'u-1', nome: 'Dono' },
+      autor: { id: 'u-1', nome: 'Dono', papel: 'DONO' },
     });
 
     expect(itens[0].diff.map((entrada) => [entrada.chave, entrada.label])).toEqual([

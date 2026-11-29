@@ -17,11 +17,15 @@ import { buscarPessoasVisiveis } from '../adapters/leads.repository.js';
  * principal estiver oculta, a leitura traz os campos comerciais nulos.
  */
 
+/** O BOT (C2) trata pipeline oculto como o OPERADOR. */
+const PAPEIS_COM_PIPELINES_OCULTOS = Object.freeze([ROLES.OPERADOR, ROLES.BOT]);
+
 /**
  * @param {string | undefined} papel  sem papel (job, chamada interna): nada oculto
  * @returns {boolean}
  */
-export const papelComPipelinesOcultos = (papel) => papel === ROLES.OPERADOR;
+export const papelComPipelinesOcultos = (papel) =>
+  PAPEIS_COM_PIPELINES_OCULTOS.includes(/** @type {any} */ (papel));
 
 /**
  * @param {string} tenantId
