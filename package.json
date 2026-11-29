@@ -18,6 +18,7 @@
     "start": "node src/api/server.js",
     "worker:crm": "node src/workers/crm.worker.js",
     "worker:kanban": "node src/workers/kanban.worker.js",
+    "worker:atendimento": "node src/workers/atendimento.worker.js",
     "lint": "eslint . --max-warnings=0 && prettier --check .",
     "check": "pnpm lint && pnpm test:lint && pnpm test",
     "test": "vitest run",
