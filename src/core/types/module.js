@@ -38,6 +38,22 @@
  * @property {ApiPublica} [apiPublica]  as funções que outro módulo pode chamar,
  *   obtidas por `obterApiPublica(key)` (`#core/registry/modules.js`), nunca por
  *   import de arquivo do módulo (ex.: a API do CRM para o atendimento, C3)
+ * @property {AutorizarArquivo} [autorizarArquivo]  decide se o ator pode ler um
+ *   arquivo do módulo (C5, `#core/armazenamento`). Sem o gancho, ninguém lê:
+ *   `urlAssinada` responde 403
+ */
+
+/**
+ * Gancho do módulo dono de um arquivo (C5): o ator pode ler este arquivo? O
+ * core só chama o gancho do módulo gravado no arquivo, depois de achar o
+ * arquivo no tenant pela RLS. Devolve `true` para liberar; qualquer outra
+ * coisa (ou erro) nega com 403.
+ *
+ * @callback AutorizarArquivo
+ * @param {Ator} ator
+ * @param {{ arquivoId: string, tenantId: string, modulo: string }} arquivo
+ *   `tenantId` e `modulo` são os gravados no arquivo
+ * @returns {boolean | Promise<boolean>}
  */
 
 /**
@@ -288,6 +304,12 @@ export function assertModule(candidato) {
   }
 
   assertApiPublica(mod.key, mod.apiPublica);
+
+  if (mod.autorizarArquivo !== undefined && typeof mod.autorizarArquivo !== 'function') {
+    throw new Error(
+      `Módulo "${mod.key}" inválido: \`autorizarArquivo(ator, arquivo)\` deve ser função.`,
+    );
+  }
 
   return /** @type {Module} */ (mod);
 }

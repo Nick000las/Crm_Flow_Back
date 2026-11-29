@@ -138,3 +138,43 @@ export async function sendKanbanNotification(
     transport.close();
   }
 }
+
+/**
+ * O SMTP do projeto está configurado? Sem ele, quem avisa por e-mail só loga.
+ *
+ * @param {{ SMTP_HOST?: string, SMTP_USER?: string, SMTP_PASS?: string }} config
+ */
+export function smtpConfigurado(config) {
+  return Boolean(config?.SMTP_HOST && config.SMTP_USER && config.SMTP_PASS);
+}
+
+/**
+ * E-mail de texto simples da plataforma (ex.: o alerta de cota do
+ * armazenamento aos MASTER). Lança `EMAIL_UNAVAILABLE` sem SMTP ou se o envio
+ * falha.
+ *
+ * @param {{
+ *   SMTP_HOST?: string, SMTP_PORT: number, SMTP_SECURE: boolean,
+ *   SMTP_USER?: string, SMTP_PASS?: string, SMTP_TIMEOUT_MS: number,
+ * }} config
+ * @param {{ to: string, subject: string, text: string }} email
+ */
+export async function sendPlatformEmail(config, { to, subject, text }) {
+  if (!smtpConfigurado(config)) throw emailUnavailableError();
+  const transport = nodemailer.createTransport({
+    host: config.SMTP_HOST,
+    port: config.SMTP_PORT,
+    secure: config.SMTP_SECURE,
+    auth: { user: config.SMTP_USER, pass: config.SMTP_PASS },
+    connectionTimeout: config.SMTP_TIMEOUT_MS,
+    greetingTimeout: config.SMTP_TIMEOUT_MS,
+    socketTimeout: config.SMTP_TIMEOUT_MS,
+  });
+  try {
+    await transport.sendMail({ from: config.SMTP_USER, to, subject, text });
+  } catch (error) {
+    throw emailUnavailableError(error);
+  } finally {
+    transport.close();
+  }
+}

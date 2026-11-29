@@ -69,6 +69,19 @@ export function obterApiPublica(chaveDoModulo) {
 }
 
 /**
+ * Gancho `Module.autorizarArquivo` do módulo dono de um arquivo (C5), pela
+ * `key`; `null` se o módulo não está registrado ou não tem o gancho (quem
+ * chama responde 403).
+ *
+ * @param {string} chaveDoModulo
+ * @returns {import('#core/types/module.js').Module['autorizarArquivo'] | null}
+ */
+export function autorizadorDeArquivo(chaveDoModulo) {
+  const modulo = modulosRegistrados().find((candidato) => candidato.key === chaveDoModulo);
+  return typeof modulo?.autorizarArquivo === 'function' ? modulo.autorizarArquivo : null;
+}
+
+/**
  * Todos os módulos que publicam eventos, com a `key` de cada um.
  *
  * @returns {{ chave: string, fonte: import('#core/types/module.js').FonteDeEventos }[]}
