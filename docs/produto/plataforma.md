@@ -55,15 +55,18 @@ O token de acesso dura 15 minutos. A renovação usa um cookie protegido (`httpO
 
 ### Papéis e permissões (RBAC)
 
-Há três papéis fixos. O papel vem do token e é conferido em cada rota.
+Há três papéis de pessoa e um papel técnico. O papel vem do token e é conferido em cada rota.
 
-| Papel    | Quem é                     | Alcance                                                |
-| -------- | -------------------------- | ------------------------------------------------------ |
-| MASTER   | Equipe da plataforma       | Rotas `/admin/*`; também entra nos módulos como gestão |
-| DONO     | Dono do negócio do cliente | Configura o módulo; gestão dos quadros e do CRM        |
-| OPERADOR | Usuário comum              | Trabalho do dia a dia dentro do que lhe é liberado     |
+| Papel    | Quem é                              | Alcance                                                               |
+| -------- | ----------------------------------- | --------------------------------------------------------------------- |
+| MASTER   | Equipe da plataforma                | Rotas `/admin/*`; também entra nos módulos como gestão                |
+| DONO     | Dono do negócio do cliente          | Configura o módulo; gestão dos quadros e do CRM                       |
+| OPERADOR | Usuário comum                       | Trabalho do dia a dia dentro do que lhe é liberado                    |
+| BOT      | Usuário técnico do Assistente (CRM) | Sem login e sem token. Age só no que o dono libera (`crm.assistente`) |
 
 Nos módulos, "gestão" é DONO e MASTER. Em geral, a escrita de configuração é só da gestão, a leitura é de todos e o papel é conferido antes da flag.
+
+O BOT não tem senha, login nem token: `ROLES_VALIDOS` e `isTenantContext` não o aceitam, então nenhum JWT de BOT é válido. No login, o e-mail do bot responde como convite não encontrado, em `POST /auth/login` e em `/auth/login/password`. A migration `0052_crm_ator_bot` aceita o papel em `usuarios.role` e cria a tabela das ações liberadas ao BOT (`modulo_crm.crm_acao_permissao`).
 
 ### Isolamento entre empresas (multi-tenant e RLS)
 
@@ -167,26 +170,27 @@ Os módulos gravam eventos na própria transação (o `crm_event`, no CRM) e os 
 
 ## Estado
 
-| Feature                    | Back    | Front                            | Flag          | Origem          |
-| -------------------------- | ------- | -------------------------------- | ------------- | --------------- |
-| Login, convite, senha      | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| MFA por e-mail             | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Sessão e renovação         | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Papéis e RBAC              | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Isolamento e RLS           | pronto  | não se aplica                    | sempre ligado | Fundação        |
-| Módulos por empresa        | pronto  | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Feature flags              | pronto  | sem handoff (contrato no código) | sempre ligado | Configurações   |
-| Administração MASTER       | parcial | sem handoff (contrato no código) | sempre ligado | Fundação        |
-| Limite de login            | pronto  | sem handoff (contrato no código) | sempre ligado | S0-01           |
-| Proxy confiável            | pronto  | não se aplica                    | sempre ligado | S0-01           |
-| Notificações (sino)        | pronto  | sem handoff (contrato no código) | sempre ligado | M9              |
-| Páginas públicas           | pronto  | handoff entregue (FM3)           | sempre ligado | FM3             |
-| Tempo real                 | pronto  | handoff entregue (Kanban, M5)    | sempre ligado | Kanban          |
-| Cache                      | pronto  | não se aplica                    | sempre ligado | Fundação        |
-| Filas e workers            | parcial | não se aplica                    | sempre ligado | Fundação, S0-01 |
-| Fuso da empresa            | pronto  | sem handoff (contrato no código) | sempre ligado | M9              |
-| Scripts de operação        | pronto  | não se aplica                    | sempre ligado | Fundação        |
-| Eventos entre módulos (C1) | pronto  | sem tela (aviso no sino)         | sempre ligado | B1              |
+| Feature                     | Back    | Front                              | Flag                                                     | Origem          |
+| --------------------------- | ------- | ---------------------------------- | -------------------------------------------------------- | --------------- |
+| Login, convite, senha       | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
+| MFA por e-mail              | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
+| Sessão e renovação          | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
+| Papéis e RBAC               | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
+| Papel BOT (usuário técnico) | pronto  | sem handoff (não aparece no login) | sempre ligado (o usuário só existe com `crm.assistente`) | B2              |
+| Isolamento e RLS            | pronto  | não se aplica                      | sempre ligado                                            | Fundação        |
+| Módulos por empresa         | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
+| Feature flags               | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Configurações   |
+| Administração MASTER        | parcial | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
+| Limite de login             | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | S0-01           |
+| Proxy confiável             | pronto  | não se aplica                      | sempre ligado                                            | S0-01           |
+| Notificações (sino)         | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | M9              |
+| Páginas públicas            | pronto  | handoff entregue (FM3)             | sempre ligado                                            | FM3             |
+| Tempo real                  | pronto  | handoff entregue (Kanban, M5)      | sempre ligado                                            | Kanban          |
+| Cache                       | pronto  | não se aplica                      | sempre ligado                                            | Fundação        |
+| Filas e workers             | parcial | não se aplica                      | sempre ligado                                            | Fundação, S0-01 |
+| Fuso da empresa             | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | M9              |
+| Scripts de operação         | pronto  | não se aplica                      | sempre ligado                                            | Fundação        |
+| Eventos entre módulos (C1)  | pronto  | sem tela (aviso no sino)           | sempre ligado                                            | B1              |
 
 Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers já estão no `compose.yaml`, mas ainda não no deploy de produção nem no CI.
 

@@ -48,6 +48,7 @@ const linha = (extra = {}) => ({
   concluida_em: null,
   autor_id: 'u-1',
   autor_nome: 'Dono',
+  autor_papel: 'DONO',
   created_at: AGORA,
   updated_at: AGORA,
   ...extra,
@@ -106,7 +107,7 @@ describe('registrarAtividade', () => {
       id: 'at-1',
       leadId: LEAD,
       concluidaEm: null,
-      autor: { id: 'u-1', nome: 'Dono' },
+      autor: { id: 'u-1', nome: 'Dono', papel: 'DONO' },
     });
   });
 

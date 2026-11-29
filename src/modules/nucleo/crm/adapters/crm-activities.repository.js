@@ -20,13 +20,13 @@ const FIRST_RESULT_INDEX = 0;
  * @typedef {{
  *   id: string, lead_id: string, tipo: string, titulo: string, notas: string | null,
  *   agendada_para: Date | null, concluida_em: Date | null, autor_id: string | null,
- *   autor_nome: string | null, created_at: Date, updated_at: Date,
+ *   autor_nome: string | null, autor_papel: string | null, created_at: Date, updated_at: Date,
  * }} AtividadeLinha
  */
 
 const COLUNAS = Prisma.sql`
   a.id, a.lead_id, a.tipo, a.titulo, a.notas, a.agendada_para, a.concluida_em,
-  a.autor_id, u.nome AS autor_nome, a.created_at, a.updated_at
+  a.autor_id, u.nome AS autor_nome, u.role AS autor_papel, a.created_at, a.updated_at
 `;
 
 /** Campos editáveis → coluna (texto fixo; nunca chave vinda do cliente). */

@@ -1,11 +1,7 @@
-/**
- * @file SERVICE: permissão por campo (M13).
- */
 import { AppError, erroDeValidacao } from '#core/errors/app-error.js';
-import { featureAtiva } from '#core/tenant/feature-flags.js';
+import { featureAtiva, garantirFeature } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
-
 import { substituirPermissoesDoPapel } from '../adapters/crm-field-permissions.repository.js';
 import {
   ACESSOS_CAMPO,
@@ -13,7 +9,9 @@ import {
   CHAVES_CONTATO,
   CHAVES_SEM_RESTRICAO,
   CRM_FEATURES,
+  PAPEIS_COM_LISTA_DE_PERMITIDOS,
   PAPEIS_COM_PERMISSAO,
+  PAPEIS_GESTAO,
   TIPOS_REGRA,
 } from '../constants.js';
 import { invalidarSchemaCampos, obterSchemaCampos } from './field-schema.service.js';
@@ -31,6 +29,12 @@ import { invalidarSchemaCampos, obterSchemaCampos } from './field-schema.service
  * oculto para o papel, com ou sem a flag. Com a flag, o dono pode liberá-lo.
  * Import, export e mesclagem já são só de gestão.
  *
+ * BOT (C2) é lista de permitidos: sem linha, todo campo é oculto, inclusive o
+ * Nome, e nem o "Nome sempre editável" nem a regra do contato valem para ele.
+ * As linhas do BOT só valem com a flag `crm.assistente` (com ou sem
+ * `crm.permissoes`); sem ela, o BOT não vê nenhum campo. Papel desconhecido
+ * segue o mesmo caminho, sem linha nenhuma: não vê nada.
+ *
  * @typedef {import('./field-schema.service.js').SchemaCampos} SchemaCampos
  * @typedef {{ acesso: string, label: string, camada: number }} Restricao
  * @typedef {SchemaCampos & { restritos?: Map<string, Restricao> }} SchemaDoPapel
@@ -39,22 +43,37 @@ import { invalidarSchemaCampos, obterSchemaCampos } from './field-schema.service
 
 const MENSAGEM_SEM_PERMISSAO = 'Você não tem permissão para alterar este campo';
 
+/** A flag que põe cada papel na matriz de permissões. */
+const FLAG_DO_PAPEL = Object.freeze({
+  ...Object.fromEntries(PAPEIS_COM_PERMISSAO.map((papel) => [papel, CRM_FEATURES.PERMISSOES])),
+  ...Object.fromEntries(
+    PAPEIS_COM_LISTA_DE_PERMITIDOS.map((papel) => [papel, CRM_FEATURES.ASSISTENTE]),
+  ),
+});
+
+/** @param {string | undefined} papel  sem papel (job, chamada interna) ou gestão: vê tudo */
+const veTudo = (papel) => !papel || PAPEIS_GESTAO.includes(/** @type {any} */ (papel));
+
+/** @param {string} papel */
+const temListaDePermitidos = (papel) => PAPEIS_COM_LISTA_DE_PERMITIDOS.includes(papel);
+
 /**
- * Acesso de um campo sem linha de permissão: sensível nasce oculto (FM1).
+ * Acesso de um campo sem linha de permissão: sensível nasce oculto (FM1). Para
+ * o BOT, todo campo nasce oculto.
  *
  * @param {{ chave: string, sensivel?: boolean }} campo
+ * @param {string} [papel]
  */
-export function acessoPadrao(campo) {
-  if (CHAVES_SEM_RESTRICAO.includes(campo.chave)) {
-    return ACESSOS_CAMPO.EDITAR;
-  }
-
+export function acessoPadrao(campo, papel) {
+  if (papel && temListaDePermitidos(papel)) return ACESSOS_CAMPO.OCULTO;
+  if (CHAVES_SEM_RESTRICAO.includes(campo.chave)) return ACESSOS_CAMPO.EDITAR;
   return campo.sensivel ? ACESSOS_CAMPO.OCULTO : ACESSOS_CAMPO.EDITAR;
 }
 
 /**
- * O schema como o papel o enxerga (puro). Papel sem permissão
- * configurável: o schema intacto.
+ * O schema como o papel o enxerga (puro). DONO, MASTER ou sem papel: o
+ * schema intacto. OPERADOR: as restrições gravadas. BOT ou papel
+ * desconhecido: só o que tem linha `view`/`edit` (lista de permitidos).
  *
  * - `campos`/`definicoes`: sem os ocultos; cada campo com `acesso`.
  * - `regras` (M8): só as que o papel consegue cumprir — alvo editável e
@@ -66,9 +85,8 @@ export function acessoPadrao(campo) {
  * @returns {SchemaDoPapel}
  */
 export function schemaDoPapel(schema, papel) {
-  if (!papel || !PAPEIS_COM_PERMISSAO.includes(papel)) {
-    return schema;
-  }
+  if (!papel || veTudo(papel)) return schema;
+  const listaDePermitidos = !PAPEIS_COM_PERMISSAO.includes(papel);
 
   const acessoPorId = new Map(
     (schema.permissoes ?? [])
@@ -76,22 +94,20 @@ export function schemaDoPapel(schema, papel) {
       .map((linha) => [linha.field_id, linha.access]),
   );
   /** @param {{ id?: string | null, chave: string, sensivel?: boolean }} campo */
-  const acessoDe = (campo) =>
-    CHAVES_SEM_RESTRICAO.includes(campo.chave)
+  const acessoDe = (campo) => {
+    if (listaDePermitidos) return acessoPorId.get(campo.id ?? '') ?? ACESSOS_CAMPO.OCULTO;
+    return CHAVES_SEM_RESTRICAO.includes(campo.chave)
       ? ACESSOS_CAMPO.EDITAR
       : (acessoPorId.get(campo.id ?? '') ?? acessoPadrao(campo));
+  };
 
   /** @type {Map<string, Restricao>} */
   const restritos = new Map();
-
   for (const campo of schema.campos) {
     const acesso = acessoDe(campo);
-
-    if (acesso !== ACESSOS_CAMPO.EDITAR) {
+    if (acesso !== ACESSOS_CAMPO.EDITAR)
       restritos.set(campo.chave, { acesso, label: campo.label, camada: campo.camada });
-    }
   }
-
   const oculto = (chave) => restritos.get(chave)?.acesso === ACESSOS_CAMPO.OCULTO;
 
   return {
@@ -101,10 +117,7 @@ export function schemaDoPapel(schema, papel) {
       .map((campo) => ({ ...campo, acesso: acessoDe(campo) })),
     definicoes: schema.definicoes.filter((definicao) => !oculto(definicao.chave)),
     regras: (schema.regras ?? []).filter((regra) => {
-      if (restritos.has(regra.alvo.chave)) {
-        return false;
-      }
-
+      if (restritos.has(regra.alvo.chave)) return false;
       return (
         regra.kind !== TIPOS_REGRA.CONDICIONAL ||
         !oculto(/** @type {any} */ (regra.condicao).campo.chave)
@@ -124,18 +137,19 @@ export function schemaDoPapel(schema, papel) {
  */
 export async function obterSchemaDoPapel(tenantId, papel) {
   const schema = await obterSchemaCampos(tenantId);
-
-  if (!papel || !PAPEIS_COM_PERMISSAO.includes(papel)) {
-    return schema;
+  if (!papel || veTudo(papel)) return schema;
+  if (!PAPEIS_COM_PERMISSAO.includes(papel)) {
+    // BOT: as linhas valem só com `crm.assistente`. Sem ela (ou papel
+    // desconhecido), nenhuma linha vale e tudo fica oculto.
+    const valem =
+      temListaDePermitidos(papel) && (await featureAtiva(tenantId, FLAG_DO_PAPEL[papel]));
+    return schemaDoPapel(valem ? schema : { ...schema, permissoes: [] }, papel);
   }
-
   if (!(await featureAtiva(tenantId, CRM_FEATURES.PERMISSOES))) {
     // Sem a flag, as linhas não valem; o padrão do sensível, sim.
     const temSensivel = schema.campos.some((campo) => campo.sensivel);
-
     return temSensivel ? schemaDoPapel({ ...schema, permissoes: [] }, papel) : schema;
   }
-
   return schemaDoPapel(schema, papel);
 }
 
@@ -148,36 +162,20 @@ export async function obterSchemaDoPapel(tenantId, papel) {
  */
 export function garantirEscritaPermitida(schema, input) {
   const { restritos } = schema;
-
-  if (!restritos || restritos.size === 0) {
-    return;
-  }
+  if (!restritos || restritos.size === 0) return;
 
   const bloqueados = [];
-
   for (const [chave, valor] of Object.entries(input)) {
-    if (valor === undefined || chave === 'customFields') {
-      continue;
-    }
-
+    if (valor === undefined || chave === 'customFields') continue;
     const restricao = restritos.get(chave);
-
-    if (restricao && restricao.camada !== CAMADA.CAMADA_3) {
-      bloqueados.push([chave, restricao]);
-    }
+    if (restricao && restricao.camada !== CAMADA.CAMADA_3) bloqueados.push([chave, restricao]);
   }
-
   for (const [chave, valor] of Object.entries(input.customFields ?? {})) {
     const restricao = restritos.get(chave);
-
-    if (valor !== undefined && restricao?.camada === CAMADA.CAMADA_3) {
+    if (valor !== undefined && restricao?.camada === CAMADA.CAMADA_3)
       bloqueados.push([chave, restricao]);
-    }
   }
-
-  if (bloqueados.length === 0) {
-    return;
-  }
+  if (bloqueados.length === 0) return;
 
   throw new AppError({
     statusCode: HTTP_STATUS.FORBIDDEN,
@@ -197,10 +195,7 @@ export function garantirEscritaPermitida(schema, input) {
  * @returns {T | null}
  */
 export function identificadorVisivel(identificador, schema) {
-  if (!identificador || !schema.restritos) {
-    return identificador;
-  }
-
+  if (!identificador || !schema.restritos) return identificador;
   return schema.restritos.get(identificador.chave)?.acesso === ACESSOS_CAMPO.OCULTO
     ? null
     : identificador;
@@ -214,7 +209,6 @@ export function identificadorVisivel(identificador, schema) {
  */
 export function contatoNaBusca(schema) {
   const visivel = (chave) => schema.restritos?.get(chave)?.acesso !== ACESSOS_CAMPO.OCULTO;
-
   return { email: visivel('email'), telefone: visivel('telefone') };
 }
 
@@ -223,19 +217,39 @@ export function contatoNaBusca(schema) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Os papéis da matriz neste tenant, cada um só com a flag dele (decisão do
+ * dono, 24/11/2026): OPERADOR com `crm.permissoes`, BOT com `crm.assistente`.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<string[]>}
+ */
+async function papeisDaMatriz(tenantId) {
+  const papeis = Object.keys(FLAG_DO_PAPEL);
+  const ligados = await Promise.all(
+    papeis.map((papel) => featureAtiva(tenantId, FLAG_DO_PAPEL[papel])),
+  );
+  return papeis.filter((_, indice) => ligados[indice]);
+}
+
+/**
  * GET /crm/configuracoes/permissoes: cada campo ativo com o acesso por
- * papel configurável (sem linha = `edit`, ou `hidden` se o campo é sensível).
+ * papel configurável (sem linha = `edit`, ou `hidden` se o campo é sensível;
+ * para o BOT, sem linha = `hidden`). Cada coluna só aparece com a flag do
+ * papel: com só `crm.assistente`, só a do BOT. `podeRestringir` vale para os
+ * papéis humanos: para o BOT, todo campo é configurável.
  *
  * @param {string} tenantId
  */
 export async function obterPermissoes(tenantId) {
-  const { campos, permissoes = [] } = await obterSchemaCampos(tenantId);
+  const [{ campos, permissoes = [] }, papeis] = await Promise.all([
+    obterSchemaCampos(tenantId),
+    papeisDaMatriz(tenantId),
+  ]);
   const acesso = new Map(
     permissoes.map((linha) => [`${linha.role}:${linha.field_id}`, linha.access]),
   );
-
   return {
-    papeis: [...PAPEIS_COM_PERMISSAO],
+    papeis,
     campos: campos
       .filter((campo) => campo.id)
       .map((campo) => ({
@@ -246,9 +260,9 @@ export async function obterPermissoes(tenantId) {
         sensivel: campo.sensivel ?? false,
         podeRestringir: !CHAVES_SEM_RESTRICAO.includes(campo.chave),
         acessos: Object.fromEntries(
-          PAPEIS_COM_PERMISSAO.map((papel) => [
+          papeis.map((papel) => [
             papel,
-            acesso.get(`${papel}:${campo.id}`) ?? acessoPadrao(campo),
+            acesso.get(`${papel}:${campo.id}`) ?? acessoPadrao(campo, papel),
           ]),
         ),
       })),
@@ -258,55 +272,47 @@ export async function obterPermissoes(tenantId) {
 /**
  * PUT: por papel, o mapa inteiro `{ [campoId]: acesso }` (campo ausente =
  * o padrão do campo). Grava só o que difere do padrão: liberar um campo
- * sensível grava `edit`. Papel que não veio no body fica como está.
+ * sensível grava `edit`; para o BOT, grava o que for `view` ou `edit`. Papel
+ * que não veio no body fica como está. Papel com a flag desligada → 403
+ * `FEATURE_NOT_ENABLED` (o mesmo de `exigirFeature`), antes de gravar.
  *
  * @param {string} tenantId
  * @param {Record<string, Record<string, string>>} porPapel
  */
 export async function salvarPermissoes(tenantId, porPapel) {
+  for (const papel of Object.keys(porPapel)) {
+    await garantirFeature(tenantId, FLAG_DO_PAPEL[papel]);
+  }
   const { campos } = await obterSchemaCampos(tenantId);
   const campoPorId = new Map(campos.filter((campo) => campo.id).map((campo) => [campo.id, campo]));
 
   const paraGravar = Object.entries(porPapel).map(([papel, acessos]) => {
+    const listaDePermitidos = temListaDePermitidos(papel);
     const restricoes = [];
-
     for (const [campoId, acesso] of Object.entries(acessos)) {
       const campo = campoPorId.get(campoId);
-
-      if (!campo) {
-        throw erroDeValidacao(`${papel}.${campoId}`, 'Escolha um campo ativo');
-      }
-
-      if (acesso === acessoPadrao(campo)) {
-        continue;
-      }
-
-      if (CHAVES_SEM_RESTRICAO.includes(campo.chave)) {
+      if (!campo) throw erroDeValidacao(`${papel}.${campoId}`, 'Escolha um campo ativo');
+      if (acesso === acessoPadrao(campo, papel)) continue;
+      if (!listaDePermitidos && CHAVES_SEM_RESTRICAO.includes(campo.chave)) {
         throw erroDeValidacao(`${papel}.${campoId}`, `"${campo.label}" é sempre editável`);
       }
-
       restricoes.push({ campoId, acesso, chave: campo.chave });
     }
-
-    const contatoTravado = CHAVES_CONTATO.every((chave) =>
-      restricoes.some((restricao) => restricao.chave === chave),
-    );
-
+    const contatoTravado =
+      !listaDePermitidos &&
+      CHAVES_CONTATO.every((chave) => restricoes.some((restricao) => restricao.chave === chave));
     if (contatoTravado) {
       throw erroDeValidacao(
         papel,
         'Deixe e-mail ou telefone editável: sem um dos dois, não dá pra criar lead',
       );
     }
-
     return { papel, restricoes: restricoes.map(({ campoId, acesso }) => ({ campoId, acesso })) };
   });
 
   for (const { papel, restricoes } of paraGravar) {
     await substituirPermissoesDoPapel(tenantId, papel, restricoes);
   }
-
   await invalidarSchemaCampos(tenantId);
-
   return obterPermissoes(tenantId);
 }

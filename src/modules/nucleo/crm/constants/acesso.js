@@ -44,4 +44,6 @@ export const CRM_FEATURES = Object.freeze({
   QUADRO_COMERCIAL: 'crm.quadro_comercial',
   FORMULARIOS: 'crm.formularios',
   FORECAST: 'crm.forecast',
+  /** O Assistente (C2): o usuário técnico BOT, as ações e os campos que ele pode. */
+  ASSISTENTE: 'crm.assistente',
 });
