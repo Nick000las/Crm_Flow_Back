@@ -1,0 +1,549 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppError } from '#core/errors/app-error.js';
+import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
+import { ID_DA_SAIDA, PHONE_NUMBER_ID, valueDaFixture, WA_ID } from '../__fixtures__/index.js';
+import {
+  ANTERIORES_DO_STATUS,
+  JANELA_DE_SERVICO_MS,
+  MOTIVOS_DE_DESCARTE,
+  STATUS_DE_ENTREGA,
+  TIPOS_DA_MENSAGEM,
+} from '../constants.js';
+import {
+  ehPalavraDeSaida,
+  mapearMensagem,
+  mapearStatus,
+  nomesDosContatos,
+  normalizarPalavra,
+  processarEntrada,
+} from './entrada.service.js';
+
+const mocks = vi.hoisted(() => ({
+  buscarCanalPorNumero: vi.fn(),
+  gravarMensagemDeEntrada: vi.fn(),
+  ligarPessoaAoContato: vi.fn(),
+  atualizarStatusDeEntrega: vi.fn(),
+  enfileirarMidia: vi.fn(),
+  moduloAtivo: vi.fn(),
+  featureAtiva: vi.fn(),
+  buscarUsuarioBot: vi.fn(),
+  obterApiPublica: vi.fn(),
+  identificarPessoa: vi.fn(),
+  registrarOptOut: vi.fn(),
+}));
+
+vi.mock('../adapters/canais.repository.js', () => ({
+  buscarCanalPorNumero: mocks.buscarCanalPorNumero,
+}));
+vi.mock('../adapters/entrada.repository.js', () => ({
+  gravarMensagemDeEntrada: mocks.gravarMensagemDeEntrada,
+  ligarPessoaAoContato: mocks.ligarPessoaAoContato,
+  atualizarStatusDeEntrega: mocks.atualizarStatusDeEntrega,
+}));
+vi.mock('../adapters/filas.repository.js', () => ({ enfileirarMidia: mocks.enfileirarMidia }));
+vi.mock('#core/tenant/module-access.js', () => ({ moduloAtivo: mocks.moduloAtivo }));
+vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
+vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: mocks.buscarUsuarioBot }));
+vi.mock('#core/registry/modules.js', () => ({ obterApiPublica: mocks.obterApiPublica }));
+
+const TENANT = '00000000-0000-4000-8000-000000000001';
+const CANAL = '00000000-0000-4000-8000-0000000000c1';
+const BOT = '00000000-0000-4000-8000-0000000000b0';
+const PESSOA = '00000000-0000-4000-8000-0000000000e1';
+const MENSAGEM = '00000000-0000-4000-8000-0000000000a1';
+const CONTATO = '00000000-0000-4000-8000-0000000000a2';
+const CONVERSA = '00000000-0000-4000-8000-0000000000a3';
+const SEGUNDOS = 1_764_000_000;
+const MS = 1_000;
+const UMA_HORA_EM_S = 3_600;
+const DOBRO = 2;
+const CODIGO_DA_META = 131026;
+const AGORA = new Date((SEGUNDOS + UMA_HORA_EM_S) * MS);
+const ATOR_BOT = { tenantId: TENANT, usuarioId: BOT, papel: ROLES.BOT, origem: 'bot' };
+
+/** @template T @param {T} valor @returns {T} */
+const clonar = (valor) => JSON.parse(JSON.stringify(valor));
+
+/**
+ * `gravarMensagemDeEntrada` falso: devolve a mensagem como gravada (tipo e
+ * conteúdo do que veio), com `extra` por cima.
+ *
+ * @param {object} [extra]
+ */
+const gravada =
+  (extra = {}) =>
+  async (_tenantId, dados) => ({
+    inserida: true,
+    mensagemId: MENSAGEM,
+    tipo: dados.tipo,
+    conteudo: dados.conteudo,
+    arquivoId: null,
+    erroCodigo: null,
+    contato: { id: CONTATO, leadId: null },
+    conversa: { id: CONVERSA, leadId: null },
+    ...extra,
+  });
+
+/** @param {string | null} leadId */
+const comPessoa = (leadId, leadDaConversa = leadId) => ({
+  contato: { id: CONTATO, leadId },
+  conversa: { id: CONVERSA, leadId: leadDaConversa },
+});
+
+const ERRO_ESPERADO = () =>
+  new AppError({ statusCode: HTTP_STATUS.FORBIDDEN, code: 'MODULE_NOT_ENABLED', message: 'x' });
+
+/** value de texto com o corpo dado. @param {string} corpo */
+function valueDeTexto(corpo) {
+  const value = clonar(valueDaFixture('texto'));
+  value.messages[0].text.body = corpo;
+  return value;
+}
+
+describe('palavra de saída (normalização)', () => {
+  it.each(['PARAR', 'parar', '  Parar  ', 'sair', 'Stop', 'cancelar', 'CANCELÁR', 'párar\n'])(
+    '"%s" é palavra de saída',
+    (texto) => {
+      expect(ehPalavraDeSaida(texto)).toBe(true);
+    },
+  );
+
+  it.each(['parar agora', 'quero sair', 'PARAR.', 'S A I R', '', 'stopp'])(
+    '"%s" não é (tem de ser o texto inteiro)',
+    (texto) => {
+      expect(ehPalavraDeSaida(texto)).toBe(false);
+    },
+  );
+
+  it('não texto nunca é', () => {
+    expect(ehPalavraDeSaida(null)).toBe(false);
+    expect(ehPalavraDeSaida(undefined)).toBe(false);
+  });
+
+  it('normaliza: tira espaços das pontas e acento, maiúsculas', () => {
+    expect(normalizarPalavra('  ação ')).toBe('ACAO');
+  });
+});
+
+describe('mapeamento de tipos da Meta', () => {
+  const nomes = nomesDosContatos(valueDaFixture('texto').contacts);
+
+  it('texto: conteúdo = text.body, horário = timestamp (s), janela de 24 h', () => {
+    const mensagem = mapearMensagem(valueDaFixture('texto').messages[0], nomes, AGORA);
+    expect(mensagem).toEqual({
+      externalId: 'wamid.FICTICIO.TEXTO.0001',
+      waId: WA_ID,
+      nomePerfil: 'Cliente Fictício',
+      tipo: TIPOS_DA_MENSAGEM.TEXTO,
+      tipoExterno: 'text',
+      conteudo: 'Olá, quero saber o preço',
+      recebidaEm: new Date(SEGUNDOS * MS),
+      janelaAte: new Date(SEGUNDOS * MS + JANELA_DE_SERVICO_MS),
+      midia: null,
+    });
+  });
+
+  it('imagem: legenda no conteúdo, id e mime da mídia para o job', () => {
+    const mensagem = mapearMensagem(valueDaFixture('imagem').messages[0], nomes, AGORA);
+    expect(mensagem).toMatchObject({
+      tipo: TIPOS_DA_MENSAGEM.IMAGEM,
+      tipoExterno: 'image',
+      conteudo: 'Foto do produto',
+      midia: { mediaId: '300000000000001', mime: 'image/jpeg' },
+    });
+  });
+
+  it.each([
+    ['audio', TIPOS_DA_MENSAGEM.AUDIO],
+    ['video', TIPOS_DA_MENSAGEM.VIDEO],
+    ['document', TIPOS_DA_MENSAGEM.DOCUMENTO],
+  ])('%s → %s, sem legenda: conteúdo nulo', (type, tipo) => {
+    const bruta = {
+      id: 'w1',
+      from: WA_ID,
+      timestamp: String(SEGUNDOS),
+      type,
+      [type]: { id: 'm1' },
+    };
+    expect(mapearMensagem(bruta, nomes, AGORA)).toMatchObject({
+      tipo,
+      conteudo: null,
+      midia: { mediaId: 'm1', mime: null },
+    });
+  });
+
+  it.each(['sticker', 'location', 'contacts', 'reaction', 'button', 'interactive', 'unsupported'])(
+    '%s → outro, com tipo_externo e sem conteúdo',
+    (type) => {
+      const bruta = {
+        id: 'w1',
+        from: WA_ID,
+        timestamp: String(SEGUNDOS),
+        type,
+        [type]: { emoji: 'x', id: 'y' },
+      };
+      expect(mapearMensagem(bruta, nomes, AGORA)).toMatchObject({
+        tipo: TIPOS_DA_MENSAGEM.OUTRO,
+        tipoExterno: type,
+        conteudo: null,
+        midia: null,
+      });
+    },
+  );
+
+  it('figurinha da fixture vira outro', () => {
+    const mensagem = mapearMensagem(valueDaFixture('figurinha').messages[0], nomes, AGORA);
+    expect(mensagem).toMatchObject({ tipo: TIPOS_DA_MENSAGEM.OUTRO, tipoExterno: 'sticker' });
+  });
+
+  it('dado faltando: null (o item é descartado)', () => {
+    const base = { id: 'w1', from: WA_ID, timestamp: String(SEGUNDOS), type: 'text' };
+    expect(mapearMensagem({ ...base, text: {} }, nomes, AGORA)).toBeNull();
+    expect(
+      mapearMensagem({ ...base, id: undefined, text: { body: 'x' } }, nomes, AGORA),
+    ).toBeNull();
+    expect(mapearMensagem({ ...base, from: '', text: { body: 'x' } }, nomes, AGORA)).toBeNull();
+    expect(
+      mapearMensagem({ ...base, timestamp: 'x', text: { body: 'x' } }, nomes, AGORA),
+    ).toBeNull();
+    expect(
+      mapearMensagem({ ...base, timestamp: '', text: { body: 'x' } }, nomes, AGORA),
+    ).toBeNull();
+    expect(mapearMensagem({ ...base, type: 'image', image: {} }, nomes, AGORA)).toBeNull();
+    expect(mapearMensagem(null, nomes, AGORA)).toBeNull();
+  });
+
+  it('timestamp no futuro não passa de agora', () => {
+    const bruta = {
+      id: 'w1',
+      from: WA_ID,
+      timestamp: String(SEGUNDOS * DOBRO),
+      type: 'text',
+      text: { body: 'x' },
+    };
+    expect(mapearMensagem(bruta, nomes, AGORA)?.recebidaEm).toEqual(AGORA);
+  });
+});
+
+describe('ordem do status de entrega', () => {
+  it('nunca regride: enviado < entregue < lido; falhou só antes de lido', () => {
+    expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.ENVIADO]).toEqual([]);
+    expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.ENTREGUE]).toEqual([STATUS_DE_ENTREGA.ENVIADO]);
+    expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.LIDO]).toEqual([
+      STATUS_DE_ENTREGA.ENVIADO,
+      STATUS_DE_ENTREGA.ENTREGUE,
+    ]);
+    expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.FALHOU]).not.toContain(STATUS_DE_ENTREGA.LIDO);
+    expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.LIDO]).not.toContain(STATUS_DE_ENTREGA.FALHOU);
+  });
+
+  it.each([
+    ['sent', STATUS_DE_ENTREGA.ENVIADO],
+    ['delivered', STATUS_DE_ENTREGA.ENTREGUE],
+    ['read', STATUS_DE_ENTREGA.LIDO],
+  ])('%s → %s, sem erro', (status, destino) => {
+    const valor = valueDaFixture(/** @type {any} */ (`status-${status}`)).statuses[0];
+    expect(mapearStatus(valor)).toEqual({
+      externalId: ID_DA_SAIDA,
+      status: destino,
+      anteriores: ANTERIORES_DO_STATUS[destino],
+      erroCodigo: null,
+    });
+  });
+
+  it('failed → falhou, com o errors[0].code', () => {
+    const bruto = { id: 'w1', status: 'failed', errors: [{ code: CODIGO_DA_META, title: 'x' }] };
+    expect(mapearStatus(bruto)).toMatchObject({
+      status: STATUS_DE_ENTREGA.FALHOU,
+      erroCodigo: String(CODIGO_DA_META),
+    });
+  });
+
+  it('status desconhecido ou sem id: null', () => {
+    expect(mapearStatus({ id: 'w1', status: 'deleted' })).toBeNull();
+    expect(mapearStatus({ id: 'w1', status: 'constructor' })).toBeNull();
+    expect(mapearStatus({ status: 'read' })).toBeNull();
+  });
+});
+
+describe('processarEntrada', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.buscarCanalPorNumero.mockResolvedValue({ id: CANAL, tenantId: TENANT, estado: 'ativo' });
+    mocks.moduloAtivo.mockResolvedValue(true);
+    mocks.featureAtiva.mockResolvedValue(true);
+    mocks.buscarUsuarioBot.mockResolvedValue(BOT);
+    mocks.obterApiPublica.mockReturnValue({
+      identificarPessoa: mocks.identificarPessoa,
+      registrarOptOut: mocks.registrarOptOut,
+    });
+    mocks.identificarPessoa.mockResolvedValue({ pessoaId: PESSOA });
+    mocks.registrarOptOut.mockResolvedValue({ ok: true });
+    mocks.gravarMensagemDeEntrada.mockImplementation(gravada());
+    mocks.ligarPessoaAoContato.mockResolvedValue(undefined);
+    mocks.enfileirarMidia.mockResolvedValue(undefined);
+    mocks.atualizarStatusDeEntrega.mockResolvedValue({ mensagemId: MENSAGEM, mudou: true });
+  });
+
+  /** Nenhum log leva telefone, nome ou texto. */
+  const logs = () =>
+    [console.info, console.warn, console.error]
+      .flatMap((fn) => vi.mocked(fn).mock.calls)
+      .flat()
+      .join(' ');
+
+  it('número desconhecido: descarta, nada gravado, log só com ids', async () => {
+    mocks.buscarCanalPorNumero.mockResolvedValue(null);
+    const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+    expect(relatorio).toEqual({ descartado: MOTIVOS_DE_DESCARTE.NUMERO_DESCONHECIDO });
+    expect(mocks.buscarCanalPorNumero).toHaveBeenCalledWith(PHONE_NUMBER_ID);
+    expect(mocks.gravarMensagemDeEntrada).not.toHaveBeenCalled();
+    expect(logs()).toContain(PHONE_NUMBER_ID);
+    expect(logs()).not.toContain(WA_ID);
+  });
+
+  it.each([
+    ['módulo inativo', () => mocks.moduloAtivo.mockResolvedValue(false), 'MODULO_INATIVO'],
+    [
+      'flag do canal desligada',
+      () => mocks.featureAtiva.mockResolvedValue(false),
+      'CANAL_WHATSAPP_DESLIGADO',
+    ],
+    [
+      'canal inativo',
+      () =>
+        mocks.buscarCanalPorNumero.mockResolvedValue({
+          id: CANAL,
+          tenantId: TENANT,
+          estado: 'inativo',
+        }),
+      'CANAL_INATIVO',
+    ],
+  ])('%s: descarta sem gravar', async (_caso, preparar, motivo) => {
+    preparar();
+    const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+    expect(relatorio).toEqual({ descartado: MOTIVOS_DE_DESCARTE[motivo] });
+    expect(mocks.gravarMensagemDeEntrada).not.toHaveBeenCalled();
+    expect(mocks.atualizarStatusDeEntrega).not.toHaveBeenCalled();
+  });
+
+  it('sem phone_number_id: descarta', async () => {
+    expect(await processarEntrada({ messages: [] })).toEqual({
+      descartado: MOTIVOS_DE_DESCARTE.SEM_NUMERO,
+    });
+    expect(mocks.buscarCanalPorNumero).not.toHaveBeenCalled();
+  });
+
+  it('texto novo: grava no tenant do canal e liga a pessoa pelo telefone (ator BOT)', async () => {
+    const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+    expect(relatorio).toEqual({ gravadas: 1, repetidas: 0, invalidas: 0, statusAtualizados: 0 });
+    expect(mocks.gravarMensagemDeEntrada).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({
+        canalId: CANAL,
+        waId: WA_ID,
+        externalId: 'wamid.FICTICIO.TEXTO.0001',
+        tipo: TIPOS_DA_MENSAGEM.TEXTO,
+      }),
+    );
+    expect(mocks.identificarPessoa).toHaveBeenCalledWith(ATOR_BOT, { telefone: WA_ID });
+    expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
+      contatoId: CONTATO,
+      conversaId: CONVERSA,
+      pessoaId: PESSOA,
+    });
+    expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+    expect(mocks.enfileirarMidia).not.toHaveBeenCalled();
+    expect(logs()).not.toContain(WA_ID);
+    expect(logs()).not.toContain('Cliente');
+  });
+
+  it('repetida com tudo feito: conta como repetida e não refaz nada', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(
+      gravada({ inserida: false, ...comPessoa(PESSOA) }),
+    );
+    const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+    expect(relatorio).toMatchObject({ gravadas: 0, repetidas: 1 });
+    expect(mocks.identificarPessoa).not.toHaveBeenCalled();
+    expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
+    expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+  });
+
+  it('repetida liga a pessoa que faltou', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(gravada({ inserida: false }));
+    await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+    expect(mocks.identificarPessoa).toHaveBeenCalledWith(ATOR_BOT, { telefone: WA_ID });
+    expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
+      contatoId: CONTATO,
+      conversaId: CONVERSA,
+      pessoaId: PESSOA,
+    });
+  });
+
+  it('repetida refaz o PARAR (o CRM mantém a primeira data)', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(
+      gravada({ inserida: false, ...comPessoa(PESSOA) }),
+    );
+    await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+    expect(mocks.registrarOptOut).toHaveBeenCalledWith(ATOR_BOT, PESSOA, { origem: 'whatsapp' });
+  });
+
+  it('o opt-out usa o conteúdo gravado, não o do payload repetido', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(
+      gravada({ inserida: false, conteudo: 'oi', ...comPessoa(PESSOA) }),
+    );
+    await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+    expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+  });
+
+  it('repetida não reenfileira mídia que já tem arquivo ou erro', async () => {
+    for (const extra of [{ arquivoId: 'arq-1' }, { erroCodigo: 'midia_indisponivel' }]) {
+      mocks.gravarMensagemDeEntrada.mockImplementation(
+        gravada({ inserida: false, ...comPessoa(PESSOA), ...extra }),
+      );
+      await processarEntrada(valueDaFixture('imagem'), { agora: AGORA });
+    }
+    expect(mocks.enfileirarMidia).not.toHaveBeenCalled();
+  });
+
+  it('repetida de mídia ainda sem arquivo: pede de novo', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(
+      gravada({ inserida: false, ...comPessoa(PESSOA) }),
+    );
+    await processarEntrada(valueDaFixture('imagem'), { agora: AGORA });
+    expect(mocks.enfileirarMidia).toHaveBeenCalledTimes(1);
+  });
+
+  it('contato que já tem pessoa: não pergunta ao CRM', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(gravada(comPessoa(PESSOA)));
+    await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+    expect(mocks.identificarPessoa).not.toHaveBeenCalled();
+    expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
+  });
+
+  it('contato com pessoa e conversa sem: completa a conversa', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(gravada(comPessoa(PESSOA, null)));
+    await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+    expect(mocks.identificarPessoa).not.toHaveBeenCalled();
+    expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
+      contatoId: CONTATO,
+      conversaId: CONVERSA,
+      pessoaId: PESSOA,
+    });
+  });
+
+  it.each([
+    ['sem bot', () => mocks.buscarUsuarioBot.mockResolvedValue(null)],
+    [
+      'sem a API do CRM',
+      () =>
+        mocks.obterApiPublica.mockImplementation(() => {
+          throw new Error('Módulo "crm" não registrado');
+        }),
+    ],
+    ['CRM inativo (AppError)', () => mocks.identificarPessoa.mockRejectedValue(ERRO_ESPERADO())],
+    [
+      'duplicidade sem pessoa',
+      () =>
+        mocks.identificarPessoa.mockResolvedValue({ pessoaId: null, duplicidade: { acao: 'x' } }),
+    ],
+  ])('%s: grava e segue sem ligar', async (_caso, preparar) => {
+    preparar();
+    const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+    expect(relatorio).toMatchObject({ gravadas: 1 });
+    expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
+  });
+
+  it('"Parar" de contato com pessoa: opt-out pelo bot com origem whatsapp', async () => {
+    await processarEntrada(valueDeTexto('  Parar '), { agora: AGORA });
+    expect(mocks.registrarOptOut).toHaveBeenCalledWith(ATOR_BOT, PESSOA, { origem: 'whatsapp' });
+  });
+
+  it('palavra de saída sem pessoa ligada: nada no CRM', async () => {
+    mocks.identificarPessoa.mockResolvedValue({ pessoaId: null });
+    await processarEntrada(valueDeTexto('SAIR'), { agora: AGORA });
+    expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+  });
+
+  it('AppError do opt-out: só log, o job segue', async () => {
+    mocks.registrarOptOut.mockRejectedValue(ERRO_ESPERADO());
+    await expect(processarEntrada(valueDeTexto('STOP'), { agora: AGORA })).resolves.toMatchObject({
+      gravadas: 1,
+    });
+  });
+
+  it.each([
+    ['no opt-out', () => mocks.registrarOptOut.mockRejectedValue(new Error('rede'))],
+    ['ao identificar a pessoa', () => mocks.identificarPessoa.mockRejectedValue(new Error('rede'))],
+    ['ao ligar a pessoa', () => mocks.ligarPessoaAoContato.mockRejectedValue(new Error('banco'))],
+    ['ao buscar o bot', () => mocks.buscarUsuarioBot.mockRejectedValue(new Error('banco'))],
+  ])('erro inesperado %s: relança (o BullMQ refaz)', async (_caso, preparar) => {
+    preparar();
+    await expect(processarEntrada(valueDeTexto('STOP'), { agora: AGORA })).rejects.toThrow();
+  });
+
+  it('imagem com atendimento.midia ligada: enfileira o download', async () => {
+    await processarEntrada(valueDaFixture('imagem'), { agora: AGORA });
+    expect(mocks.featureAtiva).toHaveBeenCalledWith(TENANT, 'atendimento.midia');
+    expect(mocks.enfileirarMidia).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      canalId: CANAL,
+      mensagemId: MENSAGEM,
+      mediaId: '300000000000001',
+      mime: 'image/jpeg',
+    });
+  });
+
+  it('imagem com atendimento.midia desligada: grava sem baixar', async () => {
+    mocks.featureAtiva.mockImplementation(async (_t, flag) => flag !== 'atendimento.midia');
+    const relatorio = await processarEntrada(valueDaFixture('imagem'), { agora: AGORA });
+    expect(relatorio).toMatchObject({ gravadas: 1 });
+    expect(mocks.enfileirarMidia).not.toHaveBeenCalled();
+  });
+
+  it('fila de mídia fora do ar: relança, sem marcar a mídia', async () => {
+    mocks.enfileirarMidia.mockRejectedValue(new Error('Redis fora'));
+    await expect(processarEntrada(valueDaFixture('imagem'), { agora: AGORA })).rejects.toThrow(
+      'Redis fora',
+    );
+  });
+
+  it('erro de banco na gravação: lança (o BullMQ refaz)', async () => {
+    mocks.gravarMensagemDeEntrada.mockRejectedValue(new Error('conexão caiu'));
+    await expect(processarEntrada(valueDaFixture('texto'), { agora: AGORA })).rejects.toThrow(
+      'conexão caiu',
+    );
+  });
+
+  it('item com dado faltando é descartado sozinho; os outros seguem', async () => {
+    const value = clonar(valueDaFixture('texto'));
+    value.messages.unshift({ id: 'wamid.QUEBRADA', type: 'text' });
+    const relatorio = await processarEntrada(value, { agora: AGORA });
+    expect(relatorio).toMatchObject({ gravadas: 1, invalidas: 1 });
+    expect(logs()).toContain('wamid.QUEBRADA');
+  });
+
+  it('status: atualiza pelo id da Meta no canal, com a ordem que não regride', async () => {
+    const relatorio = await processarEntrada(valueDaFixture('status-read'), { agora: AGORA });
+    expect(relatorio).toMatchObject({ statusAtualizados: 1 });
+    expect(mocks.atualizarStatusDeEntrega).toHaveBeenCalledWith(TENANT, {
+      canalId: CANAL,
+      externalId: ID_DA_SAIDA,
+      status: STATUS_DE_ENTREGA.LIDO,
+      anteriores: ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.LIDO],
+      erroCodigo: null,
+    });
+  });
+
+  it('status de mensagem desconhecida: ignora com log de ids', async () => {
+    mocks.atualizarStatusDeEntrega.mockResolvedValue({ mensagemId: null, mudou: false });
+    const relatorio = await processarEntrada(valueDaFixture('status-delivered'), { agora: AGORA });
+    expect(relatorio).toMatchObject({ statusAtualizados: 0 });
+    expect(logs()).toContain(ID_DA_SAIDA);
+    expect(logs()).not.toContain(WA_ID);
+  });
+});

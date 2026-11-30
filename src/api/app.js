@@ -15,7 +15,7 @@ import { registerHealthRoutes } from '#api/routes/health.routes.js';
 import { registerNotificacoesRoutes } from '#api/routes/notificacoes.routes.js';
 import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { registerJwt } from '#core/auth/plugin.js';
-import { authenticateHook } from '#core/auth/rbac.js';
+import { authenticateHook, requireRole } from '#core/auth/rbac.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { encerrarContadores } from '#core/cache/contador-janela.js';
 import { loadEnv, parseCorsOrigins } from '#core/config/env.js';
@@ -37,6 +37,24 @@ export const PREFIXO_PUBLICO = '/public';
 const MAX_PUBLICO_POR_IP = 120;
 
 export const LIMITE_PUBLICO = Object.freeze({ POR_IP: MAX_PUBLICO_POR_IP, JANELA: '1 minute' });
+
+/** Prefixo das rotas da equipe da plataforma de cada módulo (`Module.registerAdminRoutes`). */
+export const PREFIXO_ADMIN = '/admin';
+
+/** Prefixo das rotas chamadas por serviço de fora (`Module.registerWebhooks`). */
+export const PREFIXO_WEBHOOKS = '/webhooks';
+
+/**
+ * Limite por IP em todo `/webhooks`: a Meta manda de poucos IPs e em rajada
+ * (C8), então é bem maior que o do `/public`. Corpo até 1 MB.
+ */
+const MAX_WEBHOOKS_POR_IP = 1200;
+const BYTES_POR_KB = 1024;
+export const LIMITE_WEBHOOKS = Object.freeze({
+  POR_IP: MAX_WEBHOOKS_POR_IP,
+  JANELA: '1 minute',
+  CORPO_BYTES: BYTES_POR_KB * BYTES_POR_KB,
+});
 
 const REDIS_TIMEOUT_MS = 2000;
 
@@ -112,7 +130,9 @@ export async function buildApp(options = {}) {
   registerAdminArmazenamentoRoutes(app);
   registerNotificacoesRoutes(app);
 
+  await registrarRotasDeAdmin(app, modules);
   await registrarRotasPublicas(app, modules, config);
+  await registrarWebhooks(app, modules, config);
 
   for (const module of modules) {
     app.log.info?.({ module: module.key }, `Registrando módulo: ${module.name}`);
@@ -142,6 +162,33 @@ export async function buildApp(options = {}) {
 }
 
 /**
+ * Rotas de admin dos módulos (`registerAdminRoutes`), sob `/admin`, num
+ * escopo próprio: login e papel MASTER em toda rota, e nada de
+ * `exigirModuloAtivo` (o MASTER age sobre a empresa que a rota nomeia).
+ *
+ * @param {import('fastify').FastifyInstance} app
+ * @param {import('#core/types/module.js').Module[]} modules
+ */
+async function registrarRotasDeAdmin(app, modules) {
+  const comRotas = modules.filter((module) => module.registerAdminRoutes);
+  if (comRotas.length === 0) return;
+
+  await app.register(
+    async (admin) => {
+      admin.addHook('preHandler', authenticateHook);
+      admin.addHook('preHandler', requireRole(['MASTER']));
+      for (const module of comRotas) {
+        const registrar = /** @type {NonNullable<typeof module.registerAdminRoutes>} */ (
+          module.registerAdminRoutes
+        );
+        await admin.register(async (escopo) => registrar(escopo));
+      }
+    },
+    { prefix: PREFIXO_ADMIN },
+  );
+}
+
+/**
  * Rotas sem login dos módulos (`registerPublicRoutes`), sob `/public`, num
  * escopo próprio: sem `authenticateHook` nem `exigirModuloAtivo` (a rota
  * descobre o tenant e confere módulo e flag). Tudo aqui tem limite por IP e
@@ -161,35 +208,11 @@ async function registrarRotasPublicas(app, modules, config) {
 
   await app.register(
     async (publico) => {
-      const redis = config.REDIS_URL
-        ? new Redis(config.REDIS_URL, {
-            enableOfflineQueue: false,
-            connectTimeout: REDIS_TIMEOUT_MS,
-            maxRetriesPerRequest: 1,
-          })
-        : null;
-
-      // Sem listener, erro de conexão do ioredis derruba o processo.
-      redis?.on('error', (erro) => publico.log.warn({ err: erro }, 'Limite público sem Redis'));
-
-      if (redis) {
-        publico.addHook('onClose', async () => redis.disconnect());
-      }
-
-      await publico.register(rateLimit, {
-        global: true,
+      await registrarLimitePorIp(publico, config, {
         max: LIMITE_PUBLICO.POR_IP,
-        timeWindow: LIMITE_PUBLICO.JANELA,
+        janela: LIMITE_PUBLICO.JANELA,
         nameSpace: 'limite-publico-',
-        ...(redis ? { redis } : {}),
-        // Redis fora do ar não derruba a página: o limite volta quando ele volta.
-        skipOnError: true,
-        errorResponseBuilder: (_request, contexto) =>
-          new AppError({
-            statusCode: HTTP_STATUS.TOO_MANY_REQUESTS,
-            code: ERROR_CODES.RATE_LIMITED,
-            message: `Muitas tentativas. Tente de novo em ${contexto.after}.`,
-          }),
+        rotulo: 'Limite público sem Redis',
       });
 
       publico.addHook('onSend', async (_request, reply) => {
@@ -209,19 +232,112 @@ async function registrarRotasPublicas(app, modules, config) {
 }
 
 /**
+ * Limite por IP de um escopo (`/public`, `/webhooks`), com Redis quando há
+ * `REDIS_URL`. Redis fora do ar não derruba a rota: o limite volta quando ele
+ * volta (`skipOnError`). Estourou: 429 `RATE_LIMITED`.
+ *
+ * @param {import('fastify').FastifyInstance} escopo
+ * @param {ReturnType<typeof loadEnv>} config
+ * @param {{ max: number, janela: string, nameSpace: string, rotulo: string }} limite
+ */
+async function registrarLimitePorIp(escopo, config, { max, janela, nameSpace, rotulo }) {
+  const redis = config.REDIS_URL
+    ? new Redis(config.REDIS_URL, {
+        enableOfflineQueue: false,
+        connectTimeout: REDIS_TIMEOUT_MS,
+        maxRetriesPerRequest: 1,
+      })
+    : null;
+  // Sem listener, erro de conexão do ioredis derruba o processo.
+  redis?.on('error', (erro) => escopo.log.warn({ err: erro }, rotulo));
+  if (redis) escopo.addHook('onClose', async () => redis.disconnect());
+
+  await escopo.register(rateLimit, {
+    global: true,
+    max,
+    timeWindow: janela,
+    nameSpace,
+    ...(redis ? { redis } : {}),
+    skipOnError: true,
+    errorResponseBuilder: (_request, contexto) =>
+      new AppError({
+        statusCode: HTTP_STATUS.TOO_MANY_REQUESTS,
+        code: ERROR_CODES.RATE_LIMITED,
+        message: `Muitas tentativas. Tente de novo em ${contexto.after}.`,
+      }),
+  });
+}
+
+/**
+ * Rotas chamadas por serviço de fora (`registerWebhooks`), cada módulo sob
+ * `/webhooks/<key>` (ex.: `/webhooks/atendimento/whatsapp`). Escopo próprio,
+ * sem `authenticateHook` nem `exigirModuloAtivo`: quem chama se prova pela
+ * assinatura e o tenant só é conhecido no processamento.
+ *
+ * O corpo `application/json` chega cru (Buffer, até 1 MB): a assinatura é
+ * sobre os bytes exatos, e o módulo faz o `JSON.parse` depois de conferir. O
+ * parser só vale neste escopo; outro tipo de corpo recebe 415.
+ *
+ * @param {import('fastify').FastifyInstance} app
+ * @param {import('#core/types/module.js').Module[]} modules
+ * @param {ReturnType<typeof loadEnv>} config
+ */
+async function registrarWebhooks(app, modules, config) {
+  const comWebhooks = modules.filter((module) => module.registerWebhooks);
+  if (comWebhooks.length === 0) return;
+
+  await app.register(
+    async (webhooks) => {
+      webhooks.removeAllContentTypeParsers();
+      webhooks.addContentTypeParser(
+        'application/json',
+        { parseAs: 'buffer', bodyLimit: LIMITE_WEBHOOKS.CORPO_BYTES },
+        (_request, corpo, pronto) => pronto(null, corpo),
+      );
+
+      await registrarLimitePorIp(webhooks, config, {
+        max: LIMITE_WEBHOOKS.POR_IP,
+        janela: LIMITE_WEBHOOKS.JANELA,
+        nameSpace: 'limite-webhooks-',
+        rotulo: 'Limite de webhooks sem Redis',
+      });
+
+      webhooks.addHook('onSend', async (_request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        reply.header('X-Robots-Tag', 'noindex, nofollow');
+      });
+
+      for (const module of comWebhooks) {
+        const registrar = /** @type {NonNullable<typeof module.registerWebhooks>} */ (
+          module.registerWebhooks
+        );
+        await webhooks.register(async (escopo) => registrar(escopo), {
+          prefix: `/${module.key}`,
+        });
+      }
+    },
+    { prefix: PREFIXO_WEBHOOKS },
+  );
+}
+
+/**
  * O caminho de uma rota pública carrega segredo (o token do link): o log
- * guarda só `/public/<recurso>` e troca o resto por `[oculto]`.
+ * guarda só `/public/<recurso>` e troca o resto por `[oculto]`. Em
+ * `/webhooks`, o segredo vem na query string (`hub.verify_token` da
+ * verificação da Meta): o log guarda só o caminho.
  *
  * @param {string} url
  * @returns {string}
  */
 export function urlParaLog(url) {
   const [caminho] = url.split('?');
+  if (caminho === PREFIXO_WEBHOOKS || caminho.startsWith(`${PREFIXO_WEBHOOKS}/`)) {
+    return caminho;
+  }
 
   if (!caminho.startsWith(`${PREFIXO_PUBLICO}/`)) {
     return url;
   }
-
   const [, , recurso, ...resto] = caminho.split('/');
 
   return resto.length > 0 ? `${PREFIXO_PUBLICO}/${recurso}/[oculto]` : caminho;

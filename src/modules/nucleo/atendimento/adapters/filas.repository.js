@@ -1,0 +1,102 @@
+import { clearTimeout, setTimeout } from 'node:timers';
+import { Queue } from 'bullmq';
+import { criarConexaoRedis } from '#core/queue/connection.js';
+import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '../constants.js';
+
+/**
+ * ADAPTER: produtores das filas do atendimento. O consumidor é
+ * `src/workers/atendimento.worker.js`.
+ *
+ * - `atendimento-entrada`: o servidor HTTP põe aqui o que o webhook recebe.
+ * - `atendimento-midia`: o worker de entrada põe aqui a mídia a baixar.
+ *
+ * Criadas sob demanda, como as do CRM: sem `REDIS_URL` o servidor sobe
+ * normal e só o enfileirar falha (o webhook responde 503 e a Meta reenvia).
+ */
+
+/** @type {Map<string, Queue>} */
+const filas = new Map();
+
+/** @param {string} nome */
+function obterFila(nome) {
+  let fila = filas.get(nome);
+  if (!fila) {
+    fila = new Queue(nome, { connection: criarConexaoRedis() });
+    // Sem listener, erro de conexão derruba o processo; a falha chega por quem enfileira.
+    fila.on('error', () => {});
+    filas.set(nome, fila);
+  }
+  return fila;
+}
+
+/**
+ * Espera a promessa até `limiteMs`; passou, rejeita (Redis fora não segura o pedido).
+ *
+ * @template T
+ * @param {Promise<T>} promessa
+ * @param {number} limiteMs
+ * @returns {Promise<T>}
+ */
+async function comLimite(promessa, limiteMs) {
+  let timeout;
+  const limite = new Promise((_, rejeitar) => {
+    timeout = setTimeout(() => rejeitar(new Error('Tempo esgotado ao enfileirar')), limiteMs);
+  });
+  try {
+    return /** @type {T} */ (await Promise.race([promessa, limite]));
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Um job por `value` (o `changes[].value` da Meta). O processamento é
+ * idempotente pelo id da mensagem, então o job pode repetir à vontade.
+ *
+ * @param {object[]} values
+ */
+export async function enfileirarEntradas(values) {
+  if (values.length === 0) return;
+  await comLimite(
+    obterFila(FILA_DE_ENTRADA.NOME).addBulk(
+      values.map((value) => ({
+        name: FILA_DE_ENTRADA.JOB,
+        data: { value },
+        opts: {
+          attempts: FILA_DE_ENTRADA.TENTATIVAS,
+          backoff: { type: 'exponential', delay: FILA_DE_ENTRADA.ESPERA_INICIAL_MS },
+          removeOnComplete: { count: FILA_DE_ENTRADA.MANTER_CONCLUIDOS },
+          removeOnFail: { count: FILA_DE_ENTRADA.MANTER_FALHOS },
+        },
+      })),
+    ),
+    FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,
+  );
+}
+
+/**
+ * Download da mídia de uma mensagem. `jobId` = tenant_mensagem: a mesma
+ * mensagem não entra duas vezes enquanto o job existe (sem `:`, que o BullMQ
+ * marca para proibir).
+ *
+ * @param {{ tenantId: string, canalId: string, mensagemId: string, mediaId: string, mime: string | null }} dados
+ */
+export async function enfileirarMidia(dados) {
+  await comLimite(
+    obterFila(FILA_DE_MIDIA.NOME).add(FILA_DE_MIDIA.JOB, dados, {
+      jobId: `${dados.tenantId}_${dados.mensagemId}`,
+      attempts: FILA_DE_MIDIA.TENTATIVAS,
+      backoff: { type: 'exponential', delay: FILA_DE_MIDIA.ESPERA_INICIAL_MS },
+      removeOnComplete: { count: FILA_DE_MIDIA.MANTER_CONCLUIDOS },
+      removeOnFail: { count: FILA_DE_MIDIA.MANTER_FALHOS },
+    }),
+    FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,
+  );
+}
+
+/** Fecha as conexões dos produtores (encerramento do servidor ou do worker). */
+export async function encerrarFilas() {
+  const abertas = [...filas.values()];
+  filas.clear();
+  await Promise.all(abertas.map((fila) => fila.close()));
+}

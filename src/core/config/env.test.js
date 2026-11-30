@@ -1,5 +1,7 @@
+import { Buffer } from 'node:buffer';
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { loadEnv } from './env.js';
+import { loadEnv, WHATSAPP_GRAPH_URL_PADRAO } from './env.js';
 
 const SEGREDOS = {
   JWT_SECRET: 'access-secret-with-at-least-32-characters',
@@ -77,6 +79,67 @@ describe('STORAGE_* (armazenamento de arquivos)', () => {
   it('STORAGE_ENDPOINT tem de ser URL', () => {
     expect(() => loadEnv({ ...base, ...PROVEDOR, STORAGE_ENDPOINT: 'nao-e-url' })).toThrow(
       /STORAGE_ENDPOINT deve ser uma URL/,
+    );
+  });
+});
+
+describe('variáveis do webhook do WhatsApp (B6)', () => {
+  const BYTES_DA_CHAVE = 32;
+  const base = { ...SEGREDOS, NODE_ENV: 'test' };
+
+  it('tudo opcional; WHATSAPP_GRAPH_URL tem padrão', () => {
+    const config = loadEnv(base);
+    expect(config.CANAL_TOKEN_KEY).toBeUndefined();
+    expect(config.WHATSAPP_APP_SECRET).toBeUndefined();
+    expect(config.WHATSAPP_VERIFY_TOKEN).toBeUndefined();
+    expect(config.WHATSAPP_GRAPH_URL).toBe(WHATSAPP_GRAPH_URL_PADRAO);
+    expect(loadEnv({ ...base, WHATSAPP_APP_SECRET: '' }).WHATSAPP_APP_SECRET).toBeUndefined();
+  });
+
+  it('CANAL_TOKEN_KEY: 32 bytes em base64, como a FORMS_TOKEN_KEY', () => {
+    const chave = randomBytes(BYTES_DA_CHAVE).toString('base64');
+    expect(loadEnv({ ...base, CANAL_TOKEN_KEY: chave }).CANAL_TOKEN_KEY).toBe(chave);
+    expect(() =>
+      loadEnv({ ...base, CANAL_TOKEN_KEY: Buffer.from('curta').toString('base64') }),
+    ).toThrow(/CANAL_TOKEN_KEY deve ter 32 bytes/);
+  });
+
+  it('WHATSAPP_GRAPH_URL só https', () => {
+    expect(() => loadEnv({ ...base, WHATSAPP_GRAPH_URL: 'http://graph.local' })).toThrow(/https/);
+    expect(
+      loadEnv({ ...base, WHATSAPP_GRAPH_URL: 'https://graph.local/v1' }).WHATSAPP_GRAPH_URL,
+    ).toBe('https://graph.local/v1');
+  });
+});
+
+describe('IA_* (uso de IA do atendimento, B7)', () => {
+  const base = { ...SEGREDOS, NODE_ENV: 'test' };
+
+  it('são opcionais, inclusive vazias', () => {
+    const config = loadEnv({ ...base, IA_BASE_URL: '', IA_API_KEY: '', IA_MODELO: '' });
+    expect(config.IA_BASE_URL).toBeUndefined();
+    expect(config.IA_API_KEY).toBeUndefined();
+    expect(config.IA_MODELO).toBeUndefined();
+  });
+
+  it('carregam o provedor; a base precisa ser uma URL', () => {
+    const config = loadEnv({
+      ...base,
+      IA_BASE_URL: 'https://api.openai.com/v1',
+      IA_API_KEY: 'chave',
+      IA_MODELO: 'gpt-4o-mini',
+    });
+    expect(config).toMatchObject({
+      IA_BASE_URL: 'https://api.openai.com/v1',
+      IA_API_KEY: 'chave',
+      IA_MODELO: 'gpt-4o-mini',
+    });
+    expect(() => loadEnv({ ...base, IA_BASE_URL: 'não é url' })).toThrow(/IA_BASE_URL/);
+    expect(() => loadEnv({ ...base, IA_BASE_URL: 'http://api.groq.com/openai/v1' })).toThrow(
+      /IA_BASE_URL deve usar https/,
+    );
+    expect(loadEnv({ ...base, IA_BASE_URL: 'http://localhost:11434/v1' }).IA_BASE_URL).toBe(
+      'http://localhost:11434/v1',
     );
   });
 });

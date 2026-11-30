@@ -43,6 +43,15 @@ describe('módulo atendimento', () => {
     expect(Object.values(ATENDIMENTO_FEATURES)).toEqual(atendimentoModule.featureFlags);
   });
 
+  it('publica o webhook do WhatsApp (registerWebhooks) e nenhuma rota pública', () => {
+    expect(typeof atendimentoModule.registerWebhooks).toBe('function');
+    expect(atendimentoModule.registerPublicRoutes).toBeUndefined();
+  });
+
+  it('publica as rotas do MASTER (registerAdminRoutes), para o teto de IA (B7)', () => {
+    expect(typeof atendimentoModule.registerAdminRoutes).toBe('function');
+  });
+
   it('não cria o bot: sem aoLigarFeatures', () => {
     expect(atendimentoModule.aoLigarFeatures).toBeUndefined();
   });
