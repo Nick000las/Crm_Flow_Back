@@ -1,0 +1,150 @@
+import { Prisma } from '@prisma/client';
+import { getTenantClient } from '#core/db/tenantClient.js';
+import {
+  ANONIMIZACAO_DO_CONTATO,
+  DIRECOES_DA_MENSAGEM,
+  ERROS_DA_MENSAGEM,
+  STATUS_DA_CONVERSA,
+  TIPOS_COM_MIDIA,
+} from '../constants.js';
+
+/**
+ * ADAPTER: anonimização do titular no atendimento (C4, B8). Só ids e
+ * contagens sobem para o service: nenhum conteúdo, nome ou telefone.
+ *
+ * O alcance é o da pessoa (`pessoaId`, o lead do CRM): os contatos ligados a
+ * ela (mais o contato sem pessoa de uma conversa ligada a ela) e as conversas
+ * ligadas a ela ou a um desses contatos (conversa antiga do mesmo número, de
+ * antes da ligação, também é dela). Contato ligado a OUTRA pessoa nunca entra.
+ */
+
+/**
+ * As conversas do alcance, como CTE (`alvo_contatos`, `alvo_conversas`).
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ */
+function alcance(tenantId, pessoaId) {
+  return Prisma.sql`
+    alvo_contatos AS (
+      SELECT c.id FROM modulo_atendimento.contatos_canal c
+      WHERE c.tenant_id = ${tenantId}::uuid
+        AND (
+          c.lead_id = ${pessoaId}::uuid
+          OR (c.lead_id IS NULL AND c.id IN (
+            SELECT contato_id FROM modulo_atendimento.conversas
+            WHERE tenant_id = ${tenantId}::uuid AND lead_id = ${pessoaId}::uuid
+          ))
+        )
+    ),
+    alvo_conversas AS (
+      SELECT v.id FROM modulo_atendimento.conversas v
+      WHERE v.tenant_id = ${tenantId}::uuid
+        AND (v.lead_id = ${pessoaId}::uuid OR v.contato_id IN (SELECT id FROM alvo_contatos))
+    )
+  `;
+}
+
+/**
+ * Os arquivos (mídia) das mensagens do alcance que ainda apontam para um.
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ * @returns {Promise<string[]>}
+ */
+export function listarArquivosDoTitular(tenantId, pessoaId) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = /** @type {{ id: string }[]} */ (
+      await tx.$queryRaw`
+        WITH ${alcance(tenantId, pessoaId)}
+        SELECT DISTINCT m.arquivo_id::text AS id FROM modulo_atendimento.mensagens m
+        WHERE m.tenant_id = ${tenantId}::uuid
+          AND m.conversa_id IN (SELECT id FROM alvo_conversas)
+          AND m.arquivo_id IS NOT NULL
+      `
+    );
+    return linhas.map((linha) => linha.id);
+  });
+}
+
+/**
+ * Numa transação, apaga o dado pessoal do alcance:
+ *
+ * - mensagens: sem `conteudo`, sem `transcricao` e sem `arquivo_id`. A de
+ *   entrada com mídia ainda sem `erro_codigo` fica `midia_indisponivel`, para
+ *   o job de mídia (ou um webhook repetido) não baixar de novo;
+ * - contatos: sem `nome_perfil` e sem `chave_telefone`, e o
+ *   `identificador_externo` (o `wa_id`) vira o marcador neutro
+ *   `anonimizado:<contatoId>`: o mesmo número escrevendo de novo cria contato
+ *   (e pessoa) novos;
+ * - conversas `aberta` ou `pausada` viram `resolvida` (decisão do dono, B8):
+ *   não ficam na fila do atendimento com um contato que não existe mais.
+ *
+ * Ficam conversas, tipos, direção, datas (a não ser o `updated_at` da
+ * conversa resolvida agora), canal, quem atendeu, status de entrega e o uso
+ * de IA. Idempotente: a segunda vez não acha o que mudar.
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ * @returns {Promise<{
+ *   conversas: number, conversasResolvidas: number, mensagens: number, midias: number,
+ *   contatos: number,
+ * }>}
+ */
+export function anonimizarDadosDoTitular(tenantId, pessoaId) {
+  const { PREFIXO } = ANONIMIZACAO_DO_CONTATO;
+  return getTenantClient(tenantId, async (tx) => {
+    const [mensagens] = /** @type {{ mensagens: number, conversas: number, midias: number }[]} */ (
+      await tx.$queryRaw`
+        WITH ${alcance(tenantId, pessoaId)},
+        alvo AS (
+          SELECT m.id, (m.arquivo_id IS NOT NULL) AS tinha_midia
+          FROM modulo_atendimento.mensagens m
+          WHERE m.tenant_id = ${tenantId}::uuid
+            AND m.conversa_id IN (SELECT id FROM alvo_conversas)
+            AND (
+              m.conteudo IS NOT NULL OR m.transcricao IS NOT NULL OR m.arquivo_id IS NOT NULL
+              OR (m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
+                AND m.tipo = ANY(${[...TIPOS_COM_MIDIA]}::varchar[]) AND m.erro_codigo IS NULL)
+            )
+          FOR UPDATE OF m
+        ),
+        limpas AS (
+          UPDATE modulo_atendimento.mensagens m
+          SET conteudo = NULL, transcricao = NULL, arquivo_id = NULL,
+            erro_codigo = CASE
+              WHEN m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
+                AND m.tipo = ANY(${[...TIPOS_COM_MIDIA]}::varchar[]) AND m.erro_codigo IS NULL
+                THEN ${ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL}
+              ELSE m.erro_codigo
+            END
+          FROM alvo
+          WHERE m.tenant_id = ${tenantId}::uuid AND m.id = alvo.id
+          RETURNING m.conversa_id, alvo.tinha_midia
+        )
+        SELECT count(*)::int AS mensagens,
+          count(DISTINCT conversa_id)::int AS conversas,
+          count(*) FILTER (WHERE tinha_midia)::int AS midias
+        FROM limpas
+      `
+    );
+
+    const conversasResolvidas = await tx.$executeRaw`
+      WITH ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.conversas v SET status = ${STATUS_DA_CONVERSA.RESOLVIDA}
+      WHERE v.tenant_id = ${tenantId}::uuid AND v.id IN (SELECT id FROM alvo_conversas)
+        AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
+    `;
+
+    const contatos = await tx.$executeRaw`
+      WITH ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.contatos_canal c
+      SET nome_perfil = NULL, chave_telefone = NULL,
+        identificador_externo = ${PREFIXO}::text || c.id::text
+      WHERE c.tenant_id = ${tenantId}::uuid AND c.id IN (SELECT id FROM alvo_contatos)
+        AND c.identificador_externo <> ${PREFIXO}::text || c.id::text
+    `;
+
+    return { ...mensagens, conversasResolvidas, contatos };
+  });
+}

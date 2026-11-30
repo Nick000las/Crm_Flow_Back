@@ -1,9 +1,15 @@
 /**
  * @file Job agendado da fila de manutenção → o que roda e como sai no log.
  */
+import { clearInterval, setInterval } from 'node:timers';
+
 import { Worker } from 'bullmq';
 
 import { MODULES } from '#api/modules.js';
+import { processarPendencias } from '#core/anonimizacao/anonimizacao.js';
+import { ANONIMIZACAO_PENDENTE } from '#core/anonimizacao/constants.js';
+import { codigoDoErro } from '#core/anonimizacao/regras.js';
+import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { limparEventosProcessados, sincronizarConsumidores } from '#core/eventos/eventos.js';
@@ -54,6 +60,11 @@ import {
  *   registrados.
  * - `crm-cnpj`: enriquecimento automático por CNPJ (M11b), com rate limit
  *   do provedor; erro transitório volta pra fila com espera crescente.
+ *
+ * Fora das filas, a cada minuto (e ao subir): as pendências de anonimização
+ * dos outros módulos (C4, `#core/anonimizacao`), uma rodada por vez. O
+ * gancho de cada módulo roda aqui, por isso o processo registra os módulos e
+ * configura o armazenamento (a mídia do atendimento sai pelo provedor).
  */
 
 const FAILURE_EXIT_CODE = 1;
@@ -82,10 +93,37 @@ const JOBS_DE_MANUTENCAO = Object.freeze({
   },
 });
 
+/** Uma rodada das pendências de anonimização por vez neste processo. */
+let anonimizando = false;
+
+async function processarAnonimizacoes() {
+  if (anonimizando) return;
+  anonimizando = true;
+  try {
+    const relatorio = await processarPendencias();
+    if (relatorio.tentadas > 0) {
+      console.info(
+        `[anonimizacao] ${relatorio.concluidas} de ${relatorio.tentadas} pendência(s) concluída(s), ${relatorio.avisos} aviso(s)`,
+      );
+    }
+    for (const falha of relatorio.falhas) {
+      console.error(`[anonimizacao] falhou no tenant ${falha.tenantId}: ${falha.erro}`);
+    }
+  } catch (erro) {
+    console.error('[anonimizacao] rodada das pendências falhou:', codigoDoErro(erro));
+  } finally {
+    anonimizando = false;
+  }
+}
+
 async function main() {
   const config = loadEnv();
-  // A limpeza de eventos lê cada fonte pelo módulo dono (`Module.fonteDeEventos`).
+  // A limpeza de eventos lê cada fonte pelo módulo dono (`Module.fonteDeEventos`),
+  // e as pendências de anonimização chamam o gancho de cada módulo.
   registrarModulos(MODULES);
+  // Provedor de arquivos (C5) pelas `STORAGE_*`: o gancho de anonimização do
+  // atendimento apaga a mídia por ele.
+  configurarArmazenamento({ config });
   // Os consumidores do atendimento entram no B4/B6; hoje não há nenhum neste processo.
   await sincronizarConsumidores();
   const conexao = () => criarConexaoRedis({ paraWorker: true, redisUrl: config.REDIS_URL });
@@ -158,7 +196,14 @@ async function main() {
   await agendarSnapshotsDoForecast(config.REDIS_URL);
   await agendarLimpezaDeEventos(config.REDIS_URL);
 
+  const anonimizacoes = setInterval(
+    () => void processarAnonimizacoes(),
+    ANONIMIZACAO_PENDENTE.INTERVALO_DO_JOB_MS,
+  );
+  void processarAnonimizacoes();
+
   const encerrar = async () => {
+    clearInterval(anonimizacoes);
     await Promise.all([importacao.close(), manutencao.close(), cnpj.close()]);
     await disconnectDatabase();
   };

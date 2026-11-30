@@ -10,6 +10,7 @@ import { Redis } from 'ioredis';
 import { MODULES } from '#api/modules.js';
 import { registerAdminArmazenamentoRoutes } from '#api/routes/admin-armazenamento.routes.js';
 import { registerAdminTenantRoutes } from '#api/routes/admin-tenants.routes.js';
+import { registerAnonimizacoesRoutes } from '#api/routes/anonimizacoes.routes.js';
 import { registerAuthRoutes } from '#api/routes/auth.routes.js';
 import { registerHealthRoutes } from '#api/routes/health.routes.js';
 import { registerNotificacoesRoutes } from '#api/routes/notificacoes.routes.js';
@@ -129,6 +130,7 @@ export async function buildApp(options = {}) {
   registerAdminTenantRoutes(app);
   registerAdminArmazenamentoRoutes(app);
   registerNotificacoesRoutes(app);
+  registerAnonimizacoesRoutes(app);
 
   await registrarRotasDeAdmin(app, modules);
   await registrarRotasPublicas(app, modules, config);

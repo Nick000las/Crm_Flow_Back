@@ -1,6 +1,6 @@
 # Histórico, arquivo e LGPD
 
-> Estado em 28/11/2026. Fonte: código do back (`src/modules/nucleo/crm/...`).
+> Estado em 30/11/2026. Fonte: código do back (`src/modules/nucleo/crm/...` e, para a anonimização nos outros módulos, `src/core/anonimizacao/`).
 
 ## O que é
 
@@ -52,6 +52,8 @@ Arquivar tira o lead da lista ativa sem apagar nada. O lead continua editável e
 
 Um job diário apaga de vez o que passou de 30 dias na lixeira. Roda às 3h no horário de Brasília e cobre todo tenant que já contratou o CRM, mesmo cancelado, porque é prazo de retenção. Falha num tenant não para os outros, e o resumo do job vai para o log do worker. As tabelas ligadas ao lead seguem as chaves estrangeiras: atividades, eventos e oportunidades são apagados junto, e outros vínculos são desligados.
 
+O lead anonimizado que ainda tem anonimização pendente em algum módulo (ver Anonimização nos outros módulos) não é purgado, mesmo passado o prazo: a purga pula esse lead e o apaga numa rodada seguinte, depois que todos os módulos concluírem. Apagar o lead antes soltaria a ligação do módulo com a pessoa, e o módulo não acharia mais o que apagar (decisão do dono, B8). Nada a mais é guardado para isso: a purga só confere as pendências do core.
+
 ### Arquivo e lixeira da oportunidade
 
 Cada oportunidade tem arquivar, desarquivar, excluir e restaurar. Não há regra de negócio: o card sai do quadro e volta se restaurado, e não existe "excluir card" definitivo nem excluir um quadro que apague dados. A aba Oportunidades da ficha lista as excluídas pelo filtro de situação "lixeira".
@@ -87,6 +89,18 @@ Atende o pedido de um titular de dados. É irreversível e só DONO e MASTER pod
 - Depois de anonimizado, o lead fica travado: editar, mesclar ou mexer nas oportunidades dele dá conflito, e anonimizar de novo também. O score é recalculado, porque pode depender de campo apagado.
 - A resposta devolve só as contagens (leads, atividades e eventos afetados).
 
+### Anonimização nos outros módulos (B8)
+
+A anonimização chega aos outros módulos da plataforma, não só ao CRM (contrato C4). Na mesma transação em que o CRM anonimiza, ele grava uma pendência para cada pessoa da cadeia e para cada módulo que guarda dado pessoal (hoje, o Atendimento). Se a gravação da pendência falhar, a anonimização inteira é desfeita: a pessoa nunca fica anonimizada só no CRM em silêncio.
+
+- Um job do core, a cada minuto, pede a cada módulo que apague o que guarda da pessoa. No Atendimento saem o conteúdo das mensagens, a mídia e o nome e o telefone do contato; ficam as conversas e as métricas (ver [Atendimento](atendimento.md)).
+- Se o módulo falhar, o job tenta de novo com espera crescente (1, 5, 15, 60 e 240 minutos). Na 5ª falha, os DONOs recebem no sino o aviso "Anonimização pendente", uma vez, sem o nome da pessoa; depois o job segue tentando a cada 6 horas até dar certo.
+- A gestão vê o que ainda falta em `GET /anonimizacoes/pendentes` (DONO e MASTER da empresa). A pendência guarda só ids, o módulo, as tentativas e o código do erro.
+- Cada módulo que conclui ganha uma linha na auditoria da plataforma, só com as contagens, uma vez.
+- O módulo é chamado mesmo desligado na empresa, porque dado antigo também é dado pessoal.
+- Anonimizar de novo continua dando conflito no CRM, e a pendência não duplica.
+- A purga da lixeira espera a pendência concluir para apagar o lead (ver Purga automática da lixeira).
+
 ### Efeitos da anonimização em formulários, Kanban e forecast
 
 - **Formulários:** os links ativos da pessoa são revogados e não se gera link novo para ela. As respostas continuam na lista, com formulário, versão, datas e aceite, mas sem nenhum valor; o nome do responsável vira "Anonimizado" e IP e navegador são apagados. Os alertas gerados pelas respostas são apagados. Detalhes em [formulários](crm-formularios.md).
@@ -108,6 +122,7 @@ Atende o pedido de um titular de dados. É irreversível e só DONO e MASTER pod
 | Opt-out de marketing                            | parcial | sem handoff (contrato no plano de Configurações)                                                                 | sempre ligado                                                     | M15      |
 | Anonimização                                    | pronto  | sem handoff (contrato no plano de Configurações)                                                                 | `crm.lgpd`                                                        | M15      |
 | Efeitos da anonimização em formulários e outros | pronto  | handoff entregue para formulários (FM6); sem handoff para Kanban e forecast (contrato no plano de Configurações) | `crm.lgpd` e `crm.formularios`                                    | M15, FM6 |
+| Anonimização nos outros módulos (C4)            | pronto  | sem tela (rota `GET /anonimizacoes/pendentes`)                                                                   | `crm.lgpd` (a anonimização); o job é sempre ligado                | B8       |
 
 Notas: no opt-out, "parcial" quer dizer que o registro existe mas nada o consome. Segundo o plano de Configurações, o front de M5, M15 e M16 estava pendente na data em que foi escrito; o back não confirma o estado das telas.
 
@@ -146,14 +161,14 @@ Notas: no opt-out, "parcial" quer dizer que o registro existe mas nada o consome
 
 ## Fica de fora
 
-| Item                                                                              | Motivo                                                                             | Quando volta                   |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------ |
-| Limpar dados pessoais do titular em outros módulos (atendimento, agendamento, IA) | A fronteira de módulo impede o CRM de mexer neles; precisa de um evento do core    | Sem data                       |
-| Restrição por papel para arquivar, excluir e restaurar                            | Hoje qualquer papel pode; não foi tratado como regra                               | A decidir pelo dono            |
-| Gravar origem "formulário" e "API"                                                | Opções reservadas para canais que ainda não existem                                | Quando o canal existir         |
-| Envio de marketing respeitando o opt-out                                          | O CRM não dispara mensagens; envio em massa e automático faz parte do plano do bot | Com o plano do bot             |
-| Anonimização parcial de respostas de formulário (guarda de prontuário)            | A anonimização apaga todos os valores da resposta                                  | Depende do parecer do jurídico |
-| Excluir oportunidade de vez                                                       | Decisão P9: só arquivar e lixeira; apagar só junto com a purga do lead             | Sem data                       |
+| Item                                                                   | Motivo                                                                               | Quando volta                   |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------ |
+| Limpar dados pessoais do titular no agendamento e na IA                | Esses módulos ainda não guardam dado pessoal; quando guardarem, implementam o gancho | Quando o módulo existir        |
+| Restrição por papel para arquivar, excluir e restaurar                 | Hoje qualquer papel pode; não foi tratado como regra                                 | A decidir pelo dono            |
+| Gravar origem "formulário" e "API"                                     | Opções reservadas para canais que ainda não existem                                  | Quando o canal existir         |
+| Envio de marketing respeitando o opt-out                               | O CRM não dispara mensagens; envio em massa e automático faz parte do plano do bot   | Com o plano do bot             |
+| Anonimização parcial de respostas de formulário (guarda de prontuário) | A anonimização apaga todos os valores da resposta                                    | Depende do parecer do jurídico |
+| Excluir oportunidade de vez                                            | Decisão P9: só arquivar e lixeira; apagar só junto com a purga do lead               | Sem data                       |
 
 ## Ideias de expansão e refinamento
 
@@ -162,7 +177,6 @@ Notas: no opt-out, "parcial" quer dizer que o registro existe mas nada o consome
 | Ideia                                                                                           | Valor para o cliente                                             | Depende de                                             | Esforço (P/M/G) |
 | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------ | --------------- |
 | Anonimização seletiva das respostas de formulário (mantendo o que a guarda de prontuário exige) | Resolve o conflito com o prontuário em clínicas e áreas de saúde | Parecer do jurídico; regra de produto                  | M               |
-| Evento do core para anonimizar o titular nos outros módulos                                     | Atende o pedido do titular na plataforma inteira, não só no CRM  | Contrato do core com os módulos                        | G               |
 | Prazo de retenção da lixeira configurável por tenant                                            | Atende políticas diferentes de retenção                          | Decisão do dono; ajuste na purga                       | P               |
 | Restringir por papel arquivar, excluir e restaurar                                              | Evita exclusões soltas por quem só deveria operar                | Decisão do dono sobre quais papéis podem o quê         | P               |
 | Aviso antes da purga ("este lead será apagado em N dias")                                       | Reduz perda por esquecimento                                     | Notificações do core; job de aviso                     | M               |
@@ -187,4 +201,4 @@ Notas: no opt-out, "parcial" quer dizer que o registro existe mas nada o consome
 
 **Jobs:** fila `crm-manutencao`, job `purgar-lixeira` (cron `0 3 * * *`, fuso de Brasília), consumido pelo `pnpm worker:crm`.
 
-**Services centrais:** `historico.service.js` (diff e leitura por papel), `adapters/crm-lead-events.repository.js` (eventos e filtro por categoria no SQL), `arquivo.service.js` (arquivar, lixeira, purga), `oportunidades.service.js` (situação da oportunidade), `lgpd.service.js` e `adapters/crm-lgpd.repository.js` (configuração, carimbos e anonimização numa transação, que liga uma variável de sessão para o trigger do histórico permitir a limpeza), `adapters/crm-form-ciclo.repository.js` (efeitos em formulários). Constantes em `constants/arquivo.js`, `constants/historico.js` e `constants/lgpd.js`.
+**Services centrais:** `historico.service.js` (diff e leitura por papel), `adapters/crm-lead-events.repository.js` (eventos e filtro por categoria no SQL), `arquivo.service.js` (arquivar, lixeira, purga), `oportunidades.service.js` (situação da oportunidade), `lgpd.service.js` e `adapters/crm-lgpd.repository.js` (configuração, carimbos e anonimização numa transação, que liga uma variável de sessão para o trigger do histórico permitir a limpeza e grava as pendências dos outros módulos por `registrarPendencias`, `#core/anonimizacao`), `adapters/crm-form-ciclo.repository.js` (efeitos em formulários). Constantes em `constants/arquivo.js`, `constants/historico.js` e `constants/lgpd.js`.

@@ -1,5 +1,5 @@
 import { UnrecoverableError } from 'bullmq';
-import { guardarArquivo } from '#core/armazenamento/armazenamento.js';
+import { excluirArquivo, guardarArquivo } from '#core/armazenamento/armazenamento.js';
 import { TETO_POR_ARQUIVO_BYTES, TIPOS_ACEITOS } from '#core/armazenamento/constants.js';
 import { normalizarMime } from '#core/armazenamento/tipos.js';
 import { AppError } from '#core/errors/app-error.js';
@@ -149,7 +149,12 @@ export async function baixarMidia(dados, { graphUrl, tentativaFinal = false }) {
 
   try {
     const arquivoId = await buscarEGuardar(dados, graphUrl);
-    await gravarArquivoDaMensagem(tenantId, mensagemId, arquivoId);
+    if (!(await gravarArquivoDaMensagem(tenantId, mensagemId, arquivoId))) {
+      // A mensagem ganhou arquivo ou ficou indisponível durante o download
+      // (ex.: a pessoa foi anonimizada, C4): o arquivo novo não fica órfão.
+      await excluirArquivo({ tenantId, arquivoId });
+      return { resultado: 'ja_resolvida' };
+    }
     return { resultado: 'baixada', arquivoId };
   } catch (erro) {
     const final = erro instanceof FalhaFinal || (erro instanceof ErroDaGraph && !erro.transitorio);

@@ -9,9 +9,11 @@ import { uuidSchema } from '#shared/validators/index.js';
 import {
   buscarArquivo,
   concluirExclusao,
+  contarObjetosNoProvedor,
   emailsDosMasterAtivos,
   inserirArquivo,
   listarExclusoesPendentes,
+  listarExclusoesPendentesDoTenant,
   listarIdsAtivos,
   marcarExcluido,
   reservarAlerta,
@@ -420,6 +422,41 @@ export async function excluirArquivosDoTenant({ tenantId, modulo }) {
     depoisDe = ids[ids.length - 1];
   }
   return total;
+}
+
+/**
+ * Apaga do provedor todo objeto do tenant, antes de a empresa ser excluída
+ * (B8, `deleteTenant`): exclui os arquivos ainda não excluídos (todos os
+ * módulos) e tenta de novo as exclusões pendentes do tenant. Devolve quantos
+ * objetos ainda podem estar no provedor; com algum, quem chama NÃO exclui a
+ * empresa (a linha que guarda a chave do objeto sairia em cascata e o objeto
+ * ficaria órfão).
+ *
+ * Sem provedor configurado: não mexe em nada; se o tenant tem objeto no
+ * provedor (disponível ou exclusão pendente), eles contam como restantes.
+ *
+ * @param {{ tenantId: string }} alvo
+ * @returns {Promise<{ excluidos: number, restantes: number }>}
+ */
+export async function apagarObjetosDoTenant({ tenantId }) {
+  if (!ehUuid(tenantId)) throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  const { provedor } = estado();
+  if (!provedor) return { excluidos: 0, restantes: await contarObjetosNoProvedor(tenantId) };
+
+  const { excluidos } = await excluirArquivosDoTenant({ tenantId });
+  for (;;) {
+    const pendentes = await listarExclusoesPendentesDoTenant(tenantId, EXCLUSAO_PENDENTE.LOTE);
+    let concluidos = 0;
+    for (const { id, chave } of pendentes) {
+      if (await apagarNoProvedor(provedor, chave, id)) {
+        await concluirExclusao(tenantId, id);
+        concluidos += 1;
+      }
+    }
+    // Lote sem nenhum sucesso: o provedor está recusando, não adianta insistir.
+    if (pendentes.length < EXCLUSAO_PENDENTE.LOTE || concluidos === 0) break;
+  }
+  return { excluidos, restantes: await contarObjetosNoProvedor(tenantId) };
 }
 
 /**

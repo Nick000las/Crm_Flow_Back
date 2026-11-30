@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   gravarArquivoDaMensagem: vi.fn(),
   marcarMidiaIndisponivel: vi.fn(),
   guardarArquivo: vi.fn(),
+  excluirArquivo: vi.fn(),
 }));
 
 vi.mock('../adapters/canais.repository.js', () => ({
@@ -23,7 +24,10 @@ vi.mock('../adapters/midia.repository.js', () => ({
   gravarArquivoDaMensagem: mocks.gravarArquivoDaMensagem,
   marcarMidiaIndisponivel: mocks.marcarMidiaIndisponivel,
 }));
-vi.mock('#core/armazenamento/armazenamento.js', () => ({ guardarArquivo: mocks.guardarArquivo }));
+vi.mock('#core/armazenamento/armazenamento.js', () => ({
+  guardarArquivo: mocks.guardarArquivo,
+  excluirArquivo: mocks.excluirArquivo,
+}));
 
 const BYTES_DA_CHAVE = 32;
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -69,6 +73,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   process.env.CANAL_TOKEN_KEY = randomBytes(BYTES_DA_CHAVE).toString('base64');
   mocks.buscarMidiaDaMensagem.mockResolvedValue({ arquivoId: null, erroCodigo: null });
+  mocks.gravarArquivoDaMensagem.mockResolvedValue(true);
   mocks.buscarTokenCifradoDoCanal.mockResolvedValue(cifrarTokenDoCanal(TOKEN));
   mocks.guardarArquivo.mockImplementation(async ({ stream }) => {
     for await (const pedaco of stream) void pedaco;
@@ -126,6 +131,17 @@ describe('baixarMidia', () => {
       }),
     );
     expect(mocks.gravarArquivoDaMensagem).toHaveBeenCalledWith(TENANT, MENSAGEM, ARQUIVO);
+    expect(mocks.marcarMidiaIndisponivel).not.toHaveBeenCalled();
+  });
+
+  it('mensagem resolvida durante o download (ex.: anonimizada): exclui o arquivo novo', async () => {
+    vi.stubGlobal('fetch', fetchFalso());
+    mocks.gravarArquivoDaMensagem.mockResolvedValueOnce(false);
+
+    const resultado = await baixarMidia(JOB, { graphUrl: GRAPH });
+
+    expect(resultado).toEqual({ resultado: 'ja_resolvida' });
+    expect(mocks.excluirArquivo).toHaveBeenCalledWith({ tenantId: TENANT, arquivoId: ARQUIVO });
     expect(mocks.marcarMidiaIndisponivel).not.toHaveBeenCalled();
   });
 

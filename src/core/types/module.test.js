@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { MODULES } from '#api/modules.js';
-import { autorizadorDeArquivo, obterApiPublica, registrarModulos } from '#core/registry/modules.js';
+import {
+  anonimizadoresDeTitular,
+  autorizadorDeArquivo,
+  obterApiPublica,
+  registrarModulos,
+} from '#core/registry/modules.js';
 import { assertModule } from './module.js';
 
 const base = { key: 'crm', name: 'CRM', registerRoutes() {} };
@@ -123,6 +128,24 @@ describe('assertModule — featureFlags e reconciliar', () => {
     expect(autorizadorDeArquivo('crm')).toBe(gancho);
     expect(autorizadorDeArquivo('sem_gancho')).toBeNull();
     expect(autorizadorDeArquivo('nenhum')).toBeNull();
+  });
+
+  it('anonimizarTitular é opcional; se vier, é função', () => {
+    expect(() =>
+      assertModule({ ...base, anonimizarTitular: async () => ({ afetados: {} }) }),
+    ).not.toThrow();
+    expect(() => assertModule({ ...base, anonimizarTitular: 'sim' })).toThrow(
+      /anonimizarTitular\(\{ tenantId, pessoaId \}\)` deve ser função/,
+    );
+  });
+
+  it('anonimizadoresDeTitular lista só os módulos com o gancho, na ordem do registro', () => {
+    const gancho = async () => ({ afetados: {} });
+    registrarModulos([
+      { ...base, key: 'sem_gancho' },
+      { ...base, key: 'atendimento', anonimizarTitular: gancho },
+    ]);
+    expect(anonimizadoresDeTitular()).toEqual([{ chave: 'atendimento', anonimizar: gancho }]);
   });
 
   it('obterApiPublica acha a API pela key e lança sem módulo ou sem API', () => {

@@ -5,6 +5,7 @@ import {
   registrarRotasDeUsoIA,
 } from './controllers/uso-ia.controller.js';
 import { registrarWebhookDoWhatsapp } from './controllers/webhook.controller.js';
+import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
 
@@ -13,8 +14,9 @@ import { reconciliarTenant } from './services/reconcile.service.js';
  * (0070 a 0072), as flags, a reconciliação, o gancho de leitura da mídia (C5,
  * B5) e o webhook do WhatsApp (C8, B6), que só enfileira: o processamento é
  * do `src/workers/atendimento.worker.js`. O uso de IA (C6, B7, migration 0073)
- * tem a medição, o teto mensal e as rotas de gestão e de MASTER. Consumidores
- * de evento vêm nos marcos seguintes.
+ * tem a medição, o teto mensal e as rotas de gestão e de MASTER. A
+ * anonimização do titular (C4, B8) é o gancho `anonimizarTitular`.
+ * Consumidores de evento vêm nos marcos seguintes.
  *
  * @type {import('#core/types/module.js').Module}
  */
@@ -25,6 +27,9 @@ export const atendimentoModule = {
   reconciliar: reconciliarTenant,
   // Quem lê a mídia da conversa (`#core/armazenamento`, `urlAssinada`).
   autorizarArquivo,
+  // C4 (B8): apaga conteúdo, mídia e identificação do contato da pessoa
+  // anonimizada no CRM, chamado pelo job do core (`#core/anonimizacao`).
+  anonimizarTitular,
   // Autenticação e módulo contratado já são aplicados por `#api/app.js` a todo
   // módulo, antes destas rotas. O cadastro de canais é DONO/MASTER e exige a
   // flag `atendimento.canal_whatsapp`; o uso de IA, a `atendimento.ia`.

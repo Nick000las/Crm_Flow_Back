@@ -177,6 +177,46 @@ export async function listarExclusoesPendentes(limite) {
 }
 
 /**
+ * Exclusões que o provedor ainda não confirmou, de um tenant (exclusão da
+ * empresa, B8).
+ *
+ * @param {string} tenantId
+ * @param {number} limite
+ * @returns {Promise<{ id: string, tenantId: string, chave: string }[]>}
+ */
+export async function listarExclusoesPendentesDoTenant(tenantId, limite) {
+  const linhas = await getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT id::text, tenant_id::text, chave FROM public.arquivos
+      WHERE tenant_id = ${tenantId}::uuid AND exclusao_pendente
+      ORDER BY excluido_em, id
+      LIMIT ${limite}
+    `,
+  );
+  return linhas.map((linha) => ({ id: linha.id, tenantId: linha.tenant_id, chave: linha.chave }));
+}
+
+/**
+ * Quantos objetos do tenant ainda podem estar no provedor: os disponíveis e
+ * as exclusões que o provedor não confirmou.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<number>}
+ */
+export async function contarObjetosNoProvedor(tenantId) {
+  const linhas = await getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT count(*)::int AS total FROM public.arquivos
+      WHERE tenant_id = ${tenantId}::uuid
+        AND (estado = ${ESTADOS_DO_ARQUIVO.DISPONIVEL} OR exclusao_pendente)
+    `,
+  );
+  return Number(linhas[0].total);
+}
+
+/**
  * @param {string} tenantId
  * @param {string} arquivoId
  */
