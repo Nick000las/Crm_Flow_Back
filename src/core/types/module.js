@@ -53,6 +53,22 @@
  * @property {AutorizarArquivo} [autorizarArquivo]  decide se o ator pode ler um
  *   arquivo do módulo (C5, `#core/armazenamento`). Sem o gancho, ninguém lê:
  *   `urlAssinada` responde 403
+ * @property {AnonimizarTitular} [anonimizarTitular]  apaga o dado pessoal da
+ *   pessoa anonimizada no CRM que o módulo guarda (C4, `#core/anonimizacao`).
+ *   Chamado por job, uma vez por pessoa; precisa ser idempotente
+ */
+
+/**
+ * Gancho de anonimização do titular (C4): o CRM anonimizou a pessoa e grava,
+ * na mesma transação, uma pendência por módulo com este gancho; o job do core
+ * chama o gancho até dar certo. Roda mesmo com o módulo desligado no tenant
+ * (dado antigo também é dado pessoal). Idempotente: a segunda chamada devolve
+ * contagens zeradas, sem erro. `afetados` são só contagens (vão para o
+ * `audit_log`); nunca dado pessoal.
+ *
+ * @callback AnonimizarTitular
+ * @param {{ tenantId: string, pessoaId: string }} titular
+ * @returns {Promise<{ afetados: Record<string, number> }>}
  */
 
 /**
@@ -326,6 +342,11 @@ export function assertModule(candidato) {
   if (mod.autorizarArquivo !== undefined && typeof mod.autorizarArquivo !== 'function') {
     throw new Error(
       `Módulo "${mod.key}" inválido: \`autorizarArquivo(ator, arquivo)\` deve ser função.`,
+    );
+  }
+  if (mod.anonimizarTitular !== undefined && typeof mod.anonimizarTitular !== 'function') {
+    throw new Error(
+      `Módulo "${mod.key}" inválido: \`anonimizarTitular({ tenantId, pessoaId })\` deve ser função.`,
     );
   }
 

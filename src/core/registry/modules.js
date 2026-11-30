@@ -82,6 +82,23 @@ export function autorizadorDeArquivo(chaveDoModulo) {
 }
 
 /**
+ * Os módulos com o gancho `Module.anonimizarTitular` (C4), com a `key` de
+ * cada um, na ordem do registro. O core grava uma pendência por módulo daqui.
+ *
+ * @returns {{ chave: string, anonimizar: import('#core/types/module.js').AnonimizarTitular }[]}
+ */
+export function anonimizadoresDeTitular() {
+  return modulosRegistrados()
+    .filter((modulo) => typeof modulo.anonimizarTitular === 'function')
+    .map((modulo) => ({
+      chave: modulo.key,
+      anonimizar: /** @type {import('#core/types/module.js').AnonimizarTitular} */ (
+        modulo.anonimizarTitular
+      ),
+    }));
+}
+
+/**
  * Todos os módulos que publicam eventos, com a `key` de cada um.
  *
  * @returns {{ chave: string, fonte: import('#core/types/module.js').FonteDeEventos }[]}

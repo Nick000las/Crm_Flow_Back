@@ -1,6 +1,7 @@
 /**
  * @file Gestão administrativa de tenants (listagem, status, módulos, flags e exclusão permanente pelo MASTER).
  */
+import { apagarObjetosDoTenant } from '#core/armazenamento/armazenamento.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
 import { modulosRegistrados, validarModuleKeys } from '#core/registry/modules.js';
@@ -302,13 +303,30 @@ export class TenantManagement {
    * job agendado que dispara isso automaticamente depois do prazo. Até esse
    * job existir, chamar isso direto (via rota) pula esse prazo.
    *
+   * Arquivos (B8, C5): antes do delete, todo objeto da empresa sai do
+   * provedor (`apagarObjetosDoTenant`, todos os módulos). Se algum não sair
+   * (provedor fora do ar ou não configurado com arquivo guardado), a empresa
+   * NÃO é excluída: 503, e o MASTER tenta de novo. A linha do arquivo sairia
+   * em cascata e o objeto ficaria órfão no provedor, sem ninguém saber a chave.
+   *
    * @param {string} tenantId
    */
   static async deleteTenant(tenantId) {
     const prisma = getAdminClient();
 
     await buscarTenantOuFalhar(prisma, tenantId);
+    const { restantes } = await apagarObjetosDoTenant({ tenantId });
 
+    if (restantes > 0) {
+      console.error(
+        `[tenant] exclusão do tenant ${tenantId} recusada: ${restantes} arquivo(s) ainda no provedor`,
+      );
+      throw new AppError({
+        statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+        code: ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE,
+        message: 'Não foi possível apagar os arquivos da empresa. Tente de novo.',
+      });
+    }
     return prisma.tenant.delete({ where: { id: tenantId } });
   }
 }

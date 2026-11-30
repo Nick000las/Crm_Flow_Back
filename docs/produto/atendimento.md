@@ -115,9 +115,34 @@ Contrato C6 (`docs/bot/contratos.md`). Toda chamada à IA passa por **um ponto s
 
 O `reconciliar` do módulo confere se o tenant tem o que o Assistente precisa: módulo `crm` ativo, flag `crm.assistente` ligada e usuário bot existente. Não escreve nada e não falha por falta: devolve o relatório, com as pendências por código (sem dado pessoal). Pendências relatadas: `crm_modulo_inativo`, `crm_assistente_desligado` e `usuario_bot_ausente`.
 
+### Anonimização do titular (B8)
+
+Contrato C4 (`docs/bot/contratos.md`). Quando o CRM anonimiza uma pessoa, o atendimento apaga o que guarda dela. O CRM grava a pendência na mesma transação, e o job do core chama o gancho `anonimizarTitular` do atendimento até dar certo (ver [Plataforma](plataforma.md), seção Anonimização em todos os módulos).
+
+- **Alcance:** os contatos ligados à pessoa (`lead_id`), o contato sem pessoa de uma conversa ligada a ela, e as conversas ligadas a ela ou a um desses contatos. Vale para cada pessoa da cadeia mesclada que o CRM anonimizou. Contato ligado a outra pessoa nunca entra.
+- **O que sai:** o conteúdo e a transcrição das mensagens, a mídia (pelo armazenamento do core, que apaga o objeto no provedor; `arquivo_id` fica nulo), e do contato o nome do perfil e a chave de telefone. O `wa_id` do contato vira o marcador neutro `anonimizado:<id do contato>`.
+- **Conversa aberta ou pausada:** vira `resolvida` na mesma transação, para não ficar na fila com um contato que não existe mais (decisão do dono, B8). As datas da conversa (criação e última mensagem) ficam.
+- **O que fica:** as conversas, as mensagens sem conteúdo, o tipo, a direção, as datas, o canal, quem atendeu, o status de entrega e o uso de IA. As contagens por canal e por conversa continuam as mesmas.
+- **Mídia que ainda ia chegar:** a mensagem de entrada com mídia fica `midia_indisponivel`. Um download em andamento não liga mais o arquivo à mensagem e o arquivo novo é excluído.
+- **Mesmo número de novo:** a mensagem nova não acha o contato anonimizado. Nasce outro contato, com outra conversa, e o CRM não reidentifica a pessoa, porque o telefone dela foi apagado.
+- **Idempotente:** a segunda execução devolve tudo zerado, sem erro. Roda mesmo com o módulo desligado na empresa, porque dado antigo também é dado pessoal.
+- **Resultado:** só contagens (`conversas`, `conversasResolvidas`, `mensagens`, `midias`, `contatos`), que vão para a auditoria do core. Nada de dado pessoal em log ou pendência.
+- **Provedor fora:** o arquivo fica com exclusão pendente e o reprocesso do worker (a cada 15 min) termina; a mensagem já não aponta para ele e a leitura não abre.
+
 ### Worker
 
 O `worker:atendimento` (serviço `worker-atendimento` no `compose.yaml`) consome as filas `atendimento-entrada` (o que o webhook recebeu) e `atendimento-midia` (download da mídia) e, a cada 15 min, tenta de novo apagar no provedor os arquivos com exclusão pendente. Log só com ids e códigos de erro.
+
+### Retenção
+
+Conversa velha é apagada sozinha (S0-12, B8). O prazo é o `retencao_conversa_meses` da empresa; vazio vale 18 meses.
+
+- **O que vence:** a conversa cuja última mensagem (ou a criação, se nunca teve mensagem) passou do prazo. Conversa com mensagem recente fica, mesmo criada há anos.
+- **O que sai:** a conversa, as mensagens e a mídia (no armazenamento privado e na tabela de arquivos). O contato que fica sem nenhuma conversa também sai; o que ainda tem conversa viva fica.
+- **O que fica:** o uso de IA (só perde a ligação com a conversa) e as conversas das outras empresas.
+- **Quando roda:** o `worker:atendimento` roda a retenção ao subir e uma vez por dia, em todas as empresas que contrataram o módulo, ativo ou não: dado vencido sai de qualquer jeito. Em lotes de 100 conversas, uma rodada por vez.
+- **Mídia:** sai do provedor antes da conversa. Se o provedor recusar, o arquivo fica com exclusão pendente e o reprocesso do worker (a cada 15 min) termina; a conversa sai do mesmo jeito.
+- **Falha:** empresa que falha não para as outras; a rodada seguinte tenta de novo. O log leva só ids e contagens.
 
 ## Estado
 
@@ -134,6 +159,8 @@ O `worker:atendimento` (serviço `worker-atendimento` no `compose.yaml`) consome
 | Cadastro de canais                                       | pronto (`/atendimento/canais`); DONO e MASTER              | não se aplica        | `atendimento.canal_whatsapp`        | B6       |
 | Armazenamento de mídia e FK de `arquivo_id`              | pronto (core, migration 0071); regra de leitura provisória | não se aplica        | `atendimento.midia`                 | B5       |
 | Medição de uso de IA, teto mensal e avisos               | pronto (migration 0073); rota da empresa e rotas do MASTER | sem tela             | `atendimento.ia`                    | B7       |
+| Retenção das conversas (apaga o vencido, com mídia)      | pronto; job diário no worker                               | não se aplica        | sem flag própria                    | B8       |
+| Anonimização do titular (conteúdo, mídia e contato)      | pronto; gancho chamado pelo job do core                    | não se aplica        | sem flag própria                    | B8       |
 | IA (respostas, modo sombra e autopilot)                  | não existe                                                 | não se aplica        | `atendimento.ia`                    | Sprint 1 |
 | Telas do atendimento                                     | não existem                                                | plano do front no B9 | ver flags acima                     | B9       |
 
@@ -188,7 +215,6 @@ O `worker:atendimento` (serviço `worker-atendimento` no `compose.yaml`) consome
 | Embeddings (Gemini) e RAG                                       | `registrarUsoIA` já aceita outro `modulo` e `modelo`, mas não há adapter de embeddings                    | Marco do RAG |
 | Carteira recarregável de IA                                     | Hoje só o teto mensal; quando existir, o aviso de 100% oferecerá a recarga                                | Sem data     |
 | Tela do uso de IA (empresa e MASTER)                            | Só as rotas                                                                                               | B9           |
-| Anonimização e retenção de conversa e mídia                     | Marco próprio                                                                                             | B8           |
 | Telas (inbox, canal, templates)                                 | O plano do front sai no B9                                                                                | B9           |
 | Envio e sincronização de templates HSM com a Meta               | Sem marco definido                                                                                        | Sem data     |
 | Instagram                                                       | Decisão do roadmap do bot                                                                                 | Sprint 2     |
@@ -210,5 +236,6 @@ Nenhuma ideia registrada ainda.
 - **Payloads de teste**: `src/modules/nucleo/atendimento/__fixtures__/` (texto, imagem, figurinha e os três status, no formato da Meta, com dados fictícios; `assinar` e `valueDaFixture` em `index.js`).
 - **Migration**: `prisma/migrations/0070_atendimento_base/migration.sql`. Troca as tabelas `conversas`, `mensagens` e `templates_hsm` da 0001. A `0071_atendimento_arquivo_fk` põe a FK de `mensagens.arquivo_id`. A `0072_atendimento_webhook` traz `video`, `outro`, `tipo_externo` e o índice único da conversa não resolvida por contato. A `0073_atendimento_uso_ia` traz `uso_ia`, `config_ia` e `aviso_ia`, as três com RLS.
 - **Mídia**: `src/modules/nucleo/atendimento/services/arquivos.service.js` (gancho `autorizarArquivo`); armazenamento em `src/core/armazenamento/`.
+- **Anonimização (C4)**: `services/anonimizacao.service.js` (gancho `anonimizarTitular`, registrado no `index.js`) e `adapters/anonimizacao.repository.js` (alcance e SQL, numa transação). O mecanismo é `src/core/anonimizacao/`; o aceite com banco está em `src/core/anonimizacao/anonimizacao.db.test.js`.
 - **Worker**: `src/workers/atendimento.worker.js`; script `worker:atendimento` no `package.json`; serviço `worker-atendimento` no `compose.yaml`.
 - **Testes**: `src/modules/nucleo/atendimento/atendimento.test.js`, `controllers/webhook.routes.test.js` e `services/*.test.js` (unitários) e `atendimento.db.test.js` (banco, com `CRM_DB_TESTS=1`).

@@ -13,6 +13,10 @@ import { registrarModulos } from '#core/registry/modules.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '#modules/nucleo/atendimento/constants.js';
 import { processarEntrada } from '#modules/nucleo/atendimento/services/entrada.service.js';
 import { baixarMidia } from '#modules/nucleo/atendimento/services/midia.service.js';
+import {
+  aplicarRetencao,
+  INTERVALO_DA_RETENCAO_MS,
+} from '#modules/nucleo/atendimento/services/retencao.service.js';
 import { encerrarFilasDoAtendimento } from '#modules/nucleo/atendimento/services/webhook.service.js';
 
 /**
@@ -25,6 +29,7 @@ import { encerrarFilasDoAtendimento } from '#modules/nucleo/atendimento/services
  *   `atendimento.midia` ligada.
  * - A cada intervalo, tenta de novo apagar no provedor os arquivos com
  *   exclusão pendente (C5).
+ * - Uma vez por dia (e ao subir), a retenção das conversas vencidas (S0-12).
  *
  * Log só com ids e códigos de erro: nunca o conteúdo do job (o `value` da
  * Meta tem telefone, nome e texto).
@@ -47,6 +52,24 @@ async function reprocessarExclusoes() {
     console.error('[atendimento] reprocessar exclusões pendentes falhou:', codigoDoErro(erro));
   } finally {
     rodando = false;
+  }
+}
+
+/** Uma rodada da retenção por vez nesta instância. */
+let retendo = false;
+
+async function rodarRetencao() {
+  if (retendo) return;
+  retendo = true;
+  try {
+    const relatorio = await aplicarRetencao({ agora: new Date() });
+    console.info(
+      `[atendimento] retenção: ${relatorio.conversas} conversa(s), ${relatorio.mensagens} mensagem(ns), ${relatorio.midias} mídia(s), ${relatorio.contatos} contato(s) em ${relatorio.tenants} tenant(s); ${relatorio.falhas.length} falha(s)`,
+    );
+  } catch (erro) {
+    console.error('[atendimento] retenção falhou:', codigoDoErro(erro));
+  } finally {
+    retendo = false;
   }
 }
 
@@ -109,9 +132,12 @@ async function main() {
 
   const exclusoes = setInterval(() => void reprocessarExclusoes(), EXCLUSAO_PENDENTE.INTERVALO_MS);
   void reprocessarExclusoes();
+  const retencao = setInterval(() => void rodarRetencao(), INTERVALO_DA_RETENCAO_MS);
+  void rodarRetencao();
 
   const encerrar = async () => {
     clearInterval(exclusoes);
+    clearInterval(retencao);
     await Promise.all([entrada.close(), midia.close()]);
     // O produtor da fila de mídia (usado pelo processamento da entrada).
     await encerrarFilasDoAtendimento();
@@ -121,7 +147,7 @@ async function main() {
   process.once('SIGTERM', () => void encerrar());
 
   console.info(
-    `[atendimento] worker no ar: filas "${FILA_DE_ENTRADA.NOME}" e "${FILA_DE_MIDIA.NOME}", reprocesso de exclusões de arquivo`,
+    `[atendimento] worker no ar: filas "${FILA_DE_ENTRADA.NOME}" e "${FILA_DE_MIDIA.NOME}", reprocesso de exclusões de arquivo e retenção de conversas`,
   );
 }
 

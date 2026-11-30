@@ -25,7 +25,9 @@ export function buscarMidiaDaMensagem(tenantId, mensagemId) {
 }
 
 /**
- * Aponta a mensagem para o arquivo guardado, se ela ainda não tem um.
+ * Aponta a mensagem para o arquivo guardado, se ela ainda não tem um e a
+ * mídia não foi dada como indisponível (inclusive pela anonimização do
+ * titular, C4, que marca `midia_indisponivel` com o download em andamento).
  *
  * @param {string} tenantId
  * @param {string} mensagemId
@@ -37,6 +39,7 @@ export function gravarArquivoDaMensagem(tenantId, mensagemId, arquivoId) {
     const linhas = await tx.$executeRaw`
       UPDATE modulo_atendimento.mensagens SET arquivo_id = ${arquivoId}::uuid
       WHERE tenant_id = ${tenantId}::uuid AND id = ${mensagemId}::uuid AND arquivo_id IS NULL
+        AND erro_codigo IS DISTINCT FROM ${ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL}
     `;
     return linhas > 0;
   });

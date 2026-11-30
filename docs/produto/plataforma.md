@@ -1,6 +1,6 @@
 # Plataforma
 
-> Estado em 29/11/2026. Fonte: código do back (`src/core/`, `src/api/`, `src/workers/`, `scripts/`).
+> Estado em 30/11/2026. Fonte: código do back (`src/core/`, `src/api/`, `src/workers/`, `scripts/`).
 
 ## O que é
 
@@ -95,12 +95,12 @@ O painel permite criar e acompanhar empresas.
 - Criar empresa cria, de uma vez só, a empresa, o dono (DONO, sem senha, em estado de convite) e os módulos contratados. Se algo falhar, nada é gravado.
 - Editar dados da empresa (nome, domínio, região dos dados, retenção de conversa, fuso), trocar o status, trocar a lista de módulos, ligar flags e desligar um módulo.
 - Status possíveis: `trial`, `active`, `past_due`, `suspenso`, `cancelado`. Não há automação de cobrança.
-- Excluir empresa apaga tudo de forma permanente e imediata; o prazo depois do cancelamento ainda não tem job.
+- Excluir empresa apaga tudo de forma permanente e imediata; o prazo depois do cancelamento ainda não tem job. Antes de apagar, todo arquivo da empresa sai do provedor (de todos os módulos, inclusive as exclusões que o provedor tinha recusado). Se algum não sair (provedor fora do ar, ou sem provedor configurado e com arquivo guardado), a empresa não é excluída: 503 `EXTERNAL_SERVICE_UNAVAILABLE`, "Não foi possível apagar os arquivos da empresa. Tente de novo." Sem provedor e sem arquivo, segue (B8).
 - Um módulo pode ter rotas só do MASTER sob `/admin` (`Module.registerAdminRoutes`): o app aplica login e papel MASTER e não exige o módulo contratado no tenant do token. O Atendimento usa isso para o teto mensal de IA (ver Uso de IA por empresa).
 
 ### Notificações dentro do sistema (sino)
 
-Qualquer módulo pode avisar um usuário. O usuário lista as próprias notificações (paginado), marca uma ou todas como lidas e não vê as dos outros. Repetições são evitadas por uma chave: um job que roda de hora em hora gera a mesma notificação uma vez só. Hoje o CRM usa isso no resumo de leads esfriando. O core também avisa os DONOs quando um evento de automação falha de vez (ver Eventos entre módulos, abaixo).
+Qualquer módulo pode avisar um usuário. O usuário lista as próprias notificações (paginado), marca uma ou todas como lidas e não vê as dos outros. Repetições são evitadas por uma chave: um job que roda de hora em hora gera a mesma notificação uma vez só. Hoje o CRM usa isso no resumo de leads esfriando. O core também avisa os DONOs quando um evento de automação falha de vez (ver Eventos entre módulos, abaixo) e quando uma anonimização segue pendente num módulo (ver Anonimização em todos os módulos, abaixo).
 
 ### Páginas públicas sem login
 
@@ -195,12 +195,40 @@ Armazenamento privado de arquivos do core, para qualquer módulo; o primeiro é 
 - Cota total da plataforma: `STORAGE_COTA_BYTES`, padrão 10 GB (10⁹ bytes por GB). Uso registrado por tenant (bytes e quantidade dos arquivos disponíveis).
 - Alerta aos MASTER ativos pelo SMTP do projeto. Aos 80%: assunto "CRMFlow: armazenamento em 80% da cota", corpo "O armazenamento de arquivos está em X% da cota (Y GB de Z GB). Ao chegar a 100%, arquivos novos ficam indisponíveis e as conversas seguem só em texto." No máximo um e-mail por nível e por dia (dia de São Paulo), controlado no banco. Aos 100%, o mesmo e-mail com "100%" no assunto, também um por dia enquanto estiver estourado (decisão do dono, 29/11/2026). Sem SMTP, só log. O log não leva dado pessoal.
 - `GET /admin/armazenamento` (só MASTER): `{ usadoBytes, cotaBytes, percentual, porTenant: [{ tenantId, nome, bytes, arquivos }] }`, do maior para o menor uso. Só entram empresas com algum uso (bytes ou arquivos acima de zero). Bytes e GB na base decimal (1 GB = 1.000.000.000 bytes). `percentual` é **cortado** em 2 casas, nunca arredondado para cima, e é o mesmo valor que decide o nível do alerta e que aparece no e-mail (com vírgula, ex.: "99,99%"): a tela, o alerta e o e-mail sempre concordam, e 100% coincide com o momento em que arquivo novo fica indisponível.
-- Excluir a empresa apaga as linhas (CASCADE), não os objetos no provedor, que ficam órfãos no bucket. Pendente para o B8 (decisão do dono, 29/11/2026): chamar `excluirArquivosDoTenant` antes de excluir a empresa.
+- Excluir a empresa (B8): antes das linhas (CASCADE), `apagarObjetosDoTenant` exclui os arquivos ainda não excluídos e tenta de novo as exclusões pendentes da empresa. Sobrou objeto no provedor: a empresa não é excluída (503), para nenhum objeto ficar órfão no bucket. Sem provedor, nada é mexido; só conta se a empresa tem arquivo guardado.
 
 **Fica de fora**
 
-- A cascata de exclusão na anonimização (C4) e na retenção de conversa: o lote existe, quem chama entra no B8.
+- A exclusão de arquivo na anonimização (C4) e na retenção de conversa é chamada pelo atendimento (`excluirPorIds`), não por um job do armazenamento.
 - Tela do uso de armazenamento: só a rota do MASTER. Sem data.
+
+## Anonimização em todos os módulos (C4)
+
+Quando o CRM anonimiza uma pessoa, os outros módulos apagam o que guardam dela. Código em `src/core/anonimizacao/`; contrato em [contratos do bot](../bot/contratos.md) (C4). Visão do CRM em [Histórico, arquivo e LGPD](crm-historico-arquivo-e-lgpd.md); o que sai do atendimento, em [Atendimento](atendimento.md).
+
+**Como funciona**
+
+- O módulo que guarda dado pessoal implementa o gancho `anonimizarTitular({ tenantId, pessoaId })`, que devolve `{ afetados }` só com contagens. Hoje só o Atendimento tem o gancho; o CRM fica de fora, porque ele mesmo já anonimizou.
+- Na mesma transação da anonimização, o CRM grava uma pendência por pessoa da cadeia mesclada e por módulo com o gancho (`registrarPendencias`, tabela `anonimizacao_pendente`, migration 0055). Falhar ao gravar desfaz a anonimização inteira. Não há evento `titular.anonimizado` à parte: a pendência é o evento. O aviso `person.anonymized` do outbox (C1) continua para o Kanban e o quadro.
+- A pendência é gravada para todo módulo com o gancho, ativo ou não na empresa: dado antigo de módulo desligado também é dado pessoal, e o gancho roda do mesmo jeito.
+- Um job no `worker:crm`, a cada minuto (e ao subir), pega até 50 pendências vencidas de todas as empresas e chama o gancho de cada uma, uma rodada por vez. Duas instâncias não pegam a mesma pendência: a vez é reservada por 15 min, e se o processo cair, outra pega depois disso sem contar falha.
+- Sucesso: a pendência é concluída e ganha uma linha no `audit_log` (`acao = anonimizacao_modulo`, `entidade` = o módulo, `entidade_id` = a pessoa, `detalhes` = o id da pendência e as contagens), uma vez só. Rodar de novo uma concluída não duplica.
+- Falha: soma a tentativa, guarda só o código do erro e marca a próxima com espera crescente: 1, 5, 15, 60 e 240 min depois da 1ª à 5ª falha. Na 5ª, os DONOs ativos recebem no sino "Anonimização pendente": "Os dados de uma pessoa anonimizada ainda não foram apagados de todos os módulos. O sistema segue tentando automaticamente; se o aviso persistir, fale com o suporte." Uma vez por pendência, sem o nome da pessoa, com o id da pendência em `dados` para o link. Dali em diante, uma tentativa a cada 6 h até dar certo.
+
+**Rota da gestão**
+
+- `GET /anonimizacoes/pendentes` (DONO e MASTER da empresa do token, só leitura; OPERADOR: 403; MASTER sem empresa no token: 403): `[{ id, pessoaId, modulo, tentativas, ultimoErro, proximaTentativaEm, criadaEm }]`, só as não concluídas, da mais antiga para a mais nova. `ultimoErro` é só o código.
+
+**Regras e limites**
+
+- O módulo dono da pessoa pode conferir se ela ainda tem pendência pela condição SQL `semAnonimizacaoPendente(tenantId, coluna)` do core: a purga da lixeira do CRM usa isso para só apagar o lead depois que todo módulo concluiu.
+- Nada de dado pessoal na pendência, na auditoria, no aviso nem no log: só ids, contagens e códigos.
+- A pendência tem RLS: a empresa só vê as suas. O job acha as vencidas com o cliente administrativo (só ids) e processa cada uma pela RLS da empresa. Sem exclusão da linha: ela sai com a empresa.
+- Uma pendência por (empresa, pessoa, módulo): anonimizar de novo não duplica.
+
+**Fica de fora**
+
+- Tela das pendências e reprocesso manual: só a rota de leitura. Sem data.
 
 ## Uso de IA por empresa (C6)
 
@@ -214,29 +242,31 @@ A medição do uso de IA é do módulo Atendimento (detalhes em [Atendimento](at
 
 ## Estado
 
-| Feature                     | Back    | Front                                | Flag                                                     | Origem          |
-| --------------------------- | ------- | ------------------------------------ | -------------------------------------------------------- | --------------- |
-| Login, convite, senha       | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
-| MFA por e-mail              | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
-| Sessão e renovação          | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
-| Papéis e RBAC               | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
-| Papel BOT (usuário técnico) | pronto  | sem handoff (não aparece no login)   | sempre ligado (o usuário só existe com `crm.assistente`) | B2              |
-| Isolamento e RLS            | pronto  | não se aplica                        | sempre ligado                                            | Fundação        |
-| Módulos por empresa         | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
-| Feature flags               | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Configurações   |
-| Administração MASTER        | parcial | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
-| Limite de login             | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | S0-01           |
-| Proxy confiável             | pronto  | não se aplica                        | sempre ligado                                            | S0-01           |
-| Notificações (sino)         | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | M9              |
-| Páginas públicas            | pronto  | handoff entregue (FM3)               | sempre ligado                                            | FM3             |
-| Tempo real                  | pronto  | handoff entregue (Kanban, M5)        | sempre ligado                                            | Kanban          |
-| Cache                       | pronto  | não se aplica                        | sempre ligado                                            | Fundação        |
-| Filas e workers             | parcial | não se aplica                        | sempre ligado                                            | Fundação, S0-01 |
-| Fuso da empresa             | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | M9              |
-| Scripts de operação         | pronto  | não se aplica                        | sempre ligado                                            | Fundação        |
-| Eventos entre módulos (C1)  | pronto  | sem tela (aviso no sino)             | sempre ligado                                            | B1              |
-| Armazenamento de arquivos   | pronto  | sem tela (rota do MASTER)            | sempre ligado (sem `STORAGE_*`, arquivo indisponível)    | B5              |
-| Uso de IA e teto mensal     | pronto  | sem tela (rotas do MASTER e do dono) | `atendimento.ia` (sem `IA_*`, a IA responde 503)         | B7              |
+| Feature                               | Back    | Front                                                 | Flag                                                     | Origem          |
+| ------------------------------------- | ------- | ----------------------------------------------------- | -------------------------------------------------------- | --------------- |
+| Login, convite, senha                 | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
+| MFA por e-mail                        | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
+| Sessão e renovação                    | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
+| Papéis e RBAC                         | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
+| Papel BOT (usuário técnico)           | pronto  | sem handoff (não aparece no login)                    | sempre ligado (o usuário só existe com `crm.assistente`) | B2              |
+| Isolamento e RLS                      | pronto  | não se aplica                                         | sempre ligado                                            | Fundação        |
+| Módulos por empresa                   | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
+| Feature flags                         | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Configurações   |
+| Administração MASTER                  | parcial | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
+| Limite de login                       | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | S0-01           |
+| Proxy confiável                       | pronto  | não se aplica                                         | sempre ligado                                            | S0-01           |
+| Notificações (sino)                   | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | M9              |
+| Páginas públicas                      | pronto  | handoff entregue (FM3)                                | sempre ligado                                            | FM3             |
+| Tempo real                            | pronto  | handoff entregue (Kanban, M5)                         | sempre ligado                                            | Kanban          |
+| Cache                                 | pronto  | não se aplica                                         | sempre ligado                                            | Fundação        |
+| Filas e workers                       | parcial | não se aplica                                         | sempre ligado                                            | Fundação, S0-01 |
+| Fuso da empresa                       | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | M9              |
+| Scripts de operação                   | pronto  | não se aplica                                         | sempre ligado                                            | Fundação        |
+| Eventos entre módulos (C1)            | pronto  | sem tela (aviso no sino)                              | sempre ligado                                            | B1              |
+| Armazenamento de arquivos             | pronto  | sem tela (rota do MASTER)                             | sempre ligado (sem `STORAGE_*`, arquivo indisponível)    | B5              |
+| Uso de IA e teto mensal               | pronto  | sem tela (rotas do MASTER e do dono)                  | `atendimento.ia` (sem `IA_*`, a IA responde 503)         | B7              |
+| Anonimização nos módulos (C4)         | pronto  | sem tela (rota da gestão e aviso no sino)             | sempre ligado (a anonimização do CRM exige `crm.lgpd`)   | B8              |
+| Exclusão de empresa sem arquivo órfão | pronto  | sem handoff (503 novo no `DELETE /admin/tenants/:id`) | sempre ligado                                            | B8              |
 
 Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers já estão no `compose.yaml`, mas ainda não no deploy de produção nem no CI.
 
@@ -335,6 +365,7 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 | Auth              | `POST /auth/login`, `POST /auth/login/password`, `POST /auth/activation/verify`, `POST /auth/activation/password`, `POST /auth/mfa/verify`, `POST /auth/refresh`, `POST /auth/logout`                                                                                                                                                                                   |
 | Conta             | `GET /auth/session`, `GET /auth/me`, `GET /auth/settings`, `PUT /auth/mfa`, `DELETE /auth/mfa`                                                                                                                                                                                                                                                                          |
 | Admin (MASTER)    | `POST` e `GET /admin/tenants`, `GET`, `PUT` e `DELETE /admin/tenants/:id`, `PUT /admin/tenants/:id/status`, `PUT /admin/tenants/:id/modules`, `DELETE /admin/tenants/:id/modules/:moduleKey`, `GET /admin/features`, `PUT /admin/tenants/:id/features`, `GET /admin/armazenamento`, `GET /admin/atendimento/uso-ia`, `PUT /admin/tenants/:tenantId/atendimento/teto-ia` |
+| Anonimização      | `GET /anonimizacoes/pendentes` (DONO e MASTER)                                                                                                                                                                                                                                                                                                                          |
 | Notificações      | `GET /notificacoes`, `POST /notificacoes/:id/lida`, `POST /notificacoes/lidas`                                                                                                                                                                                                                                                                                          |
 | Saúde             | `GET /health`                                                                                                                                                                                                                                                                                                                                                           |
 | Públicas          | `/public/*`, registradas por cada módulo (`registerPublicRoutes`)                                                                                                                                                                                                                                                                                                       |
@@ -343,7 +374,7 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 
 O contrato de cada rota vive nos controllers e nos schemas Zod, não neste documento.
 
-**Tabelas do núcleo:** `tenants`, `usuarios`, `codigos_verificacao`, `tenant_modules`, `tenant_module_features`, `notificacoes`, `evento_consumidor`, `evento_cursor`, `evento_falho`, `arquivos`, `armazenamento_uso`, `armazenamento_alerta`, `audit_log`, mais tabelas de assinatura e cobrança sem uso ativo (`assinaturas`, `cobrancas`, `wallets`).
+**Tabelas do núcleo:** `tenants`, `usuarios`, `codigos_verificacao`, `tenant_modules`, `tenant_module_features`, `notificacoes`, `evento_consumidor`, `evento_cursor`, `evento_falho`, `arquivos`, `armazenamento_uso`, `armazenamento_alerta`, `anonimizacao_pendente`, `audit_log`, mais tabelas de assinatura e cobrança sem uso ativo (`assinaturas`, `cobrancas`, `wallets`).
 
 **Flags:** `tenant_module_features` (uma linha por flag ligada). O catálogo vem do `featureFlags` de cada módulo. Funções centrais: `exigirFeature`, `garantirFeature` e `featureAtiva` em `src/core/tenant/feature-flags.js`; `aoLigarFeatures` e `reconciliar` em `src/core/tenant/reconcile.js`.
 
@@ -362,3 +393,5 @@ O contrato de cada rota vive nos controllers e nos schemas Zod, não neste docum
 **Variáveis de ambiente relevantes:** `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `TENANT_DATABASE_URL`, `REDIS_URL` (obrigatória fora dos testes), `TRUST_PROXY`, `CORS_ORIGIN`, `FRONTEND_URL`, `SMTP_*`, `FORMS_TOKEN_KEY`, `KANBAN_EMAIL_ENABLED`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_KEY_ID`, `STORAGE_APP_KEY` (as cinco juntas ou nenhuma), `STORAGE_FORCE_PATH_STYLE`, `STORAGE_COTA_BYTES`, `CANAL_TOKEN_KEY`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_GRAPH_URL` (padrão `https://graph.facebook.com/v23.0`).
 
 **Armazenamento:** `src/core/armazenamento/armazenamento.js` (funções públicas e alerta), `armazenamento.repository.js` (SQL), `tipos.js` (varredura), `provedores/s3.js` (SDK S3 `@aws-sdk/client-s3` e `@aws-sdk/s3-request-presigner` 3.1169.0), `testing/s3-falso.js` (fake para testes), `constants.js`. Rota em `src/api/routes/admin-armazenamento.routes.js`. Testes: `armazenamento.test.js`, `tipos.test.js`, `provedores/s3.test.js`, `armazenamento.db.test.js` (`CRM_DB_TESTS=1`) e `armazenamento.smoke.test.js` (`STORAGE_SMOKE=1`).
+
+**Anonimização (C4):** `src/core/anonimizacao/anonimizacao.js` (`registrarPendencias`, `processarPendencias`, `listarPendencias`), `anonimizacao.repository.js` (SQL), `regras.js` (esperas, aviso e códigos, funções puras), `constants.js` (prazos e texto do aviso). Gancho no contrato do módulo (`anonimizarTitular`, `src/core/types/module.js`; `anonimizadoresDeTitular` em `src/core/registry/modules.js`). Rota em `src/api/routes/anonimizacoes.routes.js`; job em `src/workers/crm.worker.js`. Testes: `regras.test.js`, `anonimizacao.test.js`, `src/api/routes/anonimizacoes.routes.test.js` e `anonimizacao.db.test.js` (`CRM_DB_TESTS=1`); a exclusão de empresa com arquivos, em `src/core/tenant/exclusao-tenant.db.test.js`.

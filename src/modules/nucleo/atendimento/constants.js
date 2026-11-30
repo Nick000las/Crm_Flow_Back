@@ -326,3 +326,13 @@ export const AVISOS_DE_USO_IA = Object.freeze({
 
 /** Quem consulta o uso de IA da própria empresa (`/atendimento/uso-ia`). */
 export const PAPEIS_DO_USO_DE_IA = Object.freeze([ROLES.DONO, ROLES.MASTER]);
+
+/**
+ * Anonimização do titular (C4, B8): o `identificador_externo` do contato
+ * anonimizado vira `anonimizado:<contatoId>`, um marcador neutro e único (a
+ * UNIQUE do contato por canal continua valendo). O mesmo número escrevendo de
+ * novo não acha este contato: nasce outro, e outra pessoa no CRM.
+ */
+export const ANONIMIZACAO_DO_CONTATO = Object.freeze({
+  PREFIXO: 'anonimizado:',
+});

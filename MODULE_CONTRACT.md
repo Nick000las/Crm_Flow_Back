@@ -199,6 +199,7 @@ Todo módulo exporta, do seu `index.js`, um objeto que satisfaz:
  * @property {FonteDeEventos} [fonteDeEventos]  // eventos lidos por #core/eventos
  * @property {ApiPublica} [apiPublica]      // funções que outro módulo chama, por obterApiPublica(key)
  * @property {AutorizarArquivo} [autorizarArquivo]  // quem lê os arquivos do módulo (C5)
+ * @property {AnonimizarTitular} [anonimizarTitular]  // apaga o dado pessoal da pessoa anonimizada (C4)
  */
 ```
 
@@ -392,6 +393,41 @@ autorizarArquivo(ator, { arquivoId, tenantId, modulo }); // -> boolean | Promise
   `autorizadorDeArquivo(key)` (`#core/registry/modules.js`).
 - O exemplo é o do atendimento (`services/arquivos.service.js`): por enquanto
   libera só pessoa do tenant, nunca o BOT.
+
+### Anonimizar o titular: `anonimizarTitular`
+
+Um módulo que guarda dado pessoal de uma pessoa do CRM (C4 em
+`docs/bot/contratos.md`) apaga esse dado quando o CRM anonimiza a pessoa, pelo
+campo opcional `anonimizarTitular`:
+
+```js
+anonimizarTitular({ tenantId, pessoaId }); // -> Promise<{ afetados: Record<string, number> }>
+```
+
+- Não há evento `titular.anonimizado` à parte: na mesma transação em que
+  anonimiza, o CRM chama `registrarPendencias(tx, { tenantId, pessoaIds })`
+  (`#core/anonimizacao/anonimizacao.js`), que grava uma pendência por pessoa
+  (cada uma da cadeia mesclada) e por módulo com o gancho
+  (`anonimizacao_pendente`, migration 0055). Se a pendência não grava, a
+  anonimização é desfeita. O `person.anonymized` do outbox (C1) segue para
+  quem só precisa do aviso (Kanban, quadro).
+- O job do core (`processarPendencias`, no `worker:crm`, a cada minuto) chama
+  o gancho até dar certo: 1, 5, 15, 60 e 240 min de espera depois de cada
+  falha; na 5ª, aviso único aos DONOs; depois, a cada 6 h. A gestão vê o que
+  falta em `GET /anonimizacoes/pendentes`.
+- O gancho é **idempotente**: a segunda chamada devolve contagens zeradas, sem
+  erro. Roda mesmo com o módulo desligado no tenant. Mídia sai pelo
+  armazenamento do core (C5), fora da transação do banco.
+- `afetados` são **só contagens** (inteiros >= 0): vão para o `audit_log` do
+  core (`acao = anonimizacao_modulo`), uma vez por pendência; outra coisa é
+  descartada. Erro lançado vira o código guardado na pendência (`code` ou
+  `name`, nunca a mensagem).
+- `assertModule` exige função, se o campo vier. O typedef é
+  `AnonimizarTitular` em `src/core/types/module.js`; o core lista os ganchos
+  por `anonimizadoresDeTitular()` (`#core/registry/modules.js`). Todo processo
+  que anonimiza ou roda o job registra os módulos (`registrarModulos`).
+- O exemplo é o do atendimento (`services/anonimizacao.service.js`). O CRM
+  não tem o gancho: ele mesmo já anonimizou.
 
 ### Publicar eventos: `fonteDeEventos`
 
