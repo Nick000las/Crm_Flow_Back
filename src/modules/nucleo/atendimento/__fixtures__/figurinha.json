@@ -1,0 +1,40 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "100000000000001",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "5511900000000",
+              "phone_number_id": "200000000000001"
+            },
+            "contacts": [
+              {
+                "profile": { "name": "Cliente Fictício" },
+                "wa_id": "5511911112222"
+              }
+            ],
+            "messages": [
+              {
+                "from": "5511911112222",
+                "id": "wamid.FICTICIO.FIGURINHA.0001",
+                "timestamp": "1764000120",
+                "type": "sticker",
+                "sticker": {
+                  "mime_type": "image/webp",
+                  "sha256": "ZmljdGljaW8tc2hhMjU2LWRhLWZpZ3VyaW5oYQ==",
+                  "id": "300000000000002",
+                  "animated": false
+                }
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}

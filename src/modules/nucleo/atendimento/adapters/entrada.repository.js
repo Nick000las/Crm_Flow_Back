@@ -1,0 +1,209 @@
+import { getTenantClient } from '#core/db/tenantClient.js';
+import { DIRECOES_DA_MENSAGEM, STATUS_DA_CONVERSA } from '../constants.js';
+
+/**
+ * ADAPTER: o que o webhook grava (contato, conversa, mensagem e status de
+ * entrega). Tudo pela RLS do tenant do canal.
+ *
+ * @typedef {object} MensagemDeEntrada
+ * @property {string} canalId
+ * @property {string} waId  `identificador_externo` do contato
+ * @property {string | null} nomePerfil
+ * @property {string} externalId  id da mensagem na Meta
+ * @property {string} tipo  valor de `TIPOS_DA_MENSAGEM`
+ * @property {string} tipoExterno  o `type` da Meta
+ * @property {string | null} conteudo
+ * @property {Date} recebidaEm
+ * @property {Date} janelaAte  fim da janela de serviço de 24 h
+ */
+
+/** Sinal interno: a mensagem já existia; desfaz a transação. */
+class MensagemRepetida extends Error {}
+
+/**
+ * A mensagem gravada, com o contato e a conversa dela: o que os efeitos
+ * (pessoa, opt-out, mídia) precisam, numa mensagem nova ou repetida.
+ *
+ * @typedef {object} MensagemGravada
+ * @property {boolean} inserida  `false`: já existia e nada foi gravado agora
+ * @property {string} mensagemId
+ * @property {string} tipo
+ * @property {string | null} conteudo
+ * @property {string | null} arquivoId
+ * @property {string | null} erroCodigo
+ * @property {{ id: string, leadId: string | null }} contato
+ * @property {{ id: string, leadId: string | null }} conversa
+ */
+
+/**
+ * A mensagem já gravada pelo id da Meta no canal, com contato e conversa.
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {string} canalId
+ * @param {string} externalId
+ * @returns {Promise<MensagemGravada | null>}
+ */
+async function lerGravada(tx, tenantId, canalId, externalId) {
+  const linhas = /** @type {any[]} */ (
+    await tx.$queryRaw`
+      SELECT m.id::text AS "mensagemId", m.tipo, m.conteudo,
+        m.arquivo_id::text AS "arquivoId", m.erro_codigo AS "erroCodigo",
+        c.id::text AS "contatoId", c.lead_id::text AS "contatoLeadId",
+        v.id::text AS "conversaId", v.lead_id::text AS "conversaLeadId"
+      FROM modulo_atendimento.mensagens m
+      JOIN modulo_atendimento.conversas v ON v.tenant_id = m.tenant_id AND v.id = m.conversa_id
+      JOIN modulo_atendimento.contatos_canal c ON c.tenant_id = v.tenant_id AND c.id = v.contato_id
+      WHERE m.tenant_id = ${tenantId}::uuid AND m.canal_id = ${canalId}::uuid
+        AND m.external_id = ${externalId}
+    `
+  );
+  const linha = linhas[0];
+  if (!linha) return null;
+  return {
+    inserida: false,
+    mensagemId: linha.mensagemId,
+    tipo: linha.tipo,
+    conteudo: linha.conteudo,
+    arquivoId: linha.arquivoId,
+    erroCodigo: linha.erroCodigo,
+    contato: { id: linha.contatoId, leadId: linha.contatoLeadId },
+    conversa: { id: linha.conversaId, leadId: linha.conversaLeadId },
+  };
+}
+
+/**
+ * Grava uma mensagem recebida, numa transação: contato (upsert pelo `wa_id`),
+ * a conversa não resolvida do contato (cria `aberta` se não houver, pelo
+ * índice único parcial da 0072) e a mensagem (única por `external_id` no
+ * canal). Mensagem que já existe não muda nada: nem contato, nem conversa
+ * (a transação é desfeita), e volta como estava gravada (`inserida: false`).
+ * Os horários da conversa só avançam.
+ *
+ * @param {string} tenantId
+ * @param {MensagemDeEntrada} dados
+ * @returns {Promise<MensagemGravada>}
+ */
+export async function gravarMensagemDeEntrada(tenantId, dados) {
+  const { canalId, waId, nomePerfil, externalId, tipo, tipoExterno, conteudo } = dados;
+  const { recebidaEm, janelaAte } = dados;
+  try {
+    return await getTenantClient(tenantId, async (tx) => {
+      const existente = await lerGravada(tx, tenantId, canalId, externalId);
+      if (existente) return existente;
+
+      const [contato] = /** @type {{ id: string, leadId: string | null }[]} */ (
+        await tx.$queryRaw`
+          INSERT INTO modulo_atendimento.contatos_canal AS c
+            (tenant_id, canal_id, identificador_externo, nome_perfil)
+          VALUES (${tenantId}::uuid, ${canalId}::uuid, ${waId}, ${nomePerfil})
+          ON CONFLICT (tenant_id, canal_id, identificador_externo)
+          DO UPDATE SET nome_perfil = COALESCE(EXCLUDED.nome_perfil, c.nome_perfil)
+          RETURNING c.id::text, c.lead_id::text AS "leadId"
+        `
+      );
+
+      const [conversa] = /** @type {{ id: string, leadId: string | null }[]} */ (
+        await tx.$queryRaw`
+          INSERT INTO modulo_atendimento.conversas AS v
+            (tenant_id, canal_id, contato_id, lead_id, status, ultima_mensagem_em, janela_24h_expira_em)
+          VALUES (
+            ${tenantId}::uuid, ${canalId}::uuid, ${contato.id}::uuid, ${contato.leadId}::uuid,
+            ${STATUS_DA_CONVERSA.ABERTA}, ${recebidaEm}::timestamptz, ${janelaAte}::timestamptz
+          )
+          ON CONFLICT (tenant_id, contato_id) WHERE status <> 'resolvida'
+          DO UPDATE SET
+            ultima_mensagem_em = GREATEST(v.ultima_mensagem_em, EXCLUDED.ultima_mensagem_em),
+            janela_24h_expira_em = GREATEST(v.janela_24h_expira_em, EXCLUDED.janela_24h_expira_em),
+            lead_id = COALESCE(v.lead_id, EXCLUDED.lead_id)
+          RETURNING v.id::text, v.lead_id::text AS "leadId"
+        `
+      );
+
+      const [mensagem] = /** @type {{ id: string }[]} */ (
+        await tx.$queryRaw`
+          INSERT INTO modulo_atendimento.mensagens
+            (tenant_id, conversa_id, canal_id, direcao, tipo, tipo_externo, conteudo, external_id, created_at)
+          VALUES (
+            ${tenantId}::uuid, ${conversa.id}::uuid, ${canalId}::uuid, ${DIRECOES_DA_MENSAGEM.ENTRADA},
+            ${tipo}, ${tipoExterno}, ${conteudo}, ${externalId}, ${recebidaEm}::timestamptz
+          )
+          ON CONFLICT (tenant_id, canal_id, external_id) DO NOTHING
+          RETURNING id::text
+        `
+      );
+      // Outra execução gravou a mesma mensagem entre a leitura e aqui.
+      if (!mensagem) throw new MensagemRepetida();
+
+      return {
+        inserida: true,
+        mensagemId: mensagem.id,
+        tipo,
+        conteudo,
+        arquivoId: null,
+        erroCodigo: null,
+        contato,
+        conversa,
+      };
+    });
+  } catch (erro) {
+    if (!(erro instanceof MensagemRepetida)) throw erro;
+    // A outra execução já confirmou: lê o que ela gravou.
+    const gravada = await getTenantClient(tenantId, (tx) =>
+      lerGravada(tx, tenantId, canalId, externalId),
+    );
+    if (!gravada) throw new Error(`Mensagem ${externalId} repetida mas não encontrada`);
+    return gravada;
+  }
+}
+
+/**
+ * Liga a pessoa do CRM ao contato e à conversa, só onde ainda não há pessoa.
+ *
+ * @param {string} tenantId
+ * @param {{ contatoId: string, conversaId: string, pessoaId: string }} ligacao
+ */
+export function ligarPessoaAoContato(tenantId, { contatoId, conversaId, pessoaId }) {
+  return getTenantClient(tenantId, async (tx) => {
+    await tx.$executeRaw`
+      UPDATE modulo_atendimento.contatos_canal SET lead_id = ${pessoaId}::uuid
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${contatoId}::uuid AND lead_id IS NULL
+    `;
+    await tx.$executeRaw`
+      UPDATE modulo_atendimento.conversas SET lead_id = ${pessoaId}::uuid
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${conversaId}::uuid AND lead_id IS NULL
+    `;
+  });
+}
+
+/**
+ * Status de entrega de uma mensagem de saída, pelo id da Meta no canal. Só
+ * muda se o status atual estiver em `anteriores` (nunca regride); `erroCodigo`
+ * só é gravado quando vem.
+ *
+ * @param {string} tenantId
+ * @param {{ canalId: string, externalId: string, status: string, anteriores: readonly string[], erroCodigo: string | null }} mudanca
+ * @returns {Promise<{ mensagemId: string | null, mudou: boolean }>}
+ */
+export function atualizarStatusDeEntrega(tenantId, mudanca) {
+  const { canalId, externalId, status, anteriores, erroCodigo } = mudanca;
+  return getTenantClient(tenantId, async (tx) => {
+    const [alvo] = /** @type {{ id: string, statusEntrega: string }[]} */ (
+      await tx.$queryRaw`
+        SELECT id::text, status_entrega AS "statusEntrega"
+        FROM modulo_atendimento.mensagens
+        WHERE tenant_id = ${tenantId}::uuid AND canal_id = ${canalId}::uuid
+          AND external_id = ${externalId} AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
+        FOR UPDATE
+      `
+    );
+    if (!alvo) return { mensagemId: null, mudou: false };
+    if (!anteriores.includes(alvo.statusEntrega)) return { mensagemId: alvo.id, mudou: false };
+    await tx.$executeRaw`
+      UPDATE modulo_atendimento.mensagens
+      SET status_entrega = ${status}, erro_codigo = COALESCE(${erroCodigo}, erro_codigo)
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${alvo.id}::uuid
+    `;
+    return { mensagemId: alvo.id, mudou: true };
+  });
+}

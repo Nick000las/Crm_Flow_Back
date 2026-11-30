@@ -96,6 +96,7 @@ O painel permite criar e acompanhar empresas.
 - Editar dados da empresa (nome, domínio, região dos dados, retenção de conversa, fuso), trocar o status, trocar a lista de módulos, ligar flags e desligar um módulo.
 - Status possíveis: `trial`, `active`, `past_due`, `suspenso`, `cancelado`. Não há automação de cobrança.
 - Excluir empresa apaga tudo de forma permanente e imediata; o prazo depois do cancelamento ainda não tem job.
+- Um módulo pode ter rotas só do MASTER sob `/admin` (`Module.registerAdminRoutes`): o app aplica login e papel MASTER e não exige o módulo contratado no tenant do token. O Atendimento usa isso para o teto mensal de IA (ver Uso de IA por empresa).
 
 ### Notificações dentro do sistema (sino)
 
@@ -201,30 +202,41 @@ Armazenamento privado de arquivos do core, para qualquer módulo; o primeiro é 
 - A cascata de exclusão na anonimização (C4) e na retenção de conversa: o lote existe, quem chama entra no B8.
 - Tela do uso de armazenamento: só a rota do MASTER. Sem data.
 
+## Uso de IA por empresa (C6)
+
+A medição do uso de IA é do módulo Atendimento (detalhes em [Atendimento](atendimento.md), seção Uso de IA); aqui ficam as regras que dependem da plataforma.
+
+- **Teto mensal por empresa**, definido pelo MASTER no painel: `PUT /admin/tenants/:tenantId/atendimento/teto-ia` com `{ tetoCentavos }` (inteiro em centavos de real, maior ou igual a 0, ou `null`). Sem teto definido, a IA da empresa fica **bloqueada**; teto 0 também bloqueia.
+- `GET /admin/atendimento/uso-ia?mes=AAAA-MM` (só MASTER): todas as empresas com o módulo, do maior uso para o menor, com total do mês, teto, percentual e se a IA está liberada (`permitido`, `motivo`).
+- **Aviso ao DONO** (notificação no sino, ver Notificações) aos 80% e aos 100% do teto, uma vez por mês e nível. O mês é o do fuso da empresa.
+- **Provedor:** `IA_BASE_URL`, `IA_API_KEY` e `IA_MODELO` (opcionais no ambiente; sem elas, usar a IA responde 503). Tabela de preços versionada no código, câmbio fixo de R$ 6,00 por US$. O custo é guardado com 4 casas de centavo.
+- Fica de fora: embeddings e RAG, carteira recarregável (hoje só o teto), respostas da IA e modos (Sprint 1).
+
 ## Estado
 
-| Feature                     | Back    | Front                              | Flag                                                     | Origem          |
-| --------------------------- | ------- | ---------------------------------- | -------------------------------------------------------- | --------------- |
-| Login, convite, senha       | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
-| MFA por e-mail              | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
-| Sessão e renovação          | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
-| Papéis e RBAC               | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
-| Papel BOT (usuário técnico) | pronto  | sem handoff (não aparece no login) | sempre ligado (o usuário só existe com `crm.assistente`) | B2              |
-| Isolamento e RLS            | pronto  | não se aplica                      | sempre ligado                                            | Fundação        |
-| Módulos por empresa         | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
-| Feature flags               | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | Configurações   |
-| Administração MASTER        | parcial | sem handoff (contrato no código)   | sempre ligado                                            | Fundação        |
-| Limite de login             | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | S0-01           |
-| Proxy confiável             | pronto  | não se aplica                      | sempre ligado                                            | S0-01           |
-| Notificações (sino)         | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | M9              |
-| Páginas públicas            | pronto  | handoff entregue (FM3)             | sempre ligado                                            | FM3             |
-| Tempo real                  | pronto  | handoff entregue (Kanban, M5)      | sempre ligado                                            | Kanban          |
-| Cache                       | pronto  | não se aplica                      | sempre ligado                                            | Fundação        |
-| Filas e workers             | parcial | não se aplica                      | sempre ligado                                            | Fundação, S0-01 |
-| Fuso da empresa             | pronto  | sem handoff (contrato no código)   | sempre ligado                                            | M9              |
-| Scripts de operação         | pronto  | não se aplica                      | sempre ligado                                            | Fundação        |
-| Eventos entre módulos (C1)  | pronto  | sem tela (aviso no sino)           | sempre ligado                                            | B1              |
-| Armazenamento de arquivos   | pronto  | sem tela (rota do MASTER)          | sempre ligado (sem `STORAGE_*`, arquivo indisponível)    | B5              |
+| Feature                     | Back    | Front                                | Flag                                                     | Origem          |
+| --------------------------- | ------- | ------------------------------------ | -------------------------------------------------------- | --------------- |
+| Login, convite, senha       | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
+| MFA por e-mail              | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
+| Sessão e renovação          | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
+| Papéis e RBAC               | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
+| Papel BOT (usuário técnico) | pronto  | sem handoff (não aparece no login)   | sempre ligado (o usuário só existe com `crm.assistente`) | B2              |
+| Isolamento e RLS            | pronto  | não se aplica                        | sempre ligado                                            | Fundação        |
+| Módulos por empresa         | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
+| Feature flags               | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | Configurações   |
+| Administração MASTER        | parcial | sem handoff (contrato no código)     | sempre ligado                                            | Fundação        |
+| Limite de login             | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | S0-01           |
+| Proxy confiável             | pronto  | não se aplica                        | sempre ligado                                            | S0-01           |
+| Notificações (sino)         | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | M9              |
+| Páginas públicas            | pronto  | handoff entregue (FM3)               | sempre ligado                                            | FM3             |
+| Tempo real                  | pronto  | handoff entregue (Kanban, M5)        | sempre ligado                                            | Kanban          |
+| Cache                       | pronto  | não se aplica                        | sempre ligado                                            | Fundação        |
+| Filas e workers             | parcial | não se aplica                        | sempre ligado                                            | Fundação, S0-01 |
+| Fuso da empresa             | pronto  | sem handoff (contrato no código)     | sempre ligado                                            | M9              |
+| Scripts de operação         | pronto  | não se aplica                        | sempre ligado                                            | Fundação        |
+| Eventos entre módulos (C1)  | pronto  | sem tela (aviso no sino)             | sempre ligado                                            | B1              |
+| Armazenamento de arquivos   | pronto  | sem tela (rota do MASTER)            | sempre ligado (sem `STORAGE_*`, arquivo indisponível)    | B5              |
+| Uso de IA e teto mensal     | pronto  | sem tela (rotas do MASTER e do dono) | `atendimento.ia` (sem `IA_*`, a IA responde 503)         | B7              |
 
 Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers já estão no `compose.yaml`, mas ainda não no deploy de produção nem no CI.
 
@@ -308,23 +320,26 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 - Workers (`worker-crm` e `worker-kanban`) já estão no `compose.yaml`; falta subi-los no deploy de produção.
 - `pnpm crm:reconcile` precisa rodar a cada deploy.
 - O CI (`pr-checks.yml`) nunca rodou num PR real; o dono precisa abrir o PR.
-- `REDIS_URL` é obrigatória fora dos testes. `FORMS_TOKEN_KEY` é necessária para gerar links de formulário.
+- `REDIS_URL` é obrigatória fora dos testes. `FORMS_TOKEN_KEY` é necessária para gerar links de formulário. O webhook do WhatsApp usa `WHATSAPP_APP_SECRET` (sem ela, 503) e `WHATSAPP_VERIFY_TOKEN` (sem ela, a verificação dá 403); o token do canal, `CANAL_TOKEN_KEY`.
 - `docker compose config` não foi validado nesta máquina (sem Docker).
 - Armazenamento: criar o bucket privado no B2 e uma application key restrita a ele, preencher as cinco `STORAGE_*` no deploy (servidor e `worker-atendimento`) e rodar a fumaça com `STORAGE_SMOKE=1`. Conferir no B2 a URL pré-assinada com `response-content-type` e `response-content-disposition`.
 - O termo e a política de privacidade precisam citar o armazenamento no exterior (B2 não tem região no Brasil).
+- IA: preencher `IA_BASE_URL`, `IA_API_KEY` e `IA_MODELO` (produção: OpenAI, `gpt-4o-mini`) no deploy; o MASTER precisa definir o teto de cada empresa, senão a IA fica bloqueada. Conferir a tabela de preços (`PRECOS_IA`) e o câmbio de tempos em tempos: mudou, nova versão. O termo e a política de privacidade precisam citar o envio de mensagens ao provedor de IA.
 
 ## Mapa técnico
 
 **Rotas principais**
 
-| Área           | Rotas                                                                                                                                                                                                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth           | `POST /auth/login`, `POST /auth/login/password`, `POST /auth/activation/verify`, `POST /auth/activation/password`, `POST /auth/mfa/verify`, `POST /auth/refresh`, `POST /auth/logout`                                                                                              |
-| Conta          | `GET /auth/session`, `GET /auth/me`, `GET /auth/settings`, `PUT /auth/mfa`, `DELETE /auth/mfa`                                                                                                                                                                                     |
-| Admin (MASTER) | `POST` e `GET /admin/tenants`, `GET`, `PUT` e `DELETE /admin/tenants/:id`, `PUT /admin/tenants/:id/status`, `PUT /admin/tenants/:id/modules`, `DELETE /admin/tenants/:id/modules/:moduleKey`, `GET /admin/features`, `PUT /admin/tenants/:id/features`, `GET /admin/armazenamento` |
-| Notificações   | `GET /notificacoes`, `POST /notificacoes/:id/lida`, `POST /notificacoes/lidas`                                                                                                                                                                                                     |
-| Saúde          | `GET /health`                                                                                                                                                                                                                                                                      |
-| Públicas       | `/public/*`, registradas por cada módulo (`registerPublicRoutes`)                                                                                                                                                                                                                  |
+| Área              | Rotas                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth              | `POST /auth/login`, `POST /auth/login/password`, `POST /auth/activation/verify`, `POST /auth/activation/password`, `POST /auth/mfa/verify`, `POST /auth/refresh`, `POST /auth/logout`                                                                                                                                                                                   |
+| Conta             | `GET /auth/session`, `GET /auth/me`, `GET /auth/settings`, `PUT /auth/mfa`, `DELETE /auth/mfa`                                                                                                                                                                                                                                                                          |
+| Admin (MASTER)    | `POST` e `GET /admin/tenants`, `GET`, `PUT` e `DELETE /admin/tenants/:id`, `PUT /admin/tenants/:id/status`, `PUT /admin/tenants/:id/modules`, `DELETE /admin/tenants/:id/modules/:moduleKey`, `GET /admin/features`, `PUT /admin/tenants/:id/features`, `GET /admin/armazenamento`, `GET /admin/atendimento/uso-ia`, `PUT /admin/tenants/:tenantId/atendimento/teto-ia` |
+| Notificações      | `GET /notificacoes`, `POST /notificacoes/:id/lida`, `POST /notificacoes/lidas`                                                                                                                                                                                                                                                                                          |
+| Saúde             | `GET /health`                                                                                                                                                                                                                                                                                                                                                           |
+| Públicas          | `/public/*`, registradas por cada módulo (`registerPublicRoutes`)                                                                                                                                                                                                                                                                                                       |
+| Admin dos módulos | `/admin/*`, registradas por cada módulo (`registerAdminRoutes`): login e MASTER já aplicados pelo app (ex.: `/admin/atendimento/uso-ia`)                                                                                                                                                                                                                                |
+| Webhooks          | `/webhooks/<key>/*`, registradas por cada módulo (`registerWebhooks`): corpo JSON cru até 1 MB, 1200/min por IP, log sem query (ex.: `/webhooks/atendimento/whatsapp`)                                                                                                                                                                                                  |
 
 O contrato de cada rota vive nos controllers e nos schemas Zod, não neste documento.
 
@@ -336,7 +351,7 @@ O contrato de cada rota vive nos controllers e nos schemas Zod, não neste docum
 
 **Banco:** `getTenantClient(tenantId, cb)` (transação com `app.current_tenant`, perfil `app_tenant`, `TENANT_DATABASE_URL`) e `getAdminClient()` (perfil dono, só para administração e jobs). Gates: `test:rls-coverage`, `test:tenant-isolation`, `test:fk-coverage`.
 
-**Jobs e filas:** BullMQ sobre `REDIS_URL` (`src/core/queue/connection.js`); entrypoints em `src/workers/crm.worker.js` e `src/workers/kanban.worker.js`. Eventos: consumo em `src/core/eventos/`; fonte e limpeza do CRM em `src/modules/nucleo/crm/services/eventos-fonte.service.js`; quadro em `quadro-eventos.service.js`.
+**Jobs e filas:** BullMQ sobre `REDIS_URL` (`src/core/queue/connection.js`); entrypoints em `src/workers/crm.worker.js`, `src/workers/kanban.worker.js` e `src/workers/atendimento.worker.js`. Cifra simétrica (AES-256-GCM) para segredos guardados no banco: `src/core/crypto/cifra.js` (link de formulário do CRM, token do canal do atendimento). Eventos: consumo em `src/core/eventos/`; fonte e limpeza do CRM em `src/modules/nucleo/crm/services/eventos-fonte.service.js`; quadro em `quadro-eventos.service.js`.
 
 **Limite de login:** `src/core/auth/login/services/limite-tentativas.service.js` (regras e resposta 429), `src/core/cache/contador-janela.js` (contador em Redis, com fallback em memória por instância), constante `LOGIN_RATE_LIMIT` em `src/core/auth/constants.js`. Chaves `auth:falhas:` com hash SHA-256 do e-mail e do IP.
 
@@ -344,6 +359,6 @@ O contrato de cada rota vive nos controllers e nos schemas Zod, não neste docum
 
 **Compose:** `compose.yaml` sobe `redis`, `worker-crm`, `worker-kanban` e `worker-atendimento`.
 
-**Variáveis de ambiente relevantes:** `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `TENANT_DATABASE_URL`, `REDIS_URL` (obrigatória fora dos testes), `TRUST_PROXY`, `CORS_ORIGIN`, `FRONTEND_URL`, `SMTP_*`, `FORMS_TOKEN_KEY`, `KANBAN_EMAIL_ENABLED`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_KEY_ID`, `STORAGE_APP_KEY` (as cinco juntas ou nenhuma), `STORAGE_FORCE_PATH_STYLE`, `STORAGE_COTA_BYTES`.
+**Variáveis de ambiente relevantes:** `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `TENANT_DATABASE_URL`, `REDIS_URL` (obrigatória fora dos testes), `TRUST_PROXY`, `CORS_ORIGIN`, `FRONTEND_URL`, `SMTP_*`, `FORMS_TOKEN_KEY`, `KANBAN_EMAIL_ENABLED`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_KEY_ID`, `STORAGE_APP_KEY` (as cinco juntas ou nenhuma), `STORAGE_FORCE_PATH_STYLE`, `STORAGE_COTA_BYTES`, `CANAL_TOKEN_KEY`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_GRAPH_URL` (padrão `https://graph.facebook.com/v23.0`).
 
 **Armazenamento:** `src/core/armazenamento/armazenamento.js` (funções públicas e alerta), `armazenamento.repository.js` (SQL), `tipos.js` (varredura), `provedores/s3.js` (SDK S3 `@aws-sdk/client-s3` e `@aws-sdk/s3-request-presigner` 3.1169.0), `testing/s3-falso.js` (fake para testes), `constants.js`. Rota em `src/api/routes/admin-armazenamento.routes.js`. Testes: `armazenamento.test.js`, `tipos.test.js`, `provedores/s3.test.js`, `armazenamento.db.test.js` (`CRM_DB_TESTS=1`) e `armazenamento.smoke.test.js` (`STORAGE_SMOKE=1`).

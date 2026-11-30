@@ -4,12 +4,12 @@
  */
 import 'dotenv/config';
 
-import { Buffer } from 'node:buffer';
 import { isIP } from 'node:net';
 
 import { z } from 'zod';
 
 import { JWT_SECRET_MIN_LENGTH } from '#core/auth/constants.js';
+import { chaveValida } from '#core/crypto/cifra.js';
 import { TEXT_LIMITS } from '#shared/constants/index.js';
 
 const MIN_NETWORK_PORT = 1;
@@ -17,7 +17,6 @@ const MAX_NETWORK_PORT = 65_535;
 const DEFAULT_APP_PORT = 3_000;
 const DEFAULT_SMTP_PORT = 587;
 const DEFAULT_SMTP_TIMEOUT_MS = 10_000;
-const FORMS_TOKEN_KEY_BYTES = 32;
 const IPV4_MAX_PREFIX = 32;
 const IPV6_MAX_PREFIX = 128;
 const IPV4 = 4;
@@ -34,11 +33,36 @@ export const VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS = Object.freeze([
   'STORAGE_APP_KEY',
 ]);
 
+/** API da Meta (WhatsApp Cloud API) sem `WHATSAPP_GRAPH_URL`. */
+export const WHATSAPP_GRAPH_URL_PADRAO = 'https://graph.facebook.com/v23.0';
+
+/** Hosts em que a IA pode ser chamada por http (provedor local, ex.: Ollama). */
+const HOSTS_LOCAIS = Object.freeze(['localhost', '127.0.0.1', '[::1]']);
+
+/** @param {string} valor */
+function iaBaseUrlSegura(valor) {
+  if (!URL.canParse(valor)) return true; // o `.url()` já recusa
+  const { protocol, hostname } = new URL(valor);
+  return protocol === 'https:' || (protocol === 'http:' && HOSTS_LOCAIS.includes(hostname));
+}
+
 /** Texto opcional: vazio conta como ausente. */
 const textoOpcional = () =>
   z.preprocess(
     (valor) => (valor === '' ? undefined : valor),
     z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
+  );
+
+/**
+ * Chave AES-256 opcional, 32 bytes em base64 (`#core/crypto/cifra.js`); vazio
+ * conta como ausente.
+ *
+ * @param {string} nome
+ */
+const chaveOpcional = (nome) =>
+  z.preprocess(
+    (valor) => (valor === '' ? undefined : valor),
+    z.string().refine(chaveValida, `${nome} deve ter 32 bytes em base64`).optional(),
   );
 
 /**
@@ -123,15 +147,23 @@ const envSchema = z
     FRONTEND_URL: z.string().url().optional(),
     // Formulários (FM2): chave AES-256 do link guardado, 32 bytes em base64.
     // Opcional no bootstrap: sem ela, só gerar link responde 503.
-    FORMS_TOKEN_KEY: z.preprocess(
+    FORMS_TOKEN_KEY: chaveOpcional('FORMS_TOKEN_KEY'),
+    // Atendimento (B6): chave AES-256 do token de acesso do canal (Meta),
+    // guardado cifrado em `canais.token_cifrado`. Sem ela, cadastrar canal e
+    // baixar mídia respondem 503.
+    CANAL_TOKEN_KEY: chaveOpcional('CANAL_TOKEN_KEY'),
+    // Webhook do WhatsApp (C8): um app da Meta para a plataforma inteira.
+    // Sem o segredo, o POST do webhook responde 503; sem o token de
+    // verificação, o GET de verificação responde 403.
+    WHATSAPP_APP_SECRET: textoOpcional(),
+    WHATSAPP_VERIFY_TOKEN: textoOpcional(),
+    WHATSAPP_GRAPH_URL: z.preprocess(
       (valor) => (valor === '' ? undefined : valor),
       z
         .string()
-        .refine(
-          (valor) => Buffer.from(valor, 'base64').length === FORMS_TOKEN_KEY_BYTES,
-          'FORMS_TOKEN_KEY deve ter 32 bytes em base64',
-        )
-        .optional(),
+        .url('WHATSAPP_GRAPH_URL deve ser uma URL')
+        .refine((valor) => valor.startsWith('https://'), 'WHATSAPP_GRAPH_URL deve usar https')
+        .default(WHATSAPP_GRAPH_URL_PADRAO),
     ),
     KANBAN_EMAIL_ENABLED: z
       .enum(['true', 'false'])
@@ -174,6 +206,19 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+    // Atendimento (B7, C6): provedor de IA compatível com a API da OpenAI.
+    // Sem os três, usar a IA responde 503; o bloqueio de `podeUsarIA` não muda.
+    IA_BASE_URL: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z
+        .string()
+        .url('IA_BASE_URL deve ser uma URL')
+        // A chave da IA vai no cabeçalho: http só para provedor local.
+        .refine(iaBaseUrlSegura, 'IA_BASE_URL deve usar https (http só em localhost)')
+        .optional(),
+    ),
+    IA_API_KEY: textoOpcional(),
+    IA_MODELO: textoOpcional(),
     // Teto total da plataforma, em bytes; sem ela, o padrão do core.
     STORAGE_COTA_BYTES: z.preprocess(
       (valor) => (valor === '' ? undefined : valor),

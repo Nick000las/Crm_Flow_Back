@@ -1,0 +1,453 @@
+import { AppError } from '#core/errors/app-error.js';
+import { obterApiPublica } from '#core/registry/modules.js';
+import { featureAtiva } from '#core/tenant/feature-flags.js';
+import { moduloAtivo } from '#core/tenant/module-access.js';
+import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
+import { ROLES } from '#shared/constants/index.js';
+import { buscarCanalPorNumero } from '../adapters/canais.repository.js';
+import {
+  atualizarStatusDeEntrega,
+  gravarMensagemDeEntrada,
+  ligarPessoaAoContato,
+} from '../adapters/entrada.repository.js';
+import { enfileirarMidia } from '../adapters/filas.repository.js';
+import {
+  ANTERIORES_DO_STATUS,
+  ATENDIMENTO_FEATURES,
+  DEPENDENCIAS_DO_CRM,
+  ESTADOS_DO_CANAL,
+  JANELA_DE_SERVICO_MS,
+  MODULO_ATENDIMENTO,
+  MOTIVOS_DE_DESCARTE,
+  MS_POR_SEGUNDO,
+  ORIGEM_DO_OPT_OUT,
+  PALAVRAS_DE_SAIDA,
+  STATUS_DA_META,
+  STATUS_DE_ENTREGA,
+  TIPOS_COM_MIDIA,
+  TIPOS_DA_MENSAGEM,
+  TIPOS_DA_META,
+} from '../constants.js';
+
+/**
+ * Processamento do que chega pelo webhook do WhatsApp (C8, B6), no worker. A
+ * entrada é um `changes[].value` da Meta (`metadata`, `contacts`, `messages`,
+ * `statuses`).
+ *
+ * - O tenant sai só do `phone_number_id`, pela tabela de canais: o payload
+ *   nunca decide o tenant. Número desconhecido, canal inativo, módulo inativo
+ *   ou `atendimento.canal_whatsapp` desligada: descarta tudo, com log de ids.
+ * - Idempotente pelo id da mensagem da Meta: repetida não grava nada, mas
+ *   refaz os efeitos que faltam (ligar a pessoa, opt-out, pedir a mídia), que
+ *   são idempotentes.
+ * - Erro de banco na gravação lança (o BullMQ refaz o job). Item com dado
+ *   faltando é descartado sozinho, com log de ids.
+ * - Nos efeitos, erro esperado (`AppError`) fica no log por código e o job
+ *   segue; erro inesperado lança, e a nova tentativa refaz só o que faltou.
+ * - Log só com ids e códigos: nunca texto, telefone (`wa_id`) ou nome.
+ */
+
+const PREFIXO_DO_LOG = '[atendimento]';
+
+/** @param {unknown} valor @returns {valor is string} */
+const textoNaoVazio = (valor) => typeof valor === 'string' && valor.length > 0;
+
+/** @param {unknown} valor @returns {any[]} */
+const lista = (valor) => (Array.isArray(valor) ? valor : []);
+
+/** Só o código do erro, para log: nunca a mensagem. @param {unknown} erro */
+function codigoDoErro(erro) {
+  if (erro instanceof AppError) return erro.code;
+  const { name, code } = /** @type {{ name?: unknown, code?: unknown }} */ (erro ?? {});
+  return [name, code].filter((parte) => typeof parte === 'string' && parte).join('/') || 'erro';
+}
+
+/**
+ * Texto sem espaços nas pontas, sem acento e em maiúsculas.
+ *
+ * @param {string} texto
+ */
+export function normalizarPalavra(texto) {
+  return texto.trim().normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+}
+
+/**
+ * O texto inteiro é uma palavra de saída (C7)?
+ *
+ * @param {unknown} texto
+ */
+export function ehPalavraDeSaida(texto) {
+  return typeof texto === 'string' && PALAVRAS_DE_SAIDA.includes(normalizarPalavra(texto));
+}
+
+/**
+ * `wa_id` → nome do perfil, de `contacts[]`.
+ *
+ * @param {unknown} contatos
+ * @returns {Map<string, string>}
+ */
+export function nomesDosContatos(contatos) {
+  const nomes = new Map();
+  for (const contato of lista(contatos)) {
+    const nome = contato?.profile?.name;
+    if (textoNaoVazio(contato?.wa_id) && textoNaoVazio(nome)) nomes.set(contato.wa_id, nome);
+  }
+  return nomes;
+}
+
+/**
+ * @typedef {object} MensagemMapeada
+ * @property {string} externalId
+ * @property {string} waId
+ * @property {string | null} nomePerfil
+ * @property {string} tipo
+ * @property {string} tipoExterno
+ * @property {string | null} conteudo
+ * @property {Date} recebidaEm
+ * @property {Date} janelaAte
+ * @property {{ mediaId: string, mime: string | null } | null} midia
+ */
+
+/**
+ * `messages[]` da Meta → o que se grava. Sem `id`, `from`, `type` ou
+ * `timestamp` válidos, texto sem `body` ou mídia sem `id`: `null` (descarta
+ * o item). O horário é o `timestamp` da Meta (segundos, UTC), sem passar de
+ * `agora`: relógio adiantado não estica a janela de 24 h.
+ *
+ * @param {any} bruta
+ * @param {Map<string, string>} nomes
+ * @param {Date} agora
+ * @returns {MensagemMapeada | null}
+ */
+export function mapearMensagem(bruta, nomes, agora) {
+  const { id, from, type, timestamp } = bruta ?? {};
+  if (!textoNaoVazio(id) || !textoNaoVazio(from) || !textoNaoVazio(type)) return null;
+  const segundos = Number(timestamp);
+  if (timestamp === null || timestamp === '' || !Number.isFinite(segundos) || segundos <= 0) {
+    return null;
+  }
+  const recebidaEm = new Date(Math.min(segundos * MS_POR_SEGUNDO, agora.getTime()));
+  const tipo = Object.hasOwn(TIPOS_DA_META, type) ? TIPOS_DA_META[type] : TIPOS_DA_MENSAGEM.OUTRO;
+
+  /** @type {MensagemMapeada} */
+  const mensagem = {
+    externalId: id,
+    waId: from,
+    nomePerfil: nomes.get(from) ?? null,
+    tipo,
+    tipoExterno: type,
+    conteudo: null,
+    recebidaEm,
+    janelaAte: new Date(recebidaEm.getTime() + JANELA_DE_SERVICO_MS),
+    midia: null,
+  };
+
+  if (tipo === TIPOS_DA_MENSAGEM.TEXTO) {
+    const corpo = bruta.text?.body;
+    if (typeof corpo !== 'string') return null;
+    mensagem.conteudo = corpo;
+  } else if (TIPOS_COM_MIDIA.includes(tipo)) {
+    const midia = bruta[type];
+    if (!textoNaoVazio(midia?.id)) return null;
+    mensagem.conteudo = textoNaoVazio(midia.caption) ? midia.caption : null;
+    mensagem.midia = {
+      mediaId: midia.id,
+      mime: textoNaoVazio(midia.mime_type) ? midia.mime_type : null,
+    };
+  }
+  return mensagem;
+}
+
+/**
+ * `statuses[]` da Meta → mudança de status de entrega; `null` se faltar id ou
+ * o status não for conhecido. `erroCodigo` só no `failed` (`errors[0].code`).
+ *
+ * @param {any} bruto
+ * @returns {{ externalId: string, status: string, anteriores: readonly string[], erroCodigo: string | null } | null}
+ */
+export function mapearStatus(bruto) {
+  const { id, status } = bruto ?? {};
+  if (!textoNaoVazio(id) || !textoNaoVazio(status) || !Object.hasOwn(STATUS_DA_META, status)) {
+    return null;
+  }
+  const destino = STATUS_DA_META[status];
+  const codigo = bruto.errors?.[0]?.code;
+  const erroCodigo =
+    destino === STATUS_DE_ENTREGA.FALHOU && codigo !== undefined && codigo !== null
+      ? String(codigo)
+      : null;
+  return { externalId: id, status: destino, anteriores: ANTERIORES_DO_STATUS[destino], erroCodigo };
+}
+
+/**
+ * @param {string} motivo
+ * @param {Record<string, string | undefined>} ids
+ */
+function descartar(motivo, ids) {
+  const partes = Object.entries(ids)
+    .filter(([, valor]) => valor)
+    .map(([chave, valor]) => `${chave}=${valor}`);
+  console.warn(`${PREFIXO_DO_LOG} entrada descartada (${motivo}) ${partes.join(' ')}`.trim());
+  return { descartado: motivo };
+}
+
+/**
+ * Por que não processar o que chegou para este canal; `null` se pode.
+ *
+ * @param {{ tenantId: string, estado: string }} canal
+ */
+async function motivoParaDescartar(canal) {
+  if (!(await moduloAtivo(canal.tenantId, MODULO_ATENDIMENTO))) {
+    return MOTIVOS_DE_DESCARTE.MODULO_INATIVO;
+  }
+  if (!(await featureAtiva(canal.tenantId, ATENDIMENTO_FEATURES.CANAL_WHATSAPP))) {
+    return MOTIVOS_DE_DESCARTE.CANAL_WHATSAPP_DESLIGADO;
+  }
+  if (canal.estado !== ESTADOS_DO_CANAL.ATIVO) return MOTIVOS_DE_DESCARTE.CANAL_INATIVO;
+  return null;
+}
+
+/** A API do CRM, se o módulo está registrado e a publica (C3). */
+function apiDoCrm() {
+  try {
+    return obterApiPublica(DEPENDENCIAS_DO_CRM.MODULO);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Contexto de um job: o canal e o que se descobre uma vez só (flag de mídia,
+ * ator do bot).
+ *
+ * @param {string} tenantId
+ * @param {string} canalId
+ */
+function criarContexto(tenantId, canalId) {
+  /** @type {Promise<boolean> | null} */
+  let midiaLigada = null;
+  /** @type {Promise<import('#core/types/module.js').Ator | null> | null} */
+  let atorBot = null;
+  return {
+    tenantId,
+    canalId,
+    midiaLigada: () => (midiaLigada ??= featureAtiva(tenantId, ATENDIMENTO_FEATURES.MIDIA)),
+    atorBot: () =>
+      (atorBot ??= buscarUsuarioBot(tenantId).then((usuarioId) =>
+        usuarioId
+          ? { tenantId, usuarioId, papel: /** @type {'BOT'} */ (ROLES.BOT), origem: 'bot' }
+          : null,
+      )),
+  };
+}
+
+/** @typedef {ReturnType<typeof criarContexto>} Contexto */
+
+/**
+ * Erro esperado de um efeito (AppError do CRM: módulo inativo, telefone
+ * inválido, pessoa não encontrada...): fica no log por código e o job segue.
+ * Qualquer outro (banco, rede) relança: o BullMQ refaz o job, que cai no
+ * caminho da mensagem repetida e refaz só o que faltou.
+ *
+ * @param {unknown} erro
+ * @param {string} oQue
+ * @param {{ tenantId: string }} contexto
+ * @param {string} mensagemId
+ */
+function tratarErroDoEfeito(erro, oQue, { tenantId }, mensagemId) {
+  if (!(erro instanceof AppError)) throw erro;
+  console.warn(
+    `${PREFIXO_DO_LOG} ${oQue}: mensagem ${mensagemId} (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+  );
+}
+
+/**
+ * A pessoa do contato. Contato sem pessoa: pergunta ao CRM pelo telefone
+ * (`identificarPessoa`, como o bot) e, achando, liga ao contato e à conversa.
+ * Contato com pessoa e conversa sem: completa a conversa. Sem bot, sem a API
+ * do CRM ou duplicidade sem escolha: segue sem ligar.
+ *
+ * @param {Contexto} contexto
+ * @param {import('../adapters/entrada.repository.js').MensagemGravada} gravada
+ * @param {string} waId
+ * @returns {Promise<string | null>} a pessoa do contato, se há
+ */
+async function garantirPessoa(contexto, gravada, waId) {
+  const { tenantId } = contexto;
+  const { mensagemId, contato, conversa } = gravada;
+  const ligar = (pessoaId) =>
+    ligarPessoaAoContato(tenantId, { contatoId: contato.id, conversaId: conversa.id, pessoaId });
+
+  if (contato.leadId) {
+    if (!conversa.leadId) await ligar(contato.leadId);
+    return contato.leadId;
+  }
+  const ator = await contexto.atorBot();
+  const identificar = apiDoCrm()?.identificarPessoa;
+  if (!ator || typeof identificar !== 'function') {
+    console.info(
+      `${PREFIXO_DO_LOG} pessoa não ligada (sem bot ou sem CRM): mensagem ${mensagemId} (tenant ${tenantId})`,
+    );
+    return null;
+  }
+  try {
+    const { pessoaId } = /** @type {{ pessoaId: string | null }} */ (
+      await identificar(ator, { telefone: waId })
+    );
+    if (!pessoaId) return null;
+    await ligar(pessoaId);
+    return pessoaId;
+  } catch (erro) {
+    tratarErroDoEfeito(erro, 'pessoa não ligada', contexto, mensagemId);
+    return null;
+  }
+}
+
+/**
+ * Palavra de saída de contato com pessoa: opt-out de marketing no CRM (C7).
+ * Repetir é seguro: o CRM mantém a data da primeira vez. A confirmação ao
+ * cliente fica para a Sprint 1.
+ *
+ * @param {Contexto} contexto
+ * @param {string | null} pessoaId
+ * @param {string} mensagemId
+ */
+async function registrarSaida(contexto, pessoaId, mensagemId) {
+  const { tenantId } = contexto;
+  if (!pessoaId) {
+    console.info(
+      `${PREFIXO_DO_LOG} palavra de saída sem pessoa ligada: mensagem ${mensagemId} (tenant ${tenantId})`,
+    );
+    return;
+  }
+  const ator = await contexto.atorBot();
+  const registrar = apiDoCrm()?.registrarOptOut;
+  if (!ator || typeof registrar !== 'function') {
+    console.warn(
+      `${PREFIXO_DO_LOG} opt-out não registrado (sem bot ou sem CRM): mensagem ${mensagemId} (tenant ${tenantId})`,
+    );
+    return;
+  }
+  try {
+    await registrar(ator, pessoaId, { origem: ORIGEM_DO_OPT_OUT });
+    console.info(
+      `${PREFIXO_DO_LOG} opt-out registrado: pessoa ${pessoaId}, mensagem ${mensagemId} (tenant ${tenantId})`,
+    );
+  } catch (erro) {
+    tratarErroDoEfeito(erro, 'opt-out não registrado', contexto, mensagemId);
+  }
+}
+
+/**
+ * Com `atendimento.midia` ligada, põe o download na fila se a mensagem ainda
+ * não tem arquivo nem erro. Desligada: a mensagem fica sem mídia. O `jobId`
+ * fixo evita job duplicado. Fila fora do ar: relança (o job de entrada
+ * repete e pede de novo).
+ *
+ * @param {Contexto} contexto
+ * @param {import('../adapters/entrada.repository.js').MensagemGravada} gravada
+ * @param {{ mediaId: string, mime: string | null }} midia
+ */
+async function pedirMidia(contexto, gravada, midia) {
+  const { tenantId, canalId } = contexto;
+  if (!TIPOS_COM_MIDIA.includes(gravada.tipo)) return;
+  if (gravada.arquivoId || gravada.erroCodigo) return;
+  if (!(await contexto.midiaLigada())) return;
+  await enfileirarMidia({ tenantId, canalId, mensagemId: gravada.mensagemId, ...midia });
+}
+
+/**
+ * Grava a mensagem e faz os efeitos que ainda faltam (pessoa, mídia,
+ * opt-out). Repetida não grava nada, mas refaz os efeitos, que são
+ * idempotentes, a partir do que está gravado.
+ *
+ * @param {Contexto} contexto
+ * @param {MensagemMapeada} mensagem
+ * @returns {Promise<boolean>} se gravou agora (`false`: repetida)
+ */
+async function receberMensagem(contexto, mensagem) {
+  const { tenantId, canalId } = contexto;
+  const gravada = await gravarMensagemDeEntrada(tenantId, { canalId, ...mensagem });
+
+  if (mensagem.midia) await pedirMidia(contexto, gravada, mensagem.midia);
+  const pessoaId = await garantirPessoa(contexto, gravada, mensagem.waId);
+  if (gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo)) {
+    await registrarSaida(contexto, pessoaId, gravada.mensagemId);
+  }
+  return gravada.inserida;
+}
+
+/**
+ * @typedef {object} RelatorioDaEntrada
+ * @property {string} [descartado]  motivo (`MOTIVOS_DE_DESCARTE`), quando nada foi processado
+ * @property {number} [gravadas]
+ * @property {number} [repetidas]
+ * @property {number} [invalidas]
+ * @property {number} [statusAtualizados]
+ */
+
+/**
+ * Processa um `value` do webhook da Meta. Função de negócio chamada pelo
+ * worker da fila `atendimento-entrada`.
+ *
+ * @param {any} value
+ * @param {{ agora?: Date }} [opcoes]
+ * @returns {Promise<RelatorioDaEntrada>}
+ */
+export async function processarEntrada(value, { agora = new Date() } = {}) {
+  const phoneNumberId = value?.metadata?.phone_number_id;
+  if (!textoNaoVazio(phoneNumberId)) return descartar(MOTIVOS_DE_DESCARTE.SEM_NUMERO, {});
+
+  const canal = await buscarCanalPorNumero(phoneNumberId);
+  if (!canal) return descartar(MOTIVOS_DE_DESCARTE.NUMERO_DESCONHECIDO, { phoneNumberId });
+
+  const ids = { phoneNumberId, tenant: canal.tenantId, canal: canal.id };
+  const motivo = await motivoParaDescartar(canal);
+  if (motivo) return descartar(motivo, ids);
+
+  const contexto = criarContexto(canal.tenantId, canal.id);
+  const relatorio = { gravadas: 0, repetidas: 0, invalidas: 0, statusAtualizados: 0 };
+
+  const nomes = nomesDosContatos(value.contacts);
+  for (const bruta of lista(value.messages)) {
+    const mensagem = mapearMensagem(bruta, nomes, agora);
+    if (!mensagem) {
+      relatorio.invalidas += 1;
+      descartar(MOTIVOS_DE_DESCARTE.ITEM_INVALIDO, {
+        ...ids,
+        mensagem: textoNaoVazio(bruta?.id) ? bruta.id : undefined,
+      });
+      continue;
+    }
+    if (await receberMensagem(contexto, mensagem)) {
+      relatorio.gravadas += 1;
+    } else {
+      relatorio.repetidas += 1;
+    }
+  }
+
+  for (const bruto of lista(value.statuses)) {
+    const mudanca = mapearStatus(bruto);
+    if (!mudanca) {
+      relatorio.invalidas += 1;
+      descartar(MOTIVOS_DE_DESCARTE.ITEM_INVALIDO, {
+        ...ids,
+        status: textoNaoVazio(bruto?.id) ? bruto.id : undefined,
+      });
+      continue;
+    }
+    const { mensagemId, mudou } = await atualizarStatusDeEntrega(canal.tenantId, {
+      canalId: canal.id,
+      ...mudanca,
+    });
+    if (!mensagemId) {
+      console.info(
+        `${PREFIXO_DO_LOG} status de mensagem desconhecida ignorado: ${mudanca.externalId} (tenant ${canal.tenantId}, canal ${canal.id})`,
+      );
+    } else if (mudou) {
+      relatorio.statusAtualizados += 1;
+    }
+  }
+
+  return relatorio;
+}

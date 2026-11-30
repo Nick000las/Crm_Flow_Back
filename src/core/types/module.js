@@ -19,6 +19,18 @@
  *   descobre o tenant pelo que recebe e confere módulo e flag ela mesma. O
  *   app já põe limite por IP, cabeçalhos de privacidade e tira da URL do log
  *   o que vem depois do recurso (MODULE_CONTRACT.md)
+ * @property {(app: import('fastify').FastifyInstance) => void | Promise<void>} [registerWebhooks]
+ *   rotas chamadas por um serviço de fora (ex.: a Meta), sob
+ *   `/webhooks/<key>`. Sem login e sem `exigirModuloAtivo`: quem chama se
+ *   prova pela assinatura do corpo, e o tenant só é conhecido depois. O app
+ *   entrega o corpo `application/json` cru (Buffer, até 1 MB) para a
+ *   assinatura conferir os bytes exatos, põe limite por IP e tira a query
+ *   string da URL do log (MODULE_CONTRACT.md)
+ * @property {(app: import('fastify').FastifyInstance) => void | Promise<void>} [registerAdminRoutes]
+ *   rotas da equipe da plataforma, sob `/admin`. O app já aplica o login e o
+ *   papel MASTER ao escopo (`authenticateHook` + `requireRole(['MASTER'])`),
+ *   sem `exigirModuloAtivo`: o MASTER age sobre a empresa que a rota nomeia, e
+ *   o tenant do token não é o dela (MODULE_CONTRACT.md)
  * @property {string[]} [featureFlags]  catálogo das flags do módulo, cada uma
  *   prefixada pela `key` (`crm.listas`) — o que o MASTER pode ligar por
  *   tenant (`#core/tenant/feature-flags.js`)
@@ -268,7 +280,13 @@ export function assertModule(candidato) {
   if (mod.registerPublicRoutes !== undefined && typeof mod.registerPublicRoutes !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`registerPublicRoutes(app)\` deve ser função.`);
   }
+  if (mod.registerWebhooks !== undefined && typeof mod.registerWebhooks !== 'function') {
+    throw new Error(`Módulo "${mod.key}" inválido: \`registerWebhooks(app)\` deve ser função.`);
+  }
 
+  if (mod.registerAdminRoutes !== undefined && typeof mod.registerAdminRoutes !== 'function') {
+    throw new Error(`Módulo "${mod.key}" inválido: \`registerAdminRoutes(app)\` deve ser função.`);
+  }
   if (mod.reconciliar !== undefined && typeof mod.reconciliar !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`reconciliar(tenantId)\` deve ser função.`);
   }

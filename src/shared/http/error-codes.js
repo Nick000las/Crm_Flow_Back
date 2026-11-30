@@ -36,6 +36,8 @@ export const ERROR_CODES = Object.freeze({
   FORMS_UNAVAILABLE: 'FORMS_UNAVAILABLE',
   // Rota pública (FM3): pedidos demais do mesmo IP ou para o mesmo link.
   RATE_LIMITED: 'RATE_LIMITED',
+  // Webhook (C8): a assinatura do corpo (`X-Hub-Signature-256`) falta ou não confere.
+  WEBHOOK_SIGNATURE_INVALID: 'WEBHOOK_SIGNATURE_INVALID',
   // Serviço de terceiro (ex. consulta de CNPJ, M11b) fora do ar ou lento.
   EXTERNAL_SERVICE_UNAVAILABLE: 'EXTERNAL_SERVICE_UNAVAILABLE',
   RESOURCE_CONFLICT: 'RESOURCE_CONFLICT',

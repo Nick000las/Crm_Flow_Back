@@ -1,0 +1,362 @@
+import { Buffer } from 'node:buffer';
+import { randomInt, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '#api/app.js';
+import { encerrarCache } from '#core/cache/cache.js';
+import { getAdminClient } from '#core/db/tenantClient.js';
+import { invalidarFeatures } from '#core/tenant/feature-flags.js';
+import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
+import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
+import { ATENDIMENTO_FEATURES, ESTADOS_DO_CANAL, MODULO_ATENDIMENTO } from './constants.js';
+import { decifrarTokenDoCanal } from './services/canal-token.service.js';
+
+/**
+ * Cadastro de canais (B6, parte 2) pelas rotas, contra o Postgres: papéis,
+ * flag, RLS, número único no banco inteiro e o token cifrado.
+ *
+ * GRAVA no banco de `DATABASE_URL` (tenants SMOKE, apagados no fim): só roda
+ * com `CRM_DB_TESTS=1`. Exige a 0070.
+ */
+const rodar =
+  process.env.CRM_DB_TESTS === '1' && process.env.DATABASE_URL ? describe : describe.skip;
+
+const TIMEOUT_MS = 120_000;
+const TAMANHO_SUFIXO = 8;
+const URL = '/atendimento/canais';
+const TAMANHO_DA_CHAVE = 32;
+const BYTE_DA_CHAVE = 9;
+const CHAVE_DE_TESTE = Buffer.alloc(TAMANHO_DA_CHAVE, BYTE_DA_CHAVE).toString('base64');
+const TOKEN = 'EAAG-token-de-teste-do-canal-0001';
+const OUTRO_TOKEN = 'EAAG-token-de-teste-do-canal-0002';
+const LIMITE_ALEATORIO = 1_000_000_000;
+const UMA_LINHA = 1;
+const NENHUMA_LINHA = 0;
+
+/** Número da Meta fictício, só dígitos e único por chamada. */
+const numeroNovo = () => `99${Date.now()}${randomInt(LIMITE_ALEATORIO)}`;
+
+rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
+  const prisma = getAdminClient();
+  const tenantA = randomUUID();
+  const tenantB = randomUUID();
+  const donoA = randomUUID();
+  const masterA = randomUUID();
+  const operadorA = randomUUID();
+  const donoB = randomUUID();
+  const numeroA = numeroNovo();
+  const numeroA2 = numeroNovo();
+  let app;
+  let canalA = '';
+  let canalB = '';
+
+  /** @param {string} tenantId @param {string} userId @param {string} role */
+  const tokenDe = (tenantId, userId, role) => app.jwt.access.sign({ tenantId, userId, role });
+
+  /**
+   * @param {string} method @param {string} url @param {unknown} payload
+   * @param {string} tenantId @param {string} userId @param {string} [role]
+   */
+  async function chamar(method, url, payload, tenantId, userId, role = ROLES.DONO) {
+    const resposta = await app.inject({
+      method,
+      url,
+      payload,
+      headers: { authorization: `Bearer ${tokenDe(tenantId, userId, role)}` },
+    });
+    const corpo = resposta.body ? JSON.parse(resposta.body) : null;
+    return { status: resposta.statusCode, corpo, dados: corpo?.data, bruto: resposta.body };
+  }
+  const comoDonoA = (method, url, payload) => chamar(method, url, payload, tenantA, donoA);
+  const comoDonoB = (method, url, payload) => chamar(method, url, payload, tenantB, donoB);
+
+  /** @param {string} tenantId @param {string} canalId */
+  const lerLinha = async (tenantId, canalId) =>
+    (
+      await prisma.$queryRaw`
+        SELECT estado, token_cifrado AS "tokenCifrado", phone_number_id AS "phoneNumberId"
+        FROM modulo_atendimento.canais
+        WHERE tenant_id = ${tenantId}::uuid AND id = ${canalId}::uuid
+      `
+    )[0];
+
+  /** @param {string} tenantId */
+  const criarTenant = async (tenantId, nome) => {
+    await prisma.tenant.create({
+      data: { id: tenantId, nome, subdomain: `smoke-canal-${tenantId.slice(0, TAMANHO_SUFIXO)}` },
+    });
+    await prisma.tenantModule.create({ data: { tenantId, moduleKey: MODULO_ATENDIMENTO } });
+    await prisma.tenantModuleFeature.create({
+      data: {
+        tenantId,
+        moduleKey: MODULO_ATENDIMENTO,
+        featureKey: ATENDIMENTO_FEATURES.CANAL_WHATSAPP,
+      },
+    });
+    await invalidarFeatures(tenantId);
+    await invalidarAcessoModulo(tenantId);
+  };
+
+  beforeAll(async () => {
+    vi.stubEnv('CANAL_TOKEN_KEY', CHAVE_DE_TESTE);
+    await criarTenant(tenantA, 'SMOKE canais A');
+    await criarTenant(tenantB, 'SMOKE canais B');
+    await prisma.usuario.createMany({
+      data: [
+        { id: donoA, tenantId: tenantA, role: ROLES.DONO },
+        { id: masterA, tenantId: tenantA, role: ROLES.MASTER },
+        { id: operadorA, tenantId: tenantA, role: ROLES.OPERADOR },
+        { id: donoB, tenantId: tenantB, role: ROLES.DONO },
+      ].map(({ id, tenantId, role }) => ({
+        id,
+        tenantId,
+        nome: 'Usuário',
+        email: `${id}@smoke.test`,
+        senhaHash: 'test',
+        role,
+      })),
+    });
+    app = await buildApp({
+      config: {
+        APP_NAME: 'crm-canais',
+        NODE_ENV: 'test',
+        CORS_ORIGIN: '*',
+        JWT_SECRET: 'local-test-secret-access-only',
+        JWT_REFRESH_SECRET: 'local-test-secret-refresh-only',
+      },
+    });
+  });
+
+  afterAll(async () => {
+    // Apaga o tenant: os canais e o resto vão em cascata.
+    await prisma.tenant.deleteMany({ where: { id: { in: [tenantA, tenantB] } } });
+    const restantes = await prisma.tenant.count({ where: { id: { in: [tenantA, tenantB] } } });
+    vi.unstubAllEnvs();
+    await app?.close();
+    await encerrarCache();
+    expect(restantes).toBe(NENHUMA_LINHA);
+  });
+
+  it('1. DONO cadastra um canal inativo sem token e a resposta não traz segredo', async () => {
+    const resposta = await comoDonoA('POST', URL, {
+      nome: 'Vendas',
+      phoneNumberId: numeroA,
+      numeroExibicao: '+55 11 99999-0000',
+      wabaId: '123456789',
+    });
+    expect(resposta.status, resposta.bruto).toBe(HTTP_STATUS.CREATED);
+    expect(resposta.dados).toMatchObject({
+      tipo: 'whatsapp',
+      nome: 'Vendas',
+      numeroExibicao: '+55 11 99999-0000',
+      phoneNumberId: numeroA,
+      wabaId: '123456789',
+      estado: ESTADOS_DO_CANAL.INATIVO,
+      tokenConfigurado: false,
+    });
+    expect(Object.keys(resposta.dados).sort()).toEqual(
+      [
+        'atualizadoEm',
+        'criadoEm',
+        'estado',
+        'id',
+        'nome',
+        'numeroExibicao',
+        'phoneNumberId',
+        'tipo',
+        'tokenConfigurado',
+        'wabaId',
+      ].sort(),
+    );
+    canalA = resposta.dados.id;
+  });
+
+  it('2. o token fica cifrado no banco, decifra de volta e nunca aparece na API', async () => {
+    const resposta = await comoDonoA('PUT', `${URL}/${canalA}`, { token: TOKEN });
+    expect(resposta.status, resposta.bruto).toBe(HTTP_STATUS.OK);
+    expect(resposta.dados.tokenConfigurado).toBe(true);
+    expect(resposta.bruto).not.toContain(TOKEN);
+
+    const linha = await lerLinha(tenantA, canalA);
+    expect(linha.tokenCifrado).toBeTruthy();
+    expect(linha.tokenCifrado).not.toContain(TOKEN);
+    expect(decifrarTokenDoCanal(linha.tokenCifrado)).toBe(TOKEN);
+
+    const lista = await comoDonoA('GET', URL);
+    expect(lista.bruto).not.toContain(linha.tokenCifrado);
+    expect(lista.bruto).not.toContain(TOKEN);
+  });
+
+  it('3. ativa com o token gravado; trocar o token mantém ativo', async () => {
+    const ativo = await comoDonoA('PUT', `${URL}/${canalA}`, { estado: 'ativo' });
+    expect(ativo.status, ativo.bruto).toBe(HTTP_STATUS.OK);
+    expect(ativo.dados.estado).toBe(ESTADOS_DO_CANAL.ATIVO);
+
+    const antes = (await lerLinha(tenantA, canalA)).tokenCifrado;
+    const trocado = await comoDonoA('PUT', `${URL}/${canalA}`, { token: OUTRO_TOKEN });
+    expect(trocado.status, trocado.bruto).toBe(HTTP_STATUS.OK);
+    const depois = (await lerLinha(tenantA, canalA)).tokenCifrado;
+    expect(depois).not.toBe(antes);
+    expect(decifrarTokenDoCanal(depois)).toBe(OUTRO_TOKEN);
+  });
+
+  it('4. apagar o token de canal ativo é recusado; desativando junto, funciona', async () => {
+    const recusado = await comoDonoA('PUT', `${URL}/${canalA}`, { token: null });
+    expect(recusado.status).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(recusado.corpo.error.fields.token).toEqual([
+      'Desative o canal antes de remover o token.',
+    ]);
+    expect((await lerLinha(tenantA, canalA)).tokenCifrado).toBeTruthy();
+
+    const feito = await comoDonoA('PUT', `${URL}/${canalA}`, { token: null, estado: 'inativo' });
+    expect(feito.status, feito.bruto).toBe(HTTP_STATUS.OK);
+    expect(feito.dados).toMatchObject({ tokenConfigurado: false, estado: 'inativo' });
+    expect((await lerLinha(tenantA, canalA)).tokenCifrado).toBeNull();
+  });
+
+  it('5. ativar sem token (no banco e no corpo) é recusado, no POST e no PUT', async () => {
+    const put = await comoDonoA('PUT', `${URL}/${canalA}`, { estado: 'ativo' });
+    expect(put.status).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(put.corpo.error.fields).toHaveProperty('estado');
+
+    const post = await comoDonoA('POST', URL, {
+      nome: 'Sem token',
+      phoneNumberId: numeroNovo(),
+      estado: 'ativo',
+    });
+    expect(post.status).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(post.corpo.error.fields).toHaveProperty('estado');
+    expect((await lerLinha(tenantA, canalA)).estado).toBe(ESTADOS_DO_CANAL.INATIVO);
+  });
+
+  it('6. cria já ativo quando o token vem no mesmo corpo; MASTER também cadastra', async () => {
+    const resposta = await chamar(
+      'POST',
+      URL,
+      { nome: 'Suporte', phoneNumberId: numeroA2, token: TOKEN, estado: 'ativo' },
+      tenantA,
+      masterA,
+      ROLES.MASTER,
+    );
+    expect(resposta.status, resposta.bruto).toBe(HTTP_STATUS.CREATED);
+    expect(resposta.dados).toMatchObject({ estado: 'ativo', tokenConfigurado: true });
+  });
+
+  it('7. o phoneNumberId pode mudar; número já usado em qualquer tenant é 409 sem pista', async () => {
+    const outro = await comoDonoB('POST', URL, { nome: 'Do B', phoneNumberId: numeroNovo() });
+    expect(outro.status, outro.bruto).toBe(HTTP_STATUS.CREATED);
+    canalB = outro.dados.id;
+    const numeroDoB = outro.dados.phoneNumberId;
+
+    // Cadastrar no A o número que é do B.
+    const repetidoNoPost = await comoDonoA('POST', URL, {
+      nome: 'Cópia',
+      phoneNumberId: numeroDoB,
+    });
+    expect(repetidoNoPost.status).toBe(HTTP_STATUS.CONFLICT);
+    expect(repetidoNoPost.corpo.error.code).toBe(ERROR_CODES.RESOURCE_CONFLICT);
+    expect(repetidoNoPost.corpo.error.message).toBe('Este número já está cadastrado.');
+    expect(repetidoNoPost.bruto).not.toContain(tenantB);
+    expect(repetidoNoPost.bruto).not.toContain('SMOKE');
+
+    // Trocar o número de um canal do A para o do B (PUT) e para o do próprio A.
+    const repetidoNoPut = await comoDonoA('PUT', `${URL}/${canalA}`, { phoneNumberId: numeroDoB });
+    expect(repetidoNoPut.status).toBe(HTTP_STATUS.CONFLICT);
+    const entreOsDoA = await comoDonoA('PUT', `${URL}/${canalA}`, { phoneNumberId: numeroA2 });
+    expect(entreOsDoA.status).toBe(HTTP_STATUS.CONFLICT);
+    expect((await lerLinha(tenantA, canalA)).phoneNumberId).toBe(numeroA);
+
+    // Um número livre pode ser trocado, e depois o antigo fica livre.
+    const novoNumero = numeroNovo();
+    const trocado = await comoDonoA('PUT', `${URL}/${canalA}`, { phoneNumberId: novoNumero });
+    expect(trocado.status, trocado.bruto).toBe(HTTP_STATUS.OK);
+    expect(trocado.dados.phoneNumberId).toBe(novoNumero);
+    const reusado = await comoDonoB('POST', URL, { nome: 'Reuso', phoneNumberId: numeroA });
+    expect(reusado.status, reusado.bruto).toBe(HTTP_STATUS.CREATED);
+  });
+
+  it('8. tenant A nunca vê nem altera canal do B (RLS e filtro)', async () => {
+    const lista = await comoDonoA('GET', URL);
+    expect(lista.status).toBe(HTTP_STATUS.OK);
+    expect(lista.dados.map((canal) => canal.id)).not.toContain(canalB);
+    expect(lista.dados.length).toBeGreaterThanOrEqual(UMA_LINHA);
+
+    const mexer = await comoDonoA('PUT', `${URL}/${canalB}`, { nome: 'Invasão' });
+    expect(mexer.status).toBe(HTTP_STATUS.NOT_FOUND);
+    expect((await lerLinha(tenantB, canalB)).estado).toBe(ESTADOS_DO_CANAL.INATIVO);
+
+    const inexistente = await comoDonoA('PUT', `${URL}/${randomUUID()}`, { nome: 'x' });
+    expect(inexistente.status).toBe(HTTP_STATUS.NOT_FOUND);
+
+    const listaB = await comoDonoB('GET', URL);
+    expect(listaB.dados.map((canal) => canal.id)).not.toContain(canalA);
+  });
+
+  it('9. OPERADOR recebe 403 em tudo; flag desligada recebe 403 FEATURE_NOT_ENABLED', async () => {
+    for (const [method, url] of [
+      ['GET', URL],
+      ['POST', URL],
+      ['PUT', `${URL}/${canalA}`],
+    ]) {
+      const resposta = await chamar(
+        method,
+        url,
+        { nome: 'x', phoneNumberId: numeroNovo() },
+        tenantA,
+        operadorA,
+        ROLES.OPERADOR,
+      );
+      expect(resposta.status, `${method} ${url}`).toBe(HTTP_STATUS.FORBIDDEN);
+      expect(resposta.corpo.error.code).toBe(ERROR_CODES.FORBIDDEN);
+    }
+
+    await prisma.tenantModuleFeature.deleteMany({ where: { tenantId: tenantB } });
+    await invalidarFeatures(tenantB);
+    const semFlag = await comoDonoB('GET', URL);
+    expect(semFlag.status).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(semFlag.corpo.error.code).toBe(ERROR_CODES.FEATURE_NOT_ENABLED);
+  });
+
+  it('10. canal em `erro` mantém o estado numa edição sem estado; só o sistema o grava', async () => {
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.canais SET estado = 'erro'
+      WHERE tenant_id = ${tenantA}::uuid AND id = ${canalA}::uuid
+    `;
+    const editado = await comoDonoA('PUT', `${URL}/${canalA}`, { nome: 'Renomeado' });
+    expect(editado.status, editado.bruto).toBe(HTTP_STATUS.OK);
+    expect(editado.dados).toMatchObject({ nome: 'Renomeado', estado: ESTADOS_DO_CANAL.ERRO });
+
+    const pedido = await comoDonoA('PUT', `${URL}/${canalA}`, { estado: 'erro' });
+    expect(pedido.status).toBe(HTTP_STATUS.BAD_REQUEST);
+  });
+
+  it('11. campos opcionais limpam com null e o updatedAt avança', async () => {
+    const antes = await comoDonoA('GET', URL);
+    const canal = antes.dados.find((item) => item.id === canalA);
+    const limpo = await comoDonoA('PUT', `${URL}/${canalA}`, {
+      numeroExibicao: null,
+      wabaId: null,
+    });
+    expect(limpo.status, limpo.bruto).toBe(HTTP_STATUS.OK);
+    expect(limpo.dados).toMatchObject({ numeroExibicao: null, wabaId: null });
+    expect(new Date(limpo.dados.atualizadoEm).getTime()).toBeGreaterThanOrEqual(
+      new Date(canal.atualizadoEm).getTime(),
+    );
+  });
+
+  it('12. sem CANAL_TOKEN_KEY, gravar token dá 503 e nada é gravado', async () => {
+    vi.stubEnv('CANAL_TOKEN_KEY', '');
+    try {
+      const resposta = await comoDonoA('POST', URL, {
+        nome: 'Sem chave',
+        phoneNumberId: numeroNovo(),
+        token: TOKEN,
+      });
+      expect(resposta.status).toBe(HTTP_STATUS.SERVICE_UNAVAILABLE);
+    } finally {
+      vi.stubEnv('CANAL_TOKEN_KEY', CHAVE_DE_TESTE);
+    }
+    const nomes = (await comoDonoA('GET', URL)).dados.map((canal) => canal.nome);
+    expect(nomes).not.toContain('Sem chave');
+  });
+});

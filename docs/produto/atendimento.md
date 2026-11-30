@@ -1,10 +1,10 @@
 # Atendimento
 
-> Estado em 29/11/2026. Fonte: código do back (`src/modules/nucleo/atendimento/`, `src/workers/atendimento.worker.js`) e as migrations `0070_atendimento_base` e `0071_atendimento_arquivo_fk`.
+> Estado em 29/11/2026. Fonte: código do back (`src/modules/nucleo/atendimento/`, `src/workers/atendimento.worker.js`) e as migrations `0070_atendimento_base`, `0071_atendimento_arquivo_fk`, `0072_atendimento_webhook` e `0073_atendimento_uso_ia`.
 
 ## O que é
 
-O Atendimento é o módulo das conversas com clientes pelo canal WhatsApp, pela API oficial da Meta. Até aqui (B4 e B5) ele existe como esqueleto: o módulo está registrado com a key `atendimento`, as tabelas do canal estão na migration `0070_atendimento_base`, as três feature flags estão declaradas, a reconciliação confere o que o Assistente precisa do CRM e a mídia da mensagem aponta para o armazenamento privado do core (B5). Não há rota de negócio, webhook, envio nem tela.
+O Atendimento é o módulo das conversas com clientes pelo canal WhatsApp, pela API oficial da Meta. Até aqui (B4 a B7) o módulo está registrado com a key `atendimento`, tem as tabelas do canal (`0070` a `0072`), as três feature flags, a reconciliação do que o Assistente precisa do CRM, a mídia no armazenamento privado do core (B5) o webhook do WhatsApp (B6): as mensagens que os clientes mandam chegam, viram conversa e mensagem, e a mídia é baixada; e a medição do uso de IA (B7): cada chamada à IA é contada, com teto mensal por empresa e aviso ao dono. A IA ainda não responde ninguém: falta o marco das respostas. Não há envio nem tela.
 
 O atendimento não cria o bot. O usuário técnico do Assistente nasce só quando o MASTER liga `crm.assistente` (ver [Assistente](crm-assistente.md)).
 
@@ -17,7 +17,9 @@ O atendimento não cria o bot. O usuário técnico do Assistente nasce só quand
   - `atendimento.canal_whatsapp`: canal WhatsApp.
   - `atendimento.midia`: mídia da conversa (imagem, áudio, documento).
   - `atendimento.ia`: respostas da IA.
-- Neste marco nenhuma das três muda comportamento, porque ainda não há rota nem consumidor que as leia.
+- `atendimento.canal_whatsapp` desligada: o que chega pelo webhook para o tenant é descartado (a Meta recebe 200, nada é gravado).
+- `atendimento.midia` desligada: a mensagem com mídia é gravada sem baixar o arquivo.
+- `atendimento.ia` liga o uso de IA da empresa: sem ela, a IA fica barrada (`ia_desligada`) e `GET /atendimento/uso-ia` responde 403 `FEATURE_NOT_ENABLED`. As respostas da IA ainda não existem.
 
 ### Tabelas (migration 0070)
 
@@ -26,7 +28,7 @@ Schema `modulo_atendimento`. Todas as tabelas têm `tenant_id`, RLS (`tenant_iso
 - **Canal (`canais`)**: a conexão do tenant com um número de WhatsApp. Tem rótulo, número formatado, `phone_number_id` (único no banco inteiro, porque o webhook chega sem tenant e acha o tenant por ele), `waba_id`, token cifrado (a cifra entra no B6) e segredo de verificação do webhook (nullable; o B6 decide como guardá-lo). Estado `ativo`, `inativo` ou `erro`, padrão `inativo`. Tipo só `whatsapp`.
 - **Contato do canal (`contatos_canal`)**: quem fala pelo canal, identificado pelo `wa_id` (um por canal). Guarda chave de telefone e nome de perfil, e pode apontar para a pessoa do CRM (`lead_id`) quando ela já foi identificada.
 - **Conversa (`conversas`)**: liga canal, contato e, opcionalmente, pessoa e usuário atribuído. Status `aberta`, `pausada` ou `resolvida`. Modo de IA `shadow`, `autopilot` ou `desativado`, com padrão `shadow`. Guarda o fim da janela de 24 h da Meta e a data da última mensagem.
-- **Mensagem (`mensagens`)**: direção (`entrada` ou `saida`), tipo (`texto`, `imagem`, `audio`, `documento` ou `template`), quem enviou na saída (`manual`, `ia`, `automacao` ou `template_hsm`), conteúdo, transcrição de áudio, status de entrega (`enviado`, `entregue`, `lido` ou `falhou`) e código de erro. O `external_id` (id da mensagem na Meta) é único por canal e serve para não duplicar o webhook. A mídia não tem URL nesta tabela: `arquivo_id` aponta para `public.arquivos` do core (FK composta por tenant da `0071`; se a linha do arquivo sair, a mensagem fica e perde só a referência).
+- **Mensagem (`mensagens`)**: direção (`entrada` ou `saida`), tipo (`texto`, `imagem`, `audio`, `video`, `documento`, `template` ou `outro`; `video` e `outro` vêm da `0072`), o tipo como veio da Meta (`tipo_externo`, `0072`), quem enviou na saída (`manual`, `ia`, `automacao` ou `template_hsm`), conteúdo, transcrição de áudio, status de entrega (`enviado`, `entregue`, `lido` ou `falhou`) e código de erro. O `external_id` (id da mensagem na Meta) é único por canal e serve para não duplicar o webhook. A mídia não tem URL nesta tabela: `arquivo_id` aponta para `public.arquivos` do core (FK composta por tenant da `0071`; se a linha do arquivo sair, a mensagem fica e perde só a referência).
 - **Template HSM (`templates_hsm`)**: nome e idioma únicos por tenant, corpo, categoria da Meta (`marketing`, `utility` ou `authentication`) e status de aprovação, com padrão `pendente`. Pode ser de um canal ou valer para o tenant (canal nulo).
 
 ### Pessoa do CRM
@@ -49,32 +51,98 @@ A mídia da conversa vive no armazenamento privado do core (ver [Plataforma](pla
 - Nenhuma rota nova: a URL assinada sai pela função do core, que as rotas do atendimento vão chamar.
 - O `worker:atendimento` roda, a cada 15 min, o reprocesso das exclusões de arquivo que o provedor recusou.
 
+### Webhook do WhatsApp (B6)
+
+Contrato C8 (`docs/bot/contratos.md`). Um app da Meta para a plataforma inteira: o segredo do app (`WHATSAPP_APP_SECRET`) e o token de verificação (`WHATSAPP_VERIFY_TOKEN`) ficam no ambiente. O tenant sai só do `phone_number_id`, pela tabela de canais; o corpo do webhook nunca decide o tenant sozinho. A coluna `canais.verify_token` fica sem uso.
+
+- **Rota:** `GET` e `POST /webhooks/atendimento/whatsapp`, sem login. Todo `/webhooks` tem limite de 1200 pedidos por minuto por IP (Redis; com o Redis fora, o limite some até ele voltar), corpo de até 1 MB e `Cache-Control: no-store`. O log guarda só o caminho, sem a query.
+- **Verificação (GET):** `hub.mode = subscribe` e `hub.verify_token` igual ao do ambiente devolvem o `hub.challenge` em texto. Qualquer outra coisa, ou o ambiente sem token: 403.
+- **Notificação (POST):** a assinatura `X-Hub-Signature-256` é conferida sobre os bytes exatos do corpo. Ausente ou inválida: 401 e nada processado. Sem `WHATSAPP_APP_SECRET`: 503. JSON quebrado: 400. `object` diferente de `whatsapp_business_account`: 200 e ignora. Válida: cada `changes[]` de `field = messages` vira um job na fila `atendimento-entrada` e a resposta 200 sai logo. Redis fora: 503, e a Meta reenvia.
+- **Processamento (worker):** acha o canal pelo `phone_number_id`. Número desconhecido, canal não `ativo`, módulo inativo ou `atendimento.canal_whatsapp` desligada: descarta, com log só de ids e do motivo. Senão, para cada mensagem:
+  - grava ou atualiza o contato pelo `wa_id`, com o nome do perfil (a chave de telefone fica nula; a normalização é do CRM);
+  - a mensagem entra na conversa não resolvida (aberta ou pausada) do contato; sem uma, abre outra `aberta`. Uma conversa não resolvida por contato, garantida no banco;
+  - a conversa guarda a última mensagem e o fim da janela de 24 h (horário da mensagem + 24 h), sem voltar no tempo se a mensagem chegar fora de ordem. O horário da mensagem é o `timestamp` da Meta, limitado ao horário do processamento;
+  - mensagem com o mesmo id da Meta no canal não grava nada de novo (nem contato, nem conversa, nem horários), mas refaz os efeitos que faltam (idempotência);
+  - tipos: texto grava o texto; imagem, áudio, vídeo e documento gravam a legenda (se houver) e pedem a mídia; figurinha, localização, contato, reação, botões, interativo e o resto gravam `outro`, sem conteúdo, com o tipo da Meta.
+- **Pessoa do CRM:** contato sem pessoa pergunta ao CRM pelo telefone (`identificarPessoa`, como o bot). Achou uma pessoa: liga ao contato e à conversa. Sem bot, sem CRM, CRM inativo ou duplicidade sem escolha: segue sem ligar.
+- **Palavra de saída (C7):** texto que, inteiro, sem espaços nas pontas, sem acento e em maiúsculas, seja `PARAR`, `SAIR`, `STOP` ou `CANCELAR`, de contato com pessoa, grava o opt-out de marketing no CRM (`registrarOptOut`, origem `whatsapp`, autor o bot). Sem pessoa ligada: nada. A confirmação ao cliente fica para a Sprint 1.
+- **Status de entrega:** `sent`, `delivered`, `read` e `failed` da Meta atualizam a mensagem de saída do mesmo id: `enviado`, `entregue`, `lido`, `falhou` (com o código do erro da Meta). Nunca regride: enviado < entregue < lido, e `falhou` só antes de `lido`. Status de mensagem desconhecida é ignorado.
+- **Mídia:** com `atendimento.midia` ligada, um job separado (`atendimento-midia`, 3 tentativas com espera crescente) busca o arquivo na Graph API com o token do canal e guarda pelo armazenamento do core. Tipo fora da lista, acima de 16 MB, recusado pelo armazenamento, canal sem token ou a última tentativa falhada: a mensagem fica com `erro_codigo = midia_indisponivel` e sem arquivo. Cota estourada: o arquivo fica `indisponivel` e a mensagem aponta para ele.
+- **Efeitos refeitos na repetida (decisão do dono, 29/11/2026):** ligar a pessoa (se o contato ou a conversa ainda não tem), o opt-out (se o texto gravado é palavra de saída; o CRM mantém a data da primeira vez) e pedir a mídia (flag ligada, mensagem de mídia sem arquivo nem erro; o job tem id fixo e não duplica). Erro esperado do CRM (módulo inativo, telefone recusado, pessoa não encontrada, duplicidade) ou bot ausente: fica no log por código e o job segue. Erro inesperado (banco, rede, fila de mídia fora): o job falha e a nova tentativa, que cai no caminho da repetida, refaz só o que faltou.
+- **Token do canal:** guardado cifrado (AES-256-GCM, `CANAL_TOKEN_KEY`). Sem a chave, cadastrar canal e baixar mídia respondem 503.
+
+### Cadastro de canais (B6)
+
+Rotas `GET`, `POST` e `PUT /atendimento/canais`. Só DONO e MASTER (OPERADOR recebe 403, conferido antes da flag) e só com `atendimento.canal_whatsapp` ligada (sem ela, 403 `FEATURE_NOT_ENABLED`). Sem login, 401. Não há exclusão: o canal se desativa pelo `estado`.
+
+- **`GET`:** os canais do tenant, do mais antigo ao mais novo.
+- **`POST`:** cria (201). Corpo: `nome` (1 a 100), `phoneNumberId` (só dígitos, 5 a 30), `numeroExibicao` (até 30, opcional), `wabaId` (só dígitos, até 30, opcional), `token` (20 a 1000 caracteres, opcional) e `estado` (`ativo` ou `inativo`, padrão `inativo`). Campo desconhecido: 400.
+- **`PUT /:id`:** os mesmos campos, parcial (ao menos um). `phoneNumberId` pode mudar. `numeroExibicao`, `wabaId` e `token` aceitam `null` para limpar. `estado: 'erro'` é recusado (só o sistema grava); um canal em `erro` segue em `erro` até alguém mandar `ativo` ou `inativo`.
+- **Resposta:** `{ id, tipo, nome, numeroExibicao, phoneNumberId, wabaId, estado, tokenConfigurado, criadoEm, atualizadoEm }`. O token, cifrado ou não, nunca sai; `tokenConfigurado` diz se existe.
+- **Regras:**
+  - ativar (`estado: 'ativo'`) exige token já gravado ou enviado no mesmo corpo; senão 400 em `fields.estado`;
+  - apagar o token (`token: null`) de canal ativo, ou que ficaria ativo, é recusado com 400 em `fields.token` ("Desative o canal antes de remover o token."); desativar e apagar no mesmo pedido funciona;
+  - `phoneNumberId` é único no banco inteiro: número já cadastrado, em qualquer empresa, dá 409 "Este número já está cadastrado.", sem dizer de quem é;
+  - canal de outro tenant ou inexistente: 404; id que não é UUID: 400;
+  - o token é cifrado (AES-256-GCM) com `CANAL_TOKEN_KEY` antes de gravar; sem a chave, enviar token responde 503.
+
+### Uso de IA (B7)
+
+Contrato C6 (`docs/bot/contratos.md`). Toda chamada à IA passa por **um ponto só**, `gerarRespostaIA` (`services/ia.service.js`), que confere se pode usar, chama o provedor e registra o uso. Nenhum outro código fala com o provedor (um teste confere).
+
+- **Provedor:** um só, compatível com a API da OpenAI (`POST {IA_BASE_URL}/chat/completions`, chave em `IA_API_KEY`, modelo em `IA_MODELO`). Produção: `gpt-4o-mini` na OpenAI. Testes: modelos da Groq no plano gratuito. `IA_BASE_URL` exige https (http só em localhost, para provedor local). Faltando uma das três variáveis, usar a IA responde 503 (a decisão de `podeUsarIA` não muda). Timeout de 30 s; rede, timeout, 429 e 5xx são erros transitórios, 4xx é definitivo.
+- **Registro:** uma linha por chamada em `uso_ia` (migration `0073`): empresa, módulo, conversa (opcional; se a conversa for excluída, a linha fica sem ela), modelo, tokens de entrada, de saída e de cache, custo em centavos de real, versão da tabela de preços e instante. **Nunca** se grava nem se loga o prompt, as mensagens enviadas à IA ou a resposta: o log leva só ids, modelo, tokens e códigos.
+- **Custo:** calculado na hora pela tabela de preços do código, versionada (`PRECOS_IA`, versão `2026-11-29`, preços conferidos nas páginas oficiais em 29/11/2026), em USD por 1 milhão de tokens:
+  - `gpt-4o-mini`: entrada 0,15; entrada em cache 0,075; saída 0,60 (https://developers.openai.com/api/docs/pricing).
+  - Groq gratuito, custo 0 (os tokens são contados): `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `llama-3.3-70b-versatile` e `llama-3.1-8b-instant`.
+  - Câmbio fixo, versionado junto: R$ 6,00 por US$.
+  - Os tokens de cache já estão dentro dos de entrada (como a OpenAI informa). Custo = (entrada − cache) × preço de entrada + cache × preço de cache + saída × preço de saída.
+  - Modelo fora da tabela: a chamada é recusada (erro 503), sem chamar o provedor e sem registrar.
+- **Fração de centavo:** o custo é guardado com 4 casas (`NUMERIC(14,4)`), então a soma do mês é exata; só a exibição arredonda.
+- **Mês:** no fuso da empresa (`tenants.fuso_horario`): uma chamada às 23h30 de 31/10 em São Paulo conta em outubro.
+- **Teto mensal por empresa:** definido pelo MASTER no painel. **Sem teto, a IA fica bloqueada** (`teto_nao_definido`); teto 0 também bloqueia (`teto_mensal`). A chamada que cruza o teto passa; a seguinte é barrada. A IA volta quando o mês vira (o gasto começa do zero) ou quando o MASTER sobe o teto acima do gasto do mês.
+- **`podeUsarIA(tenantId)`:** `{ permitido: true }` ou `{ permitido: false, motivo }`, com motivo `ia_desligada` (módulo `atendimento` inativo ou flag `atendimento.ia` desligada), `teto_nao_definido` ou `teto_mensal`. Barrado, `gerarRespostaIA` devolve `{ semIA: true, motivo }` sem chamar o provedor: quem chama cai para o transbordo ou a mensagem fixa.
+- **Falha do provedor:** o erro sobe e **nenhuma linha** é gravada. Resposta 200 sem `usage`: grava a linha com 0 e loga o aviso `usage_ausente`.
+- **Avisos ao DONO (sino):** aos 80% e aos 100% do teto, **uma vez por mês e nível** (controle em `aviso_ia`, por empresa, mês e nível). Se uma chamada pula direto para 100%, só o aviso de 100% sai; o de 80% não vem depois. Barrar por `teto_mensal` também dispara o de 100% (uma vez). Teto 0 ou ausente não avisa. O aviso nunca derruba quem chama: falha vira log e a reserva é solta para tentar de novo. Textos aprovados:
+  - 80%: título "Uso de IA em 80% do limite do mês"; corpo "O assistente já usou 80% do limite de IA deste mês. Ao chegar a 100%, ele passa a funcionar sem IA até o mês virar ou a plataforma ajustar o limite."
+  - 100%: título "Limite de IA do mês atingido"; corpo "O assistente atingiu o limite de IA deste mês e passou a funcionar sem IA. Ele volta no início do próximo mês ou quando a plataforma ajustar o limite."
+- **Rotas:**
+  - `GET /atendimento/uso-ia?mes=AAAA-MM` (DONO e MASTER, módulo e flag `atendimento.ia`; mês padrão: o atual no fuso da empresa): `{ mes, totalCentavos, tetoCentavos, percentual, porModelo: [{ modelo, chamadas, tokensEntrada, tokensSaida, tokensCache, totalCentavos }], permitido, motivo? }`. `percentual` é cortado em 2 casas (nunca arredondado para cima) e é `null` sem teto ou com teto 0. Mês inválido: 400.
+  - `GET /admin/atendimento/uso-ia?mes=` (só MASTER): todas as empresas com o módulo, do maior uso para o menor: `[{ tenantId, nome, totalCentavos, tetoCentavos, percentual, permitido, motivo? }]`. Sem `mes`, o mês atual de cada empresa.
+  - `PUT /admin/tenants/:tenantId/atendimento/teto-ia` (só MASTER) com `{ tetoCentavos }`, inteiro maior ou igual a 0, ou `null` (sem teto, IA bloqueada): grava com o MASTER que alterou e devolve o uso do mês. Empresa inexistente: 404.
+
 ### Reconciliação
 
 O `reconciliar` do módulo confere se o tenant tem o que o Assistente precisa: módulo `crm` ativo, flag `crm.assistente` ligada e usuário bot existente. Não escreve nada e não falha por falta: devolve o relatório, com as pendências por código (sem dado pessoal). Pendências relatadas: `crm_modulo_inativo`, `crm_assistente_desligado` e `usuario_bot_ausente`.
 
 ### Worker
 
-O `worker:atendimento` (serviço `worker-atendimento` no `compose.yaml`) sobe, conecta ao Redis e roda um job simples: a cada 15 min, tenta de novo apagar no provedor os arquivos com exclusão pendente. Não processa fila: as filas entram no B6.
+O `worker:atendimento` (serviço `worker-atendimento` no `compose.yaml`) consome as filas `atendimento-entrada` (o que o webhook recebeu) e `atendimento-midia` (download da mídia) e, a cada 15 min, tenta de novo apagar no provedor os arquivos com exclusão pendente. Log só com ids e códigos de erro.
 
 ## Estado
 
-| Feature                                                  | Back                                                       | Front                | Flag                                 | Origem |
-| -------------------------------------------------------- | ---------------------------------------------------------- | -------------------- | ------------------------------------ | ------ |
-| Módulo `atendimento` e catálogo de flags                 | pronto (esqueleto)                                         | não se aplica        | sempre registrado; flags desligadas  | B4     |
-| Tabelas de canal, contato, conversa, mensagem e template | pronto (migration 0070)                                    | não se aplica        | sem flag própria                     | B4     |
-| Reconciliação de dependências do CRM                     | pronto; só relata                                          | não se aplica        | sem flag própria                     | B4     |
-| Worker `worker-atendimento`                              | reprocesso de exclusões de arquivo; sem filas              | não se aplica        | sem flag própria                     | B4, B5 |
-| Webhook da Meta e recebimento de mensagens               | não existe                                                 | não se aplica        | `atendimento.canal_whatsapp`         | B6     |
-| Armazenamento de mídia e FK de `arquivo_id`              | pronto (core, migration 0071); regra de leitura provisória | não se aplica        | `atendimento.midia` (ainda não lida) | B5     |
-| IA (respostas, modo sombra e autopilot)                  | não existe                                                 | não se aplica        | `atendimento.ia`                     | B7     |
-| Telas do atendimento                                     | não existem                                                | plano do front no B9 | ver flags acima                      | B9     |
+| Feature                                                  | Back                                                       | Front                | Flag                                | Origem   |
+| -------------------------------------------------------- | ---------------------------------------------------------- | -------------------- | ----------------------------------- | -------- |
+| Módulo `atendimento` e catálogo de flags                 | pronto (esqueleto)                                         | não se aplica        | sempre registrado; flags desligadas | B4       |
+| Tabelas de canal, contato, conversa, mensagem e template | pronto (migration 0070)                                    | não se aplica        | sem flag própria                    | B4       |
+| Reconciliação de dependências do CRM                     | pronto; só relata                                          | não se aplica        | sem flag própria                    | B4       |
+| Worker `worker-atendimento`                              | filas de entrada e de mídia; reprocesso de exclusões       | não se aplica        | sem flag própria                    | B4–B6    |
+| Webhook da Meta e recebimento de mensagens               | pronto (migration 0072)                                    | não se aplica        | `atendimento.canal_whatsapp`        | B6       |
+| Status de entrega das mensagens de saída                 | pronto (ainda não há envio)                                | não se aplica        | `atendimento.canal_whatsapp`        | B6       |
+| Palavra de saída (opt-out pelo canal)                    | pronto; sem confirmação ao cliente                         | não se aplica        | `atendimento.canal_whatsapp`        | B6       |
+| Download da mídia recebida                               | pronto                                                     | não se aplica        | `atendimento.midia`                 | B6       |
+| Cadastro de canais                                       | pronto (`/atendimento/canais`); DONO e MASTER              | não se aplica        | `atendimento.canal_whatsapp`        | B6       |
+| Armazenamento de mídia e FK de `arquivo_id`              | pronto (core, migration 0071); regra de leitura provisória | não se aplica        | `atendimento.midia`                 | B5       |
+| Medição de uso de IA, teto mensal e avisos               | pronto (migration 0073); rota da empresa e rotas do MASTER | sem tela             | `atendimento.ia`                    | B7       |
+| IA (respostas, modo sombra e autopilot)                  | não existe                                                 | não se aplica        | `atendimento.ia`                    | Sprint 1 |
+| Telas do atendimento                                     | não existem                                                | plano do front no B9 | ver flags acima                     | B9       |
 
 ## Regras e limites
 
 **Quem pode**
 
-- Nenhuma rota neste marco, então nenhum papel tem acesso ainda.
+- Nenhuma rota de tela ainda. O webhook não tem login: quem chama se prova pela assinatura da Meta.
+- Uso de IA da empresa: DONO e MASTER, com a flag `atendimento.ia`. O teto é só do MASTER (rotas sob `/admin`); DONO e OPERADOR recebem 403.
 - Mídia: só pessoa do tenant lê (regra provisória do B5); o BOT não lê.
 
 **Números e valores fechados**
@@ -84,25 +152,46 @@ O `worker:atendimento` (serviço `worker-atendimento` no `compose.yaml`) sobe, c
 - Estado do canal: `ativo`, `inativo` (padrão) ou `erro`.
 - Modo de IA da conversa: `shadow` (padrão), `autopilot` ou `desativado`.
 - Faixa de migrations do módulo: `0070` a `0089`.
+- Uma conversa não resolvida (aberta ou pausada) por contato.
+- Webhook: 1200 pedidos por minuto por IP, corpo até 1 MB. Fila de entrada: 5 tentativas; fila de mídia: 3 tentativas, espera crescente. Graph API: 15 s de limite por chamada.
+- Palavras de saída: `PARAR`, `SAIR`, `STOP`, `CANCELAR` (o texto inteiro).
+- IA: timeout de 30 s por chamada; teto mensal inteiro em centavos de real (até 2.147.483.647); custo com 4 casas; avisos aos 80% e 100%, um por mês e nível; câmbio R$ 6,00 por US$ e tabela de preços versão `2026-11-29`.
 
 **Decisões do dono (29/11/2026)**
+
+- Uso de IA (B7): produção em `gpt-4o-mini` (OpenAI), testes em modelos gratuitos da Groq; provedor único compatível com a API da OpenAI (`IA_BASE_URL`, `IA_API_KEY`, `IA_MODELO`); tabela de preços versionada em constante, com câmbio fixo de R$ 6,00 por US$; custo em fração de centavo; teto mensal por empresa definido pelo MASTER, e sem teto a IA fica bloqueada; avisos ao DONO aos 80% e 100%, uma vez por mês; mês no fuso da empresa.
 
 - Módulo com key `atendimento`, nome "Atendimento".
 - Flags `atendimento.canal_whatsapp`, `atendimento.midia` e `atendimento.ia`, todas desligadas por padrão.
 - O atendimento não cria o bot; o bot nasce só com `crm.assistente`.
 - A pessoa do CRM é referência solta, com `ON DELETE SET NULL` só na coluna `lead_id`.
 - Canal com histórico não é excluído: desativa-se por estado.
+- Um app da Meta para a plataforma: segredo e token de verificação no ambiente; o tenant sai do `phone_number_id`. `canais.verify_token` sem uso.
+- `/webhooks` fora de `/public`: 1200/min por IP, corpo até 1 MB.
+- A mensagem entra na conversa não resolvida do contato; sem uma, abre outra. Janela de 24 h a partir da mensagem recebida.
+- Tipos novos `video` e `outro`, com `tipo_externo`.
+- Palavra de saída grava opt-out só de contato ligado a pessoa; a confirmação ao cliente fica para a Sprint 1.
+- Canal inativo, módulo inativo, flag desligada ou número desconhecido: descarta com 200 à Meta.
+- Mídia em job separado, 3 tentativas; falha final, acima do teto ou recusa do armazenamento: `midia_indisponivel`.
+- Cadastro de canais só por DONO e MASTER e só com `atendimento.canal_whatsapp`, com o token cifrado por `CANAL_TOKEN_KEY`. Ativar exige token; apagar o token de canal ativo é recusado; `phoneNumberId` é único no banco inteiro (409). Sem exclusão de canal.
 
 ## Fica de fora
 
-| Item                                                                     | Motivo                                                            | Quando volta |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------ |
-| Webhook da Meta: verificação, assinatura, deduplicação e fila de entrada | Entra com o canal WhatsApp de verdade, junto com a cifra do token | B6           |
-| IA: respostas, modo sombra e autopilot                                   | Marco próprio                                                     | B7           |
-| Anonimização e retenção de conversa e mídia                              | Marco próprio                                                     | B8           |
-| Telas (inbox, canal, templates)                                          | O plano do front sai no B9                                        | B9           |
-| Envio e sincronização de templates HSM com a Meta                        | Sem marco definido                                                | Sem data     |
-| Instagram                                                                | Decisão do roadmap do bot                                         | Sprint 2     |
+| Item                                                            | Motivo                                                                                                    | Quando volta |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------ |
+| Confirmação ao cliente da palavra de saída                      | Exige envio de mensagem                                                                                   | Sprint 1     |
+| Envio de mensagem e respostas                                   | Marco próprio                                                                                             | Sprint 1     |
+| Normalização da chave de telefone do contato (`chave_telefone`) | A regra é do CRM; hoje o CRM é consultado pelo telefone                                                   | Sem data     |
+| Pessoa de contato com número estrangeiro                        | O CRM recusa telefone fora do formato brasileiro; o contato fica sem pessoa (decisão do dono, 29/11/2026) | Sprint 1     |
+| Excluir canal sem histórico                                     | Não pedido na Sprint 0; canal com histórico já não é excluído, só desativado                              | Sem data     |
+| IA: respostas, modo sombra e autopilot                          | Marco próprio (a medição de uso já existe)                                                                | Sprint 1     |
+| Embeddings (Gemini) e RAG                                       | `registrarUsoIA` já aceita outro `modulo` e `modelo`, mas não há adapter de embeddings                    | Marco do RAG |
+| Carteira recarregável de IA                                     | Hoje só o teto mensal; quando existir, o aviso de 100% oferecerá a recarga                                | Sem data     |
+| Tela do uso de IA (empresa e MASTER)                            | Só as rotas                                                                                               | B9           |
+| Anonimização e retenção de conversa e mídia                     | Marco próprio                                                                                             | B8           |
+| Telas (inbox, canal, templates)                                 | O plano do front sai no B9                                                                                | B9           |
+| Envio e sincronização de templates HSM com a Meta               | Sem marco definido                                                                                        | Sem data     |
+| Instagram                                                       | Decisão do roadmap do bot                                                                                 | Sprint 2     |
 
 ## Ideias de expansão e refinamento
 
@@ -115,7 +204,11 @@ Nenhuma ideia registrada ainda.
 - **Módulo**: `src/modules/nucleo/atendimento/index.js` (objeto `atendimentoModule`), registrado em `src/api/modules.js`.
 - **Constantes**: `src/modules/nucleo/atendimento/constants.js`. Os valores espelham os CHECKs da migration; mudar um é mudar o outro.
 - **Reconciliação**: `src/modules/nucleo/atendimento/services/reconcile.service.js`, com `moduloAtivo`, `featureAtiva` e `buscarUsuarioBot` do core.
-- **Migration**: `prisma/migrations/0070_atendimento_base/migration.sql`. Troca as tabelas `conversas`, `mensagens` e `templates_hsm` da 0001. A `0071_atendimento_arquivo_fk` põe a FK de `mensagens.arquivo_id`.
+- **Webhook**: rota em `controllers/webhook.controller.js` (`registerWebhooks`); assinatura, verificação e fila em `services/webhook.service.js`; processamento em `services/entrada.service.js` (`processarEntrada`); mídia em `services/midia.service.js` (`baixarMidia`); token do canal em `services/canal-token.service.js` (`cifrarTokenDoCanal`, `decifrarTokenDoCanal`). Adapters: `canais.repository.js`, `entrada.repository.js`, `midia.repository.js`, `filas.repository.js` e `graph-api.provider.js`. O escopo `/webhooks` (corpo cru, limite, cabeçalhos) é do `src/api/app.js`; a cifra, de `src/core/crypto/cifra.js`.
+- **Cadastro de canais**: `controllers/canais.controller.js` (rotas, no `registerRoutes`), `schemas/canais.schema.js` (Zod), `services/canais.service.js` (regras e 409) e `adapters/canais-cadastro.repository.js` (SQL, sempre no tenant). Testes: `controllers/canais.routes.test.js`, `services/canais.service.test.js` e `canais.db.test.js`; o aceite do webhook (C8) com banco está em `webhook.db.test.js`.
+- **Uso de IA**: `services/ia.service.js` (`gerarRespostaIA`, o ponto único), `services/uso-ia.service.js` (`registrarUsoIA`, `obterUsoMensal`, `podeUsarIA`, teto e avisos), `services/uso-ia.calculo.js` (custo, percentual e mês, funções puras), `adapters/ia-openai-compat.provider.js` (o único que chama o provedor, com `fetch`), `adapters/uso-ia.repository.js` (SQL), `schemas/uso-ia.schema.js` e `controllers/uso-ia.controller.js` (a rota da empresa no `registerRoutes` e as do MASTER no `registerAdminRoutes`). Tabela de preços e textos dos avisos em `constants.js`. Testes: `services/uso-ia.calculo.test.js`, `services/ia.service.test.js`, `adapters/ia-openai-compat.provider.test.js`, `controllers/uso-ia.routes.test.js` e `uso-ia.db.test.js` (os quatro testes de aceite do C6, com `CRM_DB_TESTS=1`).
+- **Payloads de teste**: `src/modules/nucleo/atendimento/__fixtures__/` (texto, imagem, figurinha e os três status, no formato da Meta, com dados fictícios; `assinar` e `valueDaFixture` em `index.js`).
+- **Migration**: `prisma/migrations/0070_atendimento_base/migration.sql`. Troca as tabelas `conversas`, `mensagens` e `templates_hsm` da 0001. A `0071_atendimento_arquivo_fk` põe a FK de `mensagens.arquivo_id`. A `0072_atendimento_webhook` traz `video`, `outro`, `tipo_externo` e o índice único da conversa não resolvida por contato. A `0073_atendimento_uso_ia` traz `uso_ia`, `config_ia` e `aviso_ia`, as três com RLS.
 - **Mídia**: `src/modules/nucleo/atendimento/services/arquivos.service.js` (gancho `autorizarArquivo`); armazenamento em `src/core/armazenamento/`.
 - **Worker**: `src/workers/atendimento.worker.js`; script `worker:atendimento` no `package.json`; serviço `worker-atendimento` no `compose.yaml`.
-- **Testes**: `src/modules/nucleo/atendimento/atendimento.test.js` (unitários) e `atendimento.db.test.js` (banco, com `CRM_DB_TESTS=1`).
+- **Testes**: `src/modules/nucleo/atendimento/atendimento.test.js`, `controllers/webhook.routes.test.js` e `services/*.test.js` (unitários) e `atendimento.db.test.js` (banco, com `CRM_DB_TESTS=1`).

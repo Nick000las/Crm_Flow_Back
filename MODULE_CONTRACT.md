@@ -191,6 +191,8 @@ Todo módulo exporta, do seu `index.js`, um objeto que satisfaz:
  * @property {string} name                   // nome legível
  * @property {(app: FastifyInstance) => void | Promise<void>} registerRoutes
  * @property {(app: FastifyInstance) => void | Promise<void>} [registerPublicRoutes]  // sem login, sob /public
+ * @property {(app: FastifyInstance) => void | Promise<void>} [registerWebhooks]  // serviço de fora, sob /webhooks/<key>
+ * @property {(app: FastifyInstance) => void | Promise<void>} [registerAdminRoutes]  // equipe da plataforma (MASTER), sob /admin
  * @property {string[]} [featureFlags]     // catálogo de flags, prefixadas pela key
  * @property {(tenantId: string) => Promise<unknown>} [reconciliar]
  * @property {(tenantId: string, chaves: string[]) => Promise<unknown>} [aoLigarFeatures]
@@ -271,6 +273,42 @@ de formulário do CRM, `GET /public/f/:token`). `#api/app.js` chama
   resto do caminho pode ser segredo. A rota loga só ids, nunca o que a pessoa
   digitou.
 - **Erro que não ensina:** tudo que não abre responde o mesmo 404.
+
+### Chamadas de serviço de fora: `registerWebhooks`
+
+Para o que um serviço externo chama (ex.: o webhook do WhatsApp da Meta,
+`/webhooks/atendimento/whatsapp`). `#api/app.js` chama
+`registerWebhooks(app)` num escopo **separado**, com prefixo
+`/webhooks/<key>`:
+
+- **Sem `authenticateHook` nem `exigirModuloAtivo`.** Quem chama se prova
+  pela assinatura do corpo; o tenant só é conhecido depois (no atendimento,
+  pelo `phone_number_id`, no worker). A rota responde rápido e põe o trabalho
+  em fila.
+- **Corpo cru:** `application/json` chega como `Buffer` (até 1 MB; acima,
+  413), para a assinatura conferir os bytes exatos; o módulo faz o
+  `JSON.parse` depois. Outro tipo de corpo: 415. O parser vale só neste
+  escopo.
+- **Limite por IP** em todo `/webhooks` (`LIMITE_WEBHOOKS`, 1200/min, Redis
+  como o `/public`, `skipOnError`).
+- **Cabeçalhos:** `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`.
+- **Log:** a URL sai sem a query string (`urlParaLog`), que pode levar o token
+  de verificação. A rota loga só ids.
+
+### Rotas da equipe da plataforma: `registerAdminRoutes`
+
+Para o que só o MASTER faz sobre uma empresa de um módulo (ex.: o teto mensal
+de IA do atendimento). `#api/app.js` chama `registerAdminRoutes(app)` num
+escopo **separado**, com prefixo `/admin`:
+
+- **`authenticateHook` e `requireRole(['MASTER'])` já aplicados** a toda rota
+  do escopo: sem token, 401; DONO e OPERADOR, 403. O módulo não repete.
+- **Sem `exigirModuloAtivo`.** O tenant do token é o da plataforma, não o da
+  empresa de que a rota fala: a rota recebe o `tenantId` na URL, confere que
+  ele existe (404 se não) e usa o client admin ou `getTenantClient(tenantId)`.
+- O caminho é livre sob `/admin` (ex.: `/admin/atendimento/uso-ia`,
+  `/admin/tenants/:tenantId/atendimento/teto-ia`): use o nome do módulo para
+  não colidir com as rotas de `api/routes/admin-*.routes.js`.
 
 ### Publicar conteúdo em outro módulo
 

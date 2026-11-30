@@ -32,6 +32,20 @@ describe('assertModule — featureFlags e reconciliar', () => {
     );
   });
 
+  it('registerWebhooks é opcional, mas se vier precisa ser função', () => {
+    expect(() => assertModule({ ...base, registerWebhooks() {} })).not.toThrow();
+    expect(() => assertModule({ ...base, registerWebhooks: '/whatsapp' })).toThrow(
+      /registerWebhooks/,
+    );
+  });
+
+  it('registerAdminRoutes é opcional, mas se vier precisa ser função', () => {
+    expect(() => assertModule({ ...base, registerAdminRoutes() {} })).not.toThrow();
+    expect(() => assertModule({ ...base, registerAdminRoutes: '/admin' })).toThrow(
+      /registerAdminRoutes/,
+    );
+  });
+
   it('valida os provedores de quadro e de entidade', () => {
     const metodos = (nomes) => Object.fromEntries(nomes.map((nome) => [nome, async () => []]));
     const quadro = {
