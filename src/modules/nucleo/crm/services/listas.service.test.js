@@ -159,11 +159,13 @@ describe('criarOpcao', () => {
 describe('criarOpcao com staleDays (S0-11)', () => {
   it('aberto grava os dias; fechado com dias → 400; sem o campo nasce desligado', async () => {
     inserirOpcoes.mockResolvedValue([{ id: 'nova' }]);
+
     await criarOpcao(TENANT, TIPOS_LISTA.STATUS, {
       label: 'Triagem',
       category: CATEGORIAS_STATUS.ABERTO,
       staleDays: DIAS_PARA_ESFRIAR,
     });
+
     expect(inserirOpcoes.mock.calls.at(-1)[2][0]).toMatchObject({ staleDays: DIAS_PARA_ESFRIAR });
 
     await expect(
@@ -181,13 +183,16 @@ describe('criarOpcao com staleDays (S0-11)', () => {
       label: 'Sem dias',
       category: CATEGORIAS_STATUS.ABERTO,
     });
+
     expect(inserirOpcoes.mock.calls.at(-1)[2][0]).toMatchObject({ staleDays: null });
   });
 
   it('sem a flag → 403 antes de gravar', async () => {
     const semFlag = Object.assign(new Error('flag'), { statusCode: HTTP_STATUS.FORBIDDEN });
+
     vi.mocked(garantirFeature).mockRejectedValueOnce(semFlag);
     inserirOpcoes.mockClear();
+
     await expect(
       criarOpcao(TENANT, TIPOS_LISTA.STATUS, {
         label: 'Triagem',
@@ -195,6 +200,7 @@ describe('criarOpcao com staleDays (S0-11)', () => {
         staleDays: DIAS_PARA_ESFRIAR,
       }),
     ).rejects.toBe(semFlag);
+
     expect(inserirOpcoes).not.toHaveBeenCalled();
   });
 });
@@ -240,12 +246,15 @@ describe('atualizarOpcao', () => {
 
   it('dias para esfriar (S0-11): só status aberto; null desliga em qualquer um', async () => {
     const ganho = opcao(TIPOS_LISTA.STATUS, 'ganho');
+
     await expect(
       atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, ganho.id, { staleDays: DIAS_PARA_ESFRIAR }),
     ).rejects.toMatchObject({ fields: { staleDays: expect.any(Array) } });
+
     expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
 
     const novo = opcao(TIPOS_LISTA.STATUS, 'novo');
+
     atualizarOpcaoRepository.mockResolvedValue(novo);
     await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { staleDays: DIAS_PARA_ESFRIAR });
     await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, ganho.id, { staleDays: null });
@@ -255,10 +264,13 @@ describe('atualizarOpcao', () => {
   it('gravar dias sem a flag crm.inatividade → 403, antes de gravar; sem staleDays a flag nem é consultada', async () => {
     const novo = opcao(TIPOS_LISTA.STATUS, 'novo');
     const semFlag = Object.assign(new Error('flag'), { statusCode: HTTP_STATUS.FORBIDDEN });
+
     vi.mocked(garantirFeature).mockRejectedValueOnce(semFlag);
+
     await expect(
       atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { staleDays: null }),
     ).rejects.toBe(semFlag);
+
     expect(garantirFeature).toHaveBeenCalledWith(TENANT, 'crm.inatividade');
     expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
 

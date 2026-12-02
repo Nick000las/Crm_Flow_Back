@@ -1,6 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { Readable } from 'node:stream';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import {
   configurarArmazenamento,
   excluirArquivo,
@@ -23,7 +27,6 @@ import {
   TTL_URL,
 } from './constants.js';
 import { amostra } from './testing/amostras.js';
-import { HTTP_STATUS } from '#shared/constants/index.js';
 import { criarProvedorFalso } from './testing/s3-falso.js';
 
 const repo = vi.hoisted(() => ({
@@ -42,10 +45,12 @@ const smtp = vi.hoisted(() => ({ sendPlatformEmail: vi.fn() }));
 const registro = vi.hoisted(() => ({ autorizadorDeArquivo: vi.fn() }));
 
 vi.mock('./armazenamento.repository.js', () => repo);
+
 vi.mock('#core/email/smtp.js', async (importOriginal) => ({
   ...(await importOriginal()),
   sendPlatformEmail: smtp.sendPlatformEmail,
 }));
+
 vi.mock('#core/registry/modules.js', () => registro);
 
 const TENANT_A = '00000000-0000-4000-8000-00000000000a';
@@ -125,9 +130,12 @@ describe('guardarArquivo', () => {
     );
 
     expect(estado).toBe(ESTADOS_DO_ARQUIVO.DISPONIVEL);
+
     const chave = `${TENANT_A}/atendimento/${arquivoId}`;
+
     expect([...provedor.objetos.keys()]).toEqual([chave]);
     expect(provedor.objetos.get(chave)?.mime).toBe('image/png');
+
     expect(repo.inserirArquivo).toHaveBeenCalledWith(
       expect.objectContaining({
         id: arquivoId,
@@ -143,6 +151,7 @@ describe('guardarArquivo', () => {
     await guardarArquivo(
       entradaPng({ mime: 'audio/ogg; codecs=opus', nome: 'voz.ogg', buffer: amostra('audio/ogg') }),
     );
+
     expect(repo.inserirArquivo).toHaveBeenCalledWith(
       expect.objectContaining({ mime: 'audio/ogg' }),
     );
@@ -172,14 +181,18 @@ describe('guardarArquivo', () => {
       code: 'VALIDATION_ERROR',
       details: { motivo },
     });
+
     expect(provedor.chamadas.enviar).toBe(0);
     expect(repo.inserirArquivo).not.toHaveBeenCalled();
   });
 
   it('sem provedor: indisponível com sem_provedor, sem lançar', async () => {
     configurarArmazenamento({ config: {}, provedor: null });
+
     const resultado = await guardarArquivo(entradaPng());
+
     expect(resultado.estado).toBe(ESTADOS_DO_ARQUIVO.INDISPONIVEL);
+
     expect(repo.inserirArquivo).toHaveBeenCalledWith(
       expect.objectContaining({ motivo: MOTIVOS_DE_INDISPONIVEL.SEM_PROVEDOR }),
     );
@@ -187,15 +200,20 @@ describe('guardarArquivo', () => {
 
   it('sem STORAGE_* no ambiente, o provedor do ambiente é nenhum', async () => {
     configurarArmazenamento({ config: { STORAGE_COTA_BYTES: undefined } });
+
     const resultado = await guardarArquivo(entradaPng());
+
     expect(resultado.estado).toBe(ESTADOS_DO_ARQUIVO.INDISPONIVEL);
   });
 
   it('cota estourada: indisponível com cota_estourada, não envia e não lança', async () => {
     repo.totalUsado.mockResolvedValue(COTA_PADRAO_BYTES);
+
     const resultado = await guardarArquivo(entradaPng());
+
     expect(resultado.estado).toBe(ESTADOS_DO_ARQUIVO.INDISPONIVEL);
     expect(provedor.chamadas.enviar).toBe(0);
+
     expect(repo.inserirArquivo).toHaveBeenCalledWith(
       expect.objectContaining({ motivo: MOTIVOS_DE_INDISPONIVEL.COTA_ESTOURADA }),
     );
@@ -203,6 +221,7 @@ describe('guardarArquivo', () => {
 
   it('a cota vem de STORAGE_COTA_BYTES', async () => {
     const COTA = 1000;
+
     configurarArmazenamento({ config: { STORAGE_COTA_BYTES: COTA }, provedor });
     repo.totalUsado.mockResolvedValue(COTA);
     expect((await guardarArquivo(entradaPng())).estado).toBe(ESTADOS_DO_ARQUIVO.INDISPONIVEL);
@@ -213,12 +232,17 @@ describe('guardarArquivo', () => {
       name: 'ServiceUnavailable',
       $metadata: { httpStatusCode: HTTP_STATUS.SERVICE_UNAVAILABLE },
     });
+
     provedor.falharCom(erro);
+
     const resultado = await guardarArquivo(entradaPng());
+
     expect(resultado.estado).toBe(ESTADOS_DO_ARQUIVO.INDISPONIVEL);
+
     expect(repo.inserirArquivo).toHaveBeenCalledWith(
       expect.objectContaining({ motivo: MOTIVOS_DE_INDISPONIVEL.FALHA_PROVEDOR }),
     );
+
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('ServiceUnavailable/503'));
   });
 
@@ -243,11 +267,13 @@ describe('urlAssinada', () => {
       corpo: amostra('image/png'),
       tamanho: TAMANHO_PNG,
     });
+
     repo.buscarArquivo.mockResolvedValue(arquivoSalvo());
   });
 
   it('o tenant A não obtém URL de arquivo do tenant B (404)', async () => {
     repo.buscarArquivo.mockResolvedValue(null);
+
     await expect(
       urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
@@ -257,14 +283,17 @@ describe('urlAssinada', () => {
     await expect(
       urlAssinada({ tenantId: TENANT_B, arquivoId: ARQUIVO, ator: ATOR_A }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
+
     expect(repo.buscarArquivo).not.toHaveBeenCalled();
   });
 
   it('o gancho do módulo dono recebe o ator e o arquivo', async () => {
     const gancho = vi.fn().mockResolvedValue(true);
+
     registro.autorizadorDeArquivo.mockReturnValue(gancho);
     await urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A });
     expect(registro.autorizadorDeArquivo).toHaveBeenCalledWith('atendimento');
+
     expect(gancho).toHaveBeenCalledWith(ATOR_A, {
       arquivoId: ARQUIVO,
       tenantId: TENANT_A,
@@ -284,9 +313,11 @@ describe('urlAssinada', () => {
     ],
   ])('%s: 403', async (_caso, gancho) => {
     registro.autorizadorDeArquivo.mockReturnValue(gancho);
+
     await expect(
       urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.FORBIDDEN, code: 'FORBIDDEN' });
+
     expect(provedor.chamadas.urlDeLeitura).toBe(0);
   });
 
@@ -294,10 +325,13 @@ describe('urlAssinada', () => {
     repo.buscarArquivo.mockResolvedValue(
       arquivoSalvo({ estado: ESTADOS_DO_ARQUIVO.INDISPONIVEL, motivo: 'sem_provedor' }),
     );
+
     await expect(
       urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
+
     repo.buscarArquivo.mockResolvedValue(arquivoSalvo({ estado: ESTADOS_DO_ARQUIVO.EXCLUIDO }));
+
     await expect(
       urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
@@ -310,6 +344,7 @@ describe('urlAssinada', () => {
       ator: ATOR_A,
       ttlSegundos: TTL_CURTO,
     });
+
     expect(provedor.expirou(url)).toBe(false);
     expect(provedor.ler(url)?.corpo.length).toBeGreaterThan(0);
     expect(new Date(expiraEm).getTime()).toBe(agora + TTL_CURTO * MS_POR_SEGUNDO);
@@ -328,24 +363,31 @@ describe('urlAssinada', () => {
       ttlSegundos: MUITO,
     });
     const expira = Number(new URL(url).searchParams.get('expira'));
+
     expect(expira - agora).toBe(TTL_URL.MAXIMO_SEGUNDOS * MS_POR_SEGUNDO);
 
     const padrao = await urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A });
     const expiraPadrao = Number(new URL(padrao.url).searchParams.get('expira'));
+
     expect(expiraPadrao - agora).toBe(TTL_URL.PADRAO_SEGUNDOS * MS_POR_SEGUNDO);
   });
 
   it('retenção vencida: 404 na hora, pelo relógio injetado; dentro do prazo abre', async () => {
     const UM_MINUTO_MS = 60_000;
     const vence = new Date(agora + UM_MINUTO_MS);
+
     repo.buscarArquivo.mockResolvedValue(arquivoSalvo({ retencaoAte: vence }));
+
     const { url } = await urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A });
+
     expect(provedor.ler(url)).not.toBeNull();
 
     agora = vence.getTime();
+
     await expect(
       urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
+
     expect(provedor.chamadas.urlDeLeitura).toBe(1);
   });
 
@@ -359,12 +401,15 @@ describe('urlAssinada', () => {
     const imagem = provedor.ler(
       (await urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A })).url,
     );
+
     expect(imagem).toMatchObject({ contentType: 'image/png', contentDisposition: 'inline' });
 
     repo.buscarArquivo.mockResolvedValue(arquivoSalvo({ mime: 'application/pdf' }));
+
     const pdf = provedor.ler(
       (await urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A })).url,
     );
+
     expect(pdf).toMatchObject({
       contentType: 'application/pdf',
       contentDisposition: `attachment; filename="${ARQUIVO}.pdf"`,
@@ -373,6 +418,7 @@ describe('urlAssinada', () => {
 
   it('sem provedor, arquivo disponível: 503', async () => {
     configurarArmazenamento({ config: {}, provedor: null });
+
     await expect(
       urlAssinada({ tenantId: TENANT_A, arquivoId: ARQUIVO, ator: ATOR_A }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE });
@@ -391,12 +437,15 @@ describe('excluirArquivo e lote', () => {
 
   it('apaga no provedor e marca excluído (o desconto do uso vai junto na marcação)', async () => {
     repo.buscarArquivo.mockResolvedValue(arquivoSalvo());
+
     const resultado = await excluirArquivo({ tenantId: TENANT_A, arquivoId: ARQUIVO });
+
     expect(resultado).toEqual({
       arquivoId: ARQUIVO,
       estado: ESTADOS_DO_ARQUIVO.EXCLUIDO,
       exclusaoPendente: false,
     });
+
     expect(provedor.objetos.size).toBe(0);
     expect(repo.marcarExcluido).toHaveBeenCalledWith(TENANT_A, ARQUIVO, { pendente: false });
   });
@@ -405,7 +454,9 @@ describe('excluirArquivo e lote', () => {
     repo.buscarArquivo.mockResolvedValue(arquivoSalvo({ estado: ESTADOS_DO_ARQUIVO.EXCLUIDO }));
     await excluirArquivo({ tenantId: TENANT_A, arquivoId: ARQUIVO });
     repo.buscarArquivo.mockResolvedValue(null);
+
     const inexistente = await excluirArquivo({ tenantId: TENANT_A, arquivoId: ARQUIVO });
+
     expect(inexistente.estado).toBeNull();
     expect(provedor.chamadas.apagar).toBe(0);
     expect(repo.marcarExcluido).not.toHaveBeenCalled();
@@ -414,7 +465,9 @@ describe('excluirArquivo e lote', () => {
   it('provedor falhando: marca excluído com pendência', async () => {
     repo.buscarArquivo.mockResolvedValue(arquivoSalvo());
     provedor.falharCom(new Error('rede'));
+
     const resultado = await excluirArquivo({ tenantId: TENANT_A, arquivoId: ARQUIVO });
+
     expect(resultado.exclusaoPendente).toBe(true);
     expect(repo.marcarExcluido).toHaveBeenCalledWith(TENANT_A, ARQUIVO, { pendente: true });
   });
@@ -423,6 +476,7 @@ describe('excluirArquivo e lote', () => {
     repo.buscarArquivo.mockResolvedValue(
       arquivoSalvo({ estado: ESTADOS_DO_ARQUIVO.INDISPONIVEL, motivo: 'cota_estourada' }),
     );
+
     await excluirArquivo({ tenantId: TENANT_A, arquivoId: ARQUIVO });
     expect(provedor.chamadas.apagar).toBe(0);
     expect(repo.marcarExcluido).toHaveBeenCalledWith(TENANT_A, ARQUIVO, { pendente: false });
@@ -430,10 +484,13 @@ describe('excluirArquivo e lote', () => {
 
   it('excluirPorIds conta excluídos, pendentes e não encontrados, sem repetir id', async () => {
     const OUTRO = '00000000-0000-4000-8000-0000000000f2';
+
     repo.buscarArquivo.mockImplementation(async (_t, id) =>
       id === ARQUIVO ? arquivoSalvo() : null,
     );
+
     const relatorio = await excluirPorIds({ tenantId: TENANT_A, ids: [ARQUIVO, ARQUIVO, OUTRO] });
+
     expect(relatorio).toEqual({ excluidos: 1, pendentes: 0, naoEncontrados: 1 });
     expect(provedor.chamadas.apagar).toBe(1);
   });
@@ -441,8 +498,11 @@ describe('excluirArquivo e lote', () => {
   it('excluirArquivosDoTenant percorre as páginas até o fim', async () => {
     repo.listarIdsAtivos.mockResolvedValueOnce([ARQUIVO]).mockResolvedValueOnce([]);
     repo.buscarArquivo.mockResolvedValue(arquivoSalvo());
+
     const relatorio = await excluirArquivosDoTenant({ tenantId: TENANT_A, modulo: 'atendimento' });
+
     expect(relatorio.excluidos).toBe(1);
+
     expect(repo.listarIdsAtivos).toHaveBeenLastCalledWith(
       expect.objectContaining({ tenantId: TENANT_A, modulo: 'atendimento', depoisDe: ARQUIVO }),
     );
@@ -452,6 +512,7 @@ describe('excluirArquivo e lote', () => {
     repo.listarExclusoesPendentes.mockResolvedValue([
       { id: ARQUIVO, tenantId: TENANT_A, chave: arquivoSalvo().chave },
     ]);
+
     expect(await reprocessarExclusoesPendentes()).toEqual({ tentados: 1, concluidos: 1 });
     expect(repo.concluirExclusao).toHaveBeenCalledWith(TENANT_A, ARQUIVO);
 
@@ -473,8 +534,11 @@ describe('alerta de cota', () => {
   it('aos 80%, com SMTP: e-mail a cada MASTER ativo, com o assunto e o corpo do dono', async () => {
     configurarArmazenamento({ config: SMTP, provedor });
     repo.emailsDosMasterAtivos.mockResolvedValue(['m1@plataforma.test', 'm2@plataforma.test']);
+
     const resultado = await verificarAlertaDeCota({ usado: usado80 });
+
     expect(resultado).toEqual({ nivel: AVISO, enviados: DOIS_MASTER });
+
     expect(smtp.sendPlatformEmail).toHaveBeenCalledWith(SMTP, {
       to: 'm1@plataforma.test',
       subject: 'CRMFlow: armazenamento em 80% da cota',
@@ -495,6 +559,7 @@ describe('alerta de cota', () => {
     repo.emailsDosMasterAtivos.mockResolvedValue(['m1@plataforma.test']);
     await verificarAlertaDeCota({ usado: COTA_PADRAO_BYTES });
     expect(repo.reservarAlerta).toHaveBeenCalledWith(ESGOTADA, undefined);
+
     expect(smtp.sendPlatformEmail).toHaveBeenCalledWith(
       SMTP,
       expect.objectContaining({ subject: 'CRMFlow: armazenamento em 100% da cota' }),
@@ -512,7 +577,9 @@ describe('alerta de cota', () => {
   it('guardarArquivo dispara a verificação com o uso novo, e falha no alerta não derruba', async () => {
     repo.totalUsado.mockResolvedValue(usado80);
     repo.reservarAlerta.mockRejectedValue(new Error('banco'));
+
     const resultado = await guardarArquivo(entradaPng());
+
     expect(resultado.estado).toBe(ESTADOS_DO_ARQUIVO.DISPONIVEL);
     expect(repo.reservarAlerta).toHaveBeenCalledWith(AVISO, undefined);
   });
@@ -531,6 +598,7 @@ describe('um percentual só: tela, nível e e-mail cortam igual', () => {
     repo.totalUsado.mockResolvedValue(ABAIXO_DE_80);
     repo.usoPorTenant.mockResolvedValue([]);
     expect((await resumoDoArmazenamento()).percentual).toBe(PERCENTUAL_CORTADO_80);
+
     expect(await verificarAlertaDeCota({ usado: ABAIXO_DE_80 })).toEqual({
       nivel: null,
       enviados: 0,
@@ -548,6 +616,7 @@ describe('um percentual só: tela, nível e e-mail cortam igual', () => {
     configurarArmazenamento({ config: SMTP, provedor });
     repo.emailsDosMasterAtivos.mockResolvedValue(['m1@plataforma.test']);
     await verificarAlertaDeCota({ usado: ABAIXO_DE_100 });
+
     expect(smtp.sendPlatformEmail).toHaveBeenCalledWith(
       SMTP,
       expect.objectContaining({ text: expect.stringContaining('está em 99,99% da cota') }),
@@ -559,9 +628,12 @@ describe('resumo do MASTER', () => {
   it('soma, cota, percentual e a lista por tenant', async () => {
     const USADO = BYTES_POR_GB;
     const porTenant = [{ tenantId: TENANT_A, nome: 'A', bytes: USADO, arquivos: 1 }];
+
     repo.totalUsado.mockResolvedValue(USADO);
     repo.usoPorTenant.mockResolvedValue(porTenant);
+
     const DEZ_POR_CENTO = 10;
+
     expect(await resumoDoArmazenamento()).toEqual({
       usadoBytes: USADO,
       cotaBytes: COTA_PADRAO_BYTES,

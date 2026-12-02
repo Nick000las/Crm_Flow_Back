@@ -34,6 +34,12 @@ import {
   verifyCodeBodySchema,
 } from '../schemas/login.schema.js';
 import {
+  exigirSenhaLiberada,
+  registrarEmailNaoEncontrado,
+  registrarFalhaDeSenha,
+  zerarFalhasDeSenha,
+} from '../services/limite-tentativas.service.js';
+import {
   activatePassword as activatePasswordService,
   authenticateWithPassword,
   disableMfa as disableMfaService,
@@ -42,15 +48,10 @@ import {
   getUserContext,
   getUserSettings as getUserSettingsService,
   identifyEmail,
+  resendLoginMfaCode,
   verifyActivationCode as verifyActivationCodeService,
   verifyLoginMfaCode,
 } from '../services/login.service.js';
-import {
-  exigirSenhaLiberada,
-  registrarEmailNaoEncontrado,
-  registrarFalhaDeSenha,
-  zerarFalhasDeSenha,
-} from '../services/limite-tentativas.service.js';
 
 const ACTIVATION_COOKIE_NAME = 'activation_token';
 const ACTIVATION_COOKIE_PATH = '/auth/activation';
@@ -65,22 +66,31 @@ export async function verifyUserLoginEmail(request, response) {
   const { email } = loginBodySchema.parse(request.body);
 
   let result;
+
   try {
     result = await identifyEmail({
       email,
       emailConfig: request.server.config,
     });
   } catch (error) {
-    if (!temCodigo(error, ERROR_CODES.AUTH_INVITE_NOT_FOUND)) throw error;
+    if (!temCodigo(error, ERROR_CODES.AUTH_INVITE_NOT_FOUND)) {
+      throw error;
+    }
+
     // Só "não encontrado" conta: e-mail existente nunca é barrado aqui.
     const { total, erro } = await registrarEmailNaoEncontrado({ ip: request.ip });
-    if (!erro) throw error;
+
+    if (!erro) {
+      throw error;
+    }
+
     if (total === LOGIN_RATE_LIMIT.MAX_UNKNOWN_EMAILS_PER_IP + 1) {
       request.log.warn(
         { limite: 'identificacao-ip', falhas: total },
         'Login bloqueado por excesso de tentativas',
       );
     }
+
     throw erro;
   }
 
@@ -94,10 +104,12 @@ export async function verifyUserLoginEmail(request, response) {
 export async function loginWithPassword(request, response) {
   const body = passwordLoginBodySchema.parse(request.body);
   const tentativa = { email: body.email, ip: request.ip };
+
   // Bloqueado: responde 429 sem nem consultar a senha.
   await exigirSenhaLiberada(tentativa);
 
   let resultado;
+
   try {
     resultado = await authenticateWithPassword({
       ...body,
@@ -107,8 +119,10 @@ export async function loginWithPassword(request, response) {
     if (temCodigo(error, ERROR_CODES.AUTH_INVALID_CREDENTIALS)) {
       await registrarFalhaComLog(request, tentativa);
     }
+
     throw error;
   }
+
   await zerarFalhasDeSenha(tentativa);
 
   if (resultado.mfaRequired) {
@@ -137,7 +151,11 @@ export async function loginWithPassword(request, response) {
  */
 async function registrarFalhaComLog(request, tentativa) {
   const falha = await registrarFalhaDeSenha(tentativa);
-  if (!falha.bloqueouEmailIp && !falha.bloqueouIp) return;
+
+  if (!falha.bloqueouEmailIp && !falha.bloqueouIp) {
+    return;
+  }
+
   request.log.warn(
     {
       limite: falha.bloqueouIp ? 'senha-ip' : 'senha-email-ip',
@@ -220,6 +238,53 @@ export async function verifyMfaCode(request, response) {
   response.clearCookie(MFA_COOKIE_NAME, { path: MFA_COOKIE_PATH });
 
   return sendAuthTokens(request, response, tenantContext);
+}
+
+/**
+ * Reenvia um novo código MFA por e-mail a partir do cookie `mfa_token` ativo,
+ * atualizando o cookie com o novo `mfaCodeId`.
+ *
+ * @param {import('fastify').FastifyRequest} request
+ * @param {import('fastify').FastifyReply} response
+ */
+export async function resendMfaCode(request, response) {
+  const mfaToken = request.cookies[MFA_COOKIE_NAME];
+
+  if (!mfaToken) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.UNAUTHORIZED,
+      code: ERROR_CODES.AUTH_INVALID_MFA_TOKEN,
+      message: 'Sessão de verificação inválida ou expirada',
+    });
+  }
+
+  let payload;
+
+  try {
+    payload = verifyLoginMfaToken(request.server, mfaToken);
+  } catch {
+    throw new AppError({
+      statusCode: HTTP_STATUS.UNAUTHORIZED,
+      code: ERROR_CODES.AUTH_INVALID_MFA_TOKEN,
+      message: 'Sessão de verificação inválida ou expirada',
+    });
+  }
+
+  const resultado = await resendLoginMfaCode({
+    userId: payload.userId,
+    emailConfig: request.server.config,
+  });
+  const novoToken = signLoginMfaToken(request.server, resultado);
+
+  response.setCookie(MFA_COOKIE_NAME, novoToken, {
+    httpOnly: true,
+    secure: request.server.config.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: MFA_COOKIE_PATH,
+    maxAge: LOGIN_MFA.TOKEN_EXPIRATION_SECONDS,
+  });
+
+  return sendSuccess(response, { resent: true });
 }
 
 /**

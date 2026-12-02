@@ -1,5 +1,9 @@
+/**
+ * @file Repositório de metadados de arquivos privados por tenant.
+ */
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 import { ROLES } from '#shared/constants/index.js';
+
 import { ALERTA_DE_COTA, ESTADOS_DO_ARQUIVO } from './constants.js';
 
 /**
@@ -53,22 +57,36 @@ function paraArquivo(linha) {
  */
 export function inserirArquivo(arquivo) {
   const { id, tenantId, modulo, mime, tamanhoBytes, chave, estado, motivo, retencaoDias } = arquivo;
+
   return getTenantClient(tenantId, async (tx) => {
     await tx.$executeRaw`
-      INSERT INTO public.arquivos
-        (id, tenant_id, modulo, mime, tamanho_bytes, chave, estado, motivo, retencao_ate)
-      VALUES (
-        ${id}::uuid, ${tenantId}::uuid, ${modulo}, ${mime}, ${tamanhoBytes}::bigint, ${chave},
-        ${estado}, ${motivo},
-        CASE WHEN ${retencaoDias}::int IS NULL THEN NULL
-          ELSE CURRENT_TIMESTAMP + make_interval(days => ${retencaoDias}::int) END
-      )
+      INSERT INTO
+        public.arquivos (id, tenant_id, modulo, mime, tamanho_bytes, chave, estado, motivo, retencao_ate)
+      VALUES
+        (
+          ${id}::uuid,
+          ${tenantId}::uuid,
+          ${modulo},
+          ${mime},
+          ${tamanhoBytes}::bigint,
+          ${chave},
+          ${estado},
+          ${motivo},
+          CASE
+            WHEN ${retencaoDias}::int IS NULL THEN NULL
+            ELSE CURRENT_TIMESTAMP + make_interval(days => ${retencaoDias}::int)
+          END
+        )
     `;
+
     if (estado === ESTADOS_DO_ARQUIVO.DISPONIVEL) {
       await tx.$executeRaw`
-        INSERT INTO public.armazenamento_uso (tenant_id, bytes, arquivos)
-        VALUES (${tenantId}::uuid, ${tamanhoBytes}::bigint, 1)
-        ON CONFLICT (tenant_id) DO UPDATE SET
+        INSERT INTO
+          public.armazenamento_uso (tenant_id, bytes, arquivos)
+        VALUES
+          (${tenantId}::uuid, ${tamanhoBytes}::bigint, 1)
+        ON CONFLICT (tenant_id) DO UPDATE
+        SET
           bytes = public.armazenamento_uso.bytes + EXCLUDED.bytes,
           arquivos = public.armazenamento_uso.arquivos + 1,
           atualizado_em = CURRENT_TIMESTAMP
@@ -89,12 +107,25 @@ export async function buscarArquivo(tenantId, arquivoId) {
   const linhas = await getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
-      SELECT id::text, tenant_id::text, modulo, mime, tamanho_bytes::text, chave, estado, motivo,
-        exclusao_pendente, retencao_ate
-      FROM public.arquivos
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${arquivoId}::uuid
+      SELECT
+        id::text,
+        tenant_id::text,
+        modulo,
+        mime,
+        tamanho_bytes::text,
+        chave,
+        estado,
+        motivo,
+        exclusao_pendente,
+        retencao_ate
+      FROM
+        public.arquivos
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${arquivoId}::uuid
     `,
   );
+
   return linhas.length > 0 ? paraArquivo(linhas[0]) : null;
 }
 
@@ -110,29 +141,50 @@ export async function buscarArquivo(tenantId, arquivoId) {
 export function marcarExcluido(tenantId, arquivoId, { pendente }) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
-      WITH antes AS (
-        SELECT id, estado FROM public.arquivos
-        WHERE tenant_id = ${tenantId}::uuid AND id = ${arquivoId}::uuid
-          AND estado <> ${ESTADOS_DO_ARQUIVO.EXCLUIDO}
-        FOR UPDATE
-      )
+      WITH
+        antes AS (
+          SELECT
+            id,
+            estado
+          FROM
+            public.arquivos
+          WHERE
+            tenant_id = ${tenantId}::uuid
+            AND id = ${arquivoId}::uuid
+            AND estado <> ${ESTADOS_DO_ARQUIVO.EXCLUIDO}
+          FOR UPDATE
+        )
       UPDATE public.arquivos a
-      SET estado = ${ESTADOS_DO_ARQUIVO.EXCLUIDO}, excluido_em = CURRENT_TIMESTAMP,
+      SET
+        estado = ${ESTADOS_DO_ARQUIVO.EXCLUIDO},
+        excluido_em = CURRENT_TIMESTAMP,
         exclusao_pendente = ${pendente}
-      FROM antes
-      WHERE a.id = antes.id AND a.tenant_id = ${tenantId}::uuid
-      RETURNING antes.estado AS estado_anterior, a.tamanho_bytes::text
+      FROM
+        antes
+      WHERE
+        a.id = antes.id
+        AND a.tenant_id = ${tenantId}::uuid
+      RETURNING
+        antes.estado AS estado_anterior,
+        a.tamanho_bytes::text
     `;
-    if (linhas.length === 0) return false;
+
+    if (linhas.length === 0) {
+      return false;
+    }
+
     if (linhas[0].estado_anterior === ESTADOS_DO_ARQUIVO.DISPONIVEL) {
       await tx.$executeRaw`
         UPDATE public.armazenamento_uso
-        SET bytes = GREATEST(bytes - ${linhas[0].tamanho_bytes}::bigint, 0),
+        SET
+          bytes = GREATEST(bytes - ${linhas[0].tamanho_bytes}::bigint, 0),
           arquivos = GREATEST(arquivos - 1, 0),
           atualizado_em = CURRENT_TIMESTAMP
-        WHERE tenant_id = ${tenantId}::uuid
+        WHERE
+          tenant_id = ${tenantId}::uuid
       `;
     }
+
     return true;
   });
 }
@@ -148,15 +200,28 @@ export async function listarIdsAtivos({ tenantId, modulo, depoisDe, limite }) {
   const linhas = await getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
-      SELECT id::text FROM public.arquivos
-      WHERE tenant_id = ${tenantId}::uuid
+      SELECT
+        id::text
+      FROM
+        public.arquivos
+      WHERE
+        tenant_id = ${tenantId}::uuid
         AND estado <> ${ESTADOS_DO_ARQUIVO.EXCLUIDO}
-        AND (${modulo ?? null}::varchar IS NULL OR modulo = ${modulo ?? null}::varchar)
-        AND (${depoisDe}::uuid IS NULL OR id > ${depoisDe}::uuid)
-      ORDER BY id
-      LIMIT ${limite}
+        AND (
+          ${modulo ?? null}::varchar IS NULL
+          OR modulo = ${modulo ?? null}::varchar
+        )
+        AND (
+          ${depoisDe}::uuid IS NULL
+          OR id > ${depoisDe}::uuid
+        )
+      ORDER BY
+        id
+      LIMIT
+        ${limite}
     `,
   );
+
   return linhas.map((linha) => /** @type {string} */ (linha.id));
 }
 
@@ -168,11 +233,20 @@ export async function listarIdsAtivos({ tenantId, modulo, depoisDe, limite }) {
  */
 export async function listarExclusoesPendentes(limite) {
   const linhas = await admin().$queryRaw`
-    SELECT id::text, tenant_id::text, chave FROM public.arquivos
-    WHERE exclusao_pendente
-    ORDER BY excluido_em
-    LIMIT ${limite}
+    SELECT
+      id::text,
+      tenant_id::text,
+      chave
+    FROM
+      public.arquivos
+    WHERE
+      exclusao_pendente
+    ORDER BY
+      excluido_em
+    LIMIT
+      ${limite}
   `;
+
   return linhas.map((linha) => ({ id: linha.id, tenantId: linha.tenant_id, chave: linha.chave }));
 }
 
@@ -188,12 +262,23 @@ export async function listarExclusoesPendentesDoTenant(tenantId, limite) {
   const linhas = await getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
-      SELECT id::text, tenant_id::text, chave FROM public.arquivos
-      WHERE tenant_id = ${tenantId}::uuid AND exclusao_pendente
-      ORDER BY excluido_em, id
-      LIMIT ${limite}
+      SELECT
+        id::text,
+        tenant_id::text,
+        chave
+      FROM
+        public.arquivos
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND exclusao_pendente
+      ORDER BY
+        excluido_em,
+        id
+      LIMIT
+        ${limite}
     `,
   );
+
   return linhas.map((linha) => ({ id: linha.id, tenantId: linha.tenant_id, chave: linha.chave }));
 }
 
@@ -208,11 +293,19 @@ export async function contarObjetosNoProvedor(tenantId) {
   const linhas = await getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
-      SELECT count(*)::int AS total FROM public.arquivos
-      WHERE tenant_id = ${tenantId}::uuid
-        AND (estado = ${ESTADOS_DO_ARQUIVO.DISPONIVEL} OR exclusao_pendente)
+      SELECT
+        count(*)::int AS total
+      FROM
+        public.arquivos
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND (
+          estado = ${ESTADOS_DO_ARQUIVO.DISPONIVEL}
+          OR exclusao_pendente
+        )
     `,
   );
+
   return Number(linhas[0].total);
 }
 
@@ -222,8 +315,13 @@ export async function contarObjetosNoProvedor(tenantId) {
  */
 export function concluirExclusao(tenantId, arquivoId) {
   return admin().$executeRaw`
-    UPDATE public.arquivos SET exclusao_pendente = false
-    WHERE tenant_id = ${tenantId}::uuid AND id = ${arquivoId}::uuid AND exclusao_pendente
+    UPDATE public.arquivos
+    SET
+      exclusao_pendente = FALSE
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND id = ${arquivoId}::uuid
+      AND exclusao_pendente
   `;
 }
 
@@ -234,8 +332,12 @@ export function concluirExclusao(tenantId, arquivoId) {
  */
 export async function totalUsado() {
   const linhas = await admin().$queryRaw`
-    SELECT COALESCE(SUM(bytes), 0)::text AS total FROM public.armazenamento_uso
+    SELECT
+      COALESCE(SUM(bytes), 0)::text AS total
+    FROM
+      public.armazenamento_uso
   `;
+
   return Number(linhas[0].total);
 }
 
@@ -246,12 +348,23 @@ export async function totalUsado() {
  */
 export async function usoPorTenant() {
   const linhas = await admin().$queryRaw`
-    SELECT u.tenant_id::text, t.nome, u.bytes::text, u.arquivos
-    FROM public.armazenamento_uso u
-    JOIN tenants t ON t.id = u.tenant_id
-    WHERE u.bytes > 0 OR u.arquivos > 0
-    ORDER BY u.bytes DESC, t.nome, u.tenant_id
+    SELECT
+      u.tenant_id::text,
+      t.nome,
+      u.bytes::text,
+      u.arquivos
+    FROM
+      public.armazenamento_uso u
+      JOIN tenants t ON t.id = u.tenant_id
+    WHERE
+      u.bytes > 0
+      OR u.arquivos > 0
+    ORDER BY
+      u.bytes DESC,
+      t.nome,
+      u.tenant_id
   `;
+
   return linhas.map((linha) => ({
     tenantId: linha.tenant_id,
     nome: linha.nome,
@@ -271,13 +384,19 @@ export async function usoPorTenant() {
 export async function reservarAlerta(nivel, agora) {
   const momento = agora ?? null;
   const linhas = await admin().$queryRaw`
-    INSERT INTO public.armazenamento_alerta (nivel, ultimo_envio_em)
-    VALUES (${nivel}::smallint, COALESCE(${momento}::timestamptz, CURRENT_TIMESTAMP))
-    ON CONFLICT (nivel) DO UPDATE SET ultimo_envio_em = EXCLUDED.ultimo_envio_em
-    WHERE (public.armazenamento_alerta.ultimo_envio_em AT TIME ZONE ${ALERTA_DE_COTA.FUSO_DO_DIA})::date
-      < (EXCLUDED.ultimo_envio_em AT TIME ZONE ${ALERTA_DE_COTA.FUSO_DO_DIA})::date
-    RETURNING 1 AS reservado
+    INSERT INTO
+      public.armazenamento_alerta (nivel, ultimo_envio_em)
+    VALUES
+      (${nivel}::smallint, COALESCE(${momento}::timestamptz, CURRENT_TIMESTAMP))
+    ON CONFLICT (nivel) DO UPDATE
+    SET
+      ultimo_envio_em = EXCLUDED.ultimo_envio_em
+    WHERE
+      (public.armazenamento_alerta.ultimo_envio_em AT TIME ZONE ${ALERTA_DE_COTA.FUSO_DO_DIA})::date < (EXCLUDED.ultimo_envio_em AT TIME ZONE ${ALERTA_DE_COTA.FUSO_DO_DIA})::date
+    RETURNING
+      1 AS reservado
   `;
+
   return linhas.length > 0;
 }
 
@@ -291,5 +410,6 @@ export async function emailsDosMasterAtivos() {
     where: { role: ROLES.MASTER, ativo: true },
     select: { email: true },
   });
+
   return usuarios.map((usuario) => usuario.email);
 }

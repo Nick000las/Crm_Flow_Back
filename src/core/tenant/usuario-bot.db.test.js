@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
 import {
-  identifyEmail,
   authenticateWithPassword,
+  identifyEmail,
 } from '#core/auth/login/services/login.service.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
 import { ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { buscarUsuarioBot, emailDoBot, garantirUsuarioBot, NOME_DO_BOT } from './usuario-bot.js';
 
 /**
@@ -52,11 +55,14 @@ rodar('usuário técnico do Assistente no banco (CRM_DB_TESTS=1)', { timeout: TI
     const paralelos = await Promise.all(
       Array.from({ length: CHAMADAS_EM_PARALELO }, () => garantirUsuarioBot(tenantId)),
     );
+
     expect(new Set([primeiro, ...paralelos])).toEqual(new Set([primeiro]));
     expect(await buscarUsuarioBot(tenantId)).toBe(primeiro);
 
     const [bot] = await bots();
+
     expect(await bots()).toHaveLength(1);
+
     expect(bot).toMatchObject({
       id: primeiro,
       nome: NOME_DO_BOT,
@@ -76,15 +82,18 @@ rodar('usuário técnico do Assistente no banco (CRM_DB_TESTS=1)', { timeout: TI
 
   it('login: o e-mail do bot responde como convite não encontrado', async () => {
     const email = emailDoBot(tenantId);
+
     await expect(
       identifyEmail({ email, emailConfig: /** @type {any} */ ({}) }),
     ).rejects.toMatchObject({ code: ERROR_CODES.AUTH_INVITE_NOT_FOUND });
+
     await expect(
       identifyEmail({
         email: `ninguem-${tenantId}@smoke.test`,
         emailConfig: /** @type {any} */ ({}),
       }),
     ).rejects.toMatchObject({ code: ERROR_CODES.AUTH_INVITE_NOT_FOUND });
+
     await expect(
       authenticateWithPassword({ email, senha: 'qualquer', emailConfig: /** @type {any} */ ({}) }),
     ).rejects.toMatchObject({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS });
@@ -92,6 +101,7 @@ rodar('usuário técnico do Assistente no banco (CRM_DB_TESTS=1)', { timeout: TI
 
   it('desativado não é reativado: devolve o mesmo id com `ativo = false`', async () => {
     const id = await garantirUsuarioBot(tenantId);
+
     await prisma.usuario.update({ where: { id }, data: { ativo: false } });
     expect(await garantirUsuarioBot(tenantId)).toBe(id);
     expect(await prisma.usuario.findUnique({ where: { id } })).toMatchObject({ ativo: false });

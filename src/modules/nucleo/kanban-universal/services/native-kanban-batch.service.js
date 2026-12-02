@@ -5,7 +5,8 @@
 import { fail, MAX_LABELS } from './native-kanban-state.service.js';
 
 export async function cardBatchOperation(operation) {
-  const { requireBoard, data, cards, id, executar, tenantId, context, tx } = operation;
+  const { requireBoard, data, cards, id, executar, tenantId, context, tx, notificacoes } =
+    operation;
 
   requireBoard();
 
@@ -52,7 +53,9 @@ export async function cardBatchOperation(operation) {
       payload = { dadosExtras: { etiquetas: [...labels, data.etiqueta] } };
     }
 
-    results.push(await executar(tenantId, operation, item.id, payload, context, undefined, tx));
+    results.push(
+      await executar(tenantId, operation, item.id, payload, context, undefined, tx, notificacoes),
+    );
   }
 
   return { total: results.length };

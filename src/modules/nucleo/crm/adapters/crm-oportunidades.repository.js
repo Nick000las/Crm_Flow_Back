@@ -197,65 +197,88 @@ async function registrar(
  * @param {string | null} responsavelDaPessoa
  * @param {string | null} autorId
  */
-async function criarAtendimentos(tx, tenantId, venda, responsavelDaPessoa, autorId) {
+async function criarAtendimentos(tx, tenantId, venda, responsavelDaPessoa, autorId, efeitos) {
   const criados = await tx.$queryRaw`
-    INSERT INTO
-      modulo_crm.crm_deal (
-        tenant_id,
-        lead_id,
-        pipeline_id,
-        source_deal_id,
-        status,
-        status_category,
-        owner_id
+    WITH
+      inseridos AS (
+        INSERT INTO
+          modulo_crm.crm_deal (
+            tenant_id,
+            lead_id,
+            pipeline_id,
+            source_deal_id,
+            status,
+            status_category,
+            owner_id
+          )
+        SELECT
+          p.tenant_id,
+          ${venda.lead_id}::uuid,
+          p.id,
+          ${venda.id}::uuid,
+          o.key,
+          o.category,
+          CASE p.auto_create_owner_rule
+            WHEN 'specific_user' THEN p.auto_create_owner_id
+            WHEN 'none' THEN NULL
+            ELSE ${responsavelDaPessoa}::uuid
+          END
+        FROM
+          modulo_crm.crm_pipeline p
+          CROSS JOIN LATERAL (
+            SELECT
+              op.key,
+              op.category
+            FROM
+              modulo_crm.crm_option op
+            WHERE
+              op.tenant_id = p.tenant_id
+              AND op.kind = 'status'
+              AND op.pipeline_id = p.id
+              AND op.is_active
+              AND op.category = ${CATEGORIAS_STATUS.ABERTO}
+            ORDER BY
+              (op.key = p.auto_create_initial_status) DESC,
+              op.position,
+              op.id
+            LIMIT
+              1
+          ) o
+        WHERE
+          p.tenant_id = ${tenantId}::uuid
+          AND p.type = ${TIPOS_PIPELINE.ATENDIMENTO}
+          AND p.auto_create_enabled
+          AND p.is_active
+          AND p.auto_create_from_pipeline_id = ${venda.pipeline_id}::uuid
+        ON CONFLICT (source_deal_id, pipeline_id)
+        WHERE
+          source_deal_id IS NOT NULL DO NOTHING
+        RETURNING
+          id,
+          lead_id,
+          pipeline_id,
+          status,
+          owner_id
       )
     SELECT
-      p.tenant_id,
-      ${venda.lead_id}::uuid,
-      p.id,
-      ${venda.id}::uuid,
-      o.key,
-      o.category,
-      CASE p.auto_create_owner_rule
-        WHEN 'specific_user' THEN p.auto_create_owner_id
-        WHEN 'none' THEN NULL
-        ELSE ${responsavelDaPessoa}::uuid
-      END
+      i.id::text,
+      i.lead_id::text,
+      i.pipeline_id::text,
+      i.status,
+      i.owner_id::text AS responsavel_id,
+      p.name AS pipeline_nome,
+      op.label AS status_label,
+      l.nome AS lead_nome
     FROM
-      modulo_crm.crm_pipeline p
-      CROSS JOIN LATERAL (
-        SELECT
-          op.key,
-          op.category
-        FROM
-          modulo_crm.crm_option op
-        WHERE
-          op.tenant_id = p.tenant_id
-          AND op.kind = 'status'
-          AND op.pipeline_id = p.id
-          AND op.is_active
-          AND op.category = ${CATEGORIAS_STATUS.ABERTO}
-        ORDER BY
-          (op.key = p.auto_create_initial_status) DESC,
-          op.position,
-          op.id
-        LIMIT
-          1
-      ) o
-    WHERE
-      p.tenant_id = ${tenantId}::uuid
-      AND p.type = ${TIPOS_PIPELINE.ATENDIMENTO}
-      AND p.auto_create_enabled
-      AND p.is_active
-      AND p.auto_create_from_pipeline_id = ${venda.pipeline_id}::uuid
-    ON CONFLICT (source_deal_id, pipeline_id)
-    WHERE
-      source_deal_id IS NOT NULL DO NOTHING
-    RETURNING
-      id::text,
-      lead_id::text,
-      pipeline_id::text,
-      status
+      inseridos i
+      JOIN modulo_crm.crm_pipeline p ON p.tenant_id = ${tenantId}::uuid
+      AND p.id = i.pipeline_id
+      JOIN modulo_crm.leads l ON l.tenant_id = ${tenantId}::uuid
+      AND l.id = i.lead_id
+      LEFT JOIN modulo_crm.crm_option op ON op.tenant_id = ${tenantId}::uuid
+      AND op.pipeline_id = i.pipeline_id
+      AND op.kind = 'status'
+      AND op.key = i.status
   `;
 
   for (const atendimento of criados) {
@@ -265,20 +288,57 @@ async function criarAtendimentos(tx, tenantId, venda, responsavelDaPessoa, autor
       autorId,
       extras: { origemId: venda.id },
     });
+
+    efeitos?.atendimentosCriados.push({
+      id: atendimento.id,
+      leadId: atendimento.lead_id,
+      leadNome: atendimento.lead_nome,
+      pipelineId: atendimento.pipeline_id,
+      pipelineNome: atendimento.pipeline_nome,
+      statusLabel: atendimento.status_label,
+      responsavelId: atendimento.responsavel_id,
+    });
   }
 }
 
 /** Uma venda reaberta avisa os atendimentos que nasceram dela. */
-function marcarOrigemReaberta(tx, tenantId, vendaId) {
-  return tx.$executeRaw`
-    UPDATE modulo_crm.crm_deal
+async function marcarOrigemReaberta(tx, tenantId, vendaId, efeitos) {
+  const reabertos = await tx.$queryRaw`
+    UPDATE modulo_crm.crm_deal d
     SET
       source_reopened_at = now()
+    FROM
+      modulo_crm.crm_pipeline p,
+      modulo_crm.leads l
     WHERE
-      tenant_id = ${tenantId}::uuid
-      AND source_deal_id = ${vendaId}::uuid
-      AND deleted_at IS NULL
+      d.tenant_id = ${tenantId}::uuid
+      AND d.source_deal_id = ${vendaId}::uuid
+      AND d.deleted_at IS NULL
+      AND p.tenant_id = d.tenant_id
+      AND p.id = d.pipeline_id
+      AND l.tenant_id = d.tenant_id
+      AND l.id = d.lead_id
+    RETURNING
+      d.id::text,
+      d.lead_id::text,
+      d.pipeline_id::text,
+      d.owner_id::text AS responsavel_id,
+      d.source_reopened_at AS reaberta_em,
+      p.name AS pipeline_nome,
+      l.nome AS lead_nome
   `;
+
+  for (const atendimento of reabertos) {
+    efeitos?.atendimentosReabertos.push({
+      id: atendimento.id,
+      leadId: atendimento.lead_id,
+      leadNome: atendimento.lead_nome,
+      pipelineId: atendimento.pipeline_id,
+      pipelineNome: atendimento.pipeline_nome,
+      responsavelId: atendimento.responsavel_id,
+      reabertaEm: atendimento.reaberta_em,
+    });
+  }
 }
 
 /**
@@ -354,7 +414,7 @@ export function buscarOportunidadesDaPessoa(tenantId, leadId, { daLixeira = fals
  * @param {{ autorId: string | null, tipoHistorico?: string }} opcoes
  */
 async function inserirOportunidade(tx, tenantId, lead, pipelineId, nova, opcoes) {
-  const { autorId, tipoHistorico } = opcoes;
+  const { autorId, tipoHistorico, efeitos } = opcoes;
   const ganha = nova.categoria === CATEGORIAS_STATUS.GANHO;
   const perdida = nova.categoria === CATEGORIAS_STATUS.PERDIDO;
   const [deal] = await tx.$queryRaw`
@@ -409,7 +469,7 @@ async function inserirOportunidade(tx, tenantId, lead, pipelineId, nova, opcoes)
   });
 
   if (ganha) {
-    await criarAtendimentos(tx, tenantId, deal, lead.usuario_responsavel_id, autorId);
+    await criarAtendimentos(tx, tenantId, deal, lead.usuario_responsavel_id, autorId, efeitos);
   }
 
   await recalcularPessoa(tx, tenantId, lead.id);
@@ -427,14 +487,22 @@ async function inserirOportunidade(tx, tenantId, lead, pipelineId, nova, opcoes)
  * @param {string | null} autorId
  * @param {string} [pipelineId]  sem ele, o padrão
  */
-export async function criarOportunidadeDoLead(tx, tenantId, lead, montar, autorId, pipelineId) {
+export async function criarOportunidadeDoLead(
+  tx,
+  tenantId,
+  lead,
+  montar,
+  autorId,
+  pipelineId,
+  efeitos,
+) {
   const [destino] = await tx.$queryRaw`
     SELECT
       COALESCE(${pipelineId ?? null}::uuid, ${pipelinePadraoSql(tenantId)})::text AS id
   `;
   const opcoes = destino.id ? await statusDoPipeline(tx, tenantId, destino.id) : [];
 
-  return inserirOportunidade(tx, tenantId, lead, destino.id, montar(opcoes), { autorId });
+  return inserirOportunidade(tx, tenantId, lead, destino.id, montar(opcoes), { autorId, efeitos });
 }
 
 /**
@@ -457,7 +525,15 @@ export async function gravarComercialDoLead(tx, tenantId, lead, comercial, opcoe
       return null;
     }
 
-    const criada = await criarOportunidadeDoLead(tx, tenantId, lead, comercial.nova, autorId);
+    const criada = await criarOportunidadeDoLead(
+      tx,
+      tenantId,
+      lead,
+      comercial.nova,
+      autorId,
+      undefined,
+      comercial.efeitos,
+    );
 
     return criada.pipeline_id;
   }
@@ -486,6 +562,7 @@ export async function gravarComercialDoLead(tx, tenantId, lead, comercial, opcoe
     autorId,
     contaInteracao,
     comHistorico: false,
+    efeitos: comercial.efeitos,
   });
 
   return deal.pipeline_id;
@@ -606,7 +683,7 @@ export async function restaurarOportunidadesDoLead(tx, tenantId, leadId, excluid
  * @param {{ autorId: string | null }} opcoes
  * @returns {Promise<LinhaOportunidade | undefined>} `undefined` se a pessoa não existe
  */
-export function criarOportunidade(tenantId, nova, conferir, { autorId }) {
+export function criarOportunidade(tenantId, nova, conferir, { autorId, efeitos }) {
   return getTenantClient(tenantId, async (tx) => {
     const [lead] = await tx.$queryRaw`
       SELECT
@@ -624,6 +701,10 @@ export function criarOportunidade(tenantId, nova, conferir, { autorId }) {
       return undefined;
     }
 
+    if (efeitos) {
+      efeitos.leadNome = lead.nome;
+    }
+
     conferir(lead);
 
     return inserirOportunidade(
@@ -632,7 +713,7 @@ export function criarOportunidade(tenantId, nova, conferir, { autorId }) {
       { id: nova.leadId, usuario_responsavel_id: lead.usuario_responsavel_id },
       nova.pipelineId,
       nova,
-      { autorId, tipoHistorico: TIPOS_EVENTO_LEAD.OPORTUNIDADE_CRIADA },
+      { autorId, tipoHistorico: TIPOS_EVENTO_LEAD.OPORTUNIDADE_CRIADA, efeitos },
     );
   });
 }
@@ -647,7 +728,13 @@ export function criarOportunidade(tenantId, nova, conferir, { autorId }) {
  * @param {{ responsavelDaPessoa: string | null, autorId: string | null, contaInteracao?: boolean, comHistorico?: boolean }} opcoes
  */
 async function aplicarPlano(tx, tenantId, deal, plano, opcoes) {
-  const { responsavelDaPessoa, autorId, contaInteracao = true, comHistorico = true } = opcoes;
+  const {
+    responsavelDaPessoa,
+    autorId,
+    contaInteracao = true,
+    comHistorico = true,
+    efeitos,
+  } = opcoes;
   const proximo = { ...deal, ...plano.mudancas };
   const [depois] = await tx.$queryRaw`
     UPDATE modulo_crm.crm_deal
@@ -696,11 +783,11 @@ async function aplicarPlano(tx, tenantId, deal, plano, opcoes) {
   });
 
   if (plano.reabriu) {
-    await marcarOrigemReaberta(tx, tenantId, deal.id);
+    await marcarOrigemReaberta(tx, tenantId, deal.id, efeitos);
   }
 
   if (plano.ganhou) {
-    await criarAtendimentos(tx, tenantId, depois, responsavelDaPessoa, autorId);
+    await criarAtendimentos(tx, tenantId, depois, responsavelDaPessoa, autorId, efeitos);
   }
 
   await recalcularPessoa(tx, tenantId, deal.lead_id);
@@ -718,7 +805,7 @@ async function aplicarPlano(tx, tenantId, deal, plano, opcoes) {
  * @param {{ autorId: string | null }} opcoes
  * @returns {Promise<LinhaOportunidade | undefined>} `undefined` se não existe
  */
-export function alterarOportunidade(tenantId, id, montar, { autorId }) {
+export function alterarOportunidade(tenantId, id, montar, { autorId, efeitos }) {
   return getTenantClient(tenantId, async (tx) => {
     const [alvo] = await tx.$queryRaw`
       SELECT
@@ -759,9 +846,14 @@ export function alterarOportunidade(tenantId, id, montar, { autorId }) {
       FOR UPDATE
     `;
 
+    if (efeitos) {
+      efeitos.leadNome = lead.nome;
+    }
+
     return aplicarPlano(tx, tenantId, deal, montar(deal, lead), {
       responsavelDaPessoa: lead.usuario_responsavel_id,
       autorId,
+      efeitos,
     });
   });
 }

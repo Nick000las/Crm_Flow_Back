@@ -5,6 +5,7 @@
 import * as queries from '../adapters/kanban.repository.js';
 import { listarParticipantes } from './board-members.service.js';
 import { applyAutomation, transitionError } from './flow-rules.js';
+import { montarNotificacoesMovimentacaoCard } from './kanban-notifications.service.js';
 import { fail, present } from './native-kanban-state.service.js';
 
 export async function cardArchiveOperation(operation) {
@@ -40,6 +41,7 @@ export async function cardMoveOperation(operation) {
     validColumn,
     data,
     card,
+    boards,
     allCards,
     validateDetails,
     cards,
@@ -49,6 +51,7 @@ export async function cardMoveOperation(operation) {
     tx,
     context,
     repeatCard,
+    notificar,
   } = operation;
 
   requireCard();
@@ -160,9 +163,21 @@ export async function cardMoveOperation(operation) {
   }
 
   const result = (await queries.findCard(tx, { tenantId, cardId: id }))[0];
+  const moved = present(result);
+  const currentBoard = boards?.find((item) => item.id === card.board_id);
+
+  notificar?.(
+    montarNotificacoesMovimentacaoCard({
+      board: currentBoard,
+      anterior: card,
+      atual: moved,
+      colunaDestino: destination,
+      actorId: context?.userId,
+    }),
+  );
 
   return {
-    ...present(result),
+    ...moved,
     conflito: Boolean(
       data.expectedUpdatedAt &&
       new Date(data.expectedUpdatedAt).getTime() !== new Date(card.updated_at).getTime(),

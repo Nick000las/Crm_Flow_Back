@@ -41,8 +41,12 @@ const HOSTS_LOCAIS = Object.freeze(['localhost', '127.0.0.1', '[::1]']);
 
 /** @param {string} valor */
 function iaBaseUrlSegura(valor) {
-  if (!URL.canParse(valor)) return true; // o `.url()` já recusa
+  if (!URL.canParse(valor)) {
+    return true;
+  } // o `.url()` já recusa
+
   const { protocol, hostname } = new URL(valor);
+
   return protocol === 'https:' || (protocol === 'http:' && HOSTS_LOCAIS.includes(hostname));
 }
 
@@ -73,9 +77,17 @@ const chaveOpcional = (nome) =>
 function ehIpOuCidr(valor) {
   const [ip, prefixo, ...resto] = valor.split('/');
   const versao = isIP(ip);
-  if (versao === 0 || resto.length > 0) return false;
-  if (prefixo === undefined) return true;
+
+  if (versao === 0 || resto.length > 0) {
+    return false;
+  }
+
+  if (prefixo === undefined) {
+    return true;
+  }
+
   const maximo = versao === IPV4 ? IPV4_MAX_PREFIX : IPV6_MAX_PREFIX;
+
   return /^\d+$/.test(prefixo) && Number(prefixo) <= maximo;
 }
 
@@ -90,19 +102,25 @@ const trustProxySchema = z
   .optional()
   .transform((valor, ctx) => {
     const bruto = valor?.trim() ?? '';
-    if (bruto === '') return false;
+
+    if (bruto === '') {
+      return false;
+    }
 
     const lista = bruto
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean);
+
     if (lista.length === 0 || !lista.every(ehIpOuCidr)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: 'TRUST_PROXY deve ser o IP ou CIDR do proxy, separado por vírgula',
       });
+
       return z.NEVER;
     }
+
     return lista;
   });
 
@@ -235,6 +253,7 @@ const envSchema = z
         message: 'REDIS_URL é obrigatória fora dos testes (tempo real, filas e limite de login)',
       });
     }
+
     // Falha rápido em vez de deixar getTenantClient() conectar com URL vazia
     // e reintroduzir o bypass de RLS por acidente de configuração.
     if (data.DATABASE_URL && !data.TENANT_DATABASE_URL) {
@@ -245,11 +264,14 @@ const envSchema = z
           'TENANT_DATABASE_URL é obrigatório quando DATABASE_URL está definido — getTenantClient() não pode usar o role de dono.',
       });
     }
+
     // Provedor de arquivos pela metade: falha no boot em vez de cair em
     // `sem_provedor` sem ninguém perceber.
     const presentes = VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS.filter((nome) => data[nome] !== undefined);
+
     if (presentes.length > 0 && presentes.length < VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS.length) {
       const faltando = VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS.filter((nome) => data[nome] === undefined);
+
       for (const nome of faltando) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

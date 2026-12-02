@@ -1,3 +1,6 @@
+/**
+ * @file Usuário técnico do Assistente (C2, docs/bot/contratos.md): um por tenant, com papel `BOT`, sem senha e sem login. Existe para dar auto…
+ */
 import { getTenantClient } from '#core/db/tenantClient.js';
 import { ROLES } from '#shared/constants/index.js';
 
@@ -47,13 +50,20 @@ export async function garantirUsuarioBot(tenantId) {
   await getTenantClient(
     tenantId,
     (tx) => tx.$executeRaw`
-      INSERT INTO usuarios (tenant_id, nome, email, role, ativo)
-      VALUES (${tenantId}::uuid, ${NOME_DO_BOT}, ${emailDoBot(tenantId)}, ${ROLES.BOT}, true)
+      INSERT INTO
+        usuarios (tenant_id, nome, email, role, ativo)
+      VALUES
+        (${tenantId}::uuid, ${NOME_DO_BOT}, ${emailDoBot(tenantId)}, ${ROLES.BOT}, TRUE)
       ON CONFLICT DO NOTHING
     `,
   );
+
   const id = await buscarUsuarioBot(tenantId);
-  if (!id) throw new Error(`Usuário técnico do Assistente não foi criado no tenant ${tenantId}`);
+
+  if (!id) {
+    throw new Error(`Usuário técnico do Assistente não foi criado no tenant ${tenantId}`);
+  }
+
   return id;
 }
 
@@ -66,8 +76,13 @@ export async function garantirUsuarioBot(tenantId) {
 export function buscarUsuarioBot(tenantId) {
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
-      SELECT id::text FROM usuarios
-      WHERE tenant_id = ${tenantId}::uuid AND role = ${ROLES.BOT}
+      SELECT
+        id::text
+      FROM
+        usuarios
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND role = ${ROLES.BOT}
     `.then((rows) => rows[PRIMEIRA_LINHA]?.id ?? null),
   );
 }

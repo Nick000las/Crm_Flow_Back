@@ -14,6 +14,7 @@ describe('infraestrutura de tempo real', () => {
 
   it('não permite iniciar desenvolvimento sem Redis', async () => {
     const app = Fastify();
+
     app.decorate('config', { NODE_ENV: 'development', CORS_ORIGIN: '*' });
     await expect(registerRealtime(app)).rejects.toThrow('REDIS_URL é obrigatório');
     await app.close();

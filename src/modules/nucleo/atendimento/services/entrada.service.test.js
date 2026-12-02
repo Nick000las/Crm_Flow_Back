@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
+
 import { ID_DA_SAIDA, PHONE_NUMBER_ID, valueDaFixture, WA_ID } from '../__fixtures__/index.js';
 import {
   ANTERIORES_DO_STATUS,
@@ -35,11 +37,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../adapters/canais.repository.js', () => ({
   buscarCanalPorNumero: mocks.buscarCanalPorNumero,
 }));
+
 vi.mock('../adapters/entrada.repository.js', () => ({
   gravarMensagemDeEntrada: mocks.gravarMensagemDeEntrada,
   ligarPessoaAoContato: mocks.ligarPessoaAoContato,
   atualizarStatusDeEntrega: mocks.atualizarStatusDeEntrega,
 }));
+
 vi.mock('../adapters/filas.repository.js', () => ({ enfileirarMidia: mocks.enfileirarMidia }));
 vi.mock('#core/tenant/module-access.js', () => ({ moduloAtivo: mocks.moduloAtivo }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
@@ -96,7 +100,9 @@ const ERRO_ESPERADO = () =>
 /** value de texto com o corpo dado. @param {string} corpo */
 function valueDeTexto(corpo) {
   const value = clonar(valueDaFixture('texto'));
+
   value.messages[0].text.body = corpo;
+
   return value;
 }
 
@@ -130,6 +136,7 @@ describe('mapeamento de tipos da Meta', () => {
 
   it('texto: conteúdo = text.body, horário = timestamp (s), janela de 24 h', () => {
     const mensagem = mapearMensagem(valueDaFixture('texto').messages[0], nomes, AGORA);
+
     expect(mensagem).toEqual({
       externalId: 'wamid.FICTICIO.TEXTO.0001',
       waId: WA_ID,
@@ -145,6 +152,7 @@ describe('mapeamento de tipos da Meta', () => {
 
   it('imagem: legenda no conteúdo, id e mime da mídia para o job', () => {
     const mensagem = mapearMensagem(valueDaFixture('imagem').messages[0], nomes, AGORA);
+
     expect(mensagem).toMatchObject({
       tipo: TIPOS_DA_MENSAGEM.IMAGEM,
       tipoExterno: 'image',
@@ -165,6 +173,7 @@ describe('mapeamento de tipos da Meta', () => {
       type,
       [type]: { id: 'm1' },
     };
+
     expect(mapearMensagem(bruta, nomes, AGORA)).toMatchObject({
       tipo,
       conteudo: null,
@@ -182,6 +191,7 @@ describe('mapeamento de tipos da Meta', () => {
         type,
         [type]: { emoji: 'x', id: 'y' },
       };
+
       expect(mapearMensagem(bruta, nomes, AGORA)).toMatchObject({
         tipo: TIPOS_DA_MENSAGEM.OUTRO,
         tipoExterno: type,
@@ -193,22 +203,29 @@ describe('mapeamento de tipos da Meta', () => {
 
   it('figurinha da fixture vira outro', () => {
     const mensagem = mapearMensagem(valueDaFixture('figurinha').messages[0], nomes, AGORA);
+
     expect(mensagem).toMatchObject({ tipo: TIPOS_DA_MENSAGEM.OUTRO, tipoExterno: 'sticker' });
   });
 
   it('dado faltando: null (o item é descartado)', () => {
     const base = { id: 'w1', from: WA_ID, timestamp: String(SEGUNDOS), type: 'text' };
+
     expect(mapearMensagem({ ...base, text: {} }, nomes, AGORA)).toBeNull();
+
     expect(
       mapearMensagem({ ...base, id: undefined, text: { body: 'x' } }, nomes, AGORA),
     ).toBeNull();
+
     expect(mapearMensagem({ ...base, from: '', text: { body: 'x' } }, nomes, AGORA)).toBeNull();
+
     expect(
       mapearMensagem({ ...base, timestamp: 'x', text: { body: 'x' } }, nomes, AGORA),
     ).toBeNull();
+
     expect(
       mapearMensagem({ ...base, timestamp: '', text: { body: 'x' } }, nomes, AGORA),
     ).toBeNull();
+
     expect(mapearMensagem({ ...base, type: 'image', image: {} }, nomes, AGORA)).toBeNull();
     expect(mapearMensagem(null, nomes, AGORA)).toBeNull();
   });
@@ -221,6 +238,7 @@ describe('mapeamento de tipos da Meta', () => {
       type: 'text',
       text: { body: 'x' },
     };
+
     expect(mapearMensagem(bruta, nomes, AGORA)?.recebidaEm).toEqual(AGORA);
   });
 });
@@ -229,10 +247,12 @@ describe('ordem do status de entrega', () => {
   it('nunca regride: enviado < entregue < lido; falhou só antes de lido', () => {
     expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.ENVIADO]).toEqual([]);
     expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.ENTREGUE]).toEqual([STATUS_DE_ENTREGA.ENVIADO]);
+
     expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.LIDO]).toEqual([
       STATUS_DE_ENTREGA.ENVIADO,
       STATUS_DE_ENTREGA.ENTREGUE,
     ]);
+
     expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.FALHOU]).not.toContain(STATUS_DE_ENTREGA.LIDO);
     expect(ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.LIDO]).not.toContain(STATUS_DE_ENTREGA.FALHOU);
   });
@@ -243,6 +263,7 @@ describe('ordem do status de entrega', () => {
     ['read', STATUS_DE_ENTREGA.LIDO],
   ])('%s → %s, sem erro', (status, destino) => {
     const valor = valueDaFixture(/** @type {any} */ (`status-${status}`)).statuses[0];
+
     expect(mapearStatus(valor)).toEqual({
       externalId: ID_DA_SAIDA,
       status: destino,
@@ -253,6 +274,7 @@ describe('ordem do status de entrega', () => {
 
   it('failed → falhou, com o errors[0].code', () => {
     const bruto = { id: 'w1', status: 'failed', errors: [{ code: CODIGO_DA_META, title: 'x' }] };
+
     expect(mapearStatus(bruto)).toMatchObject({
       status: STATUS_DE_ENTREGA.FALHOU,
       erroCodigo: String(CODIGO_DA_META),
@@ -276,10 +298,12 @@ describe('processarEntrada', () => {
     mocks.moduloAtivo.mockResolvedValue(true);
     mocks.featureAtiva.mockResolvedValue(true);
     mocks.buscarUsuarioBot.mockResolvedValue(BOT);
+
     mocks.obterApiPublica.mockReturnValue({
       identificarPessoa: mocks.identificarPessoa,
       registrarOptOut: mocks.registrarOptOut,
     });
+
     mocks.identificarPessoa.mockResolvedValue({ pessoaId: PESSOA });
     mocks.registrarOptOut.mockResolvedValue({ ok: true });
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada());
@@ -297,7 +321,9 @@ describe('processarEntrada', () => {
 
   it('número desconhecido: descarta, nada gravado, log só com ids', async () => {
     mocks.buscarCanalPorNumero.mockResolvedValue(null);
+
     const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
     expect(relatorio).toEqual({ descartado: MOTIVOS_DE_DESCARTE.NUMERO_DESCONHECIDO });
     expect(mocks.buscarCanalPorNumero).toHaveBeenCalledWith(PHONE_NUMBER_ID);
     expect(mocks.gravarMensagemDeEntrada).not.toHaveBeenCalled();
@@ -324,7 +350,9 @@ describe('processarEntrada', () => {
     ],
   ])('%s: descarta sem gravar', async (_caso, preparar, motivo) => {
     preparar();
+
     const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
     expect(relatorio).toEqual({ descartado: MOTIVOS_DE_DESCARTE[motivo] });
     expect(mocks.gravarMensagemDeEntrada).not.toHaveBeenCalled();
     expect(mocks.atualizarStatusDeEntrega).not.toHaveBeenCalled();
@@ -334,6 +362,7 @@ describe('processarEntrada', () => {
     expect(await processarEntrada({ messages: [] })).toEqual({
       descartado: MOTIVOS_DE_DESCARTE.SEM_NUMERO,
     });
+
     expect(mocks.buscarCanalPorNumero).not.toHaveBeenCalled();
   });
 
@@ -341,6 +370,7 @@ describe('processarEntrada', () => {
     const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
 
     expect(relatorio).toEqual({ gravadas: 1, repetidas: 0, invalidas: 0, statusAtualizados: 0 });
+
     expect(mocks.gravarMensagemDeEntrada).toHaveBeenCalledWith(
       TENANT,
       expect.objectContaining({
@@ -350,12 +380,15 @@ describe('processarEntrada', () => {
         tipo: TIPOS_DA_MENSAGEM.TEXTO,
       }),
     );
+
     expect(mocks.identificarPessoa).toHaveBeenCalledWith(ATOR_BOT, { telefone: WA_ID });
+
     expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
       contatoId: CONTATO,
       conversaId: CONVERSA,
       pessoaId: PESSOA,
     });
+
     expect(mocks.registrarOptOut).not.toHaveBeenCalled();
     expect(mocks.enfileirarMidia).not.toHaveBeenCalled();
     expect(logs()).not.toContain(WA_ID);
@@ -366,7 +399,9 @@ describe('processarEntrada', () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(
       gravada({ inserida: false, ...comPessoa(PESSOA) }),
     );
+
     const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
     expect(relatorio).toMatchObject({ gravadas: 0, repetidas: 1 });
     expect(mocks.identificarPessoa).not.toHaveBeenCalled();
     expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
@@ -377,6 +412,7 @@ describe('processarEntrada', () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada({ inserida: false }));
     await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
     expect(mocks.identificarPessoa).toHaveBeenCalledWith(ATOR_BOT, { telefone: WA_ID });
+
     expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
       contatoId: CONTATO,
       conversaId: CONVERSA,
@@ -388,6 +424,7 @@ describe('processarEntrada', () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(
       gravada({ inserida: false, ...comPessoa(PESSOA) }),
     );
+
     await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
     expect(mocks.registrarOptOut).toHaveBeenCalledWith(ATOR_BOT, PESSOA, { origem: 'whatsapp' });
   });
@@ -396,6 +433,7 @@ describe('processarEntrada', () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(
       gravada({ inserida: false, conteudo: 'oi', ...comPessoa(PESSOA) }),
     );
+
     await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
     expect(mocks.registrarOptOut).not.toHaveBeenCalled();
   });
@@ -405,8 +443,10 @@ describe('processarEntrada', () => {
       mocks.gravarMensagemDeEntrada.mockImplementation(
         gravada({ inserida: false, ...comPessoa(PESSOA), ...extra }),
       );
+
       await processarEntrada(valueDaFixture('imagem'), { agora: AGORA });
     }
+
     expect(mocks.enfileirarMidia).not.toHaveBeenCalled();
   });
 
@@ -414,6 +454,7 @@ describe('processarEntrada', () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(
       gravada({ inserida: false, ...comPessoa(PESSOA) }),
     );
+
     await processarEntrada(valueDaFixture('imagem'), { agora: AGORA });
     expect(mocks.enfileirarMidia).toHaveBeenCalledTimes(1);
   });
@@ -429,6 +470,7 @@ describe('processarEntrada', () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada(comPessoa(PESSOA, null)));
     await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
     expect(mocks.identificarPessoa).not.toHaveBeenCalled();
+
     expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
       contatoId: CONTATO,
       conversaId: CONVERSA,
@@ -453,7 +495,9 @@ describe('processarEntrada', () => {
     ],
   ])('%s: grava e segue sem ligar', async (_caso, preparar) => {
     preparar();
+
     const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
     expect(relatorio).toMatchObject({ gravadas: 1 });
     expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
   });
@@ -471,6 +515,7 @@ describe('processarEntrada', () => {
 
   it('AppError do opt-out: só log, o job segue', async () => {
     mocks.registrarOptOut.mockRejectedValue(ERRO_ESPERADO());
+
     await expect(processarEntrada(valueDeTexto('STOP'), { agora: AGORA })).resolves.toMatchObject({
       gravadas: 1,
     });
@@ -489,6 +534,7 @@ describe('processarEntrada', () => {
   it('imagem com atendimento.midia ligada: enfileira o download', async () => {
     await processarEntrada(valueDaFixture('imagem'), { agora: AGORA });
     expect(mocks.featureAtiva).toHaveBeenCalledWith(TENANT, 'atendimento.midia');
+
     expect(mocks.enfileirarMidia).toHaveBeenCalledWith({
       tenantId: TENANT,
       canalId: CANAL,
@@ -500,13 +546,16 @@ describe('processarEntrada', () => {
 
   it('imagem com atendimento.midia desligada: grava sem baixar', async () => {
     mocks.featureAtiva.mockImplementation(async (_t, flag) => flag !== 'atendimento.midia');
+
     const relatorio = await processarEntrada(valueDaFixture('imagem'), { agora: AGORA });
+
     expect(relatorio).toMatchObject({ gravadas: 1 });
     expect(mocks.enfileirarMidia).not.toHaveBeenCalled();
   });
 
   it('fila de mídia fora do ar: relança, sem marcar a mídia', async () => {
     mocks.enfileirarMidia.mockRejectedValue(new Error('Redis fora'));
+
     await expect(processarEntrada(valueDaFixture('imagem'), { agora: AGORA })).rejects.toThrow(
       'Redis fora',
     );
@@ -514,6 +563,7 @@ describe('processarEntrada', () => {
 
   it('erro de banco na gravação: lança (o BullMQ refaz)', async () => {
     mocks.gravarMensagemDeEntrada.mockRejectedValue(new Error('conexão caiu'));
+
     await expect(processarEntrada(valueDaFixture('texto'), { agora: AGORA })).rejects.toThrow(
       'conexão caiu',
     );
@@ -521,15 +571,20 @@ describe('processarEntrada', () => {
 
   it('item com dado faltando é descartado sozinho; os outros seguem', async () => {
     const value = clonar(valueDaFixture('texto'));
+
     value.messages.unshift({ id: 'wamid.QUEBRADA', type: 'text' });
+
     const relatorio = await processarEntrada(value, { agora: AGORA });
+
     expect(relatorio).toMatchObject({ gravadas: 1, invalidas: 1 });
     expect(logs()).toContain('wamid.QUEBRADA');
   });
 
   it('status: atualiza pelo id da Meta no canal, com a ordem que não regride', async () => {
     const relatorio = await processarEntrada(valueDaFixture('status-read'), { agora: AGORA });
+
     expect(relatorio).toMatchObject({ statusAtualizados: 1 });
+
     expect(mocks.atualizarStatusDeEntrega).toHaveBeenCalledWith(TENANT, {
       canalId: CANAL,
       externalId: ID_DA_SAIDA,
@@ -541,7 +596,9 @@ describe('processarEntrada', () => {
 
   it('status de mensagem desconhecida: ignora com log de ids', async () => {
     mocks.atualizarStatusDeEntrega.mockResolvedValue({ mensagemId: null, mudou: false });
+
     const relatorio = await processarEntrada(valueDaFixture('status-delivered'), { agora: AGORA });
+
     expect(relatorio).toMatchObject({ statusAtualizados: 0 });
     expect(logs()).toContain(ID_DA_SAIDA);
     expect(logs()).not.toContain(WA_ID);

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { buildApp } from '#api/app.js';
 import { listarPendencias } from '#core/anonimizacao/anonimizacao.js';
 import { signAccessToken } from '#core/auth/jwt.js';
@@ -10,6 +11,7 @@ vi.mock('#core/db/tenantClient.js', () => ({
   getTenantClient: vi.fn(),
   disconnectDatabase: vi.fn(),
 }));
+
 vi.mock('#core/anonimizacao/anonimizacao.js', () => ({
   listarPendencias: vi.fn(),
   registrarPendencias: vi.fn(),
@@ -58,6 +60,7 @@ beforeEach(() => {
 describe('GET /anonimizacoes/pendentes', () => {
   it('sem token → 401', async () => {
     const resposta = await app.inject({ method: 'GET', url: ROTA });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
     expect(listarPendencias).not.toHaveBeenCalled();
   });
@@ -68,12 +71,14 @@ describe('GET /anonimizacoes/pendentes', () => {
       url: ROTA,
       headers: cabecalho({ role: 'OPERADOR' }),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(listarPendencias).not.toHaveBeenCalled();
   });
 
   it.each(['DONO', 'MASTER'])('%s lê as pendências do tenant do token', async (role) => {
     const resposta = await app.inject({ method: 'GET', url: ROTA, headers: cabecalho({ role }) });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(resposta.json().data).toEqual([PENDENCIA]);
     expect(listarPendencias).toHaveBeenCalledWith(TENANT);
@@ -85,6 +90,7 @@ describe('GET /anonimizacoes/pendentes', () => {
       url: ROTA,
       headers: cabecalho({ role: 'MASTER', tenantId: null }),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(listarPendencias).not.toHaveBeenCalled();
   });

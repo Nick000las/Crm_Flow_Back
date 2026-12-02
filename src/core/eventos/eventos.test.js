@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { fonteDeEventos } from '#core/registry/modules.js';
+
 import { SEQ_ZERADO } from './constants.js';
 import { registrarConsumidor, reservarLote } from './eventos.js';
 import {
@@ -32,10 +34,12 @@ vi.mock('./eventos.repository.js', () => ({
   reservarCursor: vi.fn(),
   salvarConsumidor: vi.fn(),
 }));
+
 vi.mock('#core/registry/modules.js', () => ({
   fonteDeEventos: vi.fn(),
   fontesDeEventos: vi.fn(),
 }));
+
 vi.mock('#core/notificacoes/notificacoes.js', () => ({
   criarNotificacoes: vi.fn(),
   donosAtivosDoTenant: vi.fn(),
@@ -82,6 +86,7 @@ beforeEach(() => {
   fonte.tenantsComEventos.mockResolvedValue(TENANTS);
   garantirCursores.mockResolvedValue(TENANTS);
   reservarCursor.mockResolvedValue({ txid: '1', seq: SEQ_ZERADO, tentativas: 0, reserva: 'r' });
+
   fonte.ler.mockImplementation(async ({ tenantId, limite }) =>
     eventosDe(tenantId, Math.min(limite, DISPONIVEIS[tenantId])),
   );
@@ -95,10 +100,12 @@ describe('reservarLote', () => {
       ['t1', DISPONIVEIS.t1],
       ['t2', LIMITE - DISPONIVEIS.t1],
     ]);
+
     expect(fonte.ler.mock.calls.map(([consulta]) => consulta.limite)).toEqual([
       LIMITE,
       LIMITE - DISPONIVEIS.t1,
     ]);
+
     // O terceiro tenant fica para a próxima rodada: nem é reservado.
     expect(reservarCursor).toHaveBeenCalledTimes(lotes.length);
   });
@@ -108,11 +115,13 @@ describe('reservarLote', () => {
 
     // Leu tudo o que tinha: o cursor pode ir até o horizonte.
     expect(decodificarToken(primeiro.token).posicao).toEqual({ txid: ATE, seq: SEQ_ZERADO });
+
     // Cortado pelo limite: para no último evento lido.
     expect(decodificarToken(segundo.token).posicao).toEqual({
       txid: '900',
       seq: String(LIMITE - DISPONIVEIS.t1),
     });
+
     expect(primeiro.eventos[0]).not.toHaveProperty('txid');
     expect(primeiro.eventos[0]).not.toHaveProperty('seq');
   });

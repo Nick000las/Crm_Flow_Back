@@ -1,3 +1,6 @@
+/**
+ * @file Linha de `modulo_crm.crm_event` → `EventoCRM` do contrato C1 (`#core/types/module.js`), com o `txid` e o `seq` que o core usa como pos…
+ */
 import { ENTIDADE_DO_EVENTO_CRM } from '../constants.js';
 
 /**
@@ -21,6 +24,7 @@ export function paraEventoCRM(linha) {
   const chaves = Object.fromEntries(
     Object.entries(linha.payload ?? {}).filter(([, valor]) => typeof valor === 'string'),
   );
+
   return {
     id: linha.id,
     tenantId: linha.tenant_id,

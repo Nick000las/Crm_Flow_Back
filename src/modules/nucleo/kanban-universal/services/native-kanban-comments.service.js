@@ -6,6 +6,7 @@ import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import * as queries from '../adapters/kanban.repository.js';
+import { montarNotificacoesComentario } from './kanban-notifications.service.js';
 import { fail, present } from './native-kanban-state.service.js';
 
 export async function commentListOperation(operation) {
@@ -17,11 +18,11 @@ export async function commentListOperation(operation) {
 }
 
 export async function commentCreateOperation(operation) {
-  const { requireCard, tx, tenantId, id, context, data } = operation;
+  const { requireCard, tx, tenantId, id, context, data, card, boards, notificar } = operation;
 
   requireCard();
 
-  return present(
+  const created = present(
     (
       await queries.insertComment(tx, {
         tenantId,
@@ -32,6 +33,19 @@ export async function commentCreateOperation(operation) {
       })
     )[0],
   );
+  const currentBoard = boards?.find((item) => item.id === card.board_id);
+
+  notificar?.(
+    montarNotificacoesComentario({
+      board: currentBoard,
+      card,
+      comment: created,
+      mencionados: data.mencionados ?? [],
+      actorId: context?.userId,
+    }),
+  );
+
+  return created;
 }
 
 export async function commentDeleteOperation(operation) {

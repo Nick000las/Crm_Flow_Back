@@ -1,9 +1,12 @@
 import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
+
 import { UnrecoverableError } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { TETO_POR_ARQUIVO_BYTES } from '#core/armazenamento/constants.js';
 import { erroDeArquivoRecusado } from '#core/armazenamento/tipos.js';
+
 import { cifrarTokenDoCanal, decifrarTokenDoCanal } from './canal-token.service.js';
 import { baixarMidia } from './midia.service.js';
 
@@ -19,11 +22,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../adapters/canais.repository.js', () => ({
   buscarTokenCifradoDoCanal: mocks.buscarTokenCifradoDoCanal,
 }));
+
 vi.mock('../adapters/midia.repository.js', () => ({
   buscarMidiaDaMensagem: mocks.buscarMidiaDaMensagem,
   gravarArquivoDaMensagem: mocks.gravarArquivoDaMensagem,
   marcarMidiaIndisponivel: mocks.marcarMidiaIndisponivel,
 }));
+
 vi.mock('#core/armazenamento/armazenamento.js', () => ({
   guardarArquivo: mocks.guardarArquivo,
   excluirArquivo: mocks.excluirArquivo,
@@ -64,6 +69,7 @@ function fetchFalso({ metadados = {}, statusMeta = OK, statusDownload = OK } = {
         { status: statusMeta },
       );
     }
+
     return new Response(JPEG, { status: statusDownload });
   });
 }
@@ -75,21 +81,30 @@ beforeEach(() => {
   mocks.buscarMidiaDaMensagem.mockResolvedValue({ arquivoId: null, erroCodigo: null });
   mocks.gravarArquivoDaMensagem.mockResolvedValue(true);
   mocks.buscarTokenCifradoDoCanal.mockResolvedValue(cifrarTokenDoCanal(TOKEN));
+
   mocks.guardarArquivo.mockImplementation(async ({ stream }) => {
-    for await (const pedaco of stream) void pedaco;
+    for await (const pedaco of stream) {
+      void pedaco;
+    }
+
     return { arquivoId: ARQUIVO, estado: 'disponivel' };
   });
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  if (ambienteOriginal === undefined) delete process.env.CANAL_TOKEN_KEY;
-  else process.env.CANAL_TOKEN_KEY = ambienteOriginal;
+
+  if (ambienteOriginal === undefined) {
+    delete process.env.CANAL_TOKEN_KEY;
+  } else {
+    process.env.CANAL_TOKEN_KEY = ambienteOriginal;
+  }
 });
 
 describe('token do canal (cifra)', () => {
   it('ida e volta; o guardado não contém o token', () => {
     const guardado = cifrarTokenDoCanal(TOKEN);
+
     expect(guardado).not.toContain(TOKEN);
     expect(decifrarTokenDoCanal(guardado)).toBe(TOKEN);
   });
@@ -106,6 +121,7 @@ describe('token do canal (cifra)', () => {
   it('outra chave não decifra', () => {
     const guardado = cifrarTokenDoCanal(TOKEN);
     const outra = { CANAL_TOKEN_KEY: randomBytes(BYTES_DA_CHAVE).toString('base64') };
+
     expect(() => decifrarTokenDoCanal(guardado, outra)).toThrow();
   });
 });
@@ -113,6 +129,7 @@ describe('token do canal (cifra)', () => {
 describe('baixarMidia', () => {
   it('busca na Graph com Bearer, guarda no módulo atendimento e aponta a mensagem', async () => {
     const fetch = fetchFalso();
+
     vi.stubGlobal('fetch', fetch);
 
     const resultado = await baixarMidia(JOB, { graphUrl: GRAPH });
@@ -122,6 +139,7 @@ describe('baixarMidia', () => {
     expect(fetch.mock.calls[0][0]).toBe(`${GRAPH}/3001`);
     expect(fetch.mock.calls[0][1].headers.authorization).toBe(`Bearer ${TOKEN}`);
     expect(fetch.mock.calls[1][0]).toBe(URL_DA_MIDIA);
+
     expect(mocks.guardarArquivo).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId: TENANT,
@@ -130,6 +148,7 @@ describe('baixarMidia', () => {
         nome: `${MENSAGEM}.jpg`,
       }),
     );
+
     expect(mocks.gravarArquivoDaMensagem).toHaveBeenCalledWith(TENANT, MENSAGEM, ARQUIVO);
     expect(mocks.marcarMidiaIndisponivel).not.toHaveBeenCalled();
   });
@@ -147,6 +166,7 @@ describe('baixarMidia', () => {
 
   it('idempotente: mensagem que já tem arquivo não busca nada', async () => {
     const fetch = fetchFalso();
+
     vi.stubGlobal('fetch', fetch);
     mocks.buscarMidiaDaMensagem.mockResolvedValue({ arquivoId: ARQUIVO, erroCodigo: null });
     expect(await baixarMidia(JOB, { graphUrl: GRAPH })).toEqual({ resultado: 'ja_resolvida' });
@@ -167,9 +187,11 @@ describe('baixarMidia', () => {
 
   it('recusa do armazenamento (400 de arquivo): falha final', async () => {
     vi.stubGlobal('fetch', fetchFalso());
+
     mocks.guardarArquivo.mockRejectedValue(
       erroDeArquivoRecusado('conteudo', 'assinatura_nao_bate', 'x'),
     );
+
     await expect(baixarMidia(JOB, { graphUrl: GRAPH })).rejects.toBeInstanceOf(UnrecoverableError);
     expect(mocks.marcarMidiaIndisponivel).toHaveBeenCalledWith(TENANT, MENSAGEM);
   });
@@ -185,7 +207,9 @@ describe('baixarMidia', () => {
     ['5xx no download', { statusDownload: BAD_GATEWAY }],
   ])('%s: relança para nova tentativa, sem marcar', async (_caso, opcoes) => {
     vi.stubGlobal('fetch', fetchFalso(opcoes));
+
     const erro = await baixarMidia(JOB, { graphUrl: GRAPH }).catch((e) => e);
+
     expect(erro).not.toBeInstanceOf(UnrecoverableError);
     expect(mocks.marcarMidiaIndisponivel).not.toHaveBeenCalled();
   });
@@ -197,6 +221,7 @@ describe('baixarMidia', () => {
         throw new TypeError('fetch failed');
       }),
     );
+
     await expect(baixarMidia(JOB, { graphUrl: GRAPH, tentativaFinal: true })).rejects.toThrow();
     expect(mocks.marcarMidiaIndisponivel).toHaveBeenCalledWith(TENANT, MENSAGEM);
   });
@@ -204,17 +229,21 @@ describe('baixarMidia', () => {
   it('cota estourada: aponta para o arquivo indisponível (comportamento do B5)', async () => {
     vi.stubGlobal('fetch', fetchFalso());
     mocks.guardarArquivo.mockResolvedValue({ arquivoId: ARQUIVO, estado: 'indisponivel' });
+
     expect(await baixarMidia(JOB, { graphUrl: GRAPH })).toEqual({
       resultado: 'baixada',
       arquivoId: ARQUIVO,
     });
+
     expect(mocks.gravarArquivoDaMensagem).toHaveBeenCalledWith(TENANT, MENSAGEM, ARQUIVO);
   });
 
   it('o log não leva o token', async () => {
     vi.stubGlobal('fetch', fetchFalso({ statusMeta: NOT_FOUND }));
     await baixarMidia(JOB, { graphUrl: GRAPH }).catch(() => {});
+
     const logs = vi.mocked(console.warn).mock.calls.flat().join(' ');
+
     expect(logs).toContain(MENSAGEM);
     expect(logs).not.toContain(TOKEN);
   });

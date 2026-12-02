@@ -4,6 +4,10 @@
  */
 import * as queries from '../adapters/kanban.repository.js';
 import { transitionError } from './flow-rules.js';
+import {
+  montarNotificacoesAtualizacaoCard,
+  montarNotificacoesCriacaoCard,
+} from './kanban-notifications.service.js';
 import { comVinculo, fail, present } from './native-kanban-state.service.js';
 
 export async function cardLinkOperation(operation) {
@@ -41,8 +45,20 @@ export async function cardLinkOperation(operation) {
 }
 
 export async function cardCreateOperation(operation) {
-  const { requireBoard, validColumn, data, id, assignable, validateDetails, cards, tx, tenantId } =
-    operation;
+  const {
+    requireBoard,
+    validColumn,
+    data,
+    id,
+    assignable,
+    validateDetails,
+    cards,
+    tx,
+    tenantId,
+    board,
+    context,
+    notificar,
+  } = operation;
 
   requireBoard();
   validColumn(data.colunaId, id);
@@ -55,8 +71,7 @@ export async function cardCreateOperation(operation) {
   await validateDetails(data.dadosExtras ?? {}, id);
 
   const order = cards.filter((c) => c.coluna_id === data.colunaId).length;
-
-  return present(
+  const created = present(
     (
       await queries.insertCard(tx, {
         tenantId,
@@ -69,6 +84,10 @@ export async function cardCreateOperation(operation) {
       })
     )[0],
   );
+
+  notificar?.(montarNotificacoesCriacaoCard({ board, card: created, actorId: context?.userId }));
+
+  return created;
 }
 
 export async function cardFollowOperation(operation) {
@@ -129,6 +148,7 @@ export async function cardUpdateOperation(operation) {
     requireCard,
     data,
     card,
+    boards,
     assignable,
     validateDetails,
     allCards,
@@ -137,6 +157,7 @@ export async function cardUpdateOperation(operation) {
     id,
     context,
     repeatCard,
+    notificar,
   } = operation;
 
   requireCard();
@@ -184,7 +205,7 @@ export async function cardUpdateOperation(operation) {
     data.responsavelId === undefined ? card.responsavel_id : data.responsavelId,
   );
 
-  return present(
+  const updated = present(
     (
       await queries.updateCard(tx, {
         title: data.titulo ?? card.titulo,
@@ -195,4 +216,16 @@ export async function cardUpdateOperation(operation) {
       })
     )[0],
   );
+  const currentBoard = boards?.find((item) => item.id === card.board_id);
+
+  notificar?.(
+    montarNotificacoesAtualizacaoCard({
+      board: currentBoard,
+      anterior: card,
+      atual: updated,
+      actorId: context?.userId,
+    }),
+  );
+
+  return updated;
 }

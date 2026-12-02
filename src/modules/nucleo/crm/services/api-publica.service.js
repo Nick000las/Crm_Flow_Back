@@ -1,25 +1,29 @@
+/**
+ * @file Casos de uso da API pública interna do CRM (identificação, oportunidade, tags e links).
+ */
 import { AppError, erroDeConflito, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { featureAtiva, garantirFeature } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { formatarTelefoneBR } from '#shared/formatters/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import {
   buscarPessoasPorChaveDeTelefone,
   buscarSituacaoDaPessoa,
   comTravaDoTelefone,
 } from '../adapters/crm-api-publica.repository.js';
-import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
 import { buscarOportunidade } from '../adapters/crm-oportunidades.repository.js';
+import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
 import { buscarLeadPorId } from '../adapters/leads.repository.js';
 import {
   ACAO_DE_DUPLICIDADE_NO_CONTRATO,
   ACAO_INFORMAR_DUPLICIDADE,
   ACOES_CRM,
   ACOES_DUPLICIDADE,
-  CAMPOS_DA_CRIACAO_PELO_CANAL,
   CAMPO_DAS_DATAS_DO_CICLO,
   CAMPO_DE_DUPLICIDADE_DO_CANAL,
+  CAMPOS_DA_CRIACAO_PELO_CANAL,
   CATEGORIAS_STATUS,
   CHAVES_FORA_DA_EDICAO_PELA_API,
   CRM_FEATURES,
@@ -100,13 +104,20 @@ const PRIMEIRA = 0;
  */
 function validar(schema, valor) {
   const resultado = schema.safeParse(valor);
-  if (resultado.success) return resultado.data;
+
+  if (resultado.success) {
+    return resultado.data;
+  }
+
   /** @type {Record<string, string[]>} */
   const fields = {};
+
   for (const issue of resultado.error.issues) {
     const campo = issue.path.join('.') || 'entrada';
+
     (fields[campo] ??= []).push(issue.message);
   }
+
   throw new AppError({
     statusCode: HTTP_STATUS.BAD_REQUEST,
     code: ERROR_CODES.VALIDATION_ERROR,
@@ -123,13 +134,18 @@ function validar(schema, valor) {
  */
 async function validarAtor(ator) {
   const valido = validar(atorSchema, ator);
+
   await garantirCrmAtivo(valido.tenantId);
+
   return /** @type {Ator} */ (valido);
 }
 
 /** @param {string} tenantId */
 async function garantirCrmAtivo(tenantId) {
-  if (await moduloAtivo(tenantId, MODULO_CRM)) return;
+  if (await moduloAtivo(tenantId, MODULO_CRM)) {
+    return;
+  }
+
   throw new AppError({
     statusCode: HTTP_STATUS.FORBIDDEN,
     code: ERROR_CODES.MODULE_NOT_ENABLED,
@@ -146,6 +162,7 @@ async function garantirCrmAtivo(tenantId) {
  */
 function telefoneDaEntrada(telefone) {
   const normalizado = normalizarTelefone(telefone);
+
   if (!normalizado) {
     throw new AppError({
       statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -154,6 +171,7 @@ function telefoneDaEntrada(telefone) {
       fields: { telefone: [MENSAGENS_API_PUBLICA.TELEFONE_INVALIDO] },
     });
   }
+
   return { normalizado, chave: /** @type {string} */ (chaveTelefone(normalizado)) };
 }
 
@@ -171,10 +189,22 @@ function telefoneDaEntrada(telefone) {
  */
 async function garantirPessoaEditavel(ator, pessoaId, { conferirVisibilidade = true } = {}) {
   const situacao = await buscarSituacaoDaPessoa(ator.tenantId, pessoaId);
-  if (!situacao || situacao.naLixeira) throw pessoaNaoEncontrada();
-  if (situacao.anonimizada) throw leadAnonimizadoNaoEditavel();
-  if (situacao.arquivada) throw erroDeConflito('lead', MENSAGENS_API_PUBLICA.PESSOA_ARQUIVADA);
-  if (conferirVisibilidade) await garantirPessoaVisivel(ator.tenantId, pessoaId, ator.papel);
+
+  if (!situacao || situacao.naLixeira) {
+    throw pessoaNaoEncontrada();
+  }
+
+  if (situacao.anonimizada) {
+    throw leadAnonimizadoNaoEditavel();
+  }
+
+  if (situacao.arquivada) {
+    throw erroDeConflito('lead', MENSAGENS_API_PUBLICA.PESSOA_ARQUIVADA);
+  }
+
+  if (conferirVisibilidade) {
+    await garantirPessoaVisivel(ator.tenantId, pessoaId, ator.papel);
+  }
 }
 
 /**
@@ -190,8 +220,13 @@ export async function identificarPessoa(ator, entrada) {
   const { tenantId } = await validarAtor(ator);
   const { chave } = telefoneDaEntrada(validar(identificarPessoaSchema, entrada).telefone);
   const existentes = await buscarPessoasPorChaveDeTelefone(tenantId, chave);
-  if (existentes.length <= 1) return { pessoaId: existentes[PRIMEIRA] ?? null };
+
+  if (existentes.length <= 1) {
+    return { pessoaId: existentes[PRIMEIRA] ?? null };
+  }
+
   const { pessoaId, duplicidade } = await comVariasPessoas(tenantId, existentes);
+
   return { pessoaId, duplicidade };
 }
 
@@ -209,6 +244,7 @@ async function comVariasPessoas(tenantId, ids) {
         (item) => item.campo === CAMPO_DE_DUPLICIDADE_DO_CANAL && item.ativo,
       )
     : undefined;
+
   if (!regra) {
     return {
       pessoaId: ids[PRIMEIRA],
@@ -216,7 +252,9 @@ async function comVariasPessoas(tenantId, ids) {
       duplicidade: { acao: ACAO_INFORMAR_DUPLICIDADE, candidatos: ids },
     };
   }
+
   const acao = ACAO_DE_DUPLICIDADE_NO_CONTRATO[regra.acao];
+
   return {
     pessoaId: regra.acao === ACOES_DUPLICIDADE.BLOQUEAR ? ids[PRIMEIRA] : null,
     criada: false,
@@ -231,12 +269,20 @@ async function comVariasPessoas(tenantId, ids) {
  * @param {unknown} erro
  */
 function duplicidadeDoErro(erro) {
-  if (!(erro instanceof AppError)) return null;
+  if (!(erro instanceof AppError)) {
+    return null;
+  }
+
   const bloqueio = erro.code === ERROR_CODES.DUPLICATE_BLOCKED;
-  if (!bloqueio && erro.code !== ERROR_CODES.DUPLICATE_WARNING) return null;
+
+  if (!bloqueio && erro.code !== ERROR_CODES.DUPLICATE_WARNING) {
+    return null;
+  }
+
   const candidatos = /** @type {{ duplicados: { id: string, acao: string }[] }} */ (
     erro.details
   ).duplicados.map((duplicado) => duplicado.id);
+
   return {
     pessoaId: bloqueio ? candidatos[PRIMEIRA] : null,
     criada: false,
@@ -272,7 +318,11 @@ export async function identificarOuCriarPessoa(ator, entrada) {
   const resultado = await comTravaDoTelefone(tenantId, chave, () =>
     acharOuCriar(ator, { canal, nome, normalizado, chave }),
   );
-  if (!resultado.travado) throw erroDeConflito('telefone', MENSAGENS_API_PUBLICA.TELEFONE_OCUPADO);
+
+  if (!resultado.travado) {
+    throw erroDeConflito('telefone', MENSAGENS_API_PUBLICA.TELEFONE_OCUPADO);
+  }
+
   return resultado.valor;
 }
 
@@ -285,10 +335,17 @@ export async function identificarOuCriarPessoa(ator, entrada) {
 async function acharOuCriar(ator, { canal, nome, normalizado, chave }) {
   const { tenantId, usuarioId, papel } = ator;
   const existentes = await buscarPessoasPorChaveDeTelefone(tenantId, chave);
-  if (existentes.length === 1) return { pessoaId: existentes[PRIMEIRA], criada: false };
-  if (existentes.length > 1) return comVariasPessoas(tenantId, existentes);
+
+  if (existentes.length === 1) {
+    return { pessoaId: existentes[PRIMEIRA], criada: false };
+  }
+
+  if (existentes.length > 1) {
+    return comVariasPessoas(tenantId, existentes);
+  }
 
   await exigir(ator, ACOES_CRM.PESSOA_CRIAR);
+
   try {
     const { id } = await registrarNovoLead(
       tenantId,
@@ -301,10 +358,15 @@ async function acharOuCriar(ator, { canal, nome, normalizado, chave }) {
         semObrigatoriedade: true,
       },
     );
+
     return { pessoaId: id, criada: true };
   } catch (erro) {
     const duplicidade = duplicidadeDoErro(erro);
-    if (duplicidade) return duplicidade;
+
+    if (duplicidade) {
+      return duplicidade;
+    }
+
     throw erro;
   }
 }
@@ -313,8 +375,14 @@ async function acharOuCriar(ator, { canal, nome, normalizado, chave }) {
  * @param {{ arquivada: boolean, anonimizada: boolean }} situacao
  */
 function situacaoDaPessoa(situacao) {
-  if (situacao.anonimizada) return SITUACOES_DA_PESSOA_NA_API.ANONIMIZADA;
-  if (situacao.arquivada) return SITUACOES_DA_PESSOA_NA_API.ARQUIVADA;
+  if (situacao.anonimizada) {
+    return SITUACOES_DA_PESSOA_NA_API.ANONIMIZADA;
+  }
+
+  if (situacao.arquivada) {
+    return SITUACOES_DA_PESSOA_NA_API.ARQUIVADA;
+  }
+
   return SITUACOES_DA_PESSOA_NA_API.ATIVA;
 }
 
@@ -339,6 +407,7 @@ export async function lerContextoPessoa(ator, pessoaId, opcoes) {
   const { tenantId, papel } = await validarAtor(ator);
   const id = validar(idDaPessoaSchema, pessoaId);
   const { campos: pedidos } = validar(lerContextoSchema, opcoes);
+
   await exigir(ator, ACOES_CRM.PESSOA_LER);
   await garantirPessoaVisivel(tenantId, id, papel);
 
@@ -349,7 +418,10 @@ export async function lerContextoPessoa(ator, pessoaId, opcoes) {
     buscarSituacaoDaPessoa(tenantId, id),
     listarOportunidadesDaPessoa(tenantId, id, { papel }),
   ]);
-  if (!linha || !situacao) throw pessoaNaoEncontrada();
+
+  if (!linha || !situacao) {
+    throw pessoaNaoEncontrada();
+  }
 
   const { customFields, ...nativos } = leadParaApi(linha, schema);
   const todos = { ...nativos, ...customFields };
@@ -402,14 +474,20 @@ function resumoDaOportunidade(oportunidade) {
 export async function atualizarCamposPessoa(ator, pessoaId, patch, opcoes) {
   const { tenantId, usuarioId, papel } = await validarAtor(ator);
   const id = validar(idDaPessoaSchema, pessoaId);
+
   garantirSemChavesDeOutraFuncao(patch);
+
   const dados = validar(patchDaPessoaSchema, patch);
   const { expectedUpdatedAt } = validar(versaoSchema, opcoes);
+
   await exigir(ator, ACOES_CRM.PESSOA_EDITAR);
+
   if (dados.usuarioResponsavelId !== undefined) {
     await exigir(ator, ACOES_CRM.RESPONSAVEL_ATRIBUIR);
   }
+
   await garantirPessoaEditavel(ator, id);
+
   return atualizarLeadExistente(tenantId, id, { ...dados, expectedUpdatedAt }, usuarioId, {
     papel,
   });
@@ -417,11 +495,18 @@ export async function atualizarCamposPessoa(ator, pessoaId, patch, opcoes) {
 
 /** @param {unknown} patch */
 function garantirSemChavesDeOutraFuncao(patch) {
-  if (!patch || typeof patch !== 'object') return;
+  if (!patch || typeof patch !== 'object') {
+    return;
+  }
+
   const proibidas = Object.keys(patch).filter((chave) =>
     Object.hasOwn(CHAVES_FORA_DA_EDICAO_PELA_API, chave),
   );
-  if (proibidas.length === 0) return;
+
+  if (proibidas.length === 0) {
+    return;
+  }
+
   throw new AppError({
     statusCode: HTTP_STATUS.BAD_REQUEST,
     code: ERROR_CODES.VALIDATION_ERROR,
@@ -447,15 +532,20 @@ async function alterarTags(ator, pessoaId, tags, combinar) {
   const { tenantId, usuarioId, papel } = await validarAtor(ator);
   const id = validar(idDaPessoaSchema, pessoaId);
   const textos = validar(tagsSchema, tags);
+
   await exigir(ator, ACOES_CRM.TAG_ALTERAR);
+
   const schema = await obterSchemaDoPapel(tenantId, papel);
+
   garantirEscritaPermitida(schema, { tags: textos });
   await garantirPessoaEditavel(ator, id);
 
   const encontrar = buscadorDeTags(schema.listas?.[TIPOS_LISTA.TAG] ?? []);
   const desconhecidas = textos.filter((texto) => !encontrar(texto));
+
   if (desconhecidas.length > 0) {
     const mensagem = `${MENSAGENS_API_PUBLICA.TAGS_DESCONHECIDAS}: ${desconhecidas.join(', ')}`;
+
     throw new AppError({
       statusCode: HTTP_STATUS.BAD_REQUEST,
       code: ERROR_CODES.VALIDATION_ERROR,
@@ -464,15 +554,22 @@ async function alterarTags(ator, pessoaId, tags, combinar) {
       details: { desconhecidas },
     });
   }
+
   const keys = textos.map((texto) => /** @type {{ key: string }} */ (encontrar(texto)).key);
 
   const lead = await buscarLeadPorId(tenantId, id);
-  if (!lead) throw pessoaNaoEncontrada();
+
+  if (!lead) {
+    throw pessoaNaoEncontrada();
+  }
+
   const atuais = /** @type {string[]} */ (lead.tags ?? []);
   const novas = combinar(atuais, keys);
+
   if (novas.length === atuais.length && novas.every((tag) => atuais.includes(tag))) {
     return { tags: atuais };
   }
+
   const atualizado = await atualizarLeadExistente(
     tenantId,
     id,
@@ -480,6 +577,7 @@ async function alterarTags(ator, pessoaId, tags, combinar) {
     usuarioId,
     { papel },
   );
+
   return { tags: /** @type {string[]} */ (atualizado.tags ?? []) };
 }
 
@@ -520,11 +618,17 @@ const ACAO_DA_CATEGORIA = Object.freeze({
  * @param {string | undefined} statusKey
  */
 async function exigirAcaoDaCategoria(ator, tenantId, pipelineId, statusKey) {
-  if (!statusKey) return;
+  if (!statusKey) {
+    return;
+  }
+
   const opcoes = await buscarStatusDoPipeline(tenantId, pipelineId);
   const categoria = opcoes.find((opcao) => opcao.key === statusKey)?.category;
   const acao = categoria ? ACAO_DA_CATEGORIA[categoria] : undefined;
-  if (acao) await exigir(ator, acao);
+
+  if (acao) {
+    await exigir(ator, acao);
+  }
 }
 
 /**
@@ -540,6 +644,7 @@ export async function criarOportunidade(ator, pessoaId, entrada) {
   const { tenantId, usuarioId, papel } = await validarAtor(ator);
   const id = validar(idDaPessoaSchema, pessoaId);
   const { pipelineId, statusKey, titulo, valor } = validar(criarOportunidadeSchema, entrada);
+
   await exigir(ator, ACOES_CRM.OPORTUNIDADE_CRIAR);
   await exigirAcaoDaCategoria(ator, tenantId, pipelineId, statusKey);
   await garantirPessoaEditavel(ator, id);
@@ -551,6 +656,7 @@ export async function criarOportunidade(ator, pessoaId, entrada) {
     usuarioId,
     { papel },
   );
+
   return resumoDaOportunidade(criada);
 }
 
@@ -569,11 +675,16 @@ export async function moverOportunidade(ator, oportunidadeId, entrada) {
   const { tenantId, usuarioId, papel } = await validarAtor(ator);
   const id = validar(idDaOportunidadeSchema, oportunidadeId);
   const { statusKey, campos = {}, expectedUpdatedAt } = validar(moverOportunidadeSchema, entrada);
+
   await exigir(ator, ACOES_CRM.OPORTUNIDADE_MOVER);
   await garantirOportunidadeVisivel(tenantId, id, papel);
 
   const deal = await buscarOportunidade(tenantId, id);
-  if (!deal) throw erroNaoEncontrado('Oportunidade não encontrada');
+
+  if (!deal) {
+    throw erroNaoEncontrado('Oportunidade não encontrada');
+  }
+
   await exigirAcaoDaCategoria(ator, tenantId, deal.pipeline_id, statusKey);
   await garantirPessoaEditavel(ator, deal.lead_id, { conferirVisibilidade: false });
 
@@ -584,6 +695,7 @@ export async function moverOportunidade(ator, oportunidadeId, entrada) {
     usuarioId,
     { papel },
   );
+
   return { ok: true, conflito: movida.conflito, avisos: movida.avisos };
 }
 
@@ -598,9 +710,11 @@ export async function registrarAtividade(ator, pessoaId, entrada) {
   const { tenantId, usuarioId } = await validarAtor(ator);
   const id = validar(idDaPessoaSchema, pessoaId);
   const { tipoKey, ...resto } = validar(registrarAtividadeSchema, entrada);
+
   await exigir(ator, ACOES_CRM.ATIVIDADE_CRIAR);
   await garantirFeature(tenantId, CRM_FEATURES.ATIVIDADES);
   await garantirPessoaEditavel(ator, id);
+
   return registrarAtividadeDoLead(tenantId, id, { tipo: tipoKey, ...resto }, usuarioId);
 }
 
@@ -619,14 +733,17 @@ export async function gerarLinkFormulario(ator, pessoaId, formId, opcoes) {
   const id = validar(idDaPessoaSchema, pessoaId);
   const formulario = validar(idDoFormularioSchema, formId);
   const { oportunidadeId } = validar(gerarLinkSchema, opcoes);
+
   await exigir(ator, ACOES_CRM.FORMULARIO_GERAR_LINK);
   await garantirFeature(tenantId, CRM_FEATURES.FORMULARIOS);
   await garantirPessoaVisivel(tenantId, id, papel);
+
   // Anonimizada, arquivada e oportunidade de outra pessoa: os erros do próprio service.
   const { url, link } = await criarLinkDoFormulario(tenantId, id, formulario, {
     oportunidadeId,
     usuarioId,
   });
+
   return { url, expiraEm: link.expiraEm };
 }
 
@@ -645,14 +762,27 @@ export async function gerarLinkFormulario(ator, pessoaId, formId, opcoes) {
 export async function podeReceberMarketing(tenantId, pessoaId) {
   const tenant = validar(atorSchema.shape.tenantId, tenantId);
   const id = validar(idDaPessoaSchema, pessoaId);
+
   await garantirCrmAtivo(tenant);
+
   const situacao = await buscarSituacaoDaPessoa(tenant, id);
-  if (!situacao) throw pessoaNaoEncontrada();
-  if (situacao.anonimizada) return { permitido: false, motivo: MOTIVOS_SEM_MARKETING.ANONIMIZADA };
-  if (situacao.optOut) return { permitido: false, motivo: MOTIVOS_SEM_MARKETING.OPT_OUT };
+
+  if (!situacao) {
+    throw pessoaNaoEncontrada();
+  }
+
+  if (situacao.anonimizada) {
+    return { permitido: false, motivo: MOTIVOS_SEM_MARKETING.ANONIMIZADA };
+  }
+
+  if (situacao.optOut) {
+    return { permitido: false, motivo: MOTIVOS_SEM_MARKETING.OPT_OUT };
+  }
+
   if (situacao.arquivada || situacao.naLixeira) {
     return { permitido: false, motivo: MOTIVOS_SEM_MARKETING.ARQUIVADA };
   }
+
   return { permitido: true };
 }
 
@@ -674,8 +804,15 @@ export async function registrarOptOut(ator, pessoaId, entrada) {
   const id = validar(idDaPessoaSchema, pessoaId);
   const { origem } = validar(optOutSchema, entrada);
   const situacao = await buscarSituacaoDaPessoa(tenantId, id);
-  if (!situacao || situacao.naLixeira) throw pessoaNaoEncontrada();
-  if (situacao.anonimizada) return { ok: true };
+
+  if (!situacao || situacao.naLixeira) {
+    throw pessoaNaoEncontrada();
+  }
+
+  if (situacao.anonimizada) {
+    return { ok: true };
+  }
+
   // O campo do opt-out é só leitura no schema: `optOutMarketing` não passa
   // pela permissão por campo de nenhum papel.
   await atualizarLeadExistente(tenantId, id, { optOutMarketing: true }, usuarioId, {
@@ -683,6 +820,7 @@ export async function registrarOptOut(ator, pessoaId, entrada) {
     semRegras: true,
     transacao: { conferir: async () => {}, detalhes: { origemOptOut: origem } },
   });
+
   return { ok: true };
 }
 

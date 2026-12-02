@@ -6,6 +6,7 @@
 import * as queries from '../adapters/kanban.repository.js';
 import { ACOES_DE_LEITURA } from '../constants.js';
 import { exigirParticipacao, listarParticipantes } from './board-members.service.js';
+import { enviarNotificacoesKanban } from './kanban-notifications.service.js';
 import { cardBatchOperation } from './native-kanban-batch.service.js';
 import {
   boardCreateOperation,
@@ -125,8 +126,23 @@ async function carregarQuadro(tx, tenantId, boardId) {
 // Escritas no mesmo quadro são serializadas antes de ler o estado: o lock
 // transacional protege inserções e reordenações. Quadros diferentes não
 // disputam entre si, e leituras não pegam lock.
-export function executar(tenantId, action, id, data = {}, context = {}, change, transaction) {
-  return queries.withKanbanTransaction(
+export async function executar(
+  tenantId,
+  action,
+  id,
+  data = {},
+  context = {},
+  change,
+  transaction,
+  notificacoes = [],
+) {
+  const notificar = (itens) => {
+    if (Array.isArray(itens) && itens.length > 0) {
+      notificacoes.push(...itens);
+    }
+  };
+
+  const resultado = await queries.withKanbanTransaction(
     tenantId,
     async (tx) => {
       const writing = !ACOES_DE_LEITURA.has(action);
@@ -253,10 +269,18 @@ export function executar(tenantId, action, id, data = {}, context = {}, change, 
         allCards,
         withDependencies,
         executar,
+        notificacoes,
+        notificar,
       });
     },
     transaction,
   );
+
+  if (!transaction && notificacoes.length > 0) {
+    await enviarNotificacoesKanban(tenantId, notificacoes);
+  }
+
+  return resultado;
 }
 
 /** Retorna os metadados apenas depois que o gateway confirmou a transação. */

@@ -27,7 +27,9 @@ it('reinício em desenvolvimento encerra conexão HTTP incompleta sem travar a p
     JWT_REFRESH_SECRET: 'refresh-secret-with-at-least-32-characters',
   });
   const app = Fastify(opcoesDoFastify(config, false));
+
   app.get('/health', async () => ({ status: 'ok' }));
+
   let socket;
   let closing;
   let timer;

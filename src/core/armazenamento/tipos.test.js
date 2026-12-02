@@ -1,9 +1,12 @@
 import { Buffer } from 'node:buffer';
 import { Readable } from 'node:stream';
+
 import { describe, expect, it } from 'vitest';
+
 import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import { RECUSAS, TETO_POR_ARQUIVO_BYTES, TIPOS_ACEITOS } from './constants.js';
-import { AMOSTRAS, amostra } from './testing/amostras.js';
+import { amostra, AMOSTRAS } from './testing/amostras.js';
 import {
   conferirAssinatura,
   disposicaoDoMime,
@@ -25,6 +28,7 @@ function motivoDaRecusa(fn) {
   } catch (erro) {
     return /** @type {{ details?: { motivo?: string } }} */ (erro).details?.motivo;
   }
+
   return null;
 }
 
@@ -44,6 +48,7 @@ describe('MIME aceito', () => {
       expect(() => validarMime(mime)).toThrow(
         expect.objectContaining({ statusCode: HTTP_STATUS.BAD_REQUEST }),
       );
+
       expect(motivoDaRecusa(() => validarMime(mime))).toBe(RECUSAS.TIPO_NAO_ACEITO);
     },
   );
@@ -62,6 +67,7 @@ describe('extensão contra o MIME', () => {
     expect(motivoDaRecusa(() => validarExtensao('image/png', 'foto.jpg'))).toBe(
       RECUSAS.EXTENSAO_NAO_BATE,
     );
+
     expect(motivoDaRecusa(() => validarExtensao('application/pdf', 'virus.pdf.exe'))).toBe(
       RECUSAS.EXTENSAO_NAO_BATE,
     );
@@ -93,6 +99,7 @@ describe('assinatura dos bytes', () => {
 
   it('RIFF sem WEBP (ex.: WAV) não passa como webp', () => {
     const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(QUARTOS), Buffer.from('WAVE')]);
+
     expect(motivoDaRecusa(() => conferirAssinatura('image/webp', wav))).toBe(
       RECUSAS.ASSINATURA_NAO_BATE,
     );
@@ -109,6 +116,7 @@ describe('leitura com teto', () => {
   it('lê o stream inteiro e conta os bytes de verdade', async () => {
     const pedacos = [Buffer.from('%PDF'), Buffer.from('-1.7 resto')];
     const conteudo = await lerConteudo({ stream: Readable.from(pedacos) });
+
     expect(conteudo.toString()).toBe('%PDF-1.7 resto');
   });
 
@@ -116,17 +124,21 @@ describe('leitura com teto', () => {
     const pedaco = Buffer.alloc(TETO_POR_ARQUIVO_BYTES / QUARTOS);
     let lidos = 0;
     const LIMITE_DE_PEDACOS = 100;
+
     async function* infinito() {
       while (lidos < LIMITE_DE_PEDACOS) {
         lidos += 1;
         yield pedaco;
       }
     }
+
     await expect(lerConteudo({ stream: infinito() })).rejects.toMatchObject({
       statusCode: HTTP_STATUS.BAD_REQUEST,
       details: { motivo: RECUSAS.ACIMA_DO_TETO },
     });
+
     const PEDACOS_ATE_PASSAR = 5;
+
     expect(lidos).toBe(PEDACOS_ATE_PASSAR);
   });
 

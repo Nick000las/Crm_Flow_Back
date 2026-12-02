@@ -1,4 +1,8 @@
+/**
+ * @file REPOSITORY: consumidores, cursores e falhos (migration 0050). O consumo é job sem usuário e cruza tenants, como o despacho antigo do o…
+ */
 import { getAdminClient } from '#core/db/tenantClient.js';
+
 import { SEQ_ZERADO } from './constants.js';
 
 /**
@@ -38,9 +42,11 @@ const momento = (agora) => agora ?? null;
  */
 export async function lerHorizonte(agora) {
   const [linha] = await prisma().$queryRaw`
-    SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS ate,
+    SELECT
+      pg_snapshot_xmin(pg_current_snapshot())::text AS ate,
       COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP) AS agora
   `;
+
   return { ateTxid: linha.ate, agora: linha.agora };
 }
 
@@ -53,14 +59,28 @@ export async function lerHorizonte(agora) {
  */
 export async function salvarConsumidor({ nome, fonte, retemEventos }) {
   const [linha] = await prisma().$queryRaw`
-    INSERT INTO public.evento_consumidor (nome, fonte, inicio_txid, varrido_ate, retem_eventos)
-    VALUES (
-      ${nome}, ${fonte}, pg_snapshot_xmin(pg_current_snapshot()),
-      pg_snapshot_xmin(pg_current_snapshot()), ${retemEventos}
-    )
-    ON CONFLICT (nome) DO UPDATE SET retem_eventos = EXCLUDED.retem_eventos
-    RETURNING nome, fonte, inicio_txid::text, varrido_ate::text, retem_eventos, ativo
+    INSERT INTO
+      public.evento_consumidor (nome, fonte, inicio_txid, varrido_ate, retem_eventos)
+    VALUES
+      (
+        ${nome},
+        ${fonte},
+        pg_snapshot_xmin(pg_current_snapshot()),
+        pg_snapshot_xmin(pg_current_snapshot()),
+        ${retemEventos}
+      )
+    ON CONFLICT (nome) DO UPDATE
+    SET
+      retem_eventos = EXCLUDED.retem_eventos
+    RETURNING
+      nome,
+      fonte,
+      inicio_txid::text,
+      varrido_ate::text,
+      retem_eventos,
+      ativo
   `;
+
   return linha;
 }
 
@@ -70,9 +90,19 @@ export async function salvarConsumidor({ nome, fonte, retemEventos }) {
  */
 export async function buscarConsumidor(nome) {
   const [linha] = await prisma().$queryRaw`
-    SELECT nome, fonte, inicio_txid::text, varrido_ate::text, retem_eventos, ativo
-    FROM public.evento_consumidor WHERE nome = ${nome}
+    SELECT
+      nome,
+      fonte,
+      inicio_txid::text,
+      varrido_ate::text,
+      retem_eventos,
+      ativo
+    FROM
+      public.evento_consumidor
+    WHERE
+      nome = ${nome}
   `;
+
   return linha;
 }
 
@@ -85,17 +115,28 @@ export async function buscarConsumidor(nome) {
  */
 export async function posicaoMinimaDoConsumidor(nome) {
   const [linha] = await prisma().$queryRaw`
-    SELECT LEAST(
-      k.varrido_ate,
-      (
-        SELECT COALESCE(c.ultimo_txid, k.inicio_txid) FROM public.evento_cursor c
-        WHERE c.consumidor = k.nome
-        ORDER BY COALESCE(c.ultimo_txid, k.inicio_txid)
-        LIMIT 1
-      )
-    )::text AS desde
-    FROM public.evento_consumidor k WHERE k.nome = ${nome}
+    SELECT
+      LEAST(
+        k.varrido_ate,
+        (
+          SELECT
+            COALESCE(c.ultimo_txid, k.inicio_txid)
+          FROM
+            public.evento_cursor c
+          WHERE
+            c.consumidor = k.nome
+          ORDER BY
+            COALESCE(c.ultimo_txid, k.inicio_txid)
+          LIMIT
+            1
+        )
+      )::text AS desde
+    FROM
+      public.evento_consumidor k
+    WHERE
+      k.nome = ${nome}
   `;
+
   return linha.desde;
 }
 
@@ -109,17 +150,36 @@ export async function posicaoMinimaDoConsumidor(nome) {
  * @returns {Promise<string[]>}
  */
 export async function garantirCursores(nome, tenantIds) {
-  if (tenantIds.length === 0) return [];
+  if (tenantIds.length === 0) {
+    return [];
+  }
+
   await prisma().$executeRaw`
-    INSERT INTO public.evento_cursor (consumidor, tenant_id)
-    SELECT ${nome}, t.id FROM tenants t WHERE t.id = ANY(${tenantIds}::uuid[])
+    INSERT INTO
+      public.evento_cursor (consumidor, tenant_id)
+    SELECT
+      ${nome},
+      t.id
+    FROM
+      tenants t
+    WHERE
+      t.id = ANY (${tenantIds}::UUID[])
     ON CONFLICT (consumidor, tenant_id) DO NOTHING
   `;
+
   const linhas = await prisma().$queryRaw`
-    SELECT tenant_id::text FROM public.evento_cursor
-    WHERE consumidor = ${nome} AND tenant_id = ANY(${tenantIds}::uuid[])
-    ORDER BY atualizado_em, tenant_id
+    SELECT
+      tenant_id::text
+    FROM
+      public.evento_cursor
+    WHERE
+      consumidor = ${nome}
+      AND tenant_id = ANY (${tenantIds}::UUID[])
+    ORDER BY
+      atualizado_em,
+      tenant_id
   `;
+
   return linhas.map((linha) => linha.tenant_id);
 }
 
@@ -132,8 +192,11 @@ export async function garantirCursores(nome, tenantIds) {
  */
 export function avancarVarredura(nome, ateTxid) {
   return prisma().$executeRaw`
-    UPDATE public.evento_consumidor SET varrido_ate = GREATEST(varrido_ate, ${ateTxid}::xid8)
-    WHERE nome = ${nome}
+    UPDATE public.evento_consumidor
+    SET
+      varrido_ate = GREATEST(varrido_ate, ${ateTxid}::xid8)
+    WHERE
+      nome = ${nome}
   `;
 }
 
@@ -150,13 +213,20 @@ export function avancarVarredura(nome, ateTxid) {
 export function avancarCursoresOciosos(nome, descobertos, ateTxid, agora) {
   return prisma().$executeRaw`
     UPDATE public.evento_cursor c
-    SET ultimo_txid = ${ateTxid}::xid8, ultimo_seq = ${SEQ_ZERADO}::bigint,
+    SET
+      ultimo_txid = ${ateTxid}::xid8,
+      ultimo_seq = ${SEQ_ZERADO}::bigint,
       atualizado_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-    FROM public.evento_consumidor k
-    WHERE c.consumidor = ${nome} AND k.nome = c.consumidor
-      AND c.tenant_id <> ALL(${descobertos}::uuid[])
-      AND (c.reservado_ate IS NULL
-        OR c.reservado_ate < COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP))
+    FROM
+      public.evento_consumidor k
+    WHERE
+      c.consumidor = ${nome}
+      AND k.nome = c.consumidor
+      AND c.tenant_id <> ALL (${descobertos}::UUID[])
+      AND (
+        c.reservado_ate IS NULL
+        OR c.reservado_ate < COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+      )
       AND COALESCE(c.ultimo_txid, k.inicio_txid) < ${ateTxid}::xid8
   `;
 }
@@ -175,18 +245,29 @@ export function avancarCursoresOciosos(nome, descobertos, ateTxid, agora) {
 export async function reservarCursor(nome, tenantId, segundos, agora) {
   const [linha] = await prisma().$queryRaw`
     UPDATE public.evento_cursor c
-    SET reservado_ate = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-      + make_interval(secs => ${segundos})
-    FROM public.evento_consumidor k
-    WHERE c.consumidor = ${nome} AND c.tenant_id = ${tenantId}::uuid AND k.nome = c.consumidor
-      AND (c.reservado_ate IS NULL
-        OR c.reservado_ate < COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP))
-      AND (c.proxima_em IS NULL
-        OR c.proxima_em <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP))
-    RETURNING COALESCE(c.ultimo_txid, k.inicio_txid)::text AS txid,
+    SET
+      reservado_ate = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP) + make_interval(secs => ${segundos})
+    FROM
+      public.evento_consumidor k
+    WHERE
+      c.consumidor = ${nome}
+      AND c.tenant_id = ${tenantId}::uuid
+      AND k.nome = c.consumidor
+      AND (
+        c.reservado_ate IS NULL
+        OR c.reservado_ate < COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+      )
+      AND (
+        c.proxima_em IS NULL
+        OR c.proxima_em <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+      )
+    RETURNING
+      COALESCE(c.ultimo_txid, k.inicio_txid)::text AS txid,
       COALESCE(c.ultimo_seq, ${SEQ_ZERADO}::bigint)::text AS seq,
-      c.tentativas, c.reservado_ate::text AS reserva
+      c.tentativas,
+      c.reservado_ate::text AS reserva
   `;
+
   return linha;
 }
 
@@ -203,18 +284,26 @@ export async function reservarCursor(nome, tenantId, segundos, agora) {
 export function avancarCursor(nome, tenantId, posicao, { renovarSegundos, agora } = {}) {
   return prisma().$executeRaw`
     UPDATE public.evento_cursor c
-    SET ultimo_txid = ${posicao.txid}::xid8, ultimo_seq = ${posicao.seq}::bigint,
-      tentativas = 0, proxima_em = NULL,
+    SET
+      ultimo_txid = ${posicao.txid}::xid8,
+      ultimo_seq = ${posicao.seq}::bigint,
+      tentativas = 0,
+      proxima_em = NULL,
       atualizado_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP),
       reservado_ate = CASE
         WHEN ${renovarSegundos ?? null}::int IS NULL THEN c.reservado_ate
-        ELSE COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-          + make_interval(secs => ${renovarSegundos ?? 0}::int)
+        ELSE COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP) + make_interval(secs => ${renovarSegundos ?? 0}::int)
       END
-    FROM public.evento_consumidor k
-    WHERE c.consumidor = ${nome} AND c.tenant_id = ${tenantId}::uuid AND k.nome = c.consumidor
-      AND (COALESCE(c.ultimo_txid, k.inicio_txid), COALESCE(c.ultimo_seq, ${SEQ_ZERADO}::bigint))
-        < (${posicao.txid}::xid8, ${posicao.seq}::bigint)
+    FROM
+      public.evento_consumidor k
+    WHERE
+      c.consumidor = ${nome}
+      AND c.tenant_id = ${tenantId}::uuid
+      AND k.nome = c.consumidor
+      AND (
+        COALESCE(c.ultimo_txid, k.inicio_txid),
+        COALESCE(c.ultimo_seq, ${SEQ_ZERADO}::bigint)
+      ) < (${posicao.txid}::xid8, ${posicao.seq}::bigint)
   `;
 }
 
@@ -228,9 +317,16 @@ export function avancarCursor(nome, tenantId, posicao, { renovarSegundos, agora 
  */
 export function liberarCursor(nome, tenantId, reserva) {
   return prisma().$executeRaw`
-    UPDATE public.evento_cursor SET reservado_ate = NULL
-    WHERE consumidor = ${nome} AND tenant_id = ${tenantId}::uuid
-      AND (${reserva ?? null}::timestamptz IS NULL OR reservado_ate = ${reserva ?? null}::timestamptz)
+    UPDATE public.evento_cursor
+    SET
+      reservado_ate = NULL
+    WHERE
+      consumidor = ${nome}
+      AND tenant_id = ${tenantId}::uuid
+      AND (
+        ${reserva ?? null}::timestamptz IS NULL
+        OR reservado_ate = ${reserva ?? null}::timestamptz
+      )
   `;
 }
 
@@ -244,10 +340,13 @@ export function liberarCursor(nome, tenantId, reserva) {
 export function registrarFalha(nome, tenantId, { tentativas, esperaSegundos, agora }) {
   return prisma().$executeRaw`
     UPDATE public.evento_cursor
-    SET tentativas = ${tentativas}, reservado_ate = NULL,
-      proxima_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-        + make_interval(secs => ${esperaSegundos})
-    WHERE consumidor = ${nome} AND tenant_id = ${tenantId}::uuid
+    SET
+      tentativas = ${tentativas},
+      reservado_ate = NULL,
+      proxima_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP) + make_interval(secs => ${esperaSegundos})
+    WHERE
+      consumidor = ${nome}
+      AND tenant_id = ${tenantId}::uuid
   `;
 }
 
@@ -272,17 +371,38 @@ export function gravarFalho({
   agora,
 }) {
   return prisma().$executeRaw`
-    INSERT INTO public.evento_falho
-      (consumidor, tenant_id, fonte, evento_id, evento_txid, evento_seq, tipo, erro_codigo,
-        tentativas, falhou_em)
-    VALUES (
-      ${consumidor}, ${tenantId}::uuid, ${fonte}, ${eventoId}::uuid, ${eventoTxid}::xid8, ${eventoSeq}::bigint,
-      ${tipo}, ${erroCodigo}, ${tentativas},
-      COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-    )
-    ON CONFLICT (consumidor, tenant_id, evento_id) DO UPDATE SET
-      erro_codigo = EXCLUDED.erro_codigo, tentativas = EXCLUDED.tentativas,
-      falhou_em = EXCLUDED.falhou_em, reprocessado_em = NULL
+    INSERT INTO
+      public.evento_falho (
+        consumidor,
+        tenant_id,
+        fonte,
+        evento_id,
+        evento_txid,
+        evento_seq,
+        tipo,
+        erro_codigo,
+        tentativas,
+        falhou_em
+      )
+    VALUES
+      (
+        ${consumidor},
+        ${tenantId}::uuid,
+        ${fonte},
+        ${eventoId}::uuid,
+        ${eventoTxid}::xid8,
+        ${eventoSeq}::bigint,
+        ${tipo},
+        ${erroCodigo},
+        ${tentativas},
+        COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+      )
+    ON CONFLICT (consumidor, tenant_id, evento_id) DO UPDATE
+    SET
+      erro_codigo = EXCLUDED.erro_codigo,
+      tentativas = EXCLUDED.tentativas,
+      falhou_em = EXCLUDED.falhou_em,
+      reprocessado_em = NULL
   `;
 }
 
@@ -299,12 +419,19 @@ export function gravarFalho({
 export async function marcarAviso(nome, tenantId, horas, agora) {
   const linhas = await prisma().$queryRaw`
     UPDATE public.evento_cursor
-    SET ultimo_aviso_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-    WHERE consumidor = ${nome} AND tenant_id = ${tenantId}::uuid
-      AND (ultimo_aviso_em IS NULL OR ultimo_aviso_em
-        <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP) - make_interval(hours => ${horas}::int))
-    RETURNING 1 AS marcado
+    SET
+      ultimo_aviso_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+    WHERE
+      consumidor = ${nome}
+      AND tenant_id = ${tenantId}::uuid
+      AND (
+        ultimo_aviso_em IS NULL
+        OR ultimo_aviso_em <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP) - make_interval(hours => ${horas}::int)
+      )
+    RETURNING
+      1 AS marcado
   `;
+
   return linhas.length > 0;
 }
 
@@ -314,9 +441,18 @@ export async function marcarAviso(nome, tenantId, horas, agora) {
  */
 export function listarFalhosPendentes({ consumidor, tenantId }) {
   return prisma().$queryRaw`
-    SELECT evento_id::text, tentativas FROM public.evento_falho
-    WHERE consumidor = ${consumidor} AND tenant_id = ${tenantId}::uuid AND reprocessado_em IS NULL
-    ORDER BY evento_txid, evento_seq
+    SELECT
+      evento_id::text,
+      tentativas
+    FROM
+      public.evento_falho
+    WHERE
+      consumidor = ${consumidor}
+      AND tenant_id = ${tenantId}::uuid
+      AND reprocessado_em IS NULL
+    ORDER BY
+      evento_txid,
+      evento_seq
   `;
 }
 
@@ -326,8 +462,12 @@ export function listarFalhosPendentes({ consumidor, tenantId }) {
 export function marcarReprocessado({ consumidor, tenantId, eventoId, agora }) {
   return prisma().$executeRaw`
     UPDATE public.evento_falho
-    SET reprocessado_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-    WHERE consumidor = ${consumidor} AND tenant_id = ${tenantId}::uuid AND evento_id = ${eventoId}::uuid
+    SET
+      reprocessado_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+    WHERE
+      consumidor = ${consumidor}
+      AND tenant_id = ${tenantId}::uuid
+      AND evento_id = ${eventoId}::uuid
   `;
 }
 
@@ -337,9 +477,14 @@ export function marcarReprocessado({ consumidor, tenantId, eventoId, agora }) {
 export function registrarFalhaNoReprocesso({ consumidor, tenantId, eventoId, erroCodigo, agora }) {
   return prisma().$executeRaw`
     UPDATE public.evento_falho
-    SET tentativas = tentativas + 1, erro_codigo = ${erroCodigo},
+    SET
+      tentativas = tentativas + 1,
+      erro_codigo = ${erroCodigo},
       falhou_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-    WHERE consumidor = ${consumidor} AND tenant_id = ${tenantId}::uuid AND evento_id = ${eventoId}::uuid
+    WHERE
+      consumidor = ${consumidor}
+      AND tenant_id = ${tenantId}::uuid
+      AND evento_id = ${eventoId}::uuid
   `;
 }
 
@@ -352,9 +497,16 @@ export function registrarFalhaNoReprocesso({ consumidor, tenantId, eventoId, err
  */
 export async function idsFalhosPreservados(fonte, tenantId) {
   const linhas = await prisma().$queryRaw`
-    SELECT DISTINCT evento_id::text FROM public.evento_falho
-    WHERE fonte = ${fonte} AND tenant_id = ${tenantId}::uuid AND reprocessado_em IS NULL
+    SELECT DISTINCT
+      evento_id::text
+    FROM
+      public.evento_falho
+    WHERE
+      fonte = ${fonte}
+      AND tenant_id = ${tenantId}::uuid
+      AND reprocessado_em IS NULL
   `;
+
   return linhas.map((linha) => linha.evento_id);
 }
 
@@ -369,15 +521,29 @@ export async function idsFalhosPreservados(fonte, tenantId) {
  */
 export async function posicaoMinimaParaLimpeza(fonte, tenantId) {
   const [linha] = await prisma().$queryRaw`
-    SELECT p.txid::text, p.seq::text FROM (
-      SELECT COALESCE(c.ultimo_txid, k.inicio_txid) AS txid,
-        COALESCE(c.ultimo_seq, ${SEQ_ZERADO}::bigint) AS seq
-      FROM public.evento_consumidor k
-      LEFT JOIN public.evento_cursor c ON c.consumidor = k.nome AND c.tenant_id = ${tenantId}::uuid
-      WHERE k.fonte = ${fonte} AND k.ativo AND k.retem_eventos
-    ) p
-    ORDER BY p.txid, p.seq
-    LIMIT 1
+    SELECT
+      p.txid::text,
+      p.seq::text
+    FROM
+      (
+        SELECT
+          COALESCE(c.ultimo_txid, k.inicio_txid) AS txid,
+          COALESCE(c.ultimo_seq, ${SEQ_ZERADO}::bigint) AS seq
+        FROM
+          public.evento_consumidor k
+          LEFT JOIN public.evento_cursor c ON c.consumidor = k.nome
+          AND c.tenant_id = ${tenantId}::uuid
+        WHERE
+          k.fonte = ${fonte}
+          AND k.ativo
+          AND k.retem_eventos
+      ) p
+    ORDER BY
+      p.txid,
+      p.seq
+    LIMIT
+      1
   `;
+
   return linha;
 }

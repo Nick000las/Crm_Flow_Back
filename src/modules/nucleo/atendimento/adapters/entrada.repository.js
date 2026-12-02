@@ -1,4 +1,8 @@
+/**
+ * @file Repositório de persistência de conversas e mensagens de entrada do atendimento.
+ */
 import { getTenantClient } from '#core/db/tenantClient.js';
+
 import { DIRECOES_DA_MENSAGEM, STATUS_DA_CONVERSA } from '../constants.js';
 
 /**
@@ -47,19 +51,34 @@ class MensagemRepetida extends Error {}
 async function lerGravada(tx, tenantId, canalId, externalId) {
   const linhas = /** @type {any[]} */ (
     await tx.$queryRaw`
-      SELECT m.id::text AS "mensagemId", m.tipo, m.conteudo,
-        m.arquivo_id::text AS "arquivoId", m.erro_codigo AS "erroCodigo",
-        c.id::text AS "contatoId", c.lead_id::text AS "contatoLeadId",
-        v.id::text AS "conversaId", v.lead_id::text AS "conversaLeadId"
-      FROM modulo_atendimento.mensagens m
-      JOIN modulo_atendimento.conversas v ON v.tenant_id = m.tenant_id AND v.id = m.conversa_id
-      JOIN modulo_atendimento.contatos_canal c ON c.tenant_id = v.tenant_id AND c.id = v.contato_id
-      WHERE m.tenant_id = ${tenantId}::uuid AND m.canal_id = ${canalId}::uuid
+      SELECT
+        m.id::text AS "mensagemId",
+        m.tipo,
+        m.conteudo,
+        m.arquivo_id::text AS "arquivoId",
+        m.erro_codigo AS "erroCodigo",
+        c.id::text AS "contatoId",
+        c.lead_id::text AS "contatoLeadId",
+        v.id::text AS "conversaId",
+        v.lead_id::text AS "conversaLeadId"
+      FROM
+        modulo_atendimento.mensagens m
+        JOIN modulo_atendimento.conversas v ON v.tenant_id = m.tenant_id
+        AND v.id = m.conversa_id
+        JOIN modulo_atendimento.contatos_canal c ON c.tenant_id = v.tenant_id
+        AND c.id = v.contato_id
+      WHERE
+        m.tenant_id = ${tenantId}::uuid
+        AND m.canal_id = ${canalId}::uuid
         AND m.external_id = ${externalId}
     `
   );
   const linha = linhas[0];
-  if (!linha) return null;
+
+  if (!linha) {
+    return null;
+  }
+
   return {
     inserida: false,
     mensagemId: linha.mensagemId,
@@ -87,53 +106,101 @@ async function lerGravada(tx, tenantId, canalId, externalId) {
 export async function gravarMensagemDeEntrada(tenantId, dados) {
   const { canalId, waId, nomePerfil, externalId, tipo, tipoExterno, conteudo } = dados;
   const { recebidaEm, janelaAte } = dados;
+
   try {
     return await getTenantClient(tenantId, async (tx) => {
       const existente = await lerGravada(tx, tenantId, canalId, externalId);
-      if (existente) return existente;
+
+      if (existente) {
+        return existente;
+      }
 
       const [contato] = /** @type {{ id: string, leadId: string | null }[]} */ (
         await tx.$queryRaw`
-          INSERT INTO modulo_atendimento.contatos_canal AS c
-            (tenant_id, canal_id, identificador_externo, nome_perfil)
-          VALUES (${tenantId}::uuid, ${canalId}::uuid, ${waId}, ${nomePerfil})
-          ON CONFLICT (tenant_id, canal_id, identificador_externo)
-          DO UPDATE SET nome_perfil = COALESCE(EXCLUDED.nome_perfil, c.nome_perfil)
-          RETURNING c.id::text, c.lead_id::text AS "leadId"
+          INSERT INTO
+            modulo_atendimento.contatos_canal AS c (tenant_id, canal_id, identificador_externo, nome_perfil)
+          VALUES
+            (${tenantId}::uuid, ${canalId}::uuid, ${waId}, ${nomePerfil})
+          ON CONFLICT (tenant_id, canal_id, identificador_externo) DO UPDATE
+          SET
+            nome_perfil = COALESCE(EXCLUDED.nome_perfil, c.nome_perfil)
+          RETURNING
+            c.id::text,
+            c.lead_id::text AS "leadId"
         `
       );
 
       const [conversa] = /** @type {{ id: string, leadId: string | null }[]} */ (
         await tx.$queryRaw`
-          INSERT INTO modulo_atendimento.conversas AS v
-            (tenant_id, canal_id, contato_id, lead_id, status, ultima_mensagem_em, janela_24h_expira_em)
-          VALUES (
-            ${tenantId}::uuid, ${canalId}::uuid, ${contato.id}::uuid, ${contato.leadId}::uuid,
-            ${STATUS_DA_CONVERSA.ABERTA}, ${recebidaEm}::timestamptz, ${janelaAte}::timestamptz
-          )
-          ON CONFLICT (tenant_id, contato_id) WHERE status <> 'resolvida'
-          DO UPDATE SET
+          INSERT INTO
+            modulo_atendimento.conversas AS v (
+              tenant_id,
+              canal_id,
+              contato_id,
+              lead_id,
+              status,
+              ultima_mensagem_em,
+              janela_24h_expira_em
+            )
+          VALUES
+            (
+              ${tenantId}::uuid,
+              ${canalId}::uuid,
+              ${contato.id}::uuid,
+              ${contato.leadId}::uuid,
+              ${STATUS_DA_CONVERSA.ABERTA},
+              ${recebidaEm}::timestamptz,
+              ${janelaAte}::timestamptz
+            )
+          ON CONFLICT (tenant_id, contato_id)
+          WHERE
+            status <> 'resolvida' DO UPDATE
+          SET
             ultima_mensagem_em = GREATEST(v.ultima_mensagem_em, EXCLUDED.ultima_mensagem_em),
             janela_24h_expira_em = GREATEST(v.janela_24h_expira_em, EXCLUDED.janela_24h_expira_em),
             lead_id = COALESCE(v.lead_id, EXCLUDED.lead_id)
-          RETURNING v.id::text, v.lead_id::text AS "leadId"
+          RETURNING
+            v.id::text,
+            v.lead_id::text AS "leadId"
         `
       );
 
       const [mensagem] = /** @type {{ id: string }[]} */ (
         await tx.$queryRaw`
-          INSERT INTO modulo_atendimento.mensagens
-            (tenant_id, conversa_id, canal_id, direcao, tipo, tipo_externo, conteudo, external_id, created_at)
-          VALUES (
-            ${tenantId}::uuid, ${conversa.id}::uuid, ${canalId}::uuid, ${DIRECOES_DA_MENSAGEM.ENTRADA},
-            ${tipo}, ${tipoExterno}, ${conteudo}, ${externalId}, ${recebidaEm}::timestamptz
-          )
+          INSERT INTO
+            modulo_atendimento.mensagens (
+              tenant_id,
+              conversa_id,
+              canal_id,
+              direcao,
+              tipo,
+              tipo_externo,
+              conteudo,
+              external_id,
+              created_at
+            )
+          VALUES
+            (
+              ${tenantId}::uuid,
+              ${conversa.id}::uuid,
+              ${canalId}::uuid,
+              ${DIRECOES_DA_MENSAGEM.ENTRADA},
+              ${tipo},
+              ${tipoExterno},
+              ${conteudo},
+              ${externalId},
+              ${recebidaEm}::timestamptz
+            )
           ON CONFLICT (tenant_id, canal_id, external_id) DO NOTHING
-          RETURNING id::text
+          RETURNING
+            id::text
         `
       );
+
       // Outra execução gravou a mesma mensagem entre a leitura e aqui.
-      if (!mensagem) throw new MensagemRepetida();
+      if (!mensagem) {
+        throw new MensagemRepetida();
+      }
 
       return {
         inserida: true,
@@ -147,12 +214,19 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
       };
     });
   } catch (erro) {
-    if (!(erro instanceof MensagemRepetida)) throw erro;
+    if (!(erro instanceof MensagemRepetida)) {
+      throw erro;
+    }
+
     // A outra execução já confirmou: lê o que ela gravou.
     const gravada = await getTenantClient(tenantId, (tx) =>
       lerGravada(tx, tenantId, canalId, externalId),
     );
-    if (!gravada) throw new Error(`Mensagem ${externalId} repetida mas não encontrada`);
+
+    if (!gravada) {
+      throw new Error(`Mensagem ${externalId} repetida mas não encontrada`);
+    }
+
     return gravada;
   }
 }
@@ -166,12 +240,23 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
 export function ligarPessoaAoContato(tenantId, { contatoId, conversaId, pessoaId }) {
   return getTenantClient(tenantId, async (tx) => {
     await tx.$executeRaw`
-      UPDATE modulo_atendimento.contatos_canal SET lead_id = ${pessoaId}::uuid
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${contatoId}::uuid AND lead_id IS NULL
+      UPDATE modulo_atendimento.contatos_canal
+      SET
+        lead_id = ${pessoaId}::uuid
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${contatoId}::uuid
+        AND lead_id IS NULL
     `;
+
     await tx.$executeRaw`
-      UPDATE modulo_atendimento.conversas SET lead_id = ${pessoaId}::uuid
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${conversaId}::uuid AND lead_id IS NULL
+      UPDATE modulo_atendimento.conversas
+      SET
+        lead_id = ${pessoaId}::uuid
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${conversaId}::uuid
+        AND lead_id IS NULL
     `;
   });
 }
@@ -187,23 +272,42 @@ export function ligarPessoaAoContato(tenantId, { contatoId, conversaId, pessoaId
  */
 export function atualizarStatusDeEntrega(tenantId, mudanca) {
   const { canalId, externalId, status, anteriores, erroCodigo } = mudanca;
+
   return getTenantClient(tenantId, async (tx) => {
     const [alvo] = /** @type {{ id: string, statusEntrega: string }[]} */ (
       await tx.$queryRaw`
-        SELECT id::text, status_entrega AS "statusEntrega"
-        FROM modulo_atendimento.mensagens
-        WHERE tenant_id = ${tenantId}::uuid AND canal_id = ${canalId}::uuid
-          AND external_id = ${externalId} AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
+        SELECT
+          id::text,
+          status_entrega AS "statusEntrega"
+        FROM
+          modulo_atendimento.mensagens
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND canal_id = ${canalId}::uuid
+          AND external_id = ${externalId}
+          AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
         FOR UPDATE
       `
     );
-    if (!alvo) return { mensagemId: null, mudou: false };
-    if (!anteriores.includes(alvo.statusEntrega)) return { mensagemId: alvo.id, mudou: false };
+
+    if (!alvo) {
+      return { mensagemId: null, mudou: false };
+    }
+
+    if (!anteriores.includes(alvo.statusEntrega)) {
+      return { mensagemId: alvo.id, mudou: false };
+    }
+
     await tx.$executeRaw`
       UPDATE modulo_atendimento.mensagens
-      SET status_entrega = ${status}, erro_codigo = COALESCE(${erroCodigo}, erro_codigo)
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${alvo.id}::uuid
+      SET
+        status_entrega = ${status},
+        erro_codigo = COALESCE(${erroCodigo}, erro_codigo)
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${alvo.id}::uuid
     `;
+
     return { mensagemId: alvo.id, mudou: true };
   });
 }

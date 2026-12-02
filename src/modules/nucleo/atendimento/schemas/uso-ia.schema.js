@@ -1,4 +1,8 @@
+/**
+ * @file Schemas Zod para consulta e limites de uso de IA.
+ */
 import { z } from 'zod';
+
 import { USO_IA } from '../constants.js';
 
 // Query e corpo das rotas do uso de IA. `mes` é opcional (padrão: o mês atual

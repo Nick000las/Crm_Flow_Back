@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { buildApp } from '#api/app.js';
 import { resumoDoArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { COTA_PADRAO_BYTES } from '#core/armazenamento/constants.js';
@@ -47,6 +48,7 @@ beforeAll(async () => {
     }),
     logger: false,
   });
+
   tokenMaster = signAccessToken(app, { tenantId: TENANT, userId: 'u-m', role: 'MASTER' });
   tokenDono = signAccessToken(app, { tenantId: TENANT, userId: 'u-d', role: 'DONO' });
 });
@@ -58,11 +60,13 @@ beforeEach(() => vi.clearAllMocks());
 describe('GET /admin/armazenamento', () => {
   it('MASTER: 200 com uso, cota, percentual e a lista por tenant', async () => {
     vi.mocked(resumoDoArmazenamento).mockResolvedValue(RESUMO);
+
     const resposta = await app.inject({
       method: 'GET',
       url: '/admin/armazenamento',
       headers: { authorization: `Bearer ${tokenMaster}` },
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(resposta.json().data).toEqual(RESUMO);
   });
@@ -73,12 +77,14 @@ describe('GET /admin/armazenamento', () => {
       url: '/admin/armazenamento',
       headers: { authorization: `Bearer ${tokenDono}` },
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(resumoDoArmazenamento).not.toHaveBeenCalled();
   });
 
   it('sem login: 401', async () => {
     const resposta = await app.inject({ method: 'GET', url: '/admin/armazenamento' });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
   });
 });

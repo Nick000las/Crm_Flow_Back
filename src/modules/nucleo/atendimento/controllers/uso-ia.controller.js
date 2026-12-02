@@ -1,6 +1,10 @@
+/**
+ * @file Controller HTTP para consulta e configuração de uso e limites de IA.
+ */
 import { requireRole } from '#core/auth/rbac.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { sendSuccess } from '#shared/http/response.js';
+
 import { ATENDIMENTO_FEATURES, PAPEIS_DO_USO_DE_IA } from '../constants.js';
 import {
   tenantIdParamSchema,
@@ -31,6 +35,7 @@ export function registrarRotasDeUsoIA(app) {
   app.get('/atendimento/uso-ia', opcoes, async (req, reply) => {
     const { tenantId } = req.tenantContext;
     const { mes } = usoIaQuerySchema.parse(req.query);
+
     return sendSuccess(reply, await obterUsoComPermissao(tenantId, mes));
   });
 }
@@ -50,6 +55,7 @@ export function registrarRotasDeUsoIA(app) {
 export function registrarRotasAdminDeUsoIA(app) {
   app.get('/atendimento/uso-ia', async (req, reply) => {
     const { mes } = usoIaQuerySchema.parse(req.query);
+
     return sendSuccess(reply, await listarUsoDasEmpresasParaOMaster(mes));
   });
 
@@ -61,6 +67,7 @@ export function registrarRotasAdminDeUsoIA(app) {
       tetoCentavos,
       usuarioId: req.tenantContext.userId,
     });
+
     return sendSuccess(reply, resposta);
   });
 }

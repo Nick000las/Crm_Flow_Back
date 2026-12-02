@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+
 import { provedorDoAmbiente } from './s3.js';
 
 const CONFIG = {
@@ -26,12 +27,15 @@ describe('provedor S3 pelo ambiente', () => {
         disposicao: 'attachment; filename="arquivo.pdf"',
       }),
     );
+
     expect(url.pathname).toBe('/bucket-privado/tenant/atendimento/arquivo');
     expect(url.searchParams.get('X-Amz-Expires')).toBe(String(TTL));
     expect(url.searchParams.get('response-content-type')).toBe('application/pdf');
+
     expect(url.searchParams.get('response-content-disposition')).toBe(
       'attachment; filename="arquivo.pdf"',
     );
+
     expect(url.toString()).not.toContain('segredo-da-chave');
   });
 });

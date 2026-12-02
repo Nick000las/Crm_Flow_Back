@@ -1,5 +1,10 @@
+/**
+ * @file Worker BullMQ do módulo de atendimento (entrada, mídia e retenção).
+ */
 import { clearInterval, setInterval } from 'node:timers';
+
 import { Worker } from 'bullmq';
+
 import { MODULES } from '#api/modules.js';
 import {
   configurarArmazenamento,
@@ -41,10 +46,15 @@ const FAILURE_EXIT_CODE = 1;
 let rodando = false;
 
 async function reprocessarExclusoes() {
-  if (rodando) return;
+  if (rodando) {
+    return;
+  }
+
   rodando = true;
+
   try {
     const { tentados, concluidos } = await reprocessarExclusoesPendentes();
+
     if (tentados > 0) {
       console.info(`[atendimento] exclusões pendentes: ${concluidos} de ${tentados} concluída(s)`);
     }
@@ -59,10 +69,15 @@ async function reprocessarExclusoes() {
 let retendo = false;
 
 async function rodarRetencao() {
-  if (retendo) return;
+  if (retendo) {
+    return;
+  }
+
   retendo = true;
+
   try {
     const relatorio = await aplicarRetencao({ agora: new Date() });
+
     console.info(
       `[atendimento] retenção: ${relatorio.conversas} conversa(s), ${relatorio.mensagens} mensagem(ns), ${relatorio.midias} mídia(s), ${relatorio.contatos} contato(s) em ${relatorio.tenants} tenant(s); ${relatorio.falhas.length} falha(s)`,
     );
@@ -76,6 +91,7 @@ async function rodarRetencao() {
 /** Nome e código do erro, nunca a mensagem (pode ter dado do job). @param {unknown} erro */
 function codigoDoErro(erro) {
   const { name, code } = /** @type {{ name?: unknown, code?: unknown }} */ (erro ?? {});
+
   return [name, code].filter((parte) => typeof parte === 'string' && parte).join('/') || 'erro';
 }
 
@@ -86,9 +102,11 @@ function ultimaTentativa(job) {
 
 async function main() {
   const config = loadEnv();
+
   // O atendimento chama o CRM pela API pública (`obterApiPublica`).
   registrarModulos(MODULES);
   configurarArmazenamento({ config });
+
   const conexao = () => criarConexaoRedis({ paraWorker: true, redisUrl: config.REDIS_URL });
 
   const entrada = new Worker(
@@ -96,11 +114,13 @@ async function main() {
     (job) => processarEntrada(job.data.value, { agora: new Date() }),
     { connection: conexao(), concurrency: FILA_DE_ENTRADA.CONCORRENCIA },
   );
+
   entrada.on('failed', (job, erro) =>
     console.error(
       `[atendimento-entrada] job ${job?.id} falhou (tentativa ${job?.attemptsMade}): ${codigoDoErro(erro)}`,
     ),
   );
+
   entrada.on('error', (erro) =>
     console.error('[atendimento-entrada] erro de conexão:', codigoDoErro(erro)),
   );
@@ -114,6 +134,7 @@ async function main() {
       }),
     { connection: conexao(), concurrency: FILA_DE_MIDIA.CONCORRENCIA },
   );
+
   midia.on('completed', (job, relatorio) => {
     if (relatorio?.resultado === 'baixada') {
       console.info(
@@ -121,18 +142,23 @@ async function main() {
       );
     }
   });
+
   midia.on('failed', (job, erro) =>
     console.error(
       `[atendimento-midia] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou: ${codigoDoErro(erro)}`,
     ),
   );
+
   midia.on('error', (erro) =>
     console.error('[atendimento-midia] erro de conexão:', codigoDoErro(erro)),
   );
 
   const exclusoes = setInterval(() => void reprocessarExclusoes(), EXCLUSAO_PENDENTE.INTERVALO_MS);
+
   void reprocessarExclusoes();
+
   const retencao = setInterval(() => void rodarRetencao(), INTERVALO_DA_RETENCAO_MS);
+
   void rodarRetencao();
 
   const encerrar = async () => {
@@ -143,6 +169,7 @@ async function main() {
     await encerrarFilasDoAtendimento();
     await disconnectDatabase();
   };
+
   process.once('SIGINT', () => void encerrar());
   process.once('SIGTERM', () => void encerrar());
 

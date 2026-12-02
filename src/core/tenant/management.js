@@ -315,18 +315,21 @@ export class TenantManagement {
     const prisma = getAdminClient();
 
     await buscarTenantOuFalhar(prisma, tenantId);
+
     const { restantes } = await apagarObjetosDoTenant({ tenantId });
 
     if (restantes > 0) {
       console.error(
         `[tenant] exclusão do tenant ${tenantId} recusada: ${restantes} arquivo(s) ainda no provedor`,
       );
+
       throw new AppError({
         statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
         code: ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE,
         message: 'Não foi possível apagar os arquivos da empresa. Tente de novo.',
       });
     }
+
     return prisma.tenant.delete({ where: { id: tenantId } });
   }
 }

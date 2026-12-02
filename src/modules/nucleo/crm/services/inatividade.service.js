@@ -1,15 +1,21 @@
+/**
+ * @file SERVICE: lead esfriando (M9) — a configuração dos dias por status e o resumo diário no
+ * sino. O cálculo em si é a expressão SQL de `crm-inatividade.repository.js` (leitura do lead,
+ * filtro e este job).
+ */
 import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { criarNotificacoes } from '#core/notificacoes/notificacoes.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { listarTenantsAtivosDoModulo } from '#core/tenant/module-access.js';
 import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
+
 import {
   buscarDiasPorStatus,
   contarEsfriandoPorResponsavel,
   definirDiasPorStatus,
 } from '../adapters/crm-inatividade.repository.js';
 import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
-import { agendarNotificacaoEsfriando } from '../adapters/manutencao-queue.repository.js';
+import { agendarNotificacaoEsfriando } from '../adapters/manutencao-queue.adapter.js';
 import { listarDonosAtivosDoTenant } from '../adapters/usuarios.repository.js';
 import {
   CATEGORIAS_STATUS,
@@ -34,8 +40,12 @@ import {
  * @param {string | undefined} pipelineId
  */
 async function garantirPipeline(tenantId, pipelineId) {
-  if (!pipelineId) return;
+  if (!pipelineId) {
+    return;
+  }
+
   const pipelines = await buscarPipelines(tenantId);
+
   if (!pipelines.some((pipeline) => pipeline.id === pipelineId)) {
     throw erroNaoEncontrado('Pipeline não encontrado');
   }
@@ -52,6 +62,7 @@ async function garantirPipeline(tenantId, pipelineId) {
  */
 export async function listarInatividade(tenantId, pipelineId) {
   await garantirPipeline(tenantId, pipelineId);
+
   return buscarDiasPorStatus(tenantId, pipelineId);
 }
 
@@ -66,15 +77,18 @@ export async function listarInatividade(tenantId, pipelineId) {
  */
 export async function salvarInatividade(tenantId, { status }, pipelineId) {
   await garantirPipeline(tenantId, pipelineId);
+
   const porKey = new Map(
     (await buscarDiasPorStatus(tenantId, pipelineId)).map((opcao) => [opcao.key, opcao]),
   );
 
   for (const [key, dias] of Object.entries(status)) {
     const opcao = porKey.get(key);
+
     if (!opcao) {
       throw erroDeValidacao(`status.${key}`, `Status "${key}" não existe`);
     }
+
     if (dias !== null && opcao.category !== CATEGORIAS_STATUS.ABERTO) {
       throw erroDeValidacao(
         `status.${key}`,
@@ -84,6 +98,7 @@ export async function salvarInatividade(tenantId, { status }, pipelineId) {
   }
 
   await definirDiasPorStatus(tenantId, status, pipelineId);
+
   return buscarDiasPorStatus(tenantId, pipelineId);
 }
 
@@ -107,14 +122,17 @@ export function dataEHoraLocal(agora, fuso) {
       hourCycle: 'h23',
     });
   let formato;
+
   try {
     formato = formatoNo(fuso);
   } catch {
     formato = formatoNo(FUSO_HORARIO_PADRAO);
   }
+
   const partes = Object.fromEntries(
     formato.formatToParts(agora).map((parte) => [parte.type, parte.value]),
   );
+
   return { data: `${partes.year}-${partes.month}-${partes.day}`, hora: Number(partes.hour) };
 }
 
@@ -138,7 +156,10 @@ export function montarNotificacoesDoDia(contagens, donos, data) {
   const itens = [];
 
   for (const { usuario_id: usuarioId, total } of contagens) {
-    if (!usuarioId || total <= 0) continue;
+    if (!usuarioId || total <= 0) {
+      continue;
+    }
+
     itens.push({
       usuarioId,
       modulo: MODULO,
@@ -151,6 +172,7 @@ export function montarNotificacoesDoDia(contagens, donos, data) {
   }
 
   const semResponsavel = contagens.find((contagem) => !contagem.usuario_id)?.total ?? 0;
+
   if (semResponsavel > 0) {
     for (const usuarioId of donos) {
       itens.push({
@@ -168,6 +190,7 @@ export function montarNotificacoesDoDia(contagens, donos, data) {
       });
     }
   }
+
   return itens;
 }
 
@@ -194,6 +217,7 @@ export async function notificarLeadsEsfriando(agora = new Date()) {
       });
     }
   }
+
   return relatorio;
 }
 
@@ -207,11 +231,21 @@ export async function notificarLeadsEsfriando(agora = new Date()) {
  */
 export async function notificarEsfriandoNoTenant({ tenantId, fusoHorario }, agora) {
   const { data, hora } = dataEHoraLocal(agora, fusoHorario);
-  if (hora < NOTIFICACAO_ESFRIANDO.HORA_LOCAL) return 0;
-  if (!(await featureAtiva(tenantId, CRM_FEATURES.INATIVIDADE))) return 0;
+
+  if (hora < NOTIFICACAO_ESFRIANDO.HORA_LOCAL) {
+    return 0;
+  }
+
+  if (!(await featureAtiva(tenantId, CRM_FEATURES.INATIVIDADE))) {
+    return 0;
+  }
 
   const contagens = await contarEsfriandoPorResponsavel(tenantId, agora);
-  if (contagens.length === 0) return 0;
+
+  if (contagens.length === 0) {
+    return 0;
+  }
+
   const donos = contagens.some((contagem) => !contagem.usuario_id)
     ? await listarDonosAtivosDoTenant(tenantId)
     : [];

@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { configurarArmazenamento, guardarArquivo } from '#core/armazenamento/armazenamento.js';
 import { ESTADOS_DO_ARQUIVO } from '#core/armazenamento/constants.js';
 import { amostra } from '#core/armazenamento/testing/amostras.js';
 import { criarProvedorFalso } from '#core/armazenamento/testing/s3-falso.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
-import { MODULO_ATENDIMENTO } from './constants.js';
+
 import { excluirConversas } from './adapters/retencao.repository.js';
+import { MODULO_ATENDIMENTO } from './constants.js';
 import { aplicarRetencao, LOTE_DA_RETENCAO } from './services/retencao.service.js';
 
 /**
@@ -22,8 +25,10 @@ const rodar =
   process.env.CRM_DB_TESTS === '1' && process.env.DATABASE_URL ? describe : describe.skip;
 
 const { escopo } = vi.hoisted(() => ({ escopo: new Set() }));
+
 vi.mock('#core/tenant/module-access.js', async (importarOriginal) => {
   const original = await importarOriginal();
+
   return {
     ...original,
     listarTenantsDoModulo: async (/** @type {string} */ modulo) =>
@@ -102,6 +107,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
           ${criada.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         RETURNING id::text AS id
       `;
+
       for (let i = 0; i < mensagens; i += 1) {
         await tx.$executeRaw`
           INSERT INTO modulo_atendimento.mensagens
@@ -111,6 +117,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
             ${i === 0 ? (arquivoId ?? null) : null}::uuid)
         `;
       }
+
       return { contatoId: /** @type {string} */ (contato.id), conversaId: conversa.id };
     });
 
@@ -131,6 +138,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
       const linhas = await tx.$queryRaw`
         SELECT 1 FROM modulo_atendimento.conversas WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid
       `;
+
       return linhas.length > NENHUMA;
     });
 
@@ -140,6 +148,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
       const linhas = await tx.$queryRaw`
         SELECT 1 FROM modulo_atendimento.contatos_canal WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid
       `;
+
       return linhas.length > NENHUMA;
     });
 
@@ -152,6 +161,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
       nome: 'foto.png',
       buffer: amostra('image/png'),
     });
+
     return arquivoId;
   };
 
@@ -161,14 +171,19 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
       ?.estado;
 
   beforeAll(async () => {
-    for (const tenantId of todos) escopo.add(tenantId);
+    for (const tenantId of todos) {
+      escopo.add(tenantId);
+    }
+
     escopo.delete(tenants.semModulo);
+
     const prazos = {
       [tenants.padrao]: PRAZO_PADRAO,
       [tenants.curto]: PRAZO_CURTO,
       [tenants.vazio]: null,
       [tenants.semModulo]: PRAZO_CURTO,
     };
+
     for (const tenantId of todos) {
       await prisma.tenant.create({
         data: {
@@ -178,9 +193,11 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
           retencaoConversaMeses: prazos[tenantId],
         },
       });
+
       if (tenantId !== tenants.semModulo) {
         await prisma.tenantModule.create({ data: { tenantId, moduleKey: MODULO_ATENDIMENTO } });
       }
+
       canais[tenantId] = await getTenantClient(tenantId, (tx) =>
         tx.$queryRaw`
           INSERT INTO modulo_atendimento.canais (tenant_id, tipo, nome, phone_number_id)
@@ -193,13 +210,16 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
 
   afterAll(async () => {
     await prisma.tenant.deleteMany({ where: { id: { in: todos } } });
+
     const restantes = await prisma.tenant.count({ where: { id: { in: todos } } });
+
     await encerrarCache();
     expect(restantes).toBe(NENHUMA);
   });
 
   beforeEach(() => {
     configurarArmazenamento({ config: {}, provedor });
+
     for (const metodo of ['info', 'warn', 'error']) {
       vi.spyOn(console, metodo).mockImplementation(() => {});
     }
@@ -259,6 +279,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
       ultima: haMeses(ONTEM),
       criada: haMeses(TRINTA_MESES),
     });
+
     await aplicarRetencao({ agora: AGORA });
     expect(await conversaExiste(tenants.vazio, viva.conversaId)).toBe(true);
   });
@@ -300,6 +321,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
 
   it('contato com uma conversa vencida e outra viva fica', async () => {
     const velha = await criarConversa(tenants.padrao, { ultima: haMeses(MUITO_VENCIDA) });
+
     // Conversa antiga já resolvida libera a unicidade da conversa não resolvida do contato.
     await getTenantClient(
       tenants.padrao,
@@ -308,6 +330,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
         WHERE tenant_id = ${tenants.padrao}::uuid AND id = ${velha.conversaId}::uuid
       `,
     );
+
     const viva = await getTenantClient(tenants.padrao, async (tx) => {
       const [conversa] = await tx.$queryRaw`
         INSERT INTO modulo_atendimento.conversas
@@ -316,6 +339,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
           ${haMeses(1).toISOString()}::timestamptz AT TIME ZONE 'UTC')
         RETURNING id::text AS id
       `;
+
       return conversa.id;
     });
 
@@ -329,6 +353,7 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
 
   it('a exclusão reconfere o vencimento: conversa que recebeu mensagem depois da lista fica', async () => {
     const conversa = await criarConversa(tenants.padrao, { ultima: haMeses(MUITO_VENCIDA) });
+
     // Mensagem nova entre listar as vencidas e excluir.
     await getTenantClient(
       tenants.padrao,
@@ -353,12 +378,15 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
       ultima: haMeses(MUITO_VENCIDA),
       mensagens: 1,
     });
+
     await registrarUsoIA(tenants.padrao, velha.conversaId);
+
     const antes = await contar(tenants.padrao, 'uso_ia');
 
     await aplicarRetencao({ agora: AGORA });
 
     expect(await contar(tenants.padrao, 'uso_ia')).toBe(antes);
+
     const orfaos = await getTenantClient(
       tenants.padrao,
       (tx) => tx.$queryRaw`
@@ -366,12 +394,14 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
         WHERE tenant_id = ${tenants.padrao}::uuid AND conversa_id = ${velha.conversaId}::uuid
       `,
     );
+
     expect(orfaos[0].total).toBe(NENHUMA);
   });
 
   it('tenant sem o módulo não é afetado, mesmo com conversa vencida', async () => {
     const velha = await criarConversa(tenants.semModulo, { ultima: haMeses(MUITO_VENCIDA) });
     const relatorio = await aplicarRetencao({ agora: AGORA });
+
     expect(relatorio.tenants).toBe(todos.length - UMA);
     expect(await conversaExiste(tenants.semModulo, velha.conversaId)).toBe(true);
   });
@@ -379,15 +409,21 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
   it('um lote cheio e mais um: apaga tudo e é idempotente', async () => {
     const total = LOTE_DA_RETENCAO + UMA;
     const ids = [];
+
     for (let i = 0; i < total; i += 1) {
       ids.push((await criarConversa(tenants.vazio, { ultima: haMeses(DOIS_ANOS) })).conversaId);
     }
+
     const relatorio = await aplicarRetencao({ agora: AGORA });
+
     expect(relatorio.conversas).toBeGreaterThanOrEqual(total);
+
     for (const id of [ids[NENHUMA], ids.at(-UMA)]) {
       expect(await conversaExiste(tenants.vazio, id)).toBe(false);
     }
+
     const segunda = await aplicarRetencao({ agora: AGORA });
+
     expect(segunda).toMatchObject({ conversas: NENHUMA, mensagens: NENHUMA, midias: NENHUMA });
     expect(segunda.falhas).toEqual([]);
   });
@@ -395,7 +431,9 @@ rodar('Retenção de conversas (B8) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
   it('log só com ids e contagens', async () => {
     await criarConversa(tenants.padrao, { ultima: haMeses(MUITO_VENCIDA), mensagens: DUAS });
     await aplicarRetencao({ agora: AGORA });
+
     const logado = JSON.stringify(vi.mocked(console.info).mock.calls);
+
     expect(logado).not.toContain('conteudo de teste');
     expect(logado).not.toContain('Perfil de teste');
   });

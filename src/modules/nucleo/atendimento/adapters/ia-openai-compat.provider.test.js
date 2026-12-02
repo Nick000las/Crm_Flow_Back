@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
 import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import { IA_PROVEDOR } from '../constants.js';
 import { chamarIA, ErroDaIA } from './ia-openai-compat.provider.js';
 
@@ -50,6 +52,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('chamarIA (provedor compatível com a OpenAI)', () => {
   it('chama /chat/completions com a chave no cabeçalho e lê o texto e os tokens', async () => {
     const falso = vi.fn(async () => resposta(COMPLETA));
+
     vi.stubGlobal('fetch', falso);
 
     const resultado = await chamarIA({ ...PEDIDO, maxTokens: MAX_TOKENS });
@@ -61,11 +64,14 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
       tokensCache: CACHE,
       usageAusente: false,
     });
+
     const [url, opcoes] = falso.mock.calls[0];
+
     expect(url).toBe(`${BASE}${IA_PROVEDOR.CAMINHO}`);
     expect(opcoes.method).toBe('POST');
     expect(opcoes.headers.authorization).toBe(`Bearer ${CHAVE}`);
     expect(opcoes.signal).toBeInstanceOf(globalThis.AbortSignal);
+
     expect(JSON.parse(opcoes.body)).toEqual({
       model: 'gpt-4o-mini',
       messages: PEDIDO.mensagens,
@@ -75,6 +81,7 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
 
   it('base com barra no fim não duplica a barra', async () => {
     const falso = vi.fn(async () => resposta(COMPLETA));
+
     vi.stubGlobal('fetch', falso);
     await chamarIA({ ...PEDIDO, baseUrl: `${BASE}/` });
     expect(falso.mock.calls[0][0]).toBe(`${BASE}${IA_PROVEDOR.CAMINHO}`);
@@ -90,6 +97,7 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
         }),
       ),
     );
+
     expect(await chamarIA(PEDIDO)).toMatchObject({ tokensCache: 0, usageAusente: false });
   });
 
@@ -98,6 +106,7 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
       'fetch',
       vi.fn(async () => resposta({ choices: [{ message: { content: 'oi' } }] })),
     );
+
     expect(await chamarIA(PEDIDO)).toEqual({
       texto: 'oi',
       tokensEntrada: 0,
@@ -117,7 +126,9 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
       'fetch',
       vi.fn(async () => resposta({ error: 'x' }, status)),
     );
+
     const erro = await falhaDe(chamarIA(PEDIDO));
+
     expect(erro).toBeInstanceOf(ErroDaIA);
     expect(erro).toMatchObject({ codigo: `http_${status}`, transitorio: true });
   });
@@ -129,7 +140,9 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
         'fetch',
         vi.fn(async () => resposta({ error: 'x' }, status)),
       );
+
       const erro = await falhaDe(chamarIA(PEDIDO));
+
       expect(erro).toMatchObject({ codigo: `http_${status}`, transitorio: false });
     },
   );
@@ -141,6 +154,7 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
         throw new TypeError('fetch failed');
       }),
     );
+
     expect(await falhaDe(chamarIA(PEDIDO))).toMatchObject({
       codigo: 'TypeError',
       transitorio: true,
@@ -157,7 +171,9 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
           }),
       ),
     );
+
     const erro = await falhaDe(chamarIA({ ...PEDIDO, timeoutMs: TIMEOUT_CURTO_MS }));
+
     expect(erro).toMatchObject({ codigo: 'TimeoutError', transitorio: true });
   });
 
@@ -166,11 +182,14 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
       'fetch',
       vi.fn(async () => new Response('não é json', { status: HTTP_STATUS.OK })),
     );
+
     expect(await falhaDe(chamarIA(PEDIDO))).toMatchObject({ codigo: 'json_invalido' });
+
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => resposta({ choices: [] })),
     );
+
     expect(await falhaDe(chamarIA(PEDIDO))).toMatchObject({
       codigo: 'resposta_sem_texto',
       transitorio: true,
@@ -182,7 +201,9 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
       'fetch',
       vi.fn(async () => resposta({ error: { message: 'eco' } }, HTTP_STATUS.BAD_REQUEST)),
     );
+
     const erro = await falhaDe(chamarIA(PEDIDO));
+
     expect(`${erro.message} ${erro.codigo} ${erro.stack}`).not.toContain(CHAVE);
     expect(`${erro.message} ${erro.codigo}`).not.toContain('texto-do-cliente');
   });

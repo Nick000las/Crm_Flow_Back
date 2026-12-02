@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+
 import { ANONIMIZACAO_PENDENTE } from './constants.js';
 import { codigoDoErro, contagensDoGancho, deveAvisar, esperaDepoisDaFalha } from './regras.js';
 
@@ -29,6 +30,7 @@ const FRACAO = 1.5;
 describe('esperaDepoisDaFalha', () => {
   it('segue a tabela do dono: 1, 5, 15, 60 e 240 min', () => {
     const esperas = TABELA_DO_DONO.map((_, indice) => esperaDepoisDaFalha(indice + 1));
+
     expect(esperas).toEqual(TABELA_DO_DONO.map((minutos) => minutos * MINUTO));
   });
 
@@ -46,6 +48,7 @@ describe('esperaDepoisDaFalha', () => {
 describe('deveAvisar', () => {
   it('avisa só na falha que alcança o limite e só uma vez', () => {
     const limite = ANONIMIZACAO_PENDENTE.FALHAS_ATE_O_AVISO;
+
     expect(limite).toBe(TABELA_DO_DONO.length);
     expect(deveAvisar(limite - 1, false)).toBe(false);
     expect(deveAvisar(limite, false)).toBe(true);
@@ -61,6 +64,7 @@ describe('codigoDoErro', () => {
     expect(codigoDoErro(Object.assign(new Error('Maria 11 99999-0000'), { code: 'P2002' }))).toBe(
       'P2002',
     );
+
     expect(codigoDoErro(new TypeError('dado pessoal aqui'))).toBe('TypeError');
     expect(codigoDoErro(null)).toBe('ERRO_DESCONHECIDO');
     expect(codigoDoErro('texto solto')).toBe('ERRO_DESCONHECIDO');
@@ -68,6 +72,7 @@ describe('codigoDoErro', () => {
 
   it('corta no tamanho da coluna', () => {
     const longo = 'X'.repeat(ANONIMIZACAO_PENDENTE.MAX_CODIGO_ERRO * DOBRO);
+
     expect(codigoDoErro({ code: longo })).toHaveLength(ANONIMIZACAO_PENDENTE.MAX_CODIGO_ERRO);
   });
 });

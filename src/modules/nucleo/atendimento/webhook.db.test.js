@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer';
 import { randomInt, randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { buildApp } from '#api/app.js';
 import { MODULES } from '#api/modules.js';
 import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
@@ -11,11 +13,12 @@ import { encerrarCache } from '#core/cache/cache.js';
 import { loadEnv } from '#core/config/env.js';
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 import { obterApiPublica, registrarModulos } from '#core/registry/modules.js';
-import { TenantManagement } from '#core/tenant/management.js';
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
+import { TenantManagement } from '#core/tenant/management.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import {
   assinar,
   carregarFixture,
@@ -54,6 +57,7 @@ const filas = vi.hoisted(() => ({
   enfileirarMidia: vi.fn(),
   encerrarFilas: vi.fn(),
 }));
+
 vi.mock('./adapters/filas.repository.js', () => filas);
 
 const rodar =
@@ -125,6 +129,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       .replaceAll(PHONE_NUMBER_ID, numero)
       .replaceAll(WA_ID, waId)
       .replaceAll('FICTICIO', sufixo);
+
     return JSON.parse(texto);
   }
 
@@ -134,7 +139,10 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
   const contatos = new Map();
   /** Um contato novo por nome, sempre o mesmo dentro do teste que o nomeia. */
   const contatoDe = (nome) => {
-    if (!contatos.has(nome)) contatos.set(nome, waIdDe(novaPessoa()));
+    if (!contatos.has(nome)) {
+      contatos.set(nome, waIdDe(novaPessoa()));
+    }
+
     return contatos.get(nome);
   };
 
@@ -159,6 +167,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         contar(tenantId, 'conversas'),
       ]),
     );
+
     return totais.reduce((soma, total) => soma + total, NENHUMA);
   };
 
@@ -198,6 +207,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
   /** @param {string} tenantId @param {string[]} flags */
   async function definirFlags(tenantId, flags) {
     await prisma.tenantModuleFeature.deleteMany({ where: { tenantId } });
+
     await prisma.tenantModuleFeature.createMany({
       data: flags.map((featureKey) => ({
         tenantId,
@@ -205,6 +215,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         featureKey,
       })),
     });
+
     await invalidarFeatures(tenantId);
   }
 
@@ -214,6 +225,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       where: { tenantId, moduleKey },
       data: { disabledAt: ativo ? null : new Date() },
     });
+
     await invalidarAcessoModulo(tenantId);
   }
 
@@ -238,7 +250,9 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         RETURNING id::text
       `
     )[0].id;
+
     leadsCriados.push(id);
+
     return id;
   }
 
@@ -280,7 +294,9 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         ? respostaJson({ url: URL_DA_MIDIA, mime_type: mime, file_size: TAMANHO_DA_MIDIA_EM_BYTES })
         : respostaDoArquivo(mime),
     );
+
     vi.stubGlobal('fetch', falso);
+
     return falso;
   }
 
@@ -299,6 +315,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
   beforeAll(async () => {
     vi.stubEnv('CANAL_TOKEN_KEY', CHAVE_DE_TESTE);
     registrarModulos(MODULES);
+
     for (const [chave, tenantId] of Object.entries(tenants)) {
       await prisma.tenant.create({
         data: {
@@ -307,12 +324,15 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
           subdomain: `smoke-wh-${tenantId.slice(0, TAMANHO_SUFIXO)}`,
         },
       });
+
       await prisma.tenantModule.create({ data: { tenantId, moduleKey: MODULO_ATENDIMENTO } });
       await invalidarAcessoModulo(tenantId);
     }
+
     for (const chave of ['principal', 'outro', 'descarte']) {
       await definirFlags(tenants[chave], [FLAGS.canal]);
     }
+
     await definirFlags(tenants.midia, [FLAGS.canal, FLAGS.midia]);
     canais.principal = await criarCanal(tenants.principal, numeros.principal);
     canais.outro = await criarCanal(tenants.outro, numeros.outro);
@@ -323,12 +343,15 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     await prisma.tenantModule.create({
       data: { tenantId: tenants.crm, moduleKey: DEPENDENCIAS_DO_CRM.MODULO },
     });
+
     await invalidarAcessoModulo(tenants.crm);
     await TenantManagement.atualizarFeaturesTenant(tenants.crm, [FLAGS.canal, FLAGS.assistente]);
+
     // O CRM precisa do que o `reconciliar` cria (funis, listas) para gravar o opt-out.
     for (const modulo of MODULES.filter((item) => typeof item.reconciliar === 'function')) {
       await modulo.reconciliar?.(tenants.crm);
     }
+
     canais.crm = await criarCanal(tenants.crm, numeros.crm);
 
     app = await buildApp({
@@ -346,12 +369,16 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
   afterAll(async () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+
     // Os leads do CRM têm FK composta com o tenant: saem antes dele.
     if (leadsCriados.length > NENHUMA) {
       await prisma.$executeRaw`DELETE FROM modulo_crm.leads WHERE tenant_id = ${tenants.crm}::uuid`;
     }
+
     await prisma.tenant.deleteMany({ where: { id: { in: todosOsTenants } } });
+
     const restantes = await prisma.tenant.count({ where: { id: { in: todosOsTenants } } });
+
     await app?.close();
     await encerrarCache();
     expect(restantes).toBe(NENHUMA);
@@ -378,6 +405,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         { 'x-hub-signature-256': 'sha256=zzzz' },
         { 'x-hub-signature-256': assinar(Buffer.from('{}'), SEGREDO) },
       ];
+
       for (const cabecalhos of tentativas) {
         const resposta = await app.inject({
           method: 'POST',
@@ -385,8 +413,10 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
           headers: { 'content-type': 'application/json', ...cabecalhos },
           payload: corpo,
         });
+
         expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
       }
+
       expect(filas.enfileirarEntradas).not.toHaveBeenCalled();
       expect(await totalGravado()).toBe(antes);
     });
@@ -399,6 +429,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         waId: contatoDe('c1'),
         sufixo: 'IDEM',
       });
+
       expect(await processarEntrada(value)).toMatchObject({ gravadas: UMA, repetidas: NENHUMA });
       expect(await processarEntrada(value)).toMatchObject({ gravadas: NENHUMA, repetidas: UMA });
 
@@ -407,26 +438,34 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         `SELECT count(*)::int AS total FROM modulo_atendimento.mensagens WHERE external_id = $1`,
         value.messages[0].id,
       );
+
       expect(total[0].total).toBe(UMA);
+
       const contato = await contatoPorWaId(tenants.principal, contatoDe('c1'));
+
       expect(await conversasDoContato(tenants.principal, contato.id)).toHaveLength(UMA);
     });
 
     it('status fora de ordem (lido antes de entregue) termina lido, sem regredir', async () => {
       const sufixo = 'STATUS';
       const entrada = montar('texto', { numero: numeros.principal, waId: contatoDe('c2'), sufixo });
+
       await processarEntrada(entrada);
+
       const recebida = await mensagemPorId(tenants.principal, entrada.messages[0].id);
       const idDaSaida = ID_DA_SAIDA.replaceAll('FICTICIO', sufixo);
+
       await criarSaida(tenants.principal, canais.principal, recebida.conversaId, idDaSaida);
 
       const aplicar = (nome) =>
         processarEntrada(
           montar(nome, { numero: numeros.principal, waId: contatoDe('c2'), sufixo }),
         );
+
       expect(await aplicar('status-read')).toMatchObject({ statusAtualizados: UMA });
       expect(await aplicar('status-delivered')).toMatchObject({ statusAtualizados: NENHUMA });
       expect(await aplicar('status-sent')).toMatchObject({ statusAtualizados: NENHUMA });
+
       expect((await mensagemPorId(tenants.principal, idDaSaida)).status_entrega).toBe(
         STATUS_DE_ENTREGA.LIDO,
       );
@@ -435,15 +474,20 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     it('a ordem normal (enviado, entregue, lido) chega a lido', async () => {
       const sufixo = 'ORDEM';
       const entrada = montar('texto', { numero: numeros.principal, waId: contatoDe('c3'), sufixo });
+
       await processarEntrada(entrada);
+
       const recebida = await mensagemPorId(tenants.principal, entrada.messages[0].id);
       const idDaSaida = ID_DA_SAIDA.replaceAll('FICTICIO', sufixo);
+
       await criarSaida(tenants.principal, canais.principal, recebida.conversaId, idDaSaida);
+
       for (const nome of ['status-sent', 'status-delivered', 'status-read']) {
         await processarEntrada(
           montar(nome, { numero: numeros.principal, waId: contatoDe('c3'), sufixo }),
         );
       }
+
       expect((await mensagemPorId(tenants.principal, idDaSaida)).status_entrega).toBe(
         STATUS_DE_ENTREGA.LIDO,
       );
@@ -454,6 +498,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       const relatorio = await processarEntrada(
         montar('status-read', { numero: numeros.principal, sufixo: 'NAOEXISTE' }),
       );
+
       expect(relatorio.statusAtualizados).toBe(NENHUMA);
       expect(await totalGravado()).toBe(antes);
     });
@@ -461,12 +506,16 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     it('status com o id de uma mensagem recebida não muda a mensagem recebida', async () => {
       const sufixo = 'ENTRADA';
       const entrada = montar('texto', { numero: numeros.principal, waId: contatoDe('c4'), sufixo });
+
       await processarEntrada(entrada);
+
       const idDaEntrada = entrada.messages[0].id;
       const status = montar('status-read', { numero: numeros.principal, sufixo });
+
       status.statuses[0].id = idDaEntrada;
 
       expect(await processarEntrada(status)).toMatchObject({ statusAtualizados: NENHUMA });
+
       expect((await mensagemPorId(tenants.principal, idDaEntrada)).status_entrega).toBe(
         STATUS_DE_ENTREGA.ENVIADO,
       );
@@ -479,6 +528,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       const relatorio = await processarEntrada(
         montar('texto', { numero: numeros.desconhecido, sufixo: 'DESC1' }),
       );
+
       expect(relatorio).toEqual({ descartado: 'numero_desconhecido' });
       expect(await totalGravado()).toBe(antes);
     });
@@ -491,7 +541,9 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         UPDATE modulo_atendimento.canais SET estado = ${ESTADOS_DO_CANAL.INATIVO}
         WHERE id = ${canais.descarte}::uuid
       `;
+
       expect(await processarEntrada(value('DESC2'))).toEqual({ descartado: 'canal_inativo' });
+
       await prisma.$executeRaw`
         UPDATE modulo_atendimento.canais SET estado = ${ESTADOS_DO_CANAL.ATIVO}
         WHERE id = ${canais.descarte}::uuid
@@ -502,9 +554,11 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       await definirModulo(tenants.descarte, MODULO_ATENDIMENTO, true);
 
       await definirFlags(tenants.descarte, []);
+
       expect(await processarEntrada(value('DESC4'))).toEqual({
         descartado: 'flag_canal_whatsapp_desligada',
       });
+
       await definirFlags(tenants.descarte, [FLAGS.canal]);
 
       expect(await totalGravado()).toBe(antes);
@@ -540,27 +594,38 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     it('a mensagem de teste aparece com contato e conversa; a segunda entra na mesma; resolvida abre outra', async () => {
       const waId = contatoDe('c5');
       const primeira = montar('texto', { numero: numeros.principal, waId, sufixo: 'CONV1' });
+
       await processarEntrada(primeira);
 
       const gravada = await mensagemPorId(tenants.principal, primeira.messages[0].id);
+
       expect(gravada).toMatchObject({
         direcao: 'entrada',
         tipo: 'texto',
         tipo_externo: 'text',
         conteudo: 'Olá, quero saber o preço',
       });
+
       const contato = await contatoPorWaId(tenants.principal, waId);
+
       expect(contato.nomePerfil).toBe('Cliente Fictício');
+
       const [conversa] = await conversasDoContato(tenants.principal, contato.id);
+
       expect(conversa).toMatchObject({ id: gravada.conversaId, status: 'aberta' });
+
       const horario = Number(primeira.messages[0].timestamp) * MS_POR_SEGUNDO;
+
       expect(new Date(conversa.ultima_mensagem_em).getTime()).toBe(horario);
+
       expect(new Date(conversa.janela_24h_expira_em).getTime()).toBe(
         horario + JANELA_DE_SERVICO_MS,
       );
 
       const segunda = montar('texto', { numero: numeros.principal, waId, sufixo: 'CONV2' });
+
       await processarEntrada(segunda);
+
       expect((await mensagemPorId(tenants.principal, segunda.messages[0].id)).conversaId).toBe(
         conversa.id,
       );
@@ -570,11 +635,16 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         `UPDATE modulo_atendimento.conversas SET status = 'resolvida' WHERE id = $1::uuid`,
         conversa.id,
       );
+
       const terceira = montar('texto', { numero: numeros.principal, waId, sufixo: 'CONV3' });
+
       await processarEntrada(terceira);
+
       const conversas = await conversasDoContato(tenants.principal, contato.id);
+
       expect(conversas).toHaveLength(DUAS);
       expect(conversas[1].status).toBe('aberta');
+
       expect((await mensagemPorId(tenants.principal, terceira.messages[0].id)).conversaId).toBe(
         conversas[1].id,
       );
@@ -585,13 +655,16 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       const nova = montar('texto', { numero: numeros.principal, waId, sufixo: 'HORA1' });
       const antiga = montar('texto', { numero: numeros.principal, waId, sufixo: 'HORA2' });
       const horarioDaNova = Number(nova.messages[0].timestamp);
+
       antiga.messages[0].timestamp = String(horarioDaNova - JANELA_DE_SERVICO_MS / MS_POR_SEGUNDO);
       await processarEntrada(nova);
       await processarEntrada(antiga);
 
       const contato = await contatoPorWaId(tenants.principal, waId);
       const [conversa] = await conversasDoContato(tenants.principal, contato.id);
+
       expect(new Date(conversa.ultima_mensagem_em).getTime()).toBe(horarioDaNova * MS_POR_SEGUNDO);
+
       expect(new Date(conversa.janela_24h_expira_em).getTime()).toBe(
         horarioDaNova * MS_POR_SEGUNDO + JANELA_DE_SERVICO_MS,
       );
@@ -603,7 +676,9 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         waId: contatoDe('c6'),
         sufixo: 'FIG',
       });
+
       await processarEntrada(value);
+
       expect(await mensagemPorId(tenants.principal, value.messages[0].id)).toMatchObject({
         tipo: 'outro',
         tipo_externo: 'sticker',
@@ -619,14 +694,17 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         waId: contatoDe('c7'),
         sufixo: 'RLS',
       });
+
       await processarEntrada(doOutro);
       expect(await mensagemPorId(tenants.outro, doOutro.messages[0].id)).toBeDefined();
 
       expect(await mensagemPorId(tenants.principal, doOutro.messages[0].id)).toBeUndefined();
+
       const canaisVistosPeloA = await consultar(
         tenants.principal,
         `SELECT phone_number_id FROM modulo_atendimento.canais`,
       );
+
       expect(canaisVistosPeloA.map((canal) => canal.phone_number_id)).not.toContain(numeros.outro);
       expect(await contatoPorWaId(tenants.principal, contatoDe('c7'))).toBeUndefined();
 
@@ -638,7 +716,9 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     /** Entrega uma mensagem de texto de `waId` no canal do CRM. */
     const entregarTexto = (waId, texto, sufixo) => {
       const value = montar('texto', { numero: numeros.crm, waId, sufixo });
+
       value.messages[0].text.body = texto;
+
       return { value, entrega: () => processarEntrada(value) };
     };
 
@@ -648,11 +728,15 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
     it('com CRM, Assistente e bot, a pessoa do telefone é ligada ao contato e à conversa', async () => {
       const leadId = await criarPessoa(tenants.crm, UMA);
+
       await entregarTexto(waIdDe(UMA), 'Oi', 'LIGA1').entrega();
 
       const contato = await contatoPorWaId(tenants.crm, waIdDe(UMA));
+
       expect(contato.leadId).toBe(leadId);
+
       const [conversa] = await conversasDoContato(tenants.crm, contato.id);
+
       expect(conversa.leadId).toBe(leadId);
     });
 
@@ -669,9 +753,11 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       const n = novaPessoa();
       const leadId = await criarPessoa(tenants.crm, n);
       const api = obterApiPublica(DEPENDENCIAS_DO_CRM.MODULO);
+
       expect(await api.podeReceberMarketing(tenants.crm, leadId)).toEqual({ permitido: true });
 
       await entregarTexto(waIdDe(n), texto, `SAI${n}`).entrega();
+
       expect(await api.podeReceberMarketing(tenants.crm, leadId)).toEqual({
         permitido: false,
         motivo: 'opt_out',
@@ -681,6 +767,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     it('texto que não é palavra de saída não grava opt-out', async () => {
       const n = novaPessoa();
       const leadId = await criarPessoa(tenants.crm, n);
+
       await entregarTexto(waIdDe(n), 'Quero parar de pagar mais caro', `NSAI${n}`).entrega();
       expect(await optOutDa(leadId)).toBeNull();
     });
@@ -692,12 +779,15 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       `;
       const waId = waIdDe(novaPessoa());
       const relatorio = await entregarTexto(waId, 'PARAR', 'SEMPESSOA').entrega();
+
       expect(relatorio).toMatchObject({ gravadas: UMA });
       expect((await contatoPorWaId(tenants.crm, waId)).leadId).toBeNull();
+
       const depoisDosLeads = await prisma.$queryRaw`
         SELECT count(*)::int AS total FROM modulo_crm.leads
         WHERE tenant_id = ${tenants.crm}::uuid AND marketing_opt_out_at IS NOT NULL
       `;
+
       expect(depoisDosLeads[0].total).toBe(antesDosLeads[0].total);
     });
   });
@@ -707,9 +797,12 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
     it('com a flag ligada o job grava o arquivo na mensagem; repetir não baixa de novo', async () => {
       const value = imagem('MID1', contatoDe('c60'));
+
       await processarEntrada(value);
       expect(filas.enfileirarMidia).toHaveBeenCalledTimes(UMA);
+
       const job = jobDeMidia();
+
       expect(job).toMatchObject({
         tenantId: tenants.midia,
         canalId: canais.midia,
@@ -719,11 +812,15 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
       const graph = graphQueEntrega();
       const resultado = await baixar(job);
+
       expect(resultado.resultado).toBe('baixada');
       expect(graph).toHaveBeenCalledTimes(DUAS);
+
       const mensagem = await mensagemPorId(tenants.midia, value.messages[0].id);
+
       expect(mensagem.arquivoId).toBe(resultado.arquivoId);
       expect(mensagem.erro_codigo).toBeNull();
+
       expect(await arquivoPorId(tenants.midia, mensagem.arquivoId)).toMatchObject({
         estado: ESTADOS_DO_ARQUIVO.DISPONIVEL,
         modulo: MODULO_ATENDIMENTO,
@@ -740,14 +837,20 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
     it('com a cota estourada o arquivo fica indisponível e ligado à mensagem', async () => {
       configurarArmazenamento({ config: { STORAGE_COTA_BYTES: UMA }, provedor });
+
       const value = imagem('MID2', contatoDe('c61'));
+
       await processarEntrada(value);
       graphQueEntrega();
+
       const resultado = await baixar(jobDeMidia());
 
       expect(resultado.resultado).toBe('baixada');
+
       const mensagem = await mensagemPorId(tenants.midia, value.messages[0].id);
+
       expect(mensagem.arquivoId).toBe(resultado.arquivoId);
+
       expect(await arquivoPorId(tenants.midia, mensagem.arquivoId)).toMatchObject({
         estado: ESTADOS_DO_ARQUIVO.INDISPONIVEL,
         motivo: MOTIVOS_DE_INDISPONIVEL.COTA_ESTOURADA,
@@ -756,8 +859,11 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
     it('download falhando: só a última tentativa marca midia_indisponivel, sem arquivo', async () => {
       const value = imagem('MID3', contatoDe('c62'));
+
       await processarEntrada(value);
+
       const job = jobDeMidia();
+
       vi.stubGlobal(
         'fetch',
         vi.fn(async () => {
@@ -769,6 +875,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       expect((await mensagemPorId(tenants.midia, value.messages[0].id)).erro_codigo).toBeNull();
 
       await expect(baixar(job, { tentativaFinal: true })).rejects.toBeDefined();
+
       expect(await mensagemPorId(tenants.midia, value.messages[0].id)).toMatchObject({
         erro_codigo: ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL,
         arquivoId: null,
@@ -777,11 +884,13 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
     it('tipo fora da lista: midia_indisponivel sem tentar de novo', async () => {
       const value = imagem('MID4', contatoDe('c63'));
+
       value.messages[0].image.mime_type = 'image/gif';
       await processarEntrada(value);
       graphQueEntrega({ mime: 'image/gif' });
 
       await expect(baixar(jobDeMidia())).rejects.toMatchObject({ name: 'UnrecoverableError' });
+
       expect(await mensagemPorId(tenants.midia, value.messages[0].id)).toMatchObject({
         erro_codigo: ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL,
         arquivoId: null,
@@ -790,11 +899,15 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
     it('flag desligada: grava a mensagem e não enfileira; ligada depois, a repetida pede a mídia', async () => {
       await definirFlags(tenants.midia, [FLAGS.canal]);
+
       const value = imagem('MID5', contatoDe('c64'));
+
       try {
         expect(await processarEntrada(value)).toMatchObject({ gravadas: UMA });
         expect(filas.enfileirarMidia).not.toHaveBeenCalled();
+
         const mensagem = await mensagemPorId(tenants.midia, value.messages[0].id);
+
         expect(mensagem).toMatchObject({ tipo: 'imagem', arquivoId: null, erro_codigo: null });
 
         await definirFlags(tenants.midia, [FLAGS.canal, FLAGS.midia]);
@@ -809,7 +922,9 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
   describe('efeitos refeitos na entrega repetida', () => {
     const textoDe = (n, texto, sufixo) => {
       const value = montar('texto', { numero: numeros.crm, waId: waIdDe(n), sufixo });
+
       value.messages[0].text.body = texto;
+
       return value;
     };
     const mensagensDe = (value) =>
@@ -825,16 +940,20 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       const value = textoDe(n, 'PARAR', 'REF1');
 
       await definirModulo(tenants.crm, DEPENDENCIAS_DO_CRM.MODULO, false);
+
       try {
         expect(await processarEntrada(value)).toMatchObject({ gravadas: UMA });
       } finally {
         await definirModulo(tenants.crm, DEPENDENCIAS_DO_CRM.MODULO, true);
       }
+
       expect((await contatoPorWaId(tenants.crm, waIdDe(n))).leadId).toBeNull();
       expect(await optOutDa(leadId)).toBeNull();
 
       expect(await processarEntrada(value)).toMatchObject({ gravadas: NENHUMA, repetidas: UMA });
+
       const contato = await contatoPorWaId(tenants.crm, waIdDe(n));
+
       expect(contato.leadId).toBe(leadId);
       expect((await conversasDoContato(tenants.crm, contato.id))[0].leadId).toBe(leadId);
       expect(await optOutDa(leadId)).not.toBeNull();
@@ -844,10 +963,12 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     it('pessoa criada depois da primeira entrega: a repetida liga e grava o opt-out', async () => {
       const n = novaPessoa();
       const value = textoDe(n, 'Cancelar', 'REF2');
+
       expect(await processarEntrada(value)).toMatchObject({ gravadas: UMA });
       expect((await contatoPorWaId(tenants.crm, waIdDe(n))).leadId).toBeNull();
 
       const leadId = await criarPessoa(tenants.crm, n);
+
       expect(await processarEntrada(value)).toMatchObject({ repetidas: UMA });
       expect((await contatoPorWaId(tenants.crm, waIdDe(n))).leadId).toBe(leadId);
       expect(await optOutDa(leadId)).not.toBeNull();
@@ -858,8 +979,11 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       const n = novaPessoa();
       const leadId = await criarPessoa(tenants.crm, n);
       const value = textoDe(n, 'STOP', 'REF3');
+
       await processarEntrada(value);
+
       const primeiro = await optOutDa(leadId);
+
       expect(primeiro).not.toBeNull();
       await processarEntrada(value);
       expect((await optOutDa(leadId)).getTime()).toBe(primeiro.getTime());

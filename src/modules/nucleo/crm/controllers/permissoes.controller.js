@@ -51,6 +51,10 @@ export function registrarRotasPermissoes(app) {
  */
 async function exigirMatrizDisponivel(req) {
   const { tenantId } = req.tenantContext;
-  if (await featureAtiva(tenantId, CRM_FEATURES.ASSISTENTE)) return;
+
+  if (await featureAtiva(tenantId, CRM_FEATURES.ASSISTENTE)) {
+    return;
+  }
+
   await garantirFeature(tenantId, CRM_FEATURES.PERMISSOES);
 }

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { garantirUsuarioBot } from '#core/tenant/usuario-bot.js';
+
 import { CRM_FEATURES } from '../constants.js';
 import { aoLigarFeaturesDoCrm, PASSOS_ASSISTENTE } from './assistente.service.js';
 import { aoLigarForecast } from './forecast-flag.service.js';
@@ -32,9 +34,11 @@ describe('aoLigarFeaturesDoCrm', () => {
 
   it('falha do forecast não impede o bot, e é relançada', async () => {
     aoLigarForecast.mockRejectedValue(new Error('forecast falhou'));
+
     await expect(
       aoLigarFeaturesDoCrm(TENANT, [CRM_FEATURES.FORECAST, CRM_FEATURES.ASSISTENTE]),
     ).rejects.toThrow('forecast falhou');
+
     expect(garantirUsuarioBot).toHaveBeenCalledWith(TENANT);
   });
 });

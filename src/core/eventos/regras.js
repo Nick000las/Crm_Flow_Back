@@ -1,4 +1,8 @@
+/**
+ * @file Regras puras de cursor, lote, filtragem e backoff do consumo de eventos.
+ */
 import { Buffer } from 'node:buffer';
+
 import {
   CODIGO_ERRO_DESCONHECIDO,
   CONSUMO_DE_EVENTOS,
@@ -36,6 +40,7 @@ export function casaTipo(padroes, tipo) {
 export function esperaDaTentativa(tentativas) {
   const { ESPERA_BASE_SEGUNDOS, ESPERA_FATOR, ESPERA_TETO_SEGUNDOS } = CONSUMO_DE_EVENTOS;
   const expoente = Math.max(0, tentativas - 1);
+
   return Math.min(ESPERA_BASE_SEGUNDOS * ESPERA_FATOR ** expoente, ESPERA_TETO_SEGUNDOS);
 }
 
@@ -48,6 +53,7 @@ export function esperaDaTentativa(tentativas) {
 export function codigoDoErro(erro) {
   const { code, name } = /** @type {{ code?: unknown, name?: unknown }} */ (erro ?? {});
   const codigo = (typeof code === 'string' && code) || (typeof name === 'string' && name) || null;
+
   return (codigo ?? CODIGO_ERRO_DESCONHECIDO).slice(0, CONSUMO_DE_EVENTOS.MAX_CODIGO_ERRO);
 }
 
@@ -75,6 +81,7 @@ export function codificarToken({ consumidor, tenantId, posicao, reserva }) {
     s: posicao.seq,
     r: reserva,
   });
+
   return Buffer.from(json).toString('base64url');
 }
 
@@ -84,15 +91,19 @@ export function codificarToken({ consumidor, tenantId, posicao, reserva }) {
  */
 export function decodificarToken(token) {
   let dados;
+
   try {
     dados = JSON.parse(Buffer.from(String(token), 'base64url').toString('utf8'));
   } catch {
     dados = null;
   }
+
   const campos = ['c', 't', 'x', 's', 'r'];
+
   if (!dados || campos.some((campo) => typeof dados[campo] !== 'string')) {
     throw new Error('Token de lote de eventos inválido.');
   }
+
   return {
     consumidor: dados.c,
     tenantId: dados.t,
@@ -121,5 +132,6 @@ export function posicaoDe(evento) {
 export function semPosicao(evento) {
   // eslint-disable-next-line no-unused-vars
   const { txid, seq, ...resto } = evento;
+
   return resto;
 }

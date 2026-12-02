@@ -234,3 +234,81 @@ export function concluirEmail(tenantId, item, status) {
     `,
   );
 }
+
+/**
+ * Cards com prazo vencendo hoje ou próxima ação pendente para gerar avisos in-app no sino,
+ * respeitando participação ativa no quadro.
+ *
+ * @param {string} tenantId
+ * @param {string} timezone
+ */
+export function listarLembretesInApp(tenantId, timezone) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        'due'::text AS kind,
+        c.id::text AS card_id,
+        c.board_id::text AS board_id,
+        c.responsavel_id::text AS usuario_id,
+        c.titulo AS card_titulo,
+        b.nome AS board_nome,
+        (c.dados_extras ->> 'prazo') AS data_ref,
+        NULL::text AS acao_titulo
+      FROM
+        modulo_kanban_universal.cards c
+        JOIN modulo_kanban_universal.boards b ON b.tenant_id = c.tenant_id
+        AND b.id = c.board_id
+        JOIN public.usuarios u ON u.tenant_id = c.tenant_id
+        AND u.id = c.responsavel_id
+        AND u.ativo
+        LEFT JOIN modulo_kanban_universal.board_members bm ON bm.tenant_id = c.tenant_id
+        AND bm.board_id = c.board_id
+        AND bm.usuario_id = u.id
+      WHERE
+        c.tenant_id = ${tenantId}::uuid
+        AND c.archived_at IS NULL
+        AND c.responsavel_id IS NOT NULL
+        AND COALESCE(c.dados_extras ->> 'prazoConcluido', 'false') <> 'true'
+        AND COALESCE(c.dados_extras ->> 'modelo', 'false') <> 'true'
+        AND c.dados_extras ->> 'prazo' = to_char(now() AT TIME ZONE ${timezone}, 'YYYY-MM-DD')
+        AND (
+          u.role IN ('DONO', 'MASTER')
+          OR bm.usuario_id IS NOT NULL
+        )
+      UNION ALL
+      SELECT
+        'next_action'::text AS kind,
+        c.id::text AS card_id,
+        c.board_id::text AS board_id,
+        c.responsavel_id::text AS usuario_id,
+        c.titulo AS card_titulo,
+        b.nome AS board_nome,
+        (c.dados_extras -> 'proximaAcao' ->> 'data') AS data_ref,
+        (c.dados_extras -> 'proximaAcao' ->> 'titulo') AS acao_titulo
+      FROM
+        modulo_kanban_universal.cards c
+        JOIN modulo_kanban_universal.boards b ON b.tenant_id = c.tenant_id
+        AND b.id = c.board_id
+        JOIN public.usuarios u ON u.tenant_id = c.tenant_id
+        AND u.id = c.responsavel_id
+        AND u.ativo
+        LEFT JOIN modulo_kanban_universal.board_members bm ON bm.tenant_id = c.tenant_id
+        AND bm.board_id = c.board_id
+        AND bm.usuario_id = u.id
+      WHERE
+        c.tenant_id = ${tenantId}::uuid
+        AND c.archived_at IS NULL
+        AND c.responsavel_id IS NOT NULL
+        AND COALESCE(c.dados_extras ->> 'prazoConcluido', 'false') <> 'true'
+        AND COALESCE(c.dados_extras ->> 'modelo', 'false') <> 'true'
+        AND c.dados_extras -> 'proximaAcao' ->> 'lembrar' = 'true'
+        AND COALESCE(c.dados_extras -> 'proximaAcao' ->> 'concluida', 'false') <> 'true'
+        AND c.dados_extras -> 'proximaAcao' ->> 'data' <= to_char(now() AT TIME ZONE ${timezone}, 'YYYY-MM-DD')
+        AND (
+          u.role IN ('DONO', 'MASTER')
+          OR bm.usuario_id IS NOT NULL
+        )
+    `,
+  );
+}

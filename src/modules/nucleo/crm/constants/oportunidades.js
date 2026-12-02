@@ -175,3 +175,13 @@ export const REGRAS_DONO_ATENDIMENTO = Object.freeze({
   USUARIO: 'specific_user',
   NINGUEM: 'none',
 });
+
+/** Notificações in-app (sino) emitidas por eventos dos pipelines comercial e de atendimento. */
+export const NOTIFICACOES_PIPELINE = Object.freeze({
+  MODULO: 'crm',
+  ROTA: '/kanban/pipeline',
+  ATENDIMENTO_CRIADO: 'crm.atendimento_criado',
+  ORIGEM_REABERTA: 'crm.origem_reaberta',
+  OPORTUNIDADE_ATRIBUIDA: 'crm.oportunidade_atribuida',
+  OPORTUNIDADE_MOVIDA: 'crm.oportunidade_movida',
+});

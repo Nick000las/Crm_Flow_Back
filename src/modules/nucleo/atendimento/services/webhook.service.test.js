@@ -1,5 +1,7 @@
 import { Buffer } from 'node:buffer';
+
 import { describe, expect, it, vi } from 'vitest';
+
 import { assinar, carregarFixture } from '../__fixtures__/index.js';
 import { assinaturaValida, desafioDaVerificacao, valuesDasMensagens } from './webhook.service.js';
 
@@ -20,15 +22,18 @@ describe('assinatura X-Hub-Signature-256', () => {
 
   it('hex em maiúsculas também confere (é o mesmo valor)', () => {
     const [, hex] = assinar(corpo, SEGREDO).split('=');
+
     expect(assinaturaValida(corpo, `sha256=${hex.toUpperCase()}`, SEGREDO)).toBe(true);
   });
 
   it('outro segredo, outro corpo, sem prefixo, ausente: inválida', () => {
     expect(assinaturaValida(corpo, assinar(corpo, 'outro'), SEGREDO)).toBe(false);
     expect(assinaturaValida(Buffer.from('{}'), assinar(corpo, SEGREDO), SEGREDO)).toBe(false);
+
     expect(assinaturaValida(corpo, assinar(corpo, SEGREDO).slice('sha256='.length), SEGREDO)).toBe(
       false,
     );
+
     expect(assinaturaValida(corpo, undefined, SEGREDO)).toBe(false);
   });
 
@@ -71,6 +76,7 @@ describe('verificação do webhook (GET)', () => {
 describe('values da notificação', () => {
   it('um por changes[] com field = messages', () => {
     const { json } = carregarFixture('imagem');
+
     expect(valuesDasMensagens(json)).toEqual([json.entry[0].changes[0].value]);
   });
 
@@ -89,6 +95,7 @@ describe('values da notificação', () => {
         { changes: [{ field: 'messages', value: null }] },
       ],
     };
+
     expect(valuesDasMensagens(notificacao)).toEqual([value]);
     expect(valuesDasMensagens({})).toEqual([]);
     expect(valuesDasMensagens(null)).toEqual([]);

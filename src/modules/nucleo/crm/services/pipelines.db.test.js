@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
 import { encerrarCache } from '#core/cache/cache.js';
-import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
+import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
-import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
-import { buscarOpcoesDoTenant, inserirOpcoes } from '../adapters/crm-options.repository.js';
+
 import { buscarDiasPorStatus } from '../adapters/crm-inatividade.repository.js';
+import { buscarOpcoesDoTenant, inserirOpcoes } from '../adapters/crm-options.repository.js';
+import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import {
   CRM_FEATURES,
   MODULO_CRM,
@@ -49,6 +52,7 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
         subdomain: `smoke-pipelines-${tenantId.slice(0, TAMANHO_SUFIXO)}`,
       },
     });
+
     await reconciliarTenant(tenantId);
   });
 
@@ -59,12 +63,15 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
 
   it('tenant novo nasce com Vendas (padrão) e Atendimento', async () => {
     const [vendas, atendimento, ...resto] = await buscarPipelines(tenantId);
+
     expect(resto).toEqual([]);
+
     expect(vendas).toMatchObject({
       nome: PIPELINES.NOME_VENDAS,
       tipo: TIPOS_PIPELINE.VENDAS,
       padrao: true,
     });
+
     expect(atendimento).toMatchObject({
       nome: PIPELINES.NOME_ATENDIMENTO,
       tipo: TIPOS_PIPELINE.ATENDIMENTO,
@@ -76,6 +83,7 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
              auto_create_initial_status FROM modulo_crm.crm_pipeline
       WHERE id = ${atendimento.id}::uuid
     `;
+
     expect(config).toEqual({
       auto_create_enabled: true,
       origem: vendas.id,
@@ -91,16 +99,19 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
                AS opcoes
     `;
     const antes = await contar();
+
     await reconciliarTenant(tenantId);
     await expect(contar()).resolves.toEqual(antes);
   });
 
   it('o lead só enxerga os status de Vendas', async () => {
     const chaves = (await opcoesDeStatus()).map((opcao) => opcao.key);
+
     expect(chaves).toContain(STATUS_DE_VENDAS);
     expect(chaves).not.toContain('aguardando');
 
     const dias = (await buscarDiasPorStatus(tenantId)).map((status) => status.key);
+
     expect(dias).toEqual(chaves);
   });
 
@@ -132,6 +143,7 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
     const criadas = await inserirOpcoes(tenantId, TIPOS_LISTA.STATUS, [
       { key: STATUS_DE_VENDAS, label: 'Repetido', category: 'aberto', position: POSICAO_NOVA },
     ]);
+
     expect(criadas).toEqual([]);
   });
 
@@ -141,6 +153,7 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
       Object.fromEntries(
         (await buscarDiasPorStatus(tenantId, pipelineId)).map((opcao) => [opcao.key, opcao.dias]),
       );
+
     expect(await dias(criado.id)).toEqual({
       novo: SUGESTAO_DIAS_ESFRIAR.novo,
       ganho: null,
@@ -150,6 +163,7 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
     const atendimento = (await buscarPipelines(tenantId)).find(
       (pipeline) => pipeline.tipo === TIPOS_PIPELINE.ATENDIMENTO,
     );
+
     expect(await dias(atendimento.id)).toEqual({
       aguardando: SUGESTAO_DIAS_ESFRIAR_ATENDIMENTO.aguardando,
       em_atendimento: SUGESTAO_DIAS_ESFRIAR_ATENDIMENTO.em_atendimento,
@@ -174,14 +188,19 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
       statusCode: HTTP_STATUS.FORBIDDEN,
       details: { featureKey: CRM_FEATURES.INATIVIDADE },
     });
+
     const [existente] = await buscarDiasPorStatus(tenantId, pipeline.id);
+
     await expect(
       atualizarStatus(tenantId, pipeline.id, existente.id, { staleDays: null }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.FORBIDDEN });
+
     expect(Object.keys(await dias())).not.toContain('triagem');
+
     await expect(
       criarStatus(tenantId, pipeline.id, { label: 'Sem dias', category: 'aberto' }),
     ).resolves.toMatchObject({ key: 'sem_dias' });
+
     expect((await dias())['sem_dias']).toBeNull();
 
     // Com a flag: aberto grava os dias; fechado com dias é 400.
@@ -189,9 +208,11 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
       data: [{ tenantId, moduleKey: MODULO_CRM, featureKey: CRM_FEATURES.INATIVIDADE }],
       skipDuplicates: true,
     });
+
     await invalidarFeatures(tenantId);
     await criarStatus(tenantId, pipeline.id, novo);
     expect((await dias()).triagem).toBe(DIAS);
+
     await expect(
       criarStatus(tenantId, pipeline.id, { label: 'Fechou', category: 'ganho', staleDays: DIAS }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
@@ -204,7 +225,9 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
     const resultados = await Promise.allSettled(tentativas);
 
     expect(await buscarPipelines(tenantId)).toHaveLength(PIPELINES.LIMITE_POR_TENANT);
+
     const recusados = resultados.filter((resultado) => resultado.status === 'rejected');
+
     expect(recusados.length).toBeGreaterThan(0);
     expect(recusados[0].reason.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
   });

@@ -1,3 +1,6 @@
+/**
+ * @file Regras puras das pendências de anonimização (C4): sem banco, para testar sem mock.
+ */
 import { ANONIMIZACAO_PENDENTE } from './constants.js';
 
 /**
@@ -18,7 +21,11 @@ export function esperaDepoisDaFalha(falhas) {
   const { ESPERAS_MINUTOS, ESPERA_DEPOIS_DO_AVISO_SEGUNDOS, SEGUNDOS_POR_MINUTO } =
     ANONIMIZACAO_PENDENTE;
   const indice = Math.max(1, Math.trunc(falhas)) - 1;
-  if (indice >= ESPERAS_MINUTOS.length) return ESPERA_DEPOIS_DO_AVISO_SEGUNDOS;
+
+  if (indice >= ESPERAS_MINUTOS.length) {
+    return ESPERA_DEPOIS_DO_AVISO_SEGUNDOS;
+  }
+
   return ESPERAS_MINUTOS[indice] * SEGUNDOS_POR_MINUTO;
 }
 
@@ -41,6 +48,7 @@ export function deveAvisar(falhas, jaAvisada) {
 export function codigoDoErro(erro) {
   const { code, name } = /** @type {{ code?: unknown, name?: unknown }} */ (erro ?? {});
   const codigo = (typeof code === 'string' && code) || (typeof name === 'string' && name) || null;
+
   return (codigo ?? CODIGO_DESCONHECIDO).slice(0, ANONIMIZACAO_PENDENTE.MAX_CODIGO_ERRO);
 }
 
@@ -54,13 +62,19 @@ export function codigoDoErro(erro) {
  */
 export function contagensDoGancho(resposta) {
   const afetados = /** @type {{ afetados?: unknown }} */ (resposta ?? {}).afetados;
-  if (!afetados || typeof afetados !== 'object' || Array.isArray(afetados)) return null;
+
+  if (!afetados || typeof afetados !== 'object' || Array.isArray(afetados)) {
+    return null;
+  }
+
   /** @type {Record<string, number>} */
   const contagens = {};
+
   for (const [chave, valor] of Object.entries(afetados)) {
     if (Number.isInteger(valor) && /** @type {number} */ (valor) >= 0) {
       contagens[chave] = /** @type {number} */ (valor);
     }
   }
+
   return contagens;
 }

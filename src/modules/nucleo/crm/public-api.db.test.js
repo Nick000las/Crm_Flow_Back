@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
 import { MODULES } from '#api/modules.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
@@ -8,6 +10,7 @@ import { TenantManagement } from '#core/tenant/management.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { buscarPipelines } from './adapters/crm-pipelines.repository.js';
 import { buscarLeadPorId } from './adapters/leads.repository.js';
 import {
@@ -26,14 +29,14 @@ import {
   listarConfiguracaoCampos,
 } from './services/configuracoes-campos.service.js';
 import { salvarRegras } from './services/duplicidade.service.js';
+import { criarNovaDefinicao } from './services/field-definitions.service.js';
+import { invalidarSchemaCampos } from './services/field-schema.service.js';
 import { listarHistorico } from './services/historico.service.js';
 import { registrarNovoLead } from './services/leads.service.js';
 import { anonimizarLeadDoTitular } from './services/lgpd.service.js';
-import { criarNovaDefinicao } from './services/field-definitions.service.js';
-import { invalidarSchemaCampos } from './services/field-schema.service.js';
 import { salvarPermissoes } from './services/permissoes.service.js';
-import { criarRegra, listarRegras, removerRegra } from './services/regras.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
+import { criarRegra, listarRegras, removerRegra } from './services/regras.service.js';
 
 /**
  * Testes de aceite do B3 (C3 e C7, docs/bot/contratos.md) contra o Postgres:
@@ -98,15 +101,19 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       ...extras,
     };
     const porId = {};
+
     for (const [chave, acesso] of Object.entries(acessos)) {
       porId[await idDoCampo(chave)] = acesso;
     }
+
     await salvarPermissoes(tenantId, { BOT: porId });
   };
   /** @param {string} chave */
   const removerRegrasDoCampo = async (chave) => {
     for (const regra of await listarRegras(tenantId)) {
-      if (regra.alvo?.chave === chave) await removerRegra(tenantId, regra.id);
+      if (regra.alvo?.chave === chave) {
+        await removerRegra(tenantId, regra.id);
+      }
     }
   };
   /** @param {string[]} acoes */
@@ -138,6 +145,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     api = /** @type {any} */ (obterApiPublica(MODULO_CRM));
     await tenantSmoke(tenantId, 'SMOKE api publica');
     await tenantSmoke(outroTenantId, 'SMOKE api publica (outro)');
+
     await prisma.usuario.create({
       data: {
         id: donoId,
@@ -148,13 +156,16 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         ativo: true,
       },
     });
+
     for (const id of [tenantId, outroTenantId]) {
       await prisma.tenantModule.create({ data: { tenantId: id, moduleKey: MODULO_CRM } });
       await reconciliarTenant(id);
       await TenantManagement.atualizarFeaturesTenant(id, FLAGS);
     }
+
     botId = /** @type {string} */ (await buscarUsuarioBot(tenantId));
     ator = { tenantId, usuarioId: botId, papel: ROLES.BOT, origem: 'bot' };
+
     atorDeOutroTenant = {
       tenantId: outroTenantId,
       usuarioId: /** @type {string} */ (await buscarUsuarioBot(outroTenantId)),
@@ -166,7 +177,9 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     await atualizarConfiguracaoCampo(tenantId, await idDoCampo('motivoPerda'), {
       visibilidade: { create_form: true, detail: true, table: true, filter: true },
     });
+
     await permitirAoBot();
+
     vendasId = /** @type {{ id: string }} */ (
       (await buscarPipelines(tenantId)).find((pipeline) => pipeline.padrao)
     ).id;
@@ -178,6 +191,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       await prisma.$executeRaw`DELETE FROM modulo_crm.leads WHERE tenant_id = ${id}::uuid`;
       await prisma.$executeRaw`DELETE FROM modulo_crm.crm_event WHERE tenant_id = ${id}::uuid`;
     }
+
     await prisma.tenant.deleteMany({ where: { id: { in: [tenantId, outroTenantId] } } });
     await encerrarCache();
   });
@@ -208,6 +222,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       statusCode: HTTP_STATUS.FORBIDDEN,
       details: { acao: ACOES_CRM.PESSOA_CRIAR },
     });
+
     expect(await api.identificarPessoa(ator, { telefone: '11987654321' })).toEqual({
       pessoaId: null,
     });
@@ -215,10 +230,12 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
   it('(1) com e sem máscara, DDI e 9º dígito: a mesma pessoa; origem = canal', async () => {
     await liberar([ACOES_CRM.PESSOA_CRIAR]);
+
     const criada = await api.identificarOuCriarPessoa(ator, {
       canal: 'whatsapp',
       telefone: '+55 (11) 98765-4321',
     });
+
     expect(criada).toEqual({ pessoaId: expect.any(String), criada: true });
     pessoaDoWhatsapp = criada.pessoaId;
 
@@ -228,11 +245,13 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         criada: false,
       });
     }
+
     expect(await api.identificarPessoa(ator, { telefone: '(11) 8765-4321' })).toEqual({
       pessoaId: pessoaDoWhatsapp,
     });
 
     const lead = await buscarLeadPorId(tenantId, pessoaDoWhatsapp);
+
     expect(lead).toMatchObject({
       telefone: '11987654321',
       // Sem nome: o telefone formatado.
@@ -249,6 +268,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       telefone: '21 99999-0000',
       nome: 'Bia do Instagram',
     });
+
     expect((await buscarLeadPorId(tenantId, pessoaId)).origem_registro).toBe('instagram');
 
     await expect(
@@ -273,6 +293,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       criada: false,
       duplicidade: { acao: 'informar', candidatos },
     });
+
     expect(await api.identificarPessoa(ator, { telefone: entrada.telefone })).toEqual({
       pessoaId: primeira,
       duplicidade: { acao: 'informar', candidatos },
@@ -283,6 +304,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     await salvarRegras(tenantId, [
       { campo: 'telefone', acao: ACOES_DUPLICIDADE.BLOQUEAR, ativo: true },
     ]);
+
     expect(await api.identificarOuCriarPessoa(ator, entrada)).toEqual({
       pessoaId: primeira,
       criada: false,
@@ -292,15 +314,18 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     await salvarRegras(tenantId, [
       { campo: 'telefone', acao: ACOES_DUPLICIDADE.AVISAR, ativo: true },
     ]);
+
     expect(await api.identificarOuCriarPessoa(ator, entrada)).toEqual({
       pessoaId: null,
       criada: false,
       duplicidade: { acao: 'avisar', candidatos: [primeira, segunda] },
     });
+
     const [{ total }] = await prisma.$queryRaw`
       SELECT COUNT(*)::int AS total FROM modulo_crm.leads
       WHERE tenant_id = ${tenantId}::uuid AND dedup_telefone = '3188887777'
     `;
+
     expect(total).toBe(DUAS_PESSOAS);
     await TenantManagement.atualizarFeaturesTenant(tenantId, FLAGS);
   });
@@ -310,11 +335,13 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       statusCode: HTTP_STATUS.FORBIDDEN,
       details: { acao: ACOES_CRM.PESSOA_LER },
     });
+
     await expect(
       api.atualizarCamposPessoa(ator, pessoaDoWhatsapp, { nome: 'Ana' }),
     ).rejects.toMatchObject({ details: { acao: ACOES_CRM.PESSOA_EDITAR } });
 
     await liberar([ACOES_CRM.PESSOA_EDITAR]);
+
     await expect(
       api.atualizarCamposPessoa(ator, pessoaDoWhatsapp, {
         email: 'ana@smoke.test',
@@ -325,10 +352,12 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       code: ERROR_CODES.FORBIDDEN,
       fields: { email: [expect.any(String)], telefone: [expect.any(String)] },
     });
+
     // Responsável exige a ação própria; tags e status têm função própria.
     await expect(
       api.atualizarCamposPessoa(ator, pessoaDoWhatsapp, { usuarioResponsavelId: donoId }),
     ).rejects.toMatchObject({ details: { acao: ACOES_CRM.RESPONSAVEL_ATRIBUIR } });
+
     await expect(
       api.atualizarCamposPessoa(ator, pessoaDoWhatsapp, { tags: ['vip'], status: 'ganho' }),
     ).rejects.toMatchObject({
@@ -345,14 +374,17 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       { nome: 'Ana do WhatsApp' },
       { expectedUpdatedAt: new Date(lido.updated_at).toISOString() },
     );
+
     expect(editado.nome).toBe('Ana do WhatsApp');
     // O e-mail é oculto para o BOT: não volta na resposta.
     expect(editado).not.toHaveProperty('email');
 
     const historico = await historicoDe(pessoaDoWhatsapp);
+
     for (const tipo of ['criado', 'atualizado']) {
       expect(historico.find((evento) => evento.tipo === tipo)?.autor).toEqual(AUTOR_BOT(botId));
     }
+
     expect(await eventosDe(pessoaDoWhatsapp)).toContain(EVENTOS_PESSOA.ATUALIZADA);
 
     await expect(
@@ -370,12 +402,15 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
   it('lerContextoPessoa: só os campos que o BOT lê, ciclo de vida e oportunidade aberta por pipeline', async () => {
     await liberar([ACOES_CRM.PESSOA_LER]);
+
     const contexto = await api.lerContextoPessoa(ator, pessoaDoWhatsapp);
+
     expect(contexto.campos).toMatchObject({ nome: 'Ana do WhatsApp', telefone: '11987654321' });
     expect(contexto.campos).not.toHaveProperty('email');
     expect(contexto.situacao).toBe('ativa');
     // O ciclo (FC4) sai com as datas do ciclo: o BOT não lê a Data de conversão.
     expect(contexto.cicloDeVida).toBeNull();
+
     expect(contexto.oportunidades).toEqual([
       expect.objectContaining({
         pipelineId: vendasId,
@@ -384,17 +419,20 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         statusKey: expect.any(String),
       }),
     ]);
+
     // O valor é oculto para o BOT.
     expect(contexto.oportunidades[0]).not.toHaveProperty('valor');
 
     const filtrado = await api.lerContextoPessoa(ator, pessoaDoWhatsapp, {
       campos: ['nome', 'email'],
     });
+
     expect(filtrado.campos).toEqual({ nome: 'Ana do WhatsApp' });
 
     await atualizarConfiguracaoCampo(tenantId, await idDoCampo('dataConversao'), {
       visibilidade: { create_form: false, detail: true, table: true, filter: true },
     });
+
     await permitirAoBot({ dataConversao: 'view' });
     expect((await api.lerContextoPessoa(ator, pessoaDoWhatsapp)).cicloDeVida).toBe('oportunidade');
     await permitirAoBot();
@@ -402,9 +440,11 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
   it('tags: só as existentes; desconhecida é 400 com a lista', async () => {
     await pessoaDoDono('Dona da tag', { tags: ['VIP'] });
+
     await expect(api.adicionarTags(ator, pessoaDoWhatsapp, ['VIP'])).rejects.toMatchObject({
       details: { acao: ACOES_CRM.TAG_ALTERAR },
     });
+
     await liberar([ACOES_CRM.TAG_ALTERAR]);
 
     await expect(
@@ -414,6 +454,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       code: ERROR_CODES.VALIDATION_ERROR,
       details: { desconhecidas: ['nao-existe', 'Outra'] },
     });
+
     expect(await api.adicionarTags(ator, pessoaDoWhatsapp, ['vip'])).toEqual({ tags: ['vip'] });
     expect(await api.removerTags(ator, pessoaDoWhatsapp, ['VIP'])).toEqual({ tags: [] });
   });
@@ -424,10 +465,12 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       ACOES_CRM.OPORTUNIDADE_MOVER,
       ACOES_CRM.OPORTUNIDADE_PERDER,
     ]);
+
     const deal = await api.criarOportunidade(ator, pessoaDoWhatsapp, {
       pipelineId: vendasId,
       titulo: 'Segunda venda',
     });
+
     expect(deal).toMatchObject({ pipelineId: vendasId, aberta: true, titulo: 'Segunda venda' });
     expect(deal).not.toHaveProperty('valor');
 
@@ -437,6 +480,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       statusCode: HTTP_STATUS.FORBIDDEN,
       details: { acao: ACOES_CRM.OPORTUNIDADE_GANHAR },
     });
+
     await expect(
       api.moverOportunidade(ator, deal.id, { statusKey: 'perdido' }),
     ).rejects.toMatchObject({
@@ -451,11 +495,14 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         campos: { motivoPerda: 'preco' },
       }),
     ).toEqual({ ok: true, conflito: false, avisos: expect.any(Array) });
+
     expect(await eventosDe(deal.id)).toEqual([
       EVENTOS_OPORTUNIDADE.CRIADA,
       EVENTOS_OPORTUNIDADE.PERDIDA,
     ]);
+
     const historico = await historicoDe(pessoaDoWhatsapp);
+
     expect(
       historico.find((evento) => evento.tipo === TIPOS_EVENTO_LEAD.OPORTUNIDADE_CRIADA)?.autor,
     ).toEqual(AUTOR_BOT(botId));
@@ -463,16 +510,21 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
   it('atividade: exige a ação e grava o Assistente como autor', async () => {
     const entrada = { tipoKey: 'ligacao', titulo: 'Conversa no WhatsApp', concluida: true };
+
     await expect(api.registrarAtividade(ator, pessoaDoWhatsapp, entrada)).rejects.toMatchObject({
       details: { acao: ACOES_CRM.ATIVIDADE_CRIAR },
     });
+
     await liberar([ACOES_CRM.ATIVIDADE_CRIAR]);
+
     const [tipo] = await listarTiposDeAtividade(tenantId);
     const atividade = await api.registrarAtividade(ator, pessoaDoWhatsapp, {
       ...entrada,
       tipoKey: tipo.key,
     });
+
     expect(atividade.autor).toEqual(AUTOR_BOT(botId));
+
     expect((await listarAtividades(tenantId, pessoaDoWhatsapp)).map((item) => item.id)).toContain(
       atividade.id,
     );
@@ -482,20 +534,26 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     expect(await api.podeReceberMarketing(tenantId, pessoaDoWhatsapp)).toEqual({
       permitido: true,
     });
+
     expect(await api.registrarOptOut(ator, pessoaDoWhatsapp, { origem: 'whatsapp' })).toEqual({
       ok: true,
     });
+
     const primeira = (await buscarLeadPorId(tenantId, pessoaDoWhatsapp)).marketing_opt_out_at;
+
     expect(primeira).toBeInstanceOf(Date);
+
     expect(await api.podeReceberMarketing(tenantId, pessoaDoWhatsapp)).toEqual({
       permitido: false,
       motivo: 'opt_out',
     });
 
     await api.registrarOptOut(ator, pessoaDoWhatsapp, { origem: 'instagram' });
+
     expect((await buscarLeadPorId(tenantId, pessoaDoWhatsapp)).marketing_opt_out_at).toEqual(
       primeira,
     );
+
     // Direto na tabela: a timeline esconde o evento de quem não vê o campo
     // Opt-out (Camada 2, desligado por padrão). Ligar de novo não gera outro.
     const eventos = await prisma.$queryRaw`
@@ -503,6 +561,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       WHERE tenant_id = ${tenantId}::uuid AND lead_id = ${pessoaDoWhatsapp}::uuid
         AND detalhes ? 'origemOptOut'
     `;
+
     expect(eventos).toEqual([
       {
         autor_id: botId,
@@ -514,40 +573,52 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
   it('arquivada: escrita é 409, opt-out passa e o marketing dá `arquivada`', async () => {
     const pessoa = await pessoaDoDono('Arquivada', { telefone: '41977776666' });
+
     await prisma.$executeRaw`
       UPDATE modulo_crm.leads SET archived_at = now() WHERE id = ${pessoa}::uuid
     `;
+
     expect(await api.podeReceberMarketing(tenantId, pessoa)).toEqual({
       permitido: false,
       motivo: 'arquivada',
     });
+
     await expect(api.atualizarCamposPessoa(ator, pessoa, { nome: 'X' })).rejects.toMatchObject({
       statusCode: HTTP_STATUS.CONFLICT,
     });
+
     expect((await api.lerContextoPessoa(ator, pessoa)).situacao).toBe('arquivada');
     expect(await api.registrarOptOut(ator, pessoa, { origem: 'whatsapp' })).toEqual({ ok: true });
   });
 
   it('(6) anonimizada trava a escrita; o marketing dá `anonimizada`', async () => {
     const pessoa = await pessoaDoDono('Vai anonimizar', { telefone: '51966665555', tags: ['vip'] });
+
     await anonimizarLeadDoTitular(tenantId, pessoa, donoId);
 
     const conflito = { statusCode: HTTP_STATUS.CONFLICT, code: ERROR_CODES.RESOURCE_CONFLICT };
+
     await expect(api.atualizarCamposPessoa(ator, pessoa, { nome: 'X' })).rejects.toMatchObject(
       conflito,
     );
+
     await expect(api.adicionarTags(ator, pessoa, ['vip'])).rejects.toMatchObject(conflito);
+
     await expect(
       api.criarOportunidade(ator, pessoa, { pipelineId: vendasId }),
     ).rejects.toMatchObject(conflito);
+
     // Opt-out de anonimizada: `ok` em silêncio, sem gravar nada.
     expect(await api.registrarOptOut(ator, pessoa, { origem: 'whatsapp' })).toEqual({ ok: true });
     expect((await buscarLeadPorId(tenantId, pessoa)).marketing_opt_out_at).toBeNull();
+
     expect(await api.podeReceberMarketing(tenantId, pessoa)).toEqual({
       permitido: false,
       motivo: 'anonimizada',
     });
+
     expect((await api.lerContextoPessoa(ator, pessoa)).situacao).toBe('anonimizada');
+
     // O telefone foi apagado: ninguém mais é identificado por ele.
     expect(await api.identificarPessoa(ator, { telefone: '51966665555' })).toEqual({
       pessoaId: null,
@@ -558,9 +629,11 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     // Defesa além da anonimização (que apaga o telefone): a marca basta para
     // a pessoa nunca mais ser ligada a uma conversa.
     const pessoa = await pessoaDoDono('Marcada anonimizada', { telefone: '71944443333' });
+
     await prisma.$executeRaw`
       UPDATE modulo_crm.leads SET anonimizado_em = now() WHERE id = ${pessoa}::uuid
     `;
+
     expect(await api.identificarPessoa(ator, { telefone: '71944443333' })).toEqual({
       pessoaId: null,
     });
@@ -573,13 +646,16 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       ),
     );
     const ids = new Set(respostas.map((resposta) => resposta.pessoaId));
+
     expect(ids.size).toBe(1);
     expect(respostas.filter((resposta) => resposta.criada)).toHaveLength(1);
     expect(respostas.every((resposta) => resposta.duplicidade === undefined)).toBe(true);
+
     const [{ total }] = await prisma.$queryRaw`
       SELECT COUNT(*)::int AS total FROM modulo_crm.leads
       WHERE tenant_id = ${tenantId}::uuid AND dedup_telefone = '6155554444'
     `;
+
     expect(total).toBe(1);
   });
 
@@ -590,12 +666,15 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       obrigatorio: true,
       ordem: ORDEM_DO_CAMPO,
     });
+
     await criarRegra(tenantId, {
       kind: 'required_from_status',
       campoId,
       condicao: { categorias: ['aberto'] },
     });
+
     await permitirAoBot({ unidade: 'edit' });
+
     // Sanidade: quem cria pela tela precisa do campo.
     await expect(pessoaDoDono('Sem unidade')).rejects.toMatchObject({
       statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -605,21 +684,27 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       canal: 'whatsapp',
       telefone: '71944443333',
     });
+
     expect(criada).toBe(true);
+
     // A edição segue as regras: a pessoa está aberta sem a Unidade.
     await expect(api.atualizarCamposPessoa(ator, pessoaId, { nome: 'Edu' })).rejects.toMatchObject({
       statusCode: HTTP_STATUS.BAD_REQUEST,
     });
+
     // O opt-out, não.
     expect(await api.registrarOptOut(ator, pessoaId, { origem: 'whatsapp' })).toEqual({
       ok: true,
     });
+
     expect((await buscarLeadPorId(tenantId, pessoaId)).marketing_opt_out_at).toBeInstanceOf(Date);
 
     await removerRegrasDoCampo('unidade');
+
     await prisma.$executeRaw`
       UPDATE modulo_crm.crm_field SET is_required = false WHERE id = ${campoId}::uuid
     `;
+
     await invalidarSchemaCampos(tenantId);
   });
 
@@ -627,10 +712,13 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     expect(await api.identificarPessoa(atorDeOutroTenant, { telefone: '11987654321' })).toEqual({
       pessoaId: null,
     });
+
     const naoEncontrada = { statusCode: HTTP_STATUS.NOT_FOUND };
+
     await expect(
       api.registrarOptOut(atorDeOutroTenant, pessoaDoWhatsapp, { origem: 'whatsapp' }),
     ).rejects.toMatchObject(naoEncontrada);
+
     await expect(api.podeReceberMarketing(outroTenantId, pessoaDoWhatsapp)).rejects.toMatchObject(
       naoEncontrada,
     );
@@ -641,7 +729,9 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       where: { tenantId: outroTenantId, moduleKey: MODULO_CRM },
       data: { disabledAt: new Date() },
     });
+
     await encerrarCache();
+
     await expect(
       api.identificarPessoa(atorDeOutroTenant, { telefone: '11987654321' }),
     ).rejects.toMatchObject({

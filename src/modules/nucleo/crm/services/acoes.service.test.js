@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { encerrarCache } from '#core/cache/cache.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import {
   listarPermissoesDeAcao,
   salvarPermissoesDeAcao,
@@ -22,6 +24,7 @@ import {
 } from './acoes.service.js';
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: vi.fn() }));
+
 vi.mock('../adapters/crm-acao-permissoes.repository.js', () => ({
   listarPermissoesDeAcao: vi.fn(),
   salvarPermissoesDeAcao: vi.fn(),
@@ -51,6 +54,7 @@ describe('catálogo', () => {
 
   it('nenhuma ação é liberável e proibida ao mesmo tempo', () => {
     const proibidas = new Set(ACOES_PROIBIDAS_BOT.map((item) => item.acao));
+
     expect(ACOES_LIBERAVEIS_BOT.filter((item) => proibidas.has(item.acao))).toEqual([]);
   });
 });
@@ -65,6 +69,7 @@ describe('podeExecutar: BOT (default-deny)', () => {
       { acao: ACOES_CRM.PESSOA_CRIAR, permitido: true },
       { acao: ACOES_CRM.PESSOA_EDITAR, permitido: false },
     ]);
+
     expect(await podeExecutar(bot, ACOES_CRM.PESSOA_CRIAR)).toBe(true);
     expect(await podeExecutar(bot, ACOES_CRM.PESSOA_EDITAR)).toBe(false);
     expect(listarPermissoesDeAcao).toHaveBeenCalledWith(TENANT, ROLES.BOT);
@@ -83,6 +88,7 @@ describe('podeExecutar: BOT (default-deny)', () => {
       { acao: 'configurar.campos', permitido: true },
       { acao: 'pessoa.voar', permitido: true },
     ]);
+
     for (const acao of [ACOES_CRM.PESSOA_EXCLUIR, 'configurar.campos', 'pessoa.voar']) {
       expect(await podeExecutar(bot, acao), acao).toBe(false);
     }
@@ -91,6 +97,7 @@ describe('podeExecutar: BOT (default-deny)', () => {
   it('nunca rejeita: falha do banco vira `false`', async () => {
     listarPermissoesDeAcao.mockRejectedValue(new Error('fora do ar'));
     await expect(podeExecutar(bot, ACOES_CRM.PESSOA_CRIAR)).resolves.toBe(false);
+
     await expect(podeExecutar(/** @type {any} */ (null), ACOES_CRM.PESSOA_CRIAR)).resolves.toBe(
       false,
     );
@@ -108,6 +115,7 @@ describe('podeExecutar: papéis humanos (comportamento atual)', () => {
 
   it('OPERADOR faz o que faz hoje (arquivar, excluir, ganhar...), menos o que é de gestão', async () => {
     const operador = humano(ROLES.OPERADOR);
+
     for (const acao of [
       ACOES_CRM.PESSOA_ARQUIVAR,
       ACOES_CRM.PESSOA_EXCLUIR,
@@ -116,9 +124,11 @@ describe('podeExecutar: papéis humanos (comportamento atual)', () => {
     ]) {
       expect(await podeExecutar(operador, acao), acao).toBe(true);
     }
+
     for (const acao of SO_GESTAO) {
       expect(await podeExecutar(operador, acao), acao).toBe(false);
     }
+
     expect(listarPermissoesDeAcao).not.toHaveBeenCalled();
   });
 
@@ -163,14 +173,19 @@ describe('exigir', () => {
 describe('configuração', () => {
   it('GET: as liberáveis com o estado e as proibidas só com o rótulo', async () => {
     listarPermissoesDeAcao.mockResolvedValue([{ acao: ACOES_CRM.PESSOA_LER, permitido: true }]);
+
     const resposta = await obterAcoesDoAssistente(TENANT);
+
     expect(resposta.liberaveis).toHaveLength(ACOES_LIBERAVEIS_BOT.length);
+
     expect(resposta.liberaveis[0]).toEqual({
       acao: ACOES_CRM.PESSOA_LER,
       label: 'Ler pessoas',
       permitido: true,
     });
+
     expect(resposta.liberaveis.filter((item) => item.permitido)).toHaveLength(1);
+
     expect(resposta.proibidas).toContainEqual({
       acao: 'configurar.*',
       label: 'Alterar configurações',
@@ -180,10 +195,13 @@ describe('configuração', () => {
   it('PUT grava e invalida o cache: a leitura seguinte já vê', async () => {
     await obterAcoesDoAssistente(TENANT); // cache vazio
     listarPermissoesDeAcao.mockResolvedValue([{ acao: ACOES_CRM.PESSOA_LER, permitido: true }]);
+
     const resposta = await salvarAcoesDoAssistente(TENANT, { [ACOES_CRM.PESSOA_LER]: true });
+
     expect(salvarPermissoesDeAcao).toHaveBeenCalledWith(TENANT, ROLES.BOT, {
       [ACOES_CRM.PESSOA_LER]: true,
     });
+
     expect(resposta.liberaveis[0].permitido).toBe(true);
   });
 
@@ -194,6 +212,7 @@ describe('configuração', () => {
       statusCode: HTTP_STATUS.BAD_REQUEST,
       fields: { [`acoes.${ACOES_CRM.PESSOA_EXCLUIR}`]: expect.any(Array) },
     });
+
     expect(salvarPermissoesDeAcao).not.toHaveBeenCalled();
   });
 });

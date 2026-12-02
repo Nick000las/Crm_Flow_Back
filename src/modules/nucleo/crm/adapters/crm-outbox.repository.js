@@ -77,6 +77,7 @@ export async function tenantsComEventos({ desdeTxid, ateTxid }) {
     WHERE
       TRUE ${desde} ${ate}
   `;
+
   return linhas.map((linha) => linha.tenant_id);
 }
 
@@ -88,12 +89,21 @@ export async function tenantsComEventos({ desdeTxid, ateTxid }) {
  */
 export async function lerEventos({ tenantId, depois, ateTxid, limite }) {
   const linhas = await getAdminClient().$queryRaw`
-    SELECT ${COLUNAS_DO_EVENTO} FROM modulo_crm.crm_event
-    WHERE tenant_id = ${tenantId}::uuid AND txid < ${ateTxid}::xid8
+    SELECT
+      ${COLUNAS_DO_EVENTO}
+    FROM
+      modulo_crm.crm_event
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND txid < ${ateTxid}::xid8
       AND (txid, seq) > (${depois.txid}::xid8, ${depois.seq}::bigint)
-    ORDER BY txid, seq
-    LIMIT ${limite}
+    ORDER BY
+      txid,
+      seq
+    LIMIT
+      ${limite}
   `;
+
   return linhas.map(paraEventoCRM);
 }
 
@@ -101,12 +111,23 @@ export async function lerEventos({ tenantId, depois, ateTxid, limite }) {
  * @param {{ tenantId: string, ids: string[] }} consulta
  */
 export async function lerEventosPorIds({ tenantId, ids }) {
-  if (ids.length === 0) return [];
+  if (ids.length === 0) {
+    return [];
+  }
+
   const linhas = await getAdminClient().$queryRaw`
-    SELECT ${COLUNAS_DO_EVENTO} FROM modulo_crm.crm_event
-    WHERE tenant_id = ${tenantId}::uuid AND id = ANY(${ids}::uuid[])
-    ORDER BY txid, seq
+    SELECT
+      ${COLUNAS_DO_EVENTO}
+    FROM
+      modulo_crm.crm_event
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND id = ANY (${ids}::UUID[])
+    ORDER BY
+      txid,
+      seq
   `;
+
   return linhas.map(paraEventoCRM);
 }
 
@@ -124,10 +145,8 @@ export function limparEventos({ tenantId, ate, antesDe, preservar }) {
     WHERE
       tenant_id = ${tenantId}::uuid
       AND (txid, seq) <= (${ate.txid}::xid8, ${ate.seq}::bigint)
-      AND occurred_at < (
-        ${antesDe}::timestamptz AT TIME ZONE current_setting('TimeZone')
-      )
-      AND id <> ALL (${preservar}::uuid[])
+      AND occurred_at < (${antesDe}::timestamptz AT TIME ZONE current_setting('TimeZone'))
+      AND id <> ALL (${preservar}::UUID[])
   `;
 }
 

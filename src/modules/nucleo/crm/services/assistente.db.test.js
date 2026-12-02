@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
 import { MODULES } from '#api/modules.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
@@ -8,6 +10,7 @@ import { TenantManagement } from '#core/tenant/management.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { contarEsfriandoPorResponsavel } from '../adapters/crm-inatividade.repository.js';
 import { buscarLeadPorId } from '../adapters/leads.repository.js';
 import {
@@ -85,6 +88,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
 
   beforeAll(async () => {
     registrarModulos(MODULES);
+
     await prisma.tenant.create({
       data: {
         id: tenantId,
@@ -92,6 +96,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
         subdomain: `smoke-assist-${tenantId.slice(0, TAMANHO_SUFIXO)}`,
       },
     });
+
     await prisma.usuario.createMany({
       data: [
         {
@@ -112,6 +117,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
         },
       ],
     });
+
     await prisma.tenantModule.create({ data: { tenantId, moduleKey: MODULO_CRM } });
     await reconciliarTenant(tenantId);
   });
@@ -150,7 +156,9 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
       INSERT INTO modulo_crm.crm_acao_permissao (tenant_id, papel, acao, permitido)
       VALUES (${tenantId}::uuid, ${ROLES.BOT}, ${ACOES_CRM.PESSOA_EXCLUIR}, true)
     `;
+
     await encerrarCache();
+
     await expect(exigir(ator, ACOES_CRM.PESSOA_EXCLUIR)).rejects.toMatchObject({
       statusCode: HTTP_STATUS.FORBIDDEN,
       details: { acao: ACOES_CRM.PESSOA_EXCLUIR },
@@ -159,7 +167,9 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
 
   it('(2) o BOT lê só os campos liberados; o Nome nasce oculto', async () => {
     expect(await chavesDoBot()).toEqual([]);
+
     const matriz = await obterPermissoes(tenantId);
+
     // Só `crm.assistente`: a matriz traz só a coluna do BOT.
     expect(matriz.papeis).toEqual([ROLES.BOT]);
     expect(matriz.campos.every((campo) => !('OPERADOR' in campo.acessos))).toBe(true);
@@ -168,6 +178,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
     await salvarPermissoes(tenantId, {
       BOT: { [await idDoCampo('nome')]: 'edit', [await idDoCampo('email')]: 'edit' },
     });
+
     expect((await chavesDoBot()).sort()).toEqual(['email', 'nome']);
 
     // Coluna do OPERADOR com `crm.permissoes` desligada: o 403 da flag.
@@ -186,7 +197,9 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
       obrigatorio: false,
       ordem: ORDEM,
     });
+
     const alergias = await idDoCampo('alergias');
+
     await atualizarConfiguracaoCampo(tenantId, alergias, { sensivel: true });
     expect(await chavesDoBot()).not.toContain('alergias');
 
@@ -197,11 +210,13 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
         [alergias]: 'view',
       },
     });
+
     expect(await chavesDoBot()).toContain('alergias');
   });
 
   it('(4) o BOT fica fora dos responsáveis, do rodízio e dos grupos; a validação o recusa', async () => {
     const responsaveis = (await listarResponsaveisPossiveis(tenantId)).map((usuario) => usuario.id);
+
     expect(responsaveis.sort()).toEqual([donoId, operadorId].sort());
 
     await expect(
@@ -222,6 +237,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
       statusCode: HTTP_STATUS.BAD_REQUEST,
       fields: { usuarioResponsavelId: expect.any(Array) },
     });
+
     // Nem o próprio bot se escolhe.
     await expect(
       registrarNovoLead(
@@ -240,6 +256,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
       botId,
       BOT,
     );
+
     expect((await buscarLeadPorId(tenantId, semDistribuicao)).usuario_responsavel_id).toBeNull();
 
     await salvarConfigDistribuicao(tenantId, {
@@ -247,7 +264,9 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
       fallback: FALLBACK_DISTRIBUICAO.RODIZIO_GERAL,
       regras: [],
     });
+
     const contexto = await carregarContextoDistribuicao(tenantId);
+
     expect(contexto?.ativos.has(botId)).toBe(false);
     expect(contexto?.rodizioGeral).not.toContain(botId);
 
@@ -257,7 +276,9 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
       botId,
       BOT,
     );
+
     leadDistribuido = distribuida;
+
     expect([donoId, operadorId]).toContain(
       (await buscarLeadPorId(tenantId, distribuida)).usuario_responsavel_id,
     );
@@ -267,22 +288,29 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
     const abertos = (await listarInatividade(tenantId)).filter(
       (opcao) => opcao.category === CATEGORIAS_STATUS.ABERTO,
     );
+
     await salvarInatividade(tenantId, {
       status: Object.fromEntries(abertos.map((opcao) => [opcao.key, DIAS_PARA_ESFRIAR])),
     });
+
     const agora = new Date();
+
     agora.setFullYear(agora.getFullYear() + ANOS_A_FRENTE);
+
     const semResponsavel = async () =>
       (await contarEsfriandoPorResponsavel(tenantId, agora)).find(
         (linha) => linha.usuario_id === null,
       )?.total ?? 0;
 
     const antes = await semResponsavel();
+
     await prisma.$executeRaw`
       UPDATE modulo_crm.leads SET usuario_responsavel_id = ${botId}::uuid
       WHERE id = ${leadDistribuido}::uuid
     `;
+
     const contagens = await contarEsfriandoPorResponsavel(tenantId, agora);
+
     expect(contagens.some((linha) => linha.usuario_id === botId)).toBe(false);
     expect(await semResponsavel()).toBe(antes + 1);
   });
@@ -295,6 +323,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
       BOT,
     );
     const [tipo] = await listarTiposDeAtividade(tenantId);
+
     await registrarAtividade(
       tenantId,
       leadId,
@@ -303,6 +332,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
     );
 
     const [atividade] = await listarAtividades(tenantId, leadId);
+
     expect(atividade.autor).toEqual({
       id: botId,
       nome: NOME_DO_ASSISTENTE,
@@ -310,6 +340,7 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
     });
 
     const { itens } = await listarHistorico(tenantId, leadId, PAGINA, DONO);
+
     expect(itens.find((evento) => evento.tipo === 'criado')?.autor).toEqual({
       id: botId,
       nome: NOME_DO_ASSISTENTE,

@@ -47,9 +47,11 @@ export function modulosRegistrados() {
  */
 export function fonteDeEventos(chave) {
   const fonte = modulosRegistrados().find((modulo) => modulo.key === chave)?.fonteDeEventos;
+
   if (!fonte) {
     throw new Error(`Módulo "${chave}" não registrado ou sem \`fonteDeEventos\`.`);
   }
+
   return fonte;
 }
 
@@ -62,9 +64,11 @@ export function fonteDeEventos(chave) {
  */
 export function obterApiPublica(chaveDoModulo) {
   const api = modulosRegistrados().find((modulo) => modulo.key === chaveDoModulo)?.apiPublica;
+
   if (!api) {
     throw new Error(`Módulo "${chaveDoModulo}" não registrado ou sem \`apiPublica\`.`);
   }
+
   return api;
 }
 
@@ -78,6 +82,7 @@ export function obterApiPublica(chaveDoModulo) {
  */
 export function autorizadorDeArquivo(chaveDoModulo) {
   const modulo = modulosRegistrados().find((candidato) => candidato.key === chaveDoModulo);
+
   return typeof modulo?.autorizarArquivo === 'function' ? modulo.autorizarArquivo : null;
 }
 

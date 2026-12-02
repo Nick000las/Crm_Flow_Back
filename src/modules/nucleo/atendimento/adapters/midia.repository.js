@@ -1,4 +1,8 @@
+/**
+ * @file Repositório de vínculo e estado de download de mídias no atendimento.
+ */
 import { getTenantClient } from '#core/db/tenantClient.js';
+
 import { ERROS_DA_MENSAGEM } from '../constants.js';
 
 /**
@@ -14,10 +18,16 @@ import { ERROS_DA_MENSAGEM } from '../constants.js';
 export function buscarMidiaDaMensagem(tenantId, mensagemId) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
-      SELECT arquivo_id::text AS "arquivoId", erro_codigo AS "erroCodigo"
-      FROM modulo_atendimento.mensagens
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${mensagemId}::uuid
+      SELECT
+        arquivo_id::text AS "arquivoId",
+        erro_codigo AS "erroCodigo"
+      FROM
+        modulo_atendimento.mensagens
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${mensagemId}::uuid
     `;
+
     return (
       /** @type {{ arquivoId: string | null, erroCodigo: string | null }[]} */ (linhas)[0] ?? null
     );
@@ -37,10 +47,16 @@ export function buscarMidiaDaMensagem(tenantId, mensagemId) {
 export function gravarArquivoDaMensagem(tenantId, mensagemId, arquivoId) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$executeRaw`
-      UPDATE modulo_atendimento.mensagens SET arquivo_id = ${arquivoId}::uuid
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${mensagemId}::uuid AND arquivo_id IS NULL
+      UPDATE modulo_atendimento.mensagens
+      SET
+        arquivo_id = ${arquivoId}::uuid
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${mensagemId}::uuid
+        AND arquivo_id IS NULL
         AND erro_codigo IS DISTINCT FROM ${ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL}
     `;
+
     return linhas > 0;
   });
 }
@@ -57,8 +73,12 @@ export function marcarMidiaIndisponivel(tenantId, mensagemId) {
     tenantId,
     (tx) => tx.$executeRaw`
       UPDATE modulo_atendimento.mensagens
-      SET erro_codigo = ${ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL}
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${mensagemId}::uuid AND arquivo_id IS NULL
+      SET
+        erro_codigo = ${ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL}
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${mensagemId}::uuid
+        AND arquivo_id IS NULL
     `,
   );
 }

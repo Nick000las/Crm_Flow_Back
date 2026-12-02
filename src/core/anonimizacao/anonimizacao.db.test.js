@@ -1,5 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
 import { MODULES } from '#api/modules.js';
 import { configurarArmazenamento, guardarArquivo } from '#core/armazenamento/armazenamento.js';
 import { ESTADOS_DO_ARQUIVO } from '#core/armazenamento/constants.js';
@@ -10,12 +12,12 @@ import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { TenantManagement } from '#core/tenant/management.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
-import { HTTP_STATUS, TIME_UNITS } from '#shared/constants/index.js';
 import {
   PHONE_NUMBER_ID,
   valueDaFixture,
   WA_ID,
 } from '#modules/nucleo/atendimento/__fixtures__/index.js';
+import { gravarArquivoDaMensagem } from '#modules/nucleo/atendimento/adapters/midia.repository.js';
 import {
   ANONIMIZACAO_DO_CONTATO,
   ATENDIMENTO_FEATURES,
@@ -26,13 +28,14 @@ import {
 } from '#modules/nucleo/atendimento/constants.js';
 import { anonimizarTitular } from '#modules/nucleo/atendimento/services/anonimizacao.service.js';
 import { processarEntrada } from '#modules/nucleo/atendimento/services/entrada.service.js';
-import { CRM_FEATURES, MODULO_CRM } from '#modules/nucleo/crm/constants.js';
 import { purgarLixeira } from '#modules/nucleo/crm/adapters/leads.repository.js';
+import { CRM_FEATURES, MODULO_CRM } from '#modules/nucleo/crm/constants.js';
 import { excluirLead } from '#modules/nucleo/crm/services/arquivo.service.js';
 import { registrarNovoLead } from '#modules/nucleo/crm/services/leads.service.js';
 import { anonimizarLeadDoTitular } from '#modules/nucleo/crm/services/lgpd.service.js';
 import { mesclarLeads } from '#modules/nucleo/crm/services/mesclagem.service.js';
-import { gravarArquivoDaMensagem } from '#modules/nucleo/atendimento/adapters/midia.repository.js';
+import { HTTP_STATUS, TIME_UNITS } from '#shared/constants/index.js';
+
 import { listarPendencias, processarPendencias, registrarPendencias } from './anonimizacao.js';
 import { concluirPendencia } from './anonimizacao.repository.js';
 import {
@@ -111,9 +114,11 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       .replaceAll(WA_ID, waId)
       .replaceAll('FICTICIO', sufixo);
     const value = JSON.parse(texto);
+
     value.messages[0].text.body = corpo;
     value.contacts[0].profile.name = nomePerfil;
     dadosPessoais.push(corpo, nomePerfil, waId);
+
     return value;
   }
 
@@ -125,9 +130,12 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
   async function pessoaComConversa(nome) {
     const n = (pessoaSeguinte += UMA);
     const telefone = telefoneDe(n);
+
     dadosPessoais.push(nome, telefone);
+
     const { id: pessoaId } = await registrarNovoLead(tenantId, { nome, telefone }, donoId);
     const waId = waIdDe(n);
+
     await processarEntrada(textoDe(waId, `Oi, aqui é ${nome}`, `Perfil ${nome}`));
 
     const [contato] = await consultar(
@@ -135,12 +143,15 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
        WHERE identificador_externo = $1`,
       waId,
     );
+
     expect(contato.leadId).toBe(pessoaId);
+
     await consultar(
       `UPDATE modulo_atendimento.contatos_canal SET chave_telefone = $1 WHERE id = $2::uuid`,
       telefone,
       contato.id,
     );
+
     const [conversa] = await consultar(
       `SELECT id::text FROM modulo_atendimento.conversas WHERE contato_id = $1::uuid`,
       contato.id,
@@ -153,7 +164,9 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
     });
     const transcricao = `Transcrição do áudio de ${nome}`;
     const resposta = `Olá ${nome}, tudo bem?`;
+
     dadosPessoais.push(transcricao, resposta);
+
     await consultar(
       `INSERT INTO modulo_atendimento.mensagens
          (tenant_id, conversa_id, canal_id, direcao, tipo, arquivo_id, external_id)
@@ -164,6 +177,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       arquivoId,
       `wamid.IMG.${randomUUID()}`,
     );
+
     await consultar(
       `INSERT INTO modulo_atendimento.mensagens
          (tenant_id, conversa_id, canal_id, direcao, tipo, transcricao, erro_codigo, external_id)
@@ -175,6 +189,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL,
       `wamid.AUD.${randomUUID()}`,
     );
+
     await consultar(
       `INSERT INTO modulo_atendimento.mensagens
          (tenant_id, conversa_id, canal_id, usuario_id, direcao, tipo, tipo_envio, conteudo,
@@ -187,6 +202,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       resposta,
       `wamid.OUT.${randomUUID()}`,
     );
+
     await consultar(
       `INSERT INTO modulo_atendimento.uso_ia
          (tenant_id, modulo, conversa_id, modelo, tokens_entrada, tokens_saida, custo_centavos, versao_precos)
@@ -196,6 +212,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       TOKENS,
       CUSTO,
     );
+
     return { pessoaId, waId, contatoId: contato.id, conversaId: conversa.id, arquivoId };
   }
 
@@ -239,8 +256,10 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
     for (const nivel of ['info', 'warn', 'error']) {
       vi.spyOn(console, nivel).mockImplementation((...partes) => logs.push(partes.join(' ')));
     }
+
     registrarModulos(MODULES);
     configurarArmazenamento({ config: {}, provedor });
+
     for (const [indice, id] of todosOsTenants.entries()) {
       await prisma.tenant.create({
         data: {
@@ -250,6 +269,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
         },
       });
     }
+
     await prisma.usuario.create({
       data: {
         id: donoId,
@@ -260,6 +280,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
         ativo: true,
       },
     });
+
     await prisma.tenantModule.createMany({
       data: [
         { tenantId, moduleKey: MODULO_CRM },
@@ -267,17 +288,21 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
         { tenantId: outroTenant, moduleKey: MODULO_ATENDIMENTO },
       ],
     });
+
     await invalidarAcessoModulo(tenantId);
     await invalidarAcessoModulo(outroTenant);
+
     // O Assistente liga a pessoa do telefone ao contato; o bot nasce pela flag.
     await TenantManagement.atualizarFeaturesTenant(tenantId, [
       CRM_FEATURES.LGPD,
       ATENDIMENTO_FEATURES.CANAL_WHATSAPP,
       DEPENDENCIAS_DO_CRM.FEATURE_ASSISTENTE,
     ]);
+
     for (const modulo of MODULES.filter((item) => typeof item.reconciliar === 'function')) {
       await modulo.reconciliar?.(tenantId);
     }
+
     canalId = (
       await prisma.$queryRaw`
         INSERT INTO modulo_atendimento.canais (tenant_id, tipo, nome, phone_number_id, estado)
@@ -297,7 +322,9 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
     await prisma.$executeRaw`DELETE FROM modulo_atendimento.contatos_canal WHERE tenant_id = ${tenantId}::uuid`;
     await prisma.$executeRaw`DELETE FROM modulo_crm.leads WHERE tenant_id = ${tenantId}::uuid`;
     await prisma.tenant.deleteMany({ where: { id: { in: todosOsTenants } } });
+
     const restantes = await prisma.tenant.count({ where: { id: { in: todosOsTenants } } });
+
     await encerrarCache();
     expect(restantes).toBe(NENHUMA);
   });
@@ -316,14 +343,18 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
 
     it('o CRM grava a pendência do atendimento na mesma transação, visível para a gestão', async () => {
       const [pendencia] = await pendenciasDa(ana.pessoaId);
+
       expect(pendencia).toMatchObject({ modulo: MODULO_ATENDIMENTO, tentativas: NENHUMA });
       expect(pendencia.concluida_em).toBeNull();
+
       const visiveis = await listarPendencias(tenantId);
+
       expect(visiveis.map((item) => item.pessoaId)).toContain(ana.pessoaId);
     });
 
     it('(1) o job apaga conteúdo, transcrição e mídia (do provedor e da mensagem)', async () => {
       const relatorio = await rodada();
+
       expect(relatorio).toMatchObject({ concluidas: UMA, falhas: [] });
 
       const mensagens = await consultar(
@@ -331,12 +362,16 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
          WHERE conversa_id = $1::uuid`,
         ana.conversaId,
       );
+
       expect(mensagens).toHaveLength(QUATRO);
+
       for (const mensagem of mensagens) {
         expect(mensagem).toMatchObject({ conteudo: null, transcricao: null, arquivo_id: null });
       }
+
       // A imagem e o áudio ficam como mídia indisponível: o job de mídia não baixa de novo.
       const midias = mensagens.filter((mensagem) => ['imagem', 'audio'].includes(mensagem.tipo));
+
       expect(midias.map((mensagem) => mensagem.erro_codigo)).toEqual([
         ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL,
         ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL,
@@ -345,7 +380,9 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       const [arquivo] = await prisma.$queryRaw`
         SELECT estado, exclusao_pendente FROM public.arquivos WHERE id = ${ana.arquivoId}::uuid
       `;
+
       expect(arquivo).toEqual({ estado: ESTADOS_DO_ARQUIVO.EXCLUIDO, exclusao_pendente: false });
+
       expect(provedor.objetos.has(`${tenantId}/${MODULO_ATENDIMENTO}/${ana.arquivoId}`)).toBe(
         false,
       );
@@ -355,6 +392,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
          FROM modulo_atendimento.contatos_canal WHERE id = $1::uuid`,
         ana.contatoId,
       );
+
       expect(contato).toEqual({
         identificador_externo: `${ANONIMIZACAO_DO_CONTATO.PREFIXO}${ana.contatoId}`,
         nome_perfil: null,
@@ -363,7 +401,9 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       });
 
       const [auditoria] = await auditoriaDa(ana.pessoaId);
+
       expect(auditoria).toMatchObject({ usuario_id: null, entidade: MODULO_ATENDIMENTO });
+
       expect(auditoria.detalhes.afetados).toEqual({
         conversas: UMA,
         conversasResolvidas: UMA,
@@ -371,6 +411,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
         midias: UMA,
         contatos: UMA,
       });
+
       expect(await listarPendencias(tenantId)).not.toContainEqual(
         expect.objectContaining({ pessoaId: ana.pessoaId }),
       );
@@ -382,6 +423,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
          WHERE id = $1::uuid`,
         ana.conversaId,
       );
+
       expect(conversa.status).toBe(STATUS_DA_CONVERSA.RESOLVIDA);
       expect(conversa.ultima_mensagem_em).toEqual(metricasAntes[0].ultima_mensagem_em);
       expect(conversa.created_at).toEqual(metricasAntes[0].conversa_criada_em);
@@ -389,23 +431,28 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
 
     it('(2) as métricas ficam: mensagens, tipos, direção, datas, canal, quem atendeu, entrega e IA', async () => {
       expect(await metricasDa(ana.conversaId)).toEqual(metricasAntes);
+
       const [porCanal] = await consultar(
         `SELECT count(*)::int AS mensagens, count(DISTINCT conversa_id)::int AS conversas
          FROM modulo_atendimento.mensagens WHERE canal_id = $1::uuid AND conversa_id = $2::uuid`,
         canalId,
         ana.conversaId,
       );
+
       expect(porCanal).toEqual({ mensagens: QUATRO, conversas: UMA });
+
       const [uso] = await consultar(
         `SELECT conversa_id::text, tokens_entrada FROM modulo_atendimento.uso_ia
          WHERE conversa_id = $1::uuid`,
         ana.conversaId,
       );
+
       expect(uso).toEqual({ conversa_id: ana.conversaId, tokens_entrada: TOKENS });
     });
 
     it('(3) rodar duas vezes não falha nem duplica a auditoria', async () => {
       expect(await rodada()).toMatchObject({ tentadas: NENHUMA });
+
       // O gancho chamado de novo, direto: tudo zerado, sem erro.
       expect(await anonimizarTitular({ tenantId, pessoaId: ana.pessoaId })).toEqual({
         afetados: {
@@ -416,10 +463,12 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
           contatos: NENHUMA,
         },
       });
+
       expect(await auditoriaDa(ana.pessoaId)).toHaveLength(UMA);
 
       // Concluir de novo a mesma pendência (corrida entre instâncias) não grava outra auditoria.
       const [pendencia] = await pendenciasDa(ana.pessoaId);
+
       expect(
         await concluirPendencia(tenantId, {
           id: pendencia.id,
@@ -429,6 +478,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
           agora: new Date(),
         }),
       ).toBe(false);
+
       expect(await auditoriaDa(ana.pessoaId)).toHaveLength(UMA);
     });
 
@@ -446,10 +496,12 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       });
 
       expect(await gravarArquivoDaMensagem(tenantId, imagem.id, arquivoId)).toBe(false);
+
       const [depois] = await consultar(
         `SELECT arquivo_id FROM modulo_atendimento.mensagens WHERE id = $1::uuid`,
         imagem.id,
       );
+
       expect(depois.arquivo_id).toBeNull();
     });
 
@@ -457,9 +509,11 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       await expect(anonimizarLeadDoTitular(tenantId, ana.pessoaId, donoId)).rejects.toMatchObject({
         statusCode: HTTP_STATUS.CONFLICT,
       });
+
       const repetidas = await getTenantClient(tenantId, (tx) =>
         registrarPendencias(tx, { tenantId, pessoaIds: [ana.pessoaId] }),
       );
+
       expect(repetidas).toBe(NENHUMA);
       expect(await pendenciasDa(ana.pessoaId)).toHaveLength(UMA);
     });
@@ -474,14 +528,17 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
          WHERE c.identificador_externo = $1`,
         ana.waId,
       );
+
       expect(novos).toHaveLength(UMA);
       expect(novos[0].id).not.toBe(ana.contatoId);
       expect(novos[0].conversaId).not.toBe(ana.conversaId);
       expect(novos[0].leadId).not.toBe(ana.pessoaId);
+
       const [antigo] = await consultar(
         `SELECT count(*)::int AS total FROM modulo_atendimento.mensagens WHERE conversa_id = $1::uuid`,
         ana.conversaId,
       );
+
       expect(antigo.total).toBe(QUATRO);
     });
   });
@@ -489,6 +546,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
   it('pessoas mescladas: a cadeia inteira tem pendência e o contato do mesclado também é limpo', async () => {
     const principal = await pessoaComConversa('Bruno Principal');
     const mesclado = await pessoaComConversa('Otávio Segundo');
+
     await mesclarLeads(
       tenantId,
       { principalId: principal.pessoaId, secundarioId: mesclado.pessoaId },
@@ -504,22 +562,28 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
        WHERE id = ANY($1::uuid[])`,
       [principal.contatoId, mesclado.contatoId],
     );
+
     expect(contatos).toHaveLength(DUAS);
+
     for (const contato of contatos) {
       expect(contato.identificador_externo).toBe(`${ANONIMIZACAO_DO_CONTATO.PREFIXO}${contato.id}`);
       expect(contato.nome_perfil).toBeNull();
     }
+
     const [restante] = await consultar(
       `SELECT count(*)::int AS total FROM modulo_atendimento.mensagens
        WHERE conversa_id = ANY($1::uuid[]) AND (conteudo IS NOT NULL OR transcricao IS NOT NULL)`,
       [principal.conversaId, mesclado.conversaId],
     );
+
     expect(restante.total).toBe(NENHUMA);
   });
 
   it('(4) módulo fora do ar: pendência visível com o código, aviso na 5ª falha (uma vez) e reprocesso limpa', async () => {
     const carla = await pessoaComConversa('Carla Pendente');
+
     await anonimizarLeadDoTitular(tenantId, carla.pessoaId, donoId);
+
     comGancho(async () => {
       throw Object.assign(new Error(`fora do ar para ${carla.waId}`), { code: 'ATENDIMENTO_FORA' });
     });
@@ -527,18 +591,23 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
     const inicio = Date.now();
     const emDias = (dias) => new Date(inicio + dias * MS_POR_DIA);
     const limite = ANONIMIZACAO_PENDENTE.FALHAS_ATE_O_AVISO;
+
     for (let falha = 1; falha <= limite + UMA; falha += UMA) {
       const relatorio = await rodada({ agora: emDias(falha) });
+
       expect(relatorio.falhas).toEqual([{ tenantId, erro: 'atendimento/ATENDIMENTO_FORA' }]);
+
       if (falha === UMA) {
         const [visivel] = (await listarPendencias(tenantId)).filter(
           (item) => item.pessoaId === carla.pessoaId,
         );
+
         expect(visivel).toMatchObject({
           modulo: MODULO_ATENDIMENTO,
           tentativas: UMA,
           ultimoErro: 'ATENDIMENTO_FORA',
         });
+
         expect(Object.keys(visivel).sort()).toEqual(
           [
             'criadaEm',
@@ -554,16 +623,20 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
     }
 
     const [pendencia] = await pendenciasDa(carla.pessoaId);
+
     expect(pendencia).toMatchObject({ tentativas: limite + UMA, ultimo_erro: 'ATENDIMENTO_FORA' });
     expect(pendencia.avisada_em).not.toBeNull();
+
     // Depois do aviso, a próxima é dali a 6 h.
     expect(pendencia.proxima_tentativa_em.getTime() - emDias(limite + UMA).getTime()).toBe(
       ANONIMIZACAO_PENDENTE.ESPERA_DEPOIS_DO_AVISO_SEGUNDOS * TIME_UNITS.MILLISECONDS_PER_SECOND,
     );
+
     const avisos = await prisma.$queryRaw`
       SELECT usuario_id::text, titulo, corpo, dados FROM notificacoes
       WHERE tenant_id = ${tenantId}::uuid AND tipo = ${AVISO_DE_ANONIMIZACAO_PENDENTE.TIPO}
     `;
+
     expect(avisos).toEqual([
       {
         usuario_id: donoId,
@@ -576,25 +649,32 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
     // O módulo volta: o reprocesso conclui e a pendência some da lista.
     comGancho(atendimento?.anonimizarTitular);
     expect(await rodada({ agora: emDias(limite + TRES) })).toMatchObject({ concluidas: UMA });
+
     expect(await listarPendencias(tenantId)).not.toContainEqual(
       expect.objectContaining({ pessoaId: carla.pessoaId }),
     );
+
     const [mensagem] = await consultar(
       `SELECT count(*)::int AS total FROM modulo_atendimento.mensagens
        WHERE conversa_id = $1::uuid AND conteudo IS NOT NULL`,
       carla.conversaId,
     );
+
     expect(mensagem.total).toBe(NENHUMA);
     expect(await auditoriaDa(carla.pessoaId)).toHaveLength(UMA);
   });
 
   it('purga da lixeira: lead com anonimização pendente fica; concluída, sai na rodada seguinte', async () => {
     const depoisDoPrazo = new Date(Date.now() + MS_POR_DIA);
+
     // A lixeira começa vazia (o mesclado de um teste anterior, já concluído, sai aqui).
     await purgarLixeira(tenantId, depoisDoPrazo);
+
     const eli = await pessoaComConversa('Eli Lixeira');
+
     await excluirLead(tenantId, eli.pessoaId, donoId);
     await anonimizarLeadDoTitular(tenantId, eli.pessoaId, donoId);
+
     const leadExiste = async () =>
       (
         await prisma.$queryRaw`
@@ -606,22 +686,27 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
     comGancho(async () => {
       throw Object.assign(new Error('fora'), { code: 'ATENDIMENTO_FORA' });
     });
+
     await rodada();
     expect(await purgarLixeira(tenantId, depoisDoPrazo)).toBe(NENHUMA);
     expect(await leadExiste()).toBe(UMA);
 
     // O módulo volta e conclui: a rodada seguinte da purga apaga o lead.
     comGancho(atendimento?.anonimizarTitular);
+
     expect(await rodada({ agora: new Date(Date.now() + MS_POR_DIA) })).toMatchObject({
       concluidas: UMA,
     });
+
     const [contato] = await consultar(
       `SELECT identificador_externo FROM modulo_atendimento.contatos_canal WHERE id = $1::uuid`,
       eli.contatoId,
     );
+
     expect(contato.identificador_externo).toBe(
       `${ANONIMIZACAO_DO_CONTATO.PREFIXO}${eli.contatoId}`,
     );
+
     expect(await purgarLixeira(tenantId, depoisDoPrazo)).toBe(UMA);
     expect(await leadExiste()).toBe(NENHUMA);
   });
@@ -629,6 +714,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
   it('falha ao gravar a pendência desfaz a anonimização do CRM (mesma transação)', async () => {
     const dani = await pessoaComConversa('Dani Rollback');
     const chaveInvalida = 'x'.repeat(TAMANHO_CHAVE_INVALIDA);
+
     registrarModulos([
       ...MODULES,
       {
@@ -638,6 +724,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
         anonimizarTitular: async () => ({ afetados: {} }),
       },
     ]);
+
     try {
       await expect(anonimizarLeadDoTitular(tenantId, dani.pessoaId, donoId)).rejects.toThrow();
     } finally {
@@ -647,6 +734,7 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
     const [lead] = await prisma.$queryRaw`
       SELECT nome, telefone, anonimizado_em FROM modulo_crm.leads WHERE id = ${dani.pessoaId}::uuid
     `;
+
     expect(lead).toMatchObject({ nome: 'Dani Rollback', anonimizado_em: null });
     expect(lead.telefone).not.toBeNull();
     expect(await pendenciasDa(dani.pessoaId)).toHaveLength(NENHUMA);
@@ -660,12 +748,16 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       SELECT acao, entidade, entidade_id::text, detalhes FROM audit_log
       WHERE tenant_id = ${tenantId}::uuid AND acao = ${AUDITORIA_DA_ANONIMIZACAO.ACAO}
     `;
+
     expect(pendencias.length).toBeGreaterThan(NENHUMA);
     expect(auditorias.length).toBeGreaterThan(NENHUMA);
+
     const texto = JSON.stringify({ pendencias, auditorias, logs });
+
     for (const dado of dadosPessoais) {
       expect(texto).not.toContain(dado);
     }
+
     for (const { detalhes } of auditorias) {
       expect(Object.keys(detalhes).sort()).toEqual(['afetados', 'pendenciaId']);
       expect(Object.values(detalhes.afetados).every(Number.isInteger)).toBe(true);
@@ -677,8 +769,10 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       outroTenant,
       (tx) => tx.$queryRaw`SELECT id FROM public.anonimizacao_pendente`,
     );
+
     expect(vistas).toHaveLength(NENHUMA);
     expect(await listarPendencias(outroTenant)).toEqual([]);
+
     await expect(
       getTenantClient(
         outroTenant,

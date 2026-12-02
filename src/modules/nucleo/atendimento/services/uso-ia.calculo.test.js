@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+
 import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import { MOTIVOS_DO_BLOQUEIO_DA_IA, PRECOS_IA } from '../constants.js';
 import {
   chegouAoTeto,
@@ -38,6 +40,7 @@ describe('tabela de preços', () => {
     expect(PRECOS_IA.VERSAO).toBe('2026-11-29');
     expect(PRECOS_IA.CONFERIDO_EM).toBe('2026-11-29');
     expect(PRECOS_IA.CAMBIO_REAIS_POR_DOLAR).toBe(CAMBIO);
+
     expect(Object.keys(PRECOS_IA.MODELOS)).toEqual([
       'gpt-4o-mini',
       'openai/gpt-oss-20b',
@@ -45,6 +48,7 @@ describe('tabela de preços', () => {
       'llama-3.3-70b-versatile',
       'llama-3.1-8b-instant',
     ]);
+
     expect(precoDoModelo('gpt-4o-mini')).toEqual({
       entrada: PRECO_ENTRADA,
       entradaEmCache: PRECO_CACHE,
@@ -89,7 +93,9 @@ describe('custoEmCentavos', () => {
       tokensSaida: 0,
       tokensCache: MIL,
     });
+
     expect(custo).toBeGreaterThanOrEqual(0);
+
     expect(custo).toBe(
       custoEmCentavos({
         modelo: 'gpt-4o-mini',
@@ -166,18 +172,21 @@ describe('motivoDoBloqueio', () => {
 describe('mês no fuso da empresa', () => {
   it('23h30 de 31/10 em São Paulo ainda é outubro (já é novembro em UTC)', () => {
     const instante = new Date('2026-11-01T02:30:00Z');
+
     expect(mesDoInstante(instante, FUSO_SP)).toBe('2026-10');
     expect(mesDoInstante(instante, 'UTC')).toBe('2026-11');
   });
 
   it('cada fuso vê o seu mês', () => {
     const instante = new Date('2026-12-01T03:30:00Z');
+
     expect(mesDoInstante(instante, FUSO_SP)).toBe('2026-12');
     expect(mesDoInstante(instante, FUSO_MANAUS)).toBe('2026-11');
   });
 
   it('validarMes aceita AAAA-MM e recusa o resto com 400', () => {
     expect(validarMes('2026-11')).toBe('2026-11');
+
     for (const ruim of [
       '2026-13',
       '2026-00',

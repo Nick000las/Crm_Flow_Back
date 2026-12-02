@@ -1,4 +1,8 @@
+/**
+ * @file Schemas Zod para validação do cadastro de canais de atendimento.
+ */
 import { z } from 'zod';
+
 import { ESTADOS_GRAVAVEIS_DO_CANAL, LIMITES_DO_CANAL } from '../constants.js';
 
 // Corpo e parâmetros do cadastro de canais (`/atendimento/canais`). `.strict()`

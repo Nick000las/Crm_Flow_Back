@@ -1,8 +1,13 @@
+/**
+ * @file Validação de assinatura, parsing e enfileiramento de eventos do webhook do WhatsApp.
+ */
 import { Buffer } from 'node:buffer';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { encerrarFilas, enfileirarEntradas } from '../adapters/filas.repository.js';
 import { WEBHOOK_WHATSAPP } from '../constants.js';
 
@@ -22,10 +27,17 @@ import { WEBHOOK_WHATSAPP } from '../constants.js';
  * @param {string} segredo
  */
 export function assinaturaValida(corpo, cabecalho, segredo) {
-  if (!Buffer.isBuffer(corpo) || typeof cabecalho !== 'string') return false;
-  if (!cabecalho.startsWith(WEBHOOK_WHATSAPP.PREFIXO_ASSINATURA)) return false;
+  if (!Buffer.isBuffer(corpo) || typeof cabecalho !== 'string') {
+    return false;
+  }
+
+  if (!cabecalho.startsWith(WEBHOOK_WHATSAPP.PREFIXO_ASSINATURA)) {
+    return false;
+  }
+
   const recebida = Buffer.from(cabecalho.slice(WEBHOOK_WHATSAPP.PREFIXO_ASSINATURA.length), 'hex');
   const esperada = createHmac('sha256', segredo).update(corpo).digest();
+
   return recebida.length === esperada.length && timingSafeEqual(recebida, esperada);
 }
 
@@ -39,6 +51,7 @@ export function assinaturaValida(corpo, cabecalho, segredo) {
 function textosIguais(a, b) {
   const hashA = createHash('sha256').update(a, 'utf8').digest();
   const hashB = createHash('sha256').update(b, 'utf8').digest();
+
   return timingSafeEqual(hashA, hashB);
 }
 
@@ -53,12 +66,22 @@ function textosIguais(a, b) {
  * @returns {string | null}
  */
 export function desafioDaVerificacao(query, tokenEsperado) {
-  if (!tokenEsperado) return null;
+  if (!tokenEsperado) {
+    return null;
+  }
+
   const modo = query?.['hub.mode'];
   const token = query?.['hub.verify_token'];
   const desafio = query?.['hub.challenge'];
-  if (modo !== WEBHOOK_WHATSAPP.MODO_VERIFICACAO) return null;
-  if (typeof token !== 'string' || typeof desafio !== 'string') return null;
+
+  if (modo !== WEBHOOK_WHATSAPP.MODO_VERIFICACAO) {
+    return null;
+  }
+
+  if (typeof token !== 'string' || typeof desafio !== 'string') {
+    return null;
+  }
+
   return textosIguais(token, tokenEsperado) ? desafio : null;
 }
 
@@ -70,6 +93,7 @@ export function desafioDaVerificacao(query, tokenEsperado) {
  */
 export function valuesDasMensagens(notificacao) {
   const entradas = Array.isArray(notificacao?.entry) ? notificacao.entry : [];
+
   return entradas.flatMap((entrada) =>
     (Array.isArray(entrada?.changes) ? entrada.changes : [])
       .filter(
@@ -101,6 +125,7 @@ export async function receberNotificacao({ corpo, assinatura, segredo }) {
   }
 
   let notificacao;
+
   try {
     notificacao = JSON.parse(/** @type {Buffer} */ (corpo).toString('utf8'));
   } catch {
@@ -110,9 +135,13 @@ export async function receberNotificacao({ corpo, assinatura, segredo }) {
       message: 'O corpo da requisição deve conter um JSON válido',
     });
   }
-  if (notificacao?.object !== WEBHOOK_WHATSAPP.OBJETO) return { enfileirados: 0 };
+
+  if (notificacao?.object !== WEBHOOK_WHATSAPP.OBJETO) {
+    return { enfileirados: 0 };
+  }
 
   const values = valuesDasMensagens(notificacao);
+
   try {
     await enfileirarEntradas(values);
   } catch {
@@ -122,6 +151,7 @@ export async function receberNotificacao({ corpo, assinatura, segredo }) {
       message: 'Fila de entrada indisponível. Tente de novo.',
     });
   }
+
   return { enfileirados: values.length };
 }
 

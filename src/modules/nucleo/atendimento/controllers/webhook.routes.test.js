@@ -1,8 +1,11 @@
 import { Buffer } from 'node:buffer';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { buildApp, LIMITE_WEBHOOKS } from '#api/app.js';
 import { loadEnv } from '#core/config/env.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import { assinar, carregarFixture } from '../__fixtures__/index.js';
 
 vi.mock('#core/db/tenantClient.js', () => ({
@@ -16,6 +19,7 @@ const filas = vi.hoisted(() => ({
   enfileirarMidia: vi.fn(),
   encerrarFilas: vi.fn(),
 }));
+
 vi.mock('../adapters/filas.repository.js', () => filas);
 
 const SEGREDO = 'segredo-do-app-de-teste';
@@ -75,6 +79,7 @@ describe('POST /webhooks/atendimento/whatsapp', () => {
     const { corpo, json } = carregarFixture('texto');
     const outroCorpo = JSON.stringify(json);
     const resposta = await postar(outroCorpo, { 'x-hub-signature-256': assinar(corpo, SEGREDO) });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
     expect(filas.enfileirarEntradas).not.toHaveBeenCalled();
   });
@@ -87,6 +92,7 @@ describe('POST /webhooks/atendimento/whatsapp', () => {
   ])('assinatura %s: 401 e nada enfileirado', async (_caso, cabecalhos) => {
     const { corpo } = carregarFixture('texto');
     const resposta = await postar(corpo, cabecalhos);
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
     expect(resposta.json().error.code).toBe('WEBHOOK_SIGNATURE_INVALID');
     expect(filas.enfileirarEntradas).not.toHaveBeenCalled();
@@ -95,6 +101,7 @@ describe('POST /webhooks/atendimento/whatsapp', () => {
   it('corpo acima de 1 MB: 413, nada enfileirado', async () => {
     const corpo = Buffer.alloc(LIMITE_WEBHOOKS.CORPO_BYTES + 1, 'a');
     const resposta = await postar(corpo, { 'x-hub-signature-256': assinar(corpo, SEGREDO) });
+
     expect(resposta.statusCode).toBe(PAYLOAD_TOO_LARGE);
     expect(filas.enfileirarEntradas).not.toHaveBeenCalled();
   });
@@ -102,6 +109,7 @@ describe('POST /webhooks/atendimento/whatsapp', () => {
   it('JSON inválido com assinatura válida: 400', async () => {
     const corpo = '{"object":';
     const resposta = await postar(corpo, { 'x-hub-signature-256': assinar(corpo, SEGREDO) });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(resposta.json().error.code).toBe('INVALID_JSON');
     expect(filas.enfileirarEntradas).not.toHaveBeenCalled();
@@ -110,6 +118,7 @@ describe('POST /webhooks/atendimento/whatsapp', () => {
   it('outro object: 200 e ignora', async () => {
     const corpo = JSON.stringify({ object: 'page', entry: [] });
     const resposta = await postar(corpo, { 'x-hub-signature-256': assinar(corpo, SEGREDO) });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(resposta.json().data).toEqual({ enfileirados: 0 });
     expect(filas.enfileirarEntradas).not.toHaveBeenCalled();
@@ -117,8 +126,10 @@ describe('POST /webhooks/atendimento/whatsapp', () => {
 
   it('fila fora do ar: 503 (a Meta reenvia)', async () => {
     filas.enfileirarEntradas.mockRejectedValue(new Error('Redis fora'));
+
     const { corpo } = carregarFixture('status-read');
     const resposta = await postar(corpo, { 'x-hub-signature-256': assinar(corpo, SEGREDO) });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.SERVICE_UNAVAILABLE);
     expect(resposta.json().error.code).toBe('QUEUE_UNAVAILABLE');
   });
@@ -130,6 +141,7 @@ describe('POST /webhooks/atendimento/whatsapp', () => {
       headers: { 'content-type': 'text/plain' },
       payload: 'oi',
     });
+
     expect(resposta.statusCode).toBe(UNSUPPORTED_MEDIA_TYPE);
   });
 });
@@ -145,6 +157,7 @@ describe('GET /webhooks/atendimento/whatsapp (verificação da Meta)', () => {
 
   it('token certo: 200 text/plain com o hub.challenge', async () => {
     const resposta = await verificar(VERIFY_TOKEN);
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(resposta.headers['content-type']).toMatch(/^text\/plain/);
     expect(resposta.body).toBe('1158201444');
@@ -153,7 +166,9 @@ describe('GET /webhooks/atendimento/whatsapp (verificação da Meta)', () => {
   it('token errado ou modo errado: 403', async () => {
     expect((await verificar('errado')).statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect((await verificar(VERIFY_TOKEN, 'unsubscribe')).statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+
     const semQuery = await app.inject({ method: 'GET', url: ROTA });
+
     expect(semQuery.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
   });
 });
@@ -175,6 +190,7 @@ describe('webhook sem segredos no ambiente', () => {
       headers: { 'content-type': 'application/json', 'x-hub-signature-256': assinar(corpo, '') },
       payload: corpo,
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.SERVICE_UNAVAILABLE);
     expect(filas.enfileirarEntradas).not.toHaveBeenCalled();
   });
@@ -185,6 +201,7 @@ describe('webhook sem segredos no ambiente', () => {
       url: ROTA,
       query: { 'hub.mode': 'subscribe', 'hub.verify_token': '', 'hub.challenge': '1' },
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
   });
 });
@@ -197,12 +214,14 @@ describe('o parser cru fica só em /webhooks', () => {
       headers: { 'content-type': 'application/json' },
       payload: '{"email":',
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(resposta.json().error.code).toBe('INVALID_JSON');
   });
 
   it('fora de /webhooks não há o limite de webhooks nem o no-store', async () => {
     const resposta = await app.inject({ method: 'GET', url: '/health' });
+
     expect(resposta.headers['x-robots-tag']).toBeUndefined();
     expect(resposta.headers['x-ratelimit-limit']).toBeUndefined();
   });

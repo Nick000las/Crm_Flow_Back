@@ -1,3 +1,6 @@
+/**
+ * @file ADAPTER: leitura dos canais (`modulo_atendimento.canais`) pelo webhook e pelo job de mídia.
+ */
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 
 /**
@@ -16,10 +19,16 @@ import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
  */
 export async function buscarCanalPorNumero(phoneNumberId) {
   const linhas = await getAdminClient().$queryRaw`
-    SELECT id::text, tenant_id::text AS "tenantId", estado
-    FROM modulo_atendimento.canais
-    WHERE phone_number_id = ${phoneNumberId}
+    SELECT
+      id::text,
+      tenant_id::text AS "tenantId",
+      estado
+    FROM
+      modulo_atendimento.canais
+    WHERE
+      phone_number_id = ${phoneNumberId}
   `;
+
   return /** @type {{ id: string, tenantId: string, estado: string }[]} */ (linhas)[0] ?? null;
 }
 
@@ -33,10 +42,15 @@ export async function buscarCanalPorNumero(phoneNumberId) {
 export function buscarTokenCifradoDoCanal(tenantId, canalId) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
-      SELECT token_cifrado AS "tokenCifrado"
-      FROM modulo_atendimento.canais
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${canalId}::uuid
+      SELECT
+        token_cifrado AS "tokenCifrado"
+      FROM
+        modulo_atendimento.canais
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${canalId}::uuid
     `;
+
     return /** @type {{ tokenCifrado: string | null }[]} */ (linhas)[0]?.tokenCifrado ?? null;
   });
 }

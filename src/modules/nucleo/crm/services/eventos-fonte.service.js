@@ -1,10 +1,13 @@
+/**
+ * @file Fonte de eventos do CRM para o sistema de consumo por cursor do núcleo.
+ */
 import {
   lerEventos,
   lerEventosPorIds,
   limparEventos,
   tenantsComEventos,
 } from '../adapters/crm-outbox.repository.js';
-import { agendarLimpezaDiariaDeEventos } from '../adapters/manutencao-queue.repository.js';
+import { agendarLimpezaDiariaDeEventos } from '../adapters/manutencao-queue.adapter.js';
 
 /**
  * SERVICE: o outbox `crm_event` como fonte de eventos do core (C1,

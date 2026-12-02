@@ -87,12 +87,19 @@ Estas decisões são suas. Cada uma traz uma recomendação baseada em padrão d
 ## 7. Critério de saída da Sprint 0
 
 - [ ] Os 8 contratos assinados e implementados (incluindo C5, com mídia funcionando no Backblaze B2).
+  - Implementados e testados no back (B0 a B9; estado por contrato em [contratos.md](contratos.md), versão 0.2). **Falta:** a assinatura dos dois devs e o teste de fumaça do C5 contra o B2 real (`STORAGE_SMOKE=1`), que depende da conta e do bucket.
 - [ ] Workers no compose, CI rodando em PR, `trustProxy` ligado, login com limite.
-- [ ] Mensagem de teste do WhatsApp entra pelo webhook e aparece na base, com assinatura verificada e sem duplicar.
-- [ ] Bot (ator) consegue, por `public-api.js`, criar/identificar pessoa e registrar atividade, com autoria "Assistente" no histórico, e **não** consegue arquivar nem excluir.
-- [ ] Anonimizar uma pessoa de teste limpa também a conversa dela.
-- [ ] Uso de IA registrado e teto mensal funcionando.
-- [ ] `README.md` e docs por área atualizados. Nenhum conflito de migration.
+  - Feito no back (B0, B4): `worker-crm`, `worker-kanban` e `worker-atendimento` no `compose.yaml`; `TRUST_PROXY` configurável; login com 5 falhas em 15 min e 429 com `Retry-After`. **Falta:** o CI rodar num PR real (abrir o PR).
+- [x] Mensagem de teste do WhatsApp entra pelo webhook e aparece na base, com assinatura verificada e sem duplicar.
+  - Com payload real gravado da Meta, pela rota e pelo worker (`webhook.db.test.js` e `sprint0.e2e.db.test.js`). Falta o teste com o app e o número de teste da Meta reais.
+- [x] Bot (ator) consegue, por `public-api.js`, criar/identificar pessoa e registrar atividade, com autoria "Assistente" no histórico, e **não** consegue arquivar nem excluir.
+  - `sprint0.e2e.db.test.js`, passos 2 a 4 (arquivar e excluir negados mesmo com a linha de permissão gravada como liberada).
+- [x] Anonimizar uma pessoa de teste limpa também a conversa dela.
+  - `sprint0.e2e.db.test.js`, passo 5, e `anonimizacao.db.test.js` (os 4 testes do C4).
+- [x] Uso de IA registrado e teto mensal funcionando.
+  - `sprint0.e2e.db.test.js`, passo 6, e `uso-ia.db.test.js` (os 4 testes do C6). Falta configurar as chaves da IA nos ambientes e o teto de cada empresa.
+- [x] `README.md` e docs por área atualizados. Nenhum conflito de migration.
+  - `docs/produto/` atualizado a cada marco; migrations `0050` a `0055` (núcleo) e `0070` a `0073` (atendimento), sem conflito. Plano do front em [plano-front-sprint-0.md](plano-front-sprint-0.md).
 
 ## 8. Contexto compartilhado das IAs
 

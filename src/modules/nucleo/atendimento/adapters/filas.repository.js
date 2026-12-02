@@ -1,6 +1,12 @@
+/**
+ * @file Adapter das filas BullMQ do módulo de atendimento.
+ */
 import { clearTimeout, setTimeout } from 'node:timers';
+
 import { Queue } from 'bullmq';
+
 import { criarConexaoRedis } from '#core/queue/connection.js';
+
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '../constants.js';
 
 /**
@@ -20,12 +26,14 @@ const filas = new Map();
 /** @param {string} nome */
 function obterFila(nome) {
   let fila = filas.get(nome);
+
   if (!fila) {
     fila = new Queue(nome, { connection: criarConexaoRedis() });
     // Sem listener, erro de conexão derruba o processo; a falha chega por quem enfileira.
     fila.on('error', () => {});
     filas.set(nome, fila);
   }
+
   return fila;
 }
 
@@ -42,6 +50,7 @@ async function comLimite(promessa, limiteMs) {
   const limite = new Promise((_, rejeitar) => {
     timeout = setTimeout(() => rejeitar(new Error('Tempo esgotado ao enfileirar')), limiteMs);
   });
+
   try {
     return /** @type {T} */ (await Promise.race([promessa, limite]));
   } finally {
@@ -56,7 +65,10 @@ async function comLimite(promessa, limiteMs) {
  * @param {object[]} values
  */
 export async function enfileirarEntradas(values) {
-  if (values.length === 0) return;
+  if (values.length === 0) {
+    return;
+  }
+
   await comLimite(
     obterFila(FILA_DE_ENTRADA.NOME).addBulk(
       values.map((value) => ({
@@ -97,6 +109,7 @@ export async function enfileirarMidia(dados) {
 /** Fecha as conexões dos produtores (encerramento do servidor ou do worker). */
 export async function encerrarFilas() {
   const abertas = [...filas.values()];
+
   filas.clear();
   await Promise.all(abertas.map((fila) => fila.close()));
 }

@@ -1,5 +1,9 @@
+/**
+ * @file Serviço de consumo de eventos com cursor por consumidor, retry e limpeza.
+ */
 import { criarNotificacoes, donosAtivosDoTenant } from '#core/notificacoes/notificacoes.js';
 import { fonteDeEventos, fontesDeEventos } from '#core/registry/modules.js';
+
 import { AVISO_DE_EVENTO_FALHO, CONSUMO_DE_EVENTOS, MS_POR_DIA } from './constants.js';
 import {
   avancarCursor,
@@ -91,12 +95,15 @@ export function registrarConsumidor({
   if (typeof nome !== 'string' || nome.length === 0) {
     throw new Error('Consumidor de eventos inválido: `nome` obrigatório.');
   }
+
   if (registrados.has(nome)) {
     throw new Error(`Consumidor de eventos duplicado: "${nome}".`);
   }
+
   if (typeof fonte !== 'string' || fonte.length === 0) {
     throw new Error(`Consumidor "${nome}" inválido: \`fonte\` obrigatória.`);
   }
+
   if (
     !Array.isArray(tipos) ||
     tipos.length === 0 ||
@@ -104,15 +111,19 @@ export function registrarConsumidor({
   ) {
     throw new Error(`Consumidor "${nome}" inválido: \`tipos\` deve ser uma lista de textos.`);
   }
+
   if (!Number.isInteger(lote) || lote < 1) {
     throw new Error(`Consumidor "${nome}" inválido: \`lote\` deve ser inteiro positivo.`);
   }
+
   if (handler !== undefined && typeof handler !== 'function') {
     throw new Error(`Consumidor "${nome}" inválido: \`handler\` deve ser função.`);
   }
+
   if (typeof retemEventos !== 'boolean') {
     throw new Error(`Consumidor "${nome}" inválido: \`retemEventos\` deve ser booleano.`);
   }
+
   const consumidor = Object.freeze({
     nome,
     fonte,
@@ -121,7 +132,9 @@ export function registrarConsumidor({
     handler,
     retemEventos,
   });
+
   registrados.set(nome, consumidor);
+
   return consumidor;
 }
 
@@ -146,9 +159,11 @@ export function desregistrarConsumidor(nome) {
 /** @param {string} nome */
 function consumidorDoRegistro(nome) {
   const consumidor = registrados.get(nome);
+
   if (!consumidor) {
     throw new Error(`Consumidor de eventos não registrado: "${nome}".`);
   }
+
   return consumidor;
 }
 
@@ -164,12 +179,16 @@ export async function sincronizarConsumidores() {
     await salvarConsumidor(consumidor);
     sincronizados.add(consumidor.nome);
   }
+
   return [...sincronizados];
 }
 
 /** @param {Consumidor} consumidor */
 async function garantirSincronizado(consumidor) {
-  if (sincronizados.has(consumidor.nome)) return;
+  if (sincronizados.has(consumidor.nome)) {
+    return;
+  }
+
   await salvarConsumidor(consumidor);
   sincronizados.add(consumidor.nome);
 }
@@ -184,8 +203,13 @@ async function garantirSincronizado(consumidor) {
  */
 async function prepararRodada(consumidor, { agora } = {}) {
   await garantirSincronizado(consumidor);
+
   const salvo = await buscarConsumidor(consumidor.nome);
-  if (!salvo?.ativo) return { ativo: false };
+
+  if (!salvo?.ativo) {
+    return { ativo: false };
+  }
+
   if (salvo.fonte !== consumidor.fonte) {
     throw new Error(
       `Consumidor "${consumidor.nome}" gravado com a fonte "${salvo.fonte}", registrado com "${consumidor.fonte}".`,
@@ -197,8 +221,10 @@ async function prepararRodada(consumidor, { agora } = {}) {
   const desdeTxid = await posicaoMinimaDoConsumidor(consumidor.nome);
   const descobertos = await fonte.tenantsComEventos({ desdeTxid, ateTxid });
   const tenants = await garantirCursores(consumidor.nome, descobertos);
+
   await avancarVarredura(consumidor.nome, ateTxid);
   await avancarCursoresOciosos(consumidor.nome, descobertos, ateTxid, agora);
+
   return { ativo: true, ateTxid, tenants, fonte };
 }
 
@@ -212,7 +238,10 @@ async function prepararRodada(consumidor, { agora } = {}) {
  * @returns {Posicao}
  */
 function posicaoFinal(lidos, pedido, ateTxid) {
-  if (lidos.length < pedido) return posicaoAntesDe(ateTxid);
+  if (lidos.length < pedido) {
+    return posicaoAntesDe(ateTxid);
+  }
+
   return posicaoDe(lidos[lidos.length - 1]);
 }
 
@@ -228,12 +257,17 @@ function posicaoFinal(lidos, pedido, ateTxid) {
  */
 export async function processarConsumidor(nome, opcoes = {}) {
   const consumidor = consumidorDoRegistro(nome);
+
   if (!consumidor.handler) {
     throw new Error(`Consumidor "${nome}" sem handler: use reservarLote/confirmarLote.`);
   }
+
   const relatorio = { tenants: 0, entregues: 0, falhas: 0, falhos: 0 };
   const rodada = await prepararRodada(consumidor, opcoes);
-  if (!rodada.ativo) return relatorio;
+
+  if (!rodada.ativo) {
+    return relatorio;
+  }
 
   for (const tenantId of rodada.tenants) {
     const cursor = await reservarCursor(
@@ -242,10 +276,15 @@ export async function processarConsumidor(nome, opcoes = {}) {
       CONSUMO_DE_EVENTOS.RESERVA_SEGUNDOS,
       opcoes.agora,
     );
-    if (!cursor) continue;
+
+    if (!cursor) {
+      continue;
+    }
+
     relatorio.tenants += 1;
     await processarTenant(consumidor, rodada, tenantId, cursor, relatorio, opcoes);
   }
+
   return relatorio;
 }
 
@@ -270,8 +309,12 @@ async function processarTenant(consumidor, rodada, tenantId, cursor, relatorio, 
   let tentativas = cursor.tentativas;
 
   for (const evento of lidos) {
-    if (!casaTipo(tipos, evento.tipo)) continue;
+    if (!casaTipo(tipos, evento.tipo)) {
+      continue;
+    }
+
     const posicao = posicaoDe(evento);
+
     try {
       await handler(semPosicao(evento), { tenantId });
       relatorio.entregues += 1;
@@ -279,19 +322,25 @@ async function processarTenant(consumidor, rodada, tenantId, cursor, relatorio, 
       await avancarCursor(nome, tenantId, posicao, renovar);
     } catch (erro) {
       const erroCodigo = codigoDoErro(erro);
+
       tentativas += 1;
+
       if (tentativas < CONSUMO_DE_EVENTOS.MAX_TENTATIVAS) {
         relatorio.falhas += 1;
+
         console.warn(
           `[eventos] ${nome}: tenant ${tenantId}, evento ${evento.id} falhou (${erroCodigo}), tentativa ${tentativas}`,
         );
+
         await registrarFalha(nome, tenantId, {
           tentativas,
           esperaSegundos: esperaDaTentativa(tentativas),
           agora,
         });
+
         return;
       }
+
       relatorio.falhos += 1;
       await moverParaFalhos(consumidor, tenantId, evento, { erroCodigo, tentativas, agora });
       tentativas = 0;
@@ -326,9 +375,11 @@ async function moverParaFalhos(consumidor, tenantId, evento, { erroCodigo, tenta
     tentativas,
     agora,
   });
+
   console.error(
     `[eventos] ${consumidor.nome}: tenant ${tenantId}, evento ${evento.id} foi para a lista de falhos (${erroCodigo}) depois de ${tentativas} tentativa(s)`,
   );
+
   try {
     const avisar = await marcarAviso(
       consumidor.nome,
@@ -336,7 +387,10 @@ async function moverParaFalhos(consumidor, tenantId, evento, { erroCodigo, tenta
       CONSUMO_DE_EVENTOS.AVISO_INTERVALO_HORAS,
       agora,
     );
-    if (avisar) await avisarDonos(consumidor.nome, tenantId, agora);
+
+    if (avisar) {
+      await avisarDonos(consumidor.nome, tenantId, agora);
+    }
   } catch (erro) {
     console.error(
       `[eventos] ${consumidor.nome}: aviso do tenant ${tenantId} falhou (${codigoDoErro(erro)})`,
@@ -352,6 +406,7 @@ async function moverParaFalhos(consumidor, tenantId, evento, { erroCodigo, tenta
 async function avisarDonos(consumidor, tenantId, agora) {
   const donos = await donosAtivosDoTenant(tenantId);
   const marca = (agora ?? new Date()).toISOString();
+
   await criarNotificacoes(
     tenantId,
     donos.map((usuarioId) => ({
@@ -382,19 +437,30 @@ async function avisarDonos(consumidor, tenantId, agora) {
 export async function reservarLote(nome, limite, opcoes = {}) {
   const consumidor = consumidorDoRegistro(nome);
   const rodada = await prepararRodada(consumidor, opcoes);
-  if (!rodada.ativo) return [];
+
+  if (!rodada.ativo) {
+    return [];
+  }
 
   const lotes = [];
   let restante = limite;
+
   for (const tenantId of rodada.tenants) {
-    if (restante <= 0) break;
+    if (restante <= 0) {
+      break;
+    }
+
     const cursor = await reservarCursor(
       nome,
       tenantId,
       CONSUMO_DE_EVENTOS.RESERVA_SEGUNDOS,
       opcoes.agora,
     );
-    if (!cursor) continue;
+
+    if (!cursor) {
+      continue;
+    }
+
     const lidos = await rodada.fonte.ler({
       tenantId,
       depois: { txid: cursor.txid, seq: cursor.seq },
@@ -402,15 +468,19 @@ export async function reservarLote(nome, limite, opcoes = {}) {
       limite: restante,
     });
     const posicao = posicaoFinal(lidos, restante, rodada.ateTxid);
+
     restante -= lidos.length;
+
     const eventos = lidos
       .filter((evento) => casaTipo(consumidor.tipos, evento.tipo))
       .map(semPosicao);
+
     if (eventos.length === 0) {
       await avancarCursor(nome, tenantId, posicao, { agora: opcoes.agora });
       await liberarCursor(nome, tenantId, cursor.reserva);
       continue;
     }
+
     lotes.push({
       tenantId,
       token: codificarToken({ consumidor: nome, tenantId, posicao, reserva: cursor.reserva }),
@@ -418,6 +488,7 @@ export async function reservarLote(nome, limite, opcoes = {}) {
       lidos: lidos.length,
     });
   }
+
   return lotes;
 }
 
@@ -431,6 +502,7 @@ export async function reservarLote(nome, limite, opcoes = {}) {
  */
 export async function confirmarLote(token, opcoes = {}) {
   const { consumidor, tenantId, posicao, reserva } = decodificarToken(token);
+
   await avancarCursor(consumidor, tenantId, posicao, { agora: opcoes.agora });
   await liberarCursor(consumidor, tenantId, reserva);
 }
@@ -457,19 +529,23 @@ export async function limparEventosProcessados({
   for (const { chave, fonte } of fontesDeEventos()) {
     const comEventos = await fonte.tenantsComEventos({ desdeTxid: null, ateTxid: null });
     const tenants = tenantIds ? comEventos.filter((id) => tenantIds.includes(id)) : comEventos;
+
     for (const tenantId of tenants) {
       relatorio.tenants += 1;
+
       try {
         // Nunca passa do horizonte: o que está acima dele ainda pode estar chegando.
         const ate =
           (await posicaoMinimaParaLimpeza(chave, tenantId)) ?? posicaoAntesDe(horizonte.ateTxid);
         const preservar = await idsFalhosPreservados(chave, tenantId);
+
         relatorio.apagados += await fonte.limpar({ tenantId, ate, antesDe, preservar });
       } catch (erro) {
         relatorio.falhas.push({ tenantId, erro: codigoDoErro(erro) });
       }
     }
   }
+
   return relatorio;
 }
 
@@ -484,28 +560,37 @@ export async function limparEventosProcessados({
  */
 export async function reprocessarFalhos({ consumidor: nome, tenantId, agora }) {
   const consumidor = consumidorDoRegistro(nome);
+
   if (!consumidor.handler) {
     throw new Error(`Consumidor "${nome}" sem handler: não há o que reprocessar.`);
   }
+
   const relatorio = { reprocessados: 0, falhas: 0, ausentes: 0 };
   const falhos = await listarFalhosPendentes({ consumidor: nome, tenantId });
-  if (falhos.length === 0) return relatorio;
+
+  if (falhos.length === 0) {
+    return relatorio;
+  }
 
   const ids = falhos.map((falho) => falho.evento_id);
   const eventos = await fonteDeEventos(consumidor.fonte).lerPorIds({ tenantId, ids });
   const porId = new Map(eventos.map((evento) => [evento.id, evento]));
+
   for (const eventoId of ids) {
     const evento = porId.get(eventoId);
+
     if (!evento) {
       relatorio.ausentes += 1;
       continue;
     }
+
     try {
       await consumidor.handler(semPosicao(evento), { tenantId });
       await marcarReprocessado({ consumidor: nome, tenantId, eventoId, agora });
       relatorio.reprocessados += 1;
     } catch (erro) {
       relatorio.falhas += 1;
+
       await registrarFalhaNoReprocesso({
         consumidor: nome,
         tenantId,
@@ -515,5 +600,6 @@ export async function reprocessarFalhos({ consumidor: nome, tenantId, agora }) {
       });
     }
   }
+
   return relatorio;
 }

@@ -1,3 +1,6 @@
+/**
+ * @file Anonimização do titular em todos os módulos (C4, docs/bot/contratos.md; migration 0055). Os prazos são decisão do dono (B8).
+ */
 import { ROLES } from '#shared/constants/index.js';
 
 /**

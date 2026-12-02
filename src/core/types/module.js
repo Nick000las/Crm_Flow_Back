@@ -296,6 +296,7 @@ export function assertModule(candidato) {
   if (mod.registerPublicRoutes !== undefined && typeof mod.registerPublicRoutes !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`registerPublicRoutes(app)\` deve ser função.`);
   }
+
   if (mod.registerWebhooks !== undefined && typeof mod.registerWebhooks !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`registerWebhooks(app)\` deve ser função.`);
   }
@@ -303,6 +304,7 @@ export function assertModule(candidato) {
   if (mod.registerAdminRoutes !== undefined && typeof mod.registerAdminRoutes !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`registerAdminRoutes(app)\` deve ser função.`);
   }
+
   if (mod.reconciliar !== undefined && typeof mod.reconciliar !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`reconciliar(tenantId)\` deve ser função.`);
   }
@@ -327,9 +329,11 @@ export function assertModule(candidato) {
     if (!mod.fonteDeEventos || typeof mod.fonteDeEventos !== 'object') {
       throw new Error(`Módulo "${mod.key}" inválido: \`fonteDeEventos\` deve ser um objeto.`);
     }
+
     const faltando = METODOS_DA_FONTE_DE_EVENTOS.find(
       (metodo) => typeof mod.fonteDeEventos?.[metodo] !== 'function',
     );
+
     if (faltando) {
       throw new Error(
         `Módulo "${mod.key}" inválido: \`fonteDeEventos\` exige o método \`${faltando}\`.`,
@@ -344,6 +348,7 @@ export function assertModule(candidato) {
       `Módulo "${mod.key}" inválido: \`autorizarArquivo(ator, arquivo)\` deve ser função.`,
     );
   }
+
   if (mod.anonimizarTitular !== undefined && typeof mod.anonimizarTitular !== 'function') {
     throw new Error(
       `Módulo "${mod.key}" inválido: \`anonimizarTitular({ tenantId, pessoaId })\` deve ser função.`,
@@ -360,15 +365,22 @@ export function assertModule(candidato) {
  * @param {unknown} api
  */
 function assertApiPublica(chaveDoModulo, api) {
-  if (api === undefined) return;
+  if (api === undefined) {
+    return;
+  }
+
   if (!api || typeof api !== 'object' || Array.isArray(api)) {
     throw new Error(`Módulo "${chaveDoModulo}" inválido: \`apiPublica\` deve ser um objeto.`);
   }
+
   const nomes = Object.keys(api);
+
   if (nomes.length === 0) {
     throw new Error(`Módulo "${chaveDoModulo}" inválido: \`apiPublica\` não pode ser vazia.`);
   }
+
   const naoFuncao = nomes.find((nome) => typeof api[nome] !== 'function');
+
   if (naoFuncao !== undefined) {
     throw new Error(
       `Módulo "${chaveDoModulo}" inválido: \`apiPublica.${naoFuncao}\` deve ser função.`,

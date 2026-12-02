@@ -1,4 +1,8 @@
+/**
+ * @file Controle de limite de tentativas de login por IP e por par e-mail/IP.
+ */
 import { createHash } from 'node:crypto';
+
 import { LOGIN_RATE_LIMIT } from '#core/auth/constants.js';
 import { incrementarContador, lerContador, zerarContador } from '#core/cache/contador-janela.js';
 import { AppError } from '#core/errors/app-error.js';
@@ -44,6 +48,7 @@ function chaveDeIdentificacao(ip) {
  */
 export function erroMuitasTentativas(restanteMs) {
   const segundos = Math.max(1, Math.ceil(restanteMs / TIME_UNITS.MILLISECONDS_PER_SECOND));
+
   return new AppError({
     statusCode: HTTP_STATUS.TOO_MANY_REQUESTS,
     code: ERROR_CODES.RATE_LIMITED,
@@ -68,7 +73,10 @@ export async function exigirSenhaLiberada(input) {
     porEmailIp.total >= LOGIN_RATE_LIMIT.MAX_PASSWORD_FAILURES_PER_EMAIL_IP && porEmailIp,
     porIp.total >= LOGIN_RATE_LIMIT.MAX_PASSWORD_FAILURES_PER_IP && porIp,
   ].filter(Boolean);
-  if (bloqueios.length === 0) return;
+
+  if (bloqueios.length === 0) {
+    return;
+  }
 
   throw erroMuitasTentativas(Math.max(...bloqueios.map((contagem) => contagem.restanteMs)));
 }
@@ -85,6 +93,7 @@ export async function registrarFalhaDeSenha(input) {
     incrementarContador(chaves.emailIp, WINDOW_MS),
     incrementarContador(chaves.ip, WINDOW_MS),
   ]);
+
   return {
     falhasEmailIp: porEmailIp.total,
     falhasIp: porIp.total,
@@ -112,6 +121,7 @@ export async function zerarFalhasDeSenha(input) {
 export async function registrarEmailNaoEncontrado({ ip }) {
   const contagem = await incrementarContador(chaveDeIdentificacao(ip), WINDOW_MS);
   const estourou = contagem.total > LOGIN_RATE_LIMIT.MAX_UNKNOWN_EMAILS_PER_IP;
+
   return {
     total: contagem.total,
     erro: estourou ? erroMuitasTentativas(contagem.restanteMs) : null,
