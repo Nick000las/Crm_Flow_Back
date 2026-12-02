@@ -40,7 +40,17 @@ beforeEach(() => {
 });
 
 describe('e-mail de produto Kanban', () => {
-  it('envia somente texto, link autenticado e Message-ID estável sem credenciais no conteúdo', async () => {
+  it('escapa título e quadro no HTML', async () => {
+    await sendKanbanNotification(config, { ...input, titulo: '<b>x</b>', quadro: 'A & B' });
+
+    const { html } = transport.sendMail.mock.calls[0][0];
+
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(html).toContain('A &amp; B');
+    expect(html).not.toContain('<b>x</b>');
+  });
+
+  it('envia texto e HTML com logo, link autenticado e Message-ID estável sem credenciais no conteúdo', async () => {
     await sendKanbanNotification(config, input);
 
     const message = transport.sendMail.mock.calls[0][0];
@@ -48,7 +58,10 @@ describe('e-mail de produto Kanban', () => {
     expect(message.to).toBe(input.email);
     expect(message.text).toContain('https://crm.example.invalid/kanban?quadro=board');
     expect(message.messageId).toBe('<kanban-notification@crm.example.invalid>');
-    expect(message).not.toHaveProperty('html');
+    expect(message.html).toContain('cid:matiz-logo@matiz');
+    expect(message.html).toContain('href="https://crm.example.invalid/kanban?quadro=board"');
+    expect(message.attachments).toEqual([expect.objectContaining({ cid: 'matiz-logo@matiz' })]);
+    expect(message.html).not.toContain(config.SMTP_PASS);
     expect(message.text).not.toContain(config.SMTP_PASS);
     expect(transport.close).toHaveBeenCalledTimes(1);
   });
@@ -81,7 +94,7 @@ describe('e-mails de verificação', () => {
       const message = transport.sendMail.mock.calls[0][0];
 
       expect(message.to).toBe('user@example.invalid');
-      expect(message.from).toEqual({ name: 'Flow CRM', address: config.SMTP_USER });
+      expect(message.from).toEqual({ name: 'Matiz', address: config.SMTP_USER });
       expect(message.subject).toBe(subject);
       expect(message.html).toContain('012345');
       expect(message.text).toContain('012345');

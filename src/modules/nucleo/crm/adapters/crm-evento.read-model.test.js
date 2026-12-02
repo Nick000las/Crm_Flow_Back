@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+
 import { paraEventoCRM } from './crm-evento.read-model.js';
 
 const VALOR = 10;
@@ -39,6 +40,7 @@ describe('paraEventoCRM', () => {
     const evento = paraEventoCRM(
       linha('deal', { statusNovo: 'ganho', valor: VALOR, ativo: true, lista: ['a'], nada: null }),
     );
+
     expect(evento.chaves).toEqual({ statusNovo: 'ganho' });
     expect(paraEventoCRM(linha('deal', null)).chaves).toEqual({});
   });

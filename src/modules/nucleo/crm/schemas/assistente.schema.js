@@ -1,4 +1,8 @@
+/**
+ * @file Schemas Zod de configuração de permissões de ação do Assistente no CRM.
+ */
 import { z } from 'zod';
+
 import { ACOES_LIBERAVEIS_BOT, ACOES_PROIBIDAS_BOT } from '../constants.js';
 
 // PUT /crm/configuracoes/assistente/acoes (C2): `{ acoes: { [acao]: boolean } }`,
@@ -19,7 +23,10 @@ export const salvarAcoesAssistenteBodySchema = z
       )
       .superRefine((acoes, ctx) => {
         for (const acao of Object.keys(acoes)) {
-          if (LIBERAVEIS.has(acao)) continue;
+          if (LIBERAVEIS.has(acao)) {
+            continue;
+          }
+
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: [acao],

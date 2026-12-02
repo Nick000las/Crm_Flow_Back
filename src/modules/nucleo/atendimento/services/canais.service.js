@@ -1,9 +1,13 @@
+/**
+ * @file Serviço de cadastro, atualização e validação de canais do WhatsApp.
+ */
 import {
   AppError,
   erroDeConflito,
   erroDeValidacao,
   erroNaoEncontrado,
 } from '#core/errors/app-error.js';
+
 import {
   atualizarCanal,
   buscarCanal,
@@ -51,6 +55,7 @@ function violouUnicidade(erro) {
   const e = /** @type {{ code?: string, message?: string, meta?: { code?: string } } | null} */ (
     erro
   );
+
   return (
     e?.code === CODIGO_PRISMA_UNICIDADE ||
     e?.meta?.code === SQLSTATE_UNICIDADE ||
@@ -73,6 +78,7 @@ async function gravarSemRepetirNumero(gravar) {
     if (!(erro instanceof AppError) && violouUnicidade(erro)) {
       throw erroDeConflito('phoneNumberId', MENSAGEM_NUMERO_REPETIDO);
     }
+
     throw erro;
   }
 }
@@ -98,9 +104,11 @@ export async function listarCanaisDoTenant(tenantId) {
  */
 export async function cadastrarCanal(tenantId, corpo) {
   const estado = corpo.estado ?? ESTADOS_DO_CANAL.INATIVO;
+
   if (estado === ESTADOS_DO_CANAL.ATIVO && !corpo.token) {
     throw erroDeValidacao('estado', MENSAGEM_ATIVAR_SEM_TOKEN);
   }
+
   const tokenCifrado = corpo.token ? cifrarTokenDoCanal(corpo.token) : null;
   const canal = await gravarSemRepetirNumero(() =>
     inserirCanal(tenantId, {
@@ -112,6 +120,7 @@ export async function cadastrarCanal(tenantId, corpo) {
       estado,
     }),
   );
+
   return paraResposta(canal);
 }
 
@@ -125,7 +134,10 @@ export async function cadastrarCanal(tenantId, corpo) {
  */
 export async function editarCanal(tenantId, canalId, corpo) {
   const atual = await buscarCanal(tenantId, canalId);
-  if (!atual) throw erroNaoEncontrado(MENSAGEM_NAO_ENCONTRADO);
+
+  if (!atual) {
+    throw erroNaoEncontrado(MENSAGEM_NAO_ENCONTRADO);
+  }
 
   const apagaToken = corpo.token === null;
   const temTokenDepois = apagaToken ? false : Boolean(corpo.token) || atual.tokenConfigurado;
@@ -134,23 +146,45 @@ export async function editarCanal(tenantId, canalId, corpo) {
   if (apagaToken && estadoDepois === ESTADOS_DO_CANAL.ATIVO) {
     throw erroDeValidacao('token', MENSAGEM_TOKEN_DE_CANAL_ATIVO);
   }
+
   if (corpo.estado === ESTADOS_DO_CANAL.ATIVO && !temTokenDepois) {
     throw erroDeValidacao('estado', MENSAGEM_ATIVAR_SEM_TOKEN);
   }
 
   /** @type {Parameters<typeof atualizarCanal>[2]} */
   const mudancas = {};
-  if (corpo.nome !== undefined) mudancas.nome = corpo.nome;
-  if (corpo.phoneNumberId !== undefined) mudancas.phoneNumberId = corpo.phoneNumberId;
+
+  if (corpo.nome !== undefined) {
+    mudancas.nome = corpo.nome;
+  }
+
+  if (corpo.phoneNumberId !== undefined) {
+    mudancas.phoneNumberId = corpo.phoneNumberId;
+  }
+
   if (corpo.numeroExibicao !== undefined) {
     mudancas.numeroExibicao = vazioViraNulo(corpo.numeroExibicao);
   }
-  if (corpo.wabaId !== undefined) mudancas.wabaId = vazioViraNulo(corpo.wabaId);
-  if (corpo.estado !== undefined) mudancas.estado = corpo.estado;
-  if (apagaToken) mudancas.tokenCifrado = null;
-  else if (corpo.token) mudancas.tokenCifrado = cifrarTokenDoCanal(corpo.token);
+
+  if (corpo.wabaId !== undefined) {
+    mudancas.wabaId = vazioViraNulo(corpo.wabaId);
+  }
+
+  if (corpo.estado !== undefined) {
+    mudancas.estado = corpo.estado;
+  }
+
+  if (apagaToken) {
+    mudancas.tokenCifrado = null;
+  } else if (corpo.token) {
+    mudancas.tokenCifrado = cifrarTokenDoCanal(corpo.token);
+  }
 
   const canal = await gravarSemRepetirNumero(() => atualizarCanal(tenantId, canalId, mudancas));
-  if (!canal) throw erroNaoEncontrado(MENSAGEM_NAO_ENCONTRADO);
+
+  if (!canal) {
+    throw erroNaoEncontrado(MENSAGEM_NAO_ENCONTRADO);
+  }
+
   return paraResposta(canal);
 }

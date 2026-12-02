@@ -51,6 +51,7 @@ export const PREFIXO_WEBHOOKS = '/webhooks';
  */
 const MAX_WEBHOOKS_POR_IP = 1200;
 const BYTES_POR_KB = 1024;
+
 export const LIMITE_WEBHOOKS = Object.freeze({
   POR_IP: MAX_WEBHOOKS_POR_IP,
   JANELA: '1 minute',
@@ -173,16 +174,21 @@ export async function buildApp(options = {}) {
  */
 async function registrarRotasDeAdmin(app, modules) {
   const comRotas = modules.filter((module) => module.registerAdminRoutes);
-  if (comRotas.length === 0) return;
+
+  if (comRotas.length === 0) {
+    return;
+  }
 
   await app.register(
     async (admin) => {
       admin.addHook('preHandler', authenticateHook);
       admin.addHook('preHandler', requireRole(['MASTER']));
+
       for (const module of comRotas) {
         const registrar = /** @type {NonNullable<typeof module.registerAdminRoutes>} */ (
           module.registerAdminRoutes
         );
+
         await admin.register(async (escopo) => registrar(escopo));
       }
     },
@@ -250,9 +256,13 @@ async function registrarLimitePorIp(escopo, config, { max, janela, nameSpace, ro
         maxRetriesPerRequest: 1,
       })
     : null;
+
   // Sem listener, erro de conexão do ioredis derruba o processo.
   redis?.on('error', (erro) => escopo.log.warn({ err: erro }, rotulo));
-  if (redis) escopo.addHook('onClose', async () => redis.disconnect());
+
+  if (redis) {
+    escopo.addHook('onClose', async () => redis.disconnect());
+  }
 
   await escopo.register(rateLimit, {
     global: true,
@@ -286,11 +296,15 @@ async function registrarLimitePorIp(escopo, config, { max, janela, nameSpace, ro
  */
 async function registrarWebhooks(app, modules, config) {
   const comWebhooks = modules.filter((module) => module.registerWebhooks);
-  if (comWebhooks.length === 0) return;
+
+  if (comWebhooks.length === 0) {
+    return;
+  }
 
   await app.register(
     async (webhooks) => {
       webhooks.removeAllContentTypeParsers();
+
       webhooks.addContentTypeParser(
         'application/json',
         { parseAs: 'buffer', bodyLimit: LIMITE_WEBHOOKS.CORPO_BYTES },
@@ -313,6 +327,7 @@ async function registrarWebhooks(app, modules, config) {
         const registrar = /** @type {NonNullable<typeof module.registerWebhooks>} */ (
           module.registerWebhooks
         );
+
         await webhooks.register(async (escopo) => registrar(escopo), {
           prefix: `/${module.key}`,
         });
@@ -333,6 +348,7 @@ async function registrarWebhooks(app, modules, config) {
  */
 export function urlParaLog(url) {
   const [caminho] = url.split('?');
+
   if (caminho === PREFIXO_WEBHOOKS || caminho.startsWith(`${PREFIXO_WEBHOOKS}/`)) {
     return caminho;
   }
@@ -340,6 +356,7 @@ export function urlParaLog(url) {
   if (!caminho.startsWith(`${PREFIXO_PUBLICO}/`)) {
     return url;
   }
+
   const [, , recurso, ...resto] = caminho.split('/');
 
   return resto.length > 0 ? `${PREFIXO_PUBLICO}/${recurso}/[oculto]` : caminho;

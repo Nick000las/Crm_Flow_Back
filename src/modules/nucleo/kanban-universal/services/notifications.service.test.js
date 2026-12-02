@@ -14,6 +14,7 @@ vi.mock('#core/email/smtp.js', () => ({ sendKanbanNotification: vi.fn() }));
 
 vi.mock('../adapters/notifications.repository.js', () => ({
   listarEmpresasParaEmail: vi.fn(),
+  listarLembretesInApp: vi.fn(),
   prepararEmails: vi.fn(),
   carregarEmailAutorizado: vi.fn(),
   concluirEmail: vi.fn(),

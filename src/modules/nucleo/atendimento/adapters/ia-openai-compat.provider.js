@@ -1,4 +1,8 @@
+/**
+ * @file Provedor HTTP compatível com OpenAI para chamadas de LLM no atendimento.
+ */
 import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import { IA_PROVEDOR } from '../constants.js';
 
 /**
@@ -67,6 +71,7 @@ export async function chamarIA({
   };
 
   let resposta;
+
   try {
     // `globalThis` na hora da chamada: o teste troca por um falso.
     resposta = await globalThis.fetch(`${baseUrl.replace(/\/+$/, '')}${IA_PROVEDOR.CAMINHO}`, {
@@ -82,20 +87,27 @@ export async function chamarIA({
   } catch (erro) {
     throw new ErroDaIA(/** @type {Error} */ (erro)?.name ?? 'rede', true, erro);
   }
+
   if (!resposta.ok) {
     throw new ErroDaIA(`http_${resposta.status}`, statusTransitorio(resposta.status));
   }
 
   let json;
+
   try {
     json = await resposta.json();
   } catch (erro) {
     throw new ErroDaIA('json_invalido', true, erro);
   }
+
   const texto = json?.choices?.[0]?.message?.content;
-  if (typeof texto !== 'string') throw new ErroDaIA('resposta_sem_texto', true);
+
+  if (typeof texto !== 'string') {
+    throw new ErroDaIA('resposta_sem_texto', true);
+  }
 
   const usage = json?.usage;
+
   return {
     texto,
     tokensEntrada: contagem(usage?.prompt_tokens),

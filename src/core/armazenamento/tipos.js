@@ -1,7 +1,12 @@
+/**
+ * @file Validação de tipos MIME, extensões e magic bytes aceitos no armazenamento privado.
+ */
 import { Buffer } from 'node:buffer';
+
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import {
   ASSINATURAS,
   BYTES_DA_ASSINATURA,
@@ -43,7 +48,10 @@ export function erroDeArquivoRecusado(campo, motivo, mensagem) {
  * @returns {string}
  */
 export function normalizarMime(mime) {
-  if (typeof mime !== 'string') return '';
+  if (typeof mime !== 'string') {
+    return '';
+  }
+
   return mime.split(';')[0].trim().toLowerCase();
 }
 
@@ -55,9 +63,11 @@ export function normalizarMime(mime) {
  */
 export function validarMime(mime) {
   const normalizado = normalizarMime(mime);
+
   if (!Object.hasOwn(TIPOS_ACEITOS, normalizado)) {
     throw erroDeArquivoRecusado('mime', RECUSAS.TIPO_NAO_ACEITO, 'Tipo de arquivo não aceito.');
   }
+
   return normalizado;
 }
 
@@ -68,13 +78,21 @@ export function validarMime(mime) {
  * @param {string | undefined | null} nome
  */
 export function validarExtensao(mime, nome) {
-  if (nome === undefined || nome === null || nome === '') return;
+  if (nome === undefined || nome === null || nome === '') {
+    return;
+  }
+
   const ponto = String(nome).lastIndexOf('.');
-  if (ponto < 0) return;
+
+  if (ponto < 0) {
+    return;
+  }
+
   const extensao = String(nome)
     .slice(ponto + 1)
     .trim()
     .toLowerCase();
+
   if (!TIPOS_ACEITOS[mime].extensoes.includes(extensao)) {
     throw erroDeArquivoRecusado(
       'nome',
@@ -104,10 +122,14 @@ export function validarTamanho(tamanho) {
  * @param {{ posicao: number, bytes: number[], mascara?: number[] }} trecho
  */
 function trechoBate(inicio, { posicao, bytes, mascara }) {
-  if (inicio.length < posicao + bytes.length) return false;
+  if (inicio.length < posicao + bytes.length) {
+    return false;
+  }
+
   return bytes.every((esperado, indice) => {
     const lido = inicio[posicao + indice];
     const filtro = mascara?.[indice];
+
     return (filtro === undefined ? lido : lido & filtro) === esperado;
   });
 }
@@ -122,11 +144,13 @@ export function conferirAssinatura(mime, conteudo) {
   if (conteudo.length === 0) {
     throw erroDeArquivoRecusado('conteudo', RECUSAS.SEM_CONTEUDO, 'O arquivo está vazio.');
   }
+
   const inicio = Buffer.from(conteudo.subarray(0, BYTES_DA_ASSINATURA));
   const alternativas = ASSINATURAS[TIPOS_ACEITOS[mime].assinatura];
   const bate = alternativas.some((trechos) =>
     trechos.every((trecho) => trechoBate(inicio, trecho)),
   );
+
   if (!bate) {
     throw erroDeArquivoRecusado(
       'conteudo',
@@ -164,23 +188,32 @@ export async function lerConteudo({ buffer, stream }) {
         'Conteúdo do arquivo inválido.',
       );
     }
+
     validarTamanho(buffer.length);
+
     return Buffer.from(buffer);
   }
+
   if (!stream || typeof stream[Symbol.asyncIterator] !== 'function') {
     throw erroDeArquivoRecusado('conteudo', RECUSAS.SEM_CONTEUDO, 'Conteúdo do arquivo ausente.');
   }
+
   /** @type {Buffer[]} */
   const pedacos = [];
   let total = 0;
+
   for await (const pedaco of stream) {
     const bytes = typeof pedaco === 'string' ? Buffer.from(pedaco) : Buffer.from(pedaco);
+
     total += bytes.length;
+
     if (total > TETO_POR_ARQUIVO_BYTES) {
       stream.destroy?.();
       validarTamanho(total);
     }
+
     pedacos.push(bytes);
   }
+
   return Buffer.concat(pedacos, total);
 }

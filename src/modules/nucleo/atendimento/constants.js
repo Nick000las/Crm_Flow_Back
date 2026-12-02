@@ -1,3 +1,6 @@
+/**
+ * @file Constantes de domínio, flags, canais, filas e limites do módulo de atendimento.
+ */
 import { ROLES } from '#shared/constants/index.js';
 
 /**

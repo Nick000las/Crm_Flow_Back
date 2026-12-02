@@ -1,8 +1,11 @@
 import { Buffer } from 'node:buffer';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import {
   atualizarCanal,
   buscarCanal,
@@ -60,12 +63,14 @@ beforeEach(() => {
 describe('cadastrarCanal', () => {
   it('cifra o token e a resposta não o traz', async () => {
     inserirCanal.mockResolvedValue(canal({ tokenConfigurado: true }));
+
     const resposta = await cadastrarCanal(TENANT, {
       nome: 'Vendas',
       phoneNumberId: '123456',
       token: TOKEN,
     });
     const gravado = inserirCanal.mock.calls[0][1].tokenCifrado;
+
     expect(gravado).not.toContain(TOKEN);
     expect(decifrarTokenDoCanal(gravado)).toBe(TOKEN);
     expect(JSON.stringify(resposta)).not.toContain(gravado);
@@ -82,6 +87,7 @@ describe('cadastrarCanal', () => {
     const erro = await erroDe(
       cadastrarCanal(TENANT, { nome: 'Vendas', phoneNumberId: '123456', estado: 'ativo' }),
     );
+
     expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(erro.fields).toHaveProperty('estado');
     expect(inserirCanal).not.toHaveBeenCalled();
@@ -89,9 +95,11 @@ describe('cadastrarCanal', () => {
 
   it('sem CANAL_TOKEN_KEY e com token → 503', async () => {
     vi.stubEnv('CANAL_TOKEN_KEY', '');
+
     const erro = await erroDe(
       cadastrarCanal(TENANT, { nome: 'Vendas', phoneNumberId: '123456', token: TOKEN }),
     );
+
     expect(erro.statusCode).toBe(HTTP_STATUS.SERVICE_UNAVAILABLE);
     expect(inserirCanal).not.toHaveBeenCalled();
   });
@@ -108,7 +116,9 @@ describe('cadastrarCanal', () => {
     ['só na mensagem', new Error('ERROR: duplicate key (SQLSTATE 23505)')],
   ])('número repetido (%s) → 409 sem dizer de quem é', async (_caso, causa) => {
     inserirCanal.mockRejectedValue(causa);
+
     const erro = await erroDe(cadastrarCanal(TENANT, { nome: 'V', phoneNumberId: '123456' }));
+
     expect(erro).toBeInstanceOf(AppError);
     expect(erro.statusCode).toBe(HTTP_STATUS.CONFLICT);
     expect(erro.code).toBe(ERROR_CODES.RESOURCE_CONFLICT);
@@ -118,8 +128,11 @@ describe('cadastrarCanal', () => {
 
   it('outro erro do banco passa como veio', async () => {
     const causa = new Error('conexão caiu');
+
     inserirCanal.mockRejectedValue(causa);
+
     const erro = await erroDe(cadastrarCanal(TENANT, { nome: 'V', phoneNumberId: '123456' }));
+
     expect(erro).toBe(causa);
   });
 });
@@ -127,7 +140,9 @@ describe('cadastrarCanal', () => {
 describe('editarCanal', () => {
   it('canal inexistente ou de outro tenant → 404', async () => {
     buscarCanal.mockResolvedValue(null);
+
     const erro = await erroDe(editarCanal(TENANT, CANAL, { nome: 'x' }));
+
     expect(erro.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
     expect(atualizarCanal).not.toHaveBeenCalled();
   });
@@ -135,7 +150,9 @@ describe('editarCanal', () => {
   it('manda só o que veio e cifra o token novo', async () => {
     buscarCanal.mockResolvedValue(canal());
     await editarCanal(TENANT, CANAL, { nome: 'Novo', token: TOKEN });
+
     const mudancas = atualizarCanal.mock.calls[0][2];
+
     expect(Object.keys(mudancas).sort()).toEqual(['nome', 'tokenCifrado']);
     expect(decifrarTokenDoCanal(mudancas.tokenCifrado)).toBe(TOKEN);
   });
@@ -146,7 +163,9 @@ describe('editarCanal', () => {
     expect(atualizarCanal.mock.calls[0][2]).toEqual({ estado: 'ativo' });
 
     buscarCanal.mockResolvedValue(canal({ tokenConfigurado: false }));
+
     const erro = await erroDe(editarCanal(TENANT, CANAL, { estado: 'ativo' }));
+
     expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(erro.fields).toHaveProperty('estado');
   });
@@ -159,7 +178,9 @@ describe('editarCanal', () => {
 
   it('apagar o token de canal ativo → 400 em fields.token', async () => {
     buscarCanal.mockResolvedValue(canal({ estado: 'ativo', tokenConfigurado: true }));
+
     const erro = await erroDe(editarCanal(TENANT, CANAL, { token: null }));
+
     expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(erro.fields.token).toEqual(['Desative o canal antes de remover o token.']);
     expect(atualizarCanal).not.toHaveBeenCalled();
@@ -180,14 +201,18 @@ describe('editarCanal', () => {
   it('trocar para um número já usado → 409', async () => {
     buscarCanal.mockResolvedValue(canal());
     atualizarCanal.mockRejectedValue(SQLSTATE_DUPLICADO);
+
     const erro = await erroDe(editarCanal(TENANT, CANAL, { phoneNumberId: '999999' }));
+
     expect(erro.statusCode).toBe(HTTP_STATUS.CONFLICT);
   });
 
   it('sumiu entre a leitura e a gravação → 404', async () => {
     buscarCanal.mockResolvedValue(canal());
     atualizarCanal.mockResolvedValue(null);
+
     const erro = await erroDe(editarCanal(TENANT, CANAL, { nome: 'x' }));
+
     expect(erro.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
   });
 });

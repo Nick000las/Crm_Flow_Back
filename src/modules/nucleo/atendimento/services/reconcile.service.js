@@ -1,6 +1,10 @@
+/**
+ * @file Reconciliação de metadados iniciais do módulo de atendimento por tenant.
+ */
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
+
 import { DEPENDENCIAS_DO_CRM, PENDENCIAS_DO_ATENDIMENTO } from '../constants.js';
 
 /**
@@ -27,9 +31,18 @@ export async function reconciliarTenant(tenantId) {
   const botExiste = (await buscarUsuarioBot(tenantId)) !== null;
 
   const pendencias = [];
-  if (!crmAtivo) pendencias.push(PENDENCIAS_DO_ATENDIMENTO.CRM_INATIVO);
-  if (!assistenteLigado) pendencias.push(PENDENCIAS_DO_ATENDIMENTO.ASSISTENTE_DESLIGADO);
-  if (!botExiste) pendencias.push(PENDENCIAS_DO_ATENDIMENTO.BOT_AUSENTE);
+
+  if (!crmAtivo) {
+    pendencias.push(PENDENCIAS_DO_ATENDIMENTO.CRM_INATIVO);
+  }
+
+  if (!assistenteLigado) {
+    pendencias.push(PENDENCIAS_DO_ATENDIMENTO.ASSISTENTE_DESLIGADO);
+  }
+
+  if (!botExiste) {
+    pendencias.push(PENDENCIAS_DO_ATENDIMENTO.BOT_AUSENTE);
+  }
 
   return { crmAtivo, assistenteLigado, botExiste, pendencias };
 }

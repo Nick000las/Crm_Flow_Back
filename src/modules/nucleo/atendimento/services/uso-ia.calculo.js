@@ -1,4 +1,8 @@
+/**
+ * @file Cálculos puros de custo, consumo e bloqueio de uso de IA.
+ */
 import { erroDeValidacao } from '#core/errors/app-error.js';
+
 import { MOTIVOS_DO_BLOQUEIO_DA_IA, PRECOS_IA, USO_IA } from '../constants.js';
 
 /**
@@ -14,6 +18,7 @@ export function precoDoModelo(modelo) {
 /** @param {number} valor @param {number} casas */
 function arredondar(valor, casas) {
   const fator = USO_IA.BASE_DECIMAL ** casas;
+
   return Math.round(valor * fator) / fator;
 }
 
@@ -29,13 +34,18 @@ function arredondar(valor, casas) {
  */
 export function custoEmCentavos({ modelo, tokensEntrada, tokensSaida, tokensCache = 0 }) {
   const preco = precoDoModelo(modelo);
-  if (!preco) return null;
+
+  if (!preco) {
+    return null;
+  }
+
   const emCache = Math.min(tokensCache, tokensEntrada);
   const dolares =
     ((tokensEntrada - emCache) * preco.entrada +
       emCache * preco.entradaEmCache +
       tokensSaida * preco.saida) /
     PRECOS_IA.TOKENS_POR_UNIDADE_DE_PRECO;
+
   return arredondar(
     dolares * PRECOS_IA.CAMBIO_REAIS_POR_DOLAR * PRECOS_IA.CENTAVOS_POR_REAL,
     USO_IA.CASAS_DO_CUSTO,
@@ -51,6 +61,7 @@ export function custoEmCentavos({ modelo, tokensEntrada, tokensSaida, tokensCach
 export function emEscalaDoCusto(valor) {
   const [inteiro, fracao = ''] = String(valor).split('.');
   const casas = fracao.padEnd(USO_IA.CASAS_DO_CUSTO, '0').slice(0, USO_IA.CASAS_DO_CUSTO);
+
   return BigInt(`${inteiro}${casas}`);
 }
 
@@ -79,10 +90,14 @@ export function chegouAoTeto(total, tetoCentavos) {
  * @returns {number | null}
  */
 export function percentualDoTeto(total, tetoCentavos) {
-  if (tetoCentavos === null || tetoCentavos === undefined || tetoCentavos <= 0) return null;
+  if (tetoCentavos === null || tetoCentavos === undefined || tetoCentavos <= 0) {
+    return null;
+  }
+
   const fator = BigInt(USO_IA.BASE_DECIMAL) ** BigInt(USO_IA.CASAS_DO_PERCENTUAL);
   const cortado =
     (emEscalaDoCusto(total) * BigInt(USO_IA.CEM_POR_CENTO) * fator) / tetoEmEscala(tetoCentavos);
+
   return Number(cortado) / Number(fator);
 }
 
@@ -106,6 +121,7 @@ export function mesDoInstante(instante, fuso) {
     month: '2-digit',
   }).formatToParts(instante);
   const valor = (/** @type {string} */ tipo) => partes.find((parte) => parte.type === tipo)?.value;
+
   return `${valor('year')}-${valor('month')}`;
 }
 
@@ -119,6 +135,7 @@ export function validarMes(mes) {
   if (typeof mes !== 'string' || !USO_IA.FORMATO_DO_MES.test(mes)) {
     throw erroDeValidacao('mes', 'Mês inválido: use o formato AAAA-MM.');
   }
+
   return mes;
 }
 
@@ -130,7 +147,13 @@ export function validarMes(mes) {
  * @returns {string | null}
  */
 export function motivoDoBloqueio({ iaLigada, tetoCentavos, total }) {
-  if (!iaLigada) return MOTIVOS_DO_BLOQUEIO_DA_IA.IA_DESLIGADA;
-  if (tetoCentavos === null) return MOTIVOS_DO_BLOQUEIO_DA_IA.TETO_NAO_DEFINIDO;
+  if (!iaLigada) {
+    return MOTIVOS_DO_BLOQUEIO_DA_IA.IA_DESLIGADA;
+  }
+
+  if (tetoCentavos === null) {
+    return MOTIVOS_DO_BLOQUEIO_DA_IA.TETO_NAO_DEFINIDO;
+  }
+
   return chegouAoTeto(total, tetoCentavos) ? MOTIVOS_DO_BLOQUEIO_DA_IA.TETO_MENSAL : null;
 }

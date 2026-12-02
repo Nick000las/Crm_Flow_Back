@@ -1,9 +1,13 @@
+/**
+ * @file Processamento de mensagens recebidas via webhook e integração com o CRM.
+ */
 import { AppError } from '#core/errors/app-error.js';
 import { obterApiPublica } from '#core/registry/modules.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { ROLES } from '#shared/constants/index.js';
+
 import { buscarCanalPorNumero } from '../adapters/canais.repository.js';
 import {
   atualizarStatusDeEntrega,
@@ -57,8 +61,12 @@ const lista = (valor) => (Array.isArray(valor) ? valor : []);
 
 /** Só o código do erro, para log: nunca a mensagem. @param {unknown} erro */
 function codigoDoErro(erro) {
-  if (erro instanceof AppError) return erro.code;
+  if (erro instanceof AppError) {
+    return erro.code;
+  }
+
   const { name, code } = /** @type {{ name?: unknown, code?: unknown }} */ (erro ?? {});
+
   return [name, code].filter((parte) => typeof parte === 'string' && parte).join('/') || 'erro';
 }
 
@@ -88,10 +96,15 @@ export function ehPalavraDeSaida(texto) {
  */
 export function nomesDosContatos(contatos) {
   const nomes = new Map();
+
   for (const contato of lista(contatos)) {
     const nome = contato?.profile?.name;
-    if (textoNaoVazio(contato?.wa_id) && textoNaoVazio(nome)) nomes.set(contato.wa_id, nome);
+
+    if (textoNaoVazio(contato?.wa_id) && textoNaoVazio(nome)) {
+      nomes.set(contato.wa_id, nome);
+    }
   }
+
   return nomes;
 }
 
@@ -121,11 +134,17 @@ export function nomesDosContatos(contatos) {
  */
 export function mapearMensagem(bruta, nomes, agora) {
   const { id, from, type, timestamp } = bruta ?? {};
-  if (!textoNaoVazio(id) || !textoNaoVazio(from) || !textoNaoVazio(type)) return null;
+
+  if (!textoNaoVazio(id) || !textoNaoVazio(from) || !textoNaoVazio(type)) {
+    return null;
+  }
+
   const segundos = Number(timestamp);
+
   if (timestamp === null || timestamp === '' || !Number.isFinite(segundos) || segundos <= 0) {
     return null;
   }
+
   const recebidaEm = new Date(Math.min(segundos * MS_POR_SEGUNDO, agora.getTime()));
   const tipo = Object.hasOwn(TIPOS_DA_META, type) ? TIPOS_DA_META[type] : TIPOS_DA_MENSAGEM.OUTRO;
 
@@ -144,17 +163,27 @@ export function mapearMensagem(bruta, nomes, agora) {
 
   if (tipo === TIPOS_DA_MENSAGEM.TEXTO) {
     const corpo = bruta.text?.body;
-    if (typeof corpo !== 'string') return null;
+
+    if (typeof corpo !== 'string') {
+      return null;
+    }
+
     mensagem.conteudo = corpo;
   } else if (TIPOS_COM_MIDIA.includes(tipo)) {
     const midia = bruta[type];
-    if (!textoNaoVazio(midia?.id)) return null;
+
+    if (!textoNaoVazio(midia?.id)) {
+      return null;
+    }
+
     mensagem.conteudo = textoNaoVazio(midia.caption) ? midia.caption : null;
+
     mensagem.midia = {
       mediaId: midia.id,
       mime: textoNaoVazio(midia.mime_type) ? midia.mime_type : null,
     };
   }
+
   return mensagem;
 }
 
@@ -167,15 +196,18 @@ export function mapearMensagem(bruta, nomes, agora) {
  */
 export function mapearStatus(bruto) {
   const { id, status } = bruto ?? {};
+
   if (!textoNaoVazio(id) || !textoNaoVazio(status) || !Object.hasOwn(STATUS_DA_META, status)) {
     return null;
   }
+
   const destino = STATUS_DA_META[status];
   const codigo = bruto.errors?.[0]?.code;
   const erroCodigo =
     destino === STATUS_DE_ENTREGA.FALHOU && codigo !== undefined && codigo !== null
       ? String(codigo)
       : null;
+
   return { externalId: id, status: destino, anteriores: ANTERIORES_DO_STATUS[destino], erroCodigo };
 }
 
@@ -187,7 +219,9 @@ function descartar(motivo, ids) {
   const partes = Object.entries(ids)
     .filter(([, valor]) => valor)
     .map(([chave, valor]) => `${chave}=${valor}`);
+
   console.warn(`${PREFIXO_DO_LOG} entrada descartada (${motivo}) ${partes.join(' ')}`.trim());
+
   return { descartado: motivo };
 }
 
@@ -200,10 +234,15 @@ async function motivoParaDescartar(canal) {
   if (!(await moduloAtivo(canal.tenantId, MODULO_ATENDIMENTO))) {
     return MOTIVOS_DE_DESCARTE.MODULO_INATIVO;
   }
+
   if (!(await featureAtiva(canal.tenantId, ATENDIMENTO_FEATURES.CANAL_WHATSAPP))) {
     return MOTIVOS_DE_DESCARTE.CANAL_WHATSAPP_DESLIGADO;
   }
-  if (canal.estado !== ESTADOS_DO_CANAL.ATIVO) return MOTIVOS_DE_DESCARTE.CANAL_INATIVO;
+
+  if (canal.estado !== ESTADOS_DO_CANAL.ATIVO) {
+    return MOTIVOS_DE_DESCARTE.CANAL_INATIVO;
+  }
+
   return null;
 }
 
@@ -228,6 +267,7 @@ function criarContexto(tenantId, canalId) {
   let midiaLigada = null;
   /** @type {Promise<import('#core/types/module.js').Ator | null> | null} */
   let atorBot = null;
+
   return {
     tenantId,
     canalId,
@@ -255,7 +295,10 @@ function criarContexto(tenantId, canalId) {
  * @param {string} mensagemId
  */
 function tratarErroDoEfeito(erro, oQue, { tenantId }, mensagemId) {
-  if (!(erro instanceof AppError)) throw erro;
+  if (!(erro instanceof AppError)) {
+    throw erro;
+  }
+
   console.warn(
     `${PREFIXO_DO_LOG} ${oQue}: mensagem ${mensagemId} (tenant ${tenantId}): ${codigoDoErro(erro)}`,
   );
@@ -279,26 +322,39 @@ async function garantirPessoa(contexto, gravada, waId) {
     ligarPessoaAoContato(tenantId, { contatoId: contato.id, conversaId: conversa.id, pessoaId });
 
   if (contato.leadId) {
-    if (!conversa.leadId) await ligar(contato.leadId);
+    if (!conversa.leadId) {
+      await ligar(contato.leadId);
+    }
+
     return contato.leadId;
   }
+
   const ator = await contexto.atorBot();
   const identificar = apiDoCrm()?.identificarPessoa;
+
   if (!ator || typeof identificar !== 'function') {
     console.info(
       `${PREFIXO_DO_LOG} pessoa não ligada (sem bot ou sem CRM): mensagem ${mensagemId} (tenant ${tenantId})`,
     );
+
     return null;
   }
+
   try {
     const { pessoaId } = /** @type {{ pessoaId: string | null }} */ (
       await identificar(ator, { telefone: waId })
     );
-    if (!pessoaId) return null;
+
+    if (!pessoaId) {
+      return null;
+    }
+
     await ligar(pessoaId);
+
     return pessoaId;
   } catch (erro) {
     tratarErroDoEfeito(erro, 'pessoa não ligada', contexto, mensagemId);
+
     return null;
   }
 }
@@ -314,22 +370,29 @@ async function garantirPessoa(contexto, gravada, waId) {
  */
 async function registrarSaida(contexto, pessoaId, mensagemId) {
   const { tenantId } = contexto;
+
   if (!pessoaId) {
     console.info(
       `${PREFIXO_DO_LOG} palavra de saída sem pessoa ligada: mensagem ${mensagemId} (tenant ${tenantId})`,
     );
+
     return;
   }
+
   const ator = await contexto.atorBot();
   const registrar = apiDoCrm()?.registrarOptOut;
+
   if (!ator || typeof registrar !== 'function') {
     console.warn(
       `${PREFIXO_DO_LOG} opt-out não registrado (sem bot ou sem CRM): mensagem ${mensagemId} (tenant ${tenantId})`,
     );
+
     return;
   }
+
   try {
     await registrar(ator, pessoaId, { origem: ORIGEM_DO_OPT_OUT });
+
     console.info(
       `${PREFIXO_DO_LOG} opt-out registrado: pessoa ${pessoaId}, mensagem ${mensagemId} (tenant ${tenantId})`,
     );
@@ -350,9 +413,19 @@ async function registrarSaida(contexto, pessoaId, mensagemId) {
  */
 async function pedirMidia(contexto, gravada, midia) {
   const { tenantId, canalId } = contexto;
-  if (!TIPOS_COM_MIDIA.includes(gravada.tipo)) return;
-  if (gravada.arquivoId || gravada.erroCodigo) return;
-  if (!(await contexto.midiaLigada())) return;
+
+  if (!TIPOS_COM_MIDIA.includes(gravada.tipo)) {
+    return;
+  }
+
+  if (gravada.arquivoId || gravada.erroCodigo) {
+    return;
+  }
+
+  if (!(await contexto.midiaLigada())) {
+    return;
+  }
+
   await enfileirarMidia({ tenantId, canalId, mensagemId: gravada.mensagemId, ...midia });
 }
 
@@ -369,11 +442,16 @@ async function receberMensagem(contexto, mensagem) {
   const { tenantId, canalId } = contexto;
   const gravada = await gravarMensagemDeEntrada(tenantId, { canalId, ...mensagem });
 
-  if (mensagem.midia) await pedirMidia(contexto, gravada, mensagem.midia);
+  if (mensagem.midia) {
+    await pedirMidia(contexto, gravada, mensagem.midia);
+  }
+
   const pessoaId = await garantirPessoa(contexto, gravada, mensagem.waId);
+
   if (gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo)) {
     await registrarSaida(contexto, pessoaId, gravada.mensagemId);
   }
+
   return gravada.inserida;
 }
 
@@ -396,29 +474,43 @@ async function receberMensagem(contexto, mensagem) {
  */
 export async function processarEntrada(value, { agora = new Date() } = {}) {
   const phoneNumberId = value?.metadata?.phone_number_id;
-  if (!textoNaoVazio(phoneNumberId)) return descartar(MOTIVOS_DE_DESCARTE.SEM_NUMERO, {});
+
+  if (!textoNaoVazio(phoneNumberId)) {
+    return descartar(MOTIVOS_DE_DESCARTE.SEM_NUMERO, {});
+  }
 
   const canal = await buscarCanalPorNumero(phoneNumberId);
-  if (!canal) return descartar(MOTIVOS_DE_DESCARTE.NUMERO_DESCONHECIDO, { phoneNumberId });
+
+  if (!canal) {
+    return descartar(MOTIVOS_DE_DESCARTE.NUMERO_DESCONHECIDO, { phoneNumberId });
+  }
 
   const ids = { phoneNumberId, tenant: canal.tenantId, canal: canal.id };
   const motivo = await motivoParaDescartar(canal);
-  if (motivo) return descartar(motivo, ids);
+
+  if (motivo) {
+    return descartar(motivo, ids);
+  }
 
   const contexto = criarContexto(canal.tenantId, canal.id);
   const relatorio = { gravadas: 0, repetidas: 0, invalidas: 0, statusAtualizados: 0 };
 
   const nomes = nomesDosContatos(value.contacts);
+
   for (const bruta of lista(value.messages)) {
     const mensagem = mapearMensagem(bruta, nomes, agora);
+
     if (!mensagem) {
       relatorio.invalidas += 1;
+
       descartar(MOTIVOS_DE_DESCARTE.ITEM_INVALIDO, {
         ...ids,
         mensagem: textoNaoVazio(bruta?.id) ? bruta.id : undefined,
       });
+
       continue;
     }
+
     if (await receberMensagem(contexto, mensagem)) {
       relatorio.gravadas += 1;
     } else {
@@ -428,18 +520,23 @@ export async function processarEntrada(value, { agora = new Date() } = {}) {
 
   for (const bruto of lista(value.statuses)) {
     const mudanca = mapearStatus(bruto);
+
     if (!mudanca) {
       relatorio.invalidas += 1;
+
       descartar(MOTIVOS_DE_DESCARTE.ITEM_INVALIDO, {
         ...ids,
         status: textoNaoVazio(bruto?.id) ? bruto.id : undefined,
       });
+
       continue;
     }
+
     const { mensagemId, mudou } = await atualizarStatusDeEntrega(canal.tenantId, {
       canalId: canal.id,
       ...mudanca,
     });
+
     if (!mensagemId) {
       console.info(
         `${PREFIXO_DO_LOG} status de mensagem desconhecida ignorado: ${mudanca.externalId} (tenant ${canal.tenantId}, canal ${canal.id})`,

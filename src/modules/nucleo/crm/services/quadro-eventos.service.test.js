@@ -6,6 +6,7 @@ import {
   registrarConsumidor,
   reservarLote,
 } from '#core/eventos/eventos.js';
+
 import { buscarOportunidadesParaEventos } from '../adapters/crm-outbox.repository.js';
 import { DESPACHO_DE_EVENTOS } from '../constants.js';
 import { confirmarEventos, drenarEventos } from './quadro-eventos.service.js';
@@ -16,6 +17,7 @@ vi.mock('#core/eventos/eventos.js', () => ({
   consumidorRegistrado: vi.fn(),
   registrarConsumidor: vi.fn(),
 }));
+
 vi.mock('../adapters/crm-outbox.repository.js', () => ({
   buscarOportunidadesParaEventos: vi.fn(),
 }));
@@ -62,11 +64,15 @@ describe('drenarEventos', () => {
   });
 
   it('lê pelo cursor do consumidor quadro, e ids são os tokens', async () => {
-    reservarLote.mockResolvedValue([lote('k1', [evento('e1', 'deal', 'd1', { pipelineId: 'p1' })])]);
+    reservarLote.mockResolvedValue([
+      lote('k1', [evento('e1', 'deal', 'd1', { pipelineId: 'p1' })]),
+    ]);
+
     expect(await drenarEventos(LIMITE)).toEqual({
       ids: ['k1'],
       eventos: [{ tenantId: TENANT, quadroRef: 'p1', entidadeId: 'd1' }],
     });
+
     expect(reservarLote).toHaveBeenCalledWith(DESPACHO_DE_EVENTOS.CONSUMIDOR, LIMITE);
   });
 
@@ -74,9 +80,11 @@ describe('drenarEventos', () => {
     consumidorRegistrado.mockReturnValue(false);
     reservarLote.mockResolvedValue([]);
     await drenarEventos(LIMITE);
+
     expect(registrarConsumidor).toHaveBeenCalledWith(
       expect.objectContaining({ nome: 'quadro', fonte: 'crm', retemEventos: false }),
     );
+
     consumidorRegistrado.mockReturnValue(true);
     await drenarEventos(LIMITE);
     expect(registrarConsumidor).toHaveBeenCalledTimes(1);
@@ -84,6 +92,7 @@ describe('drenarEventos', () => {
 
   it('pessoa vira aviso em cada card dela', async () => {
     reservarLote.mockResolvedValue([lote('k1', [evento('e1', 'pessoa', 'l1')])]);
+
     buscarOportunidadesParaEventos.mockResolvedValue([
       { tenant_id: TENANT, pipeline_id: 'p1', id: 'd1' },
       { tenant_id: TENANT, pipeline_id: 'p2', id: 'd2' },
@@ -93,6 +102,7 @@ describe('drenarEventos', () => {
       { tenantId: TENANT, quadroRef: 'p1', entidadeId: 'd1' },
       { tenantId: TENANT, quadroRef: 'p2', entidadeId: 'd2' },
     ]);
+
     expect(buscarOportunidadesParaEventos).toHaveBeenCalledWith(['l1']);
   });
 
@@ -112,6 +122,7 @@ describe('drenarEventos', () => {
     reservarLote.mockResolvedValue([
       lote('k1', [evento('e1', 'deal', 'd1', { pipelineId: 'p1' }, vencido())]),
     ]);
+
     expect(await drenarEventos(LIMITE)).toEqual({ ids: ['k1'], eventos: [] });
   });
 });

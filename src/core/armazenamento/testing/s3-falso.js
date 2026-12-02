@@ -1,3 +1,6 @@
+/**
+ * @file Provedor S3 falso, em memória, com a mesma interface do real (`ProvedorDeArquivos`, `../provedores/s3.js`). Só para testes: injete com…
+ */
 import { Buffer } from 'node:buffer';
 
 /**
@@ -24,7 +27,9 @@ export function criarProvedorFalso({ agora = () => Date.now() } = {}) {
   const chamadas = { enviar: 0, urlDeLeitura: 0, apagar: 0 };
 
   const conferirFalha = () => {
-    if (falha) throw falha;
+    if (falha) {
+      throw falha;
+    }
   };
 
   return {
@@ -44,10 +49,13 @@ export function criarProvedorFalso({ agora = () => Date.now() } = {}) {
     async urlDeLeitura({ chave, ttlSegundos, mime, disposicao }) {
       chamadas.urlDeLeitura += 1;
       conferirFalha();
+
       const url = new URL(`/${chave}`, ORIGEM_FALSA);
+
       url.searchParams.set('expira', String(agora() + ttlSegundos * MS_POR_SEGUNDO));
       url.searchParams.set('tipo', mime);
       url.searchParams.set('disposicao', disposicao);
+
       return url.toString();
     },
     /** @param {{ chave: string }} remocao */
@@ -66,10 +74,17 @@ export function criarProvedorFalso({ agora = () => Date.now() } = {}) {
      * @param {string} url
      */
     ler(url) {
-      if (this.expirou(url)) return null;
+      if (this.expirou(url)) {
+        return null;
+      }
+
       const { pathname, searchParams } = new URL(url);
       const objeto = objetos.get(decodeURIComponent(pathname.slice(1)));
-      if (!objeto) return null;
+
+      if (!objeto) {
+        return null;
+      }
+
       return {
         corpo: objeto.corpo,
         contentType: searchParams.get('tipo'),

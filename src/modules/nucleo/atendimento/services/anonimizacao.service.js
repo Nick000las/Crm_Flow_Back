@@ -1,4 +1,8 @@
+/**
+ * @file Serviço de anonimização de dados do titular no módulo de atendimento.
+ */
 import { excluirPorIds } from '#core/armazenamento/armazenamento.js';
+
 import {
   anonimizarDadosDoTitular,
   listarArquivosDoTitular,
@@ -25,8 +29,13 @@ import {
  */
 export async function anonimizarTitular({ tenantId, pessoaId }) {
   const arquivos = await listarArquivosDoTitular(tenantId, pessoaId);
-  if (arquivos.length > 0) await excluirPorIds({ tenantId, ids: arquivos });
+
+  if (arquivos.length > 0) {
+    await excluirPorIds({ tenantId, ids: arquivos });
+  }
+
   const { conversas, conversasResolvidas, mensagens, midias, contatos } =
     await anonimizarDadosDoTitular(tenantId, pessoaId);
+
   return { afetados: { conversas, conversasResolvidas, mensagens, midias, contatos } };
 }

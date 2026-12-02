@@ -1,4 +1,7 @@
 /**
+ * @file Constantes do armazenamento privado de arquivos (C5, docs/bot/contratos.md). Os valores fechados espelham os CHECKs da migration 0054:…
+ */
+/**
  * Constantes do armazenamento privado de arquivos (C5, docs/bot/contratos.md).
  * Os valores fechados espelham os CHECKs da migration 0054: mudar um é mudar o
  * outro.

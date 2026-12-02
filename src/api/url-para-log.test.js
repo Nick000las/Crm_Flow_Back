@@ -15,6 +15,7 @@ describe('urlParaLog', () => {
         '/webhooks/atendimento/whatsapp?hub.mode=subscribe&hub.verify_token=segredo&hub.challenge=1',
       ),
     ).toBe('/webhooks/atendimento/whatsapp');
+
     expect(urlParaLog('/webhooks/atendimento/whatsapp')).toBe('/webhooks/atendimento/whatsapp');
     expect(urlParaLog('/webhooks?x=1')).toBe('/webhooks');
     expect(urlParaLog('/webhooksx?x=1')).toBe('/webhooksx?x=1');

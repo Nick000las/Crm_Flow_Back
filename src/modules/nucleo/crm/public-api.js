@@ -1,3 +1,6 @@
+/**
+ * @file Fachada da API pública interna do CRM exposta a outros módulos via registro.
+ */
 import {
   adicionarTags,
   atualizarCamposPessoa,

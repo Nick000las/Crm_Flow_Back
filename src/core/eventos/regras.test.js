@@ -1,6 +1,9 @@
 import { Buffer } from 'node:buffer';
+
 import { describe, expect, it } from 'vitest';
+
 import { erroNaoEncontrado } from '#core/errors/app-error.js';
+
 import { CODIGO_ERRO_DESCONHECIDO, CONSUMO_DE_EVENTOS, SEQ_ZERADO } from './constants.js';
 import {
   casaTipo,
@@ -44,6 +47,7 @@ describe('esperaDaTentativa', () => {
     expect(PRIMEIRAS_FALHAS.map(esperaDaTentativa)).toEqual(
       PRIMEIRAS_FALHAS.map((n) => ESPERA_BASE_SEGUNDOS * ESPERA_FATOR ** (n - 1)),
     );
+
     expect(esperaDaTentativa(1)).toBe(ESPERA_BASE_SEGUNDOS);
   });
 
@@ -55,6 +59,7 @@ describe('esperaDaTentativa', () => {
 describe('codigoDoErro', () => {
   it('usa o code do AppError, nunca a mensagem', () => {
     const erro = erroNaoEncontrado('Fulano sumiu');
+
     expect(codigoDoErro(erro)).toBe(erro.code);
     expect(codigoDoErro(erro)).not.toContain('Fulano');
   });
@@ -80,12 +85,14 @@ describe('token do lote', () => {
       posicao: posicaoAntesDe('123'),
       reserva: '2026-11-24 10:00:00.123456+00',
     };
+
     expect(decodificarToken(codificarToken(dados))).toEqual(dados);
     expect(dados.posicao).toEqual({ txid: '123', seq: SEQ_ZERADO });
   });
 
   it('recusa token mal formado', () => {
     expect(() => decodificarToken('nao-e-token')).toThrow(/inválido/);
+
     expect(() => decodificarToken(Buffer.from('{"c":"x"}').toString('base64url'))).toThrow(
       /inválido/,
     );
@@ -94,6 +101,7 @@ describe('token do lote', () => {
 
 it('semPosicao entrega o evento do contrato, sem a posição interna', () => {
   const evento = { id: 'e1', tipo: 'deal.updated', txid: '9', seq: '3' };
+
   expect(semPosicao(evento)).toEqual({ id: 'e1', tipo: 'deal.updated' });
   expect(posicaoDe(evento)).toEqual({ txid: '9', seq: '3' });
 });

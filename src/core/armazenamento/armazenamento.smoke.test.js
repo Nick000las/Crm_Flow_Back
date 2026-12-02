@@ -1,8 +1,11 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as esperar } from 'node:timers/promises';
+
 import { describe, expect, it } from 'vitest';
+
 import { loadEnv } from '#core/config/env.js';
+
 import { DISPOSICOES } from './constants.js';
 import { provedorDoAmbiente } from './provedores/s3.js';
 import { amostra } from './testing/amostras.js';
@@ -42,6 +45,7 @@ rodar('Armazenamento: fumaça no provedor real (STORAGE_SMOKE=1)', { timeout: TI
       disposicao: DISPOSICOES.INLINE,
     });
     const leitura = await globalThis.fetch(url);
+
     expect(leitura.status).toBe(HTTP_OK);
     expect(leitura.headers.get('content-type')).toBe('image/png');
     expect(Buffer.from(await leitura.arrayBuffer()).equals(corpo)).toBe(true);
@@ -50,12 +54,14 @@ rodar('Armazenamento: fumaça no provedor real (STORAGE_SMOKE=1)', { timeout: TI
     expect((await globalThis.fetch(url)).status).not.toBe(HTTP_OK);
 
     await provedorReal.apagar({ chave });
+
     const depois = await provedorReal.urlDeLeitura({
       chave,
       ttlSegundos: TTL_CURTO_S,
       mime: 'image/png',
       disposicao: DISPOSICOES.INLINE,
     });
+
     expect((await globalThis.fetch(depois)).status).not.toBe(HTTP_OK);
   });
 });

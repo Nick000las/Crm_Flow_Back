@@ -1,3 +1,6 @@
+/**
+ * @file Contador com janela fixa (ex.: falhas de login em 15 minutos), no mesmo molde de `cache.js`: - Com `REDIS_URL`: Redis (`INCR` + `PEXPI…
+ */
 import { criarConexaoRedis } from '#core/queue/connection.js';
 
 /**
@@ -46,38 +49,54 @@ export function criarContadorMemoria() {
   /** @param {string} chave @param {number} agora */
   function vigente(chave, agora) {
     const item = mapa.get(chave);
-    if (!item) return undefined;
-    if (item.expiraEm <= agora) {
-      mapa.delete(chave);
+
+    if (!item) {
       return undefined;
     }
+
+    if (item.expiraEm <= agora) {
+      mapa.delete(chave);
+
+      return undefined;
+    }
+
     return item;
   }
 
   /** @param {number} agora */
   function varrerVencidas(agora) {
     for (const [chave, item] of mapa) {
-      if (item.expiraEm <= agora) mapa.delete(chave);
+      if (item.expiraEm <= agora) {
+        mapa.delete(chave);
+      }
     }
   }
 
   return {
     async incrementar(chave, janelaMs) {
       const agora = Date.now();
-      if (mapa.size >= MAX_CHAVES_SEM_VARREDURA) varrerVencidas(agora);
+
+      if (mapa.size >= MAX_CHAVES_SEM_VARREDURA) {
+        varrerVencidas(agora);
+      }
 
       const item = vigente(chave, agora) ?? { total: 0, expiraEm: agora + janelaMs };
+
       item.total += 1;
       mapa.set(chave, item);
+
       return { total: item.total, restanteMs: item.expiraEm - agora };
     },
     async ler(chave) {
       const agora = Date.now();
       const item = vigente(chave, agora);
+
       return item ? { total: item.total, restanteMs: item.expiraEm - agora } : VAZIO;
     },
     async zerar(chaves) {
-      for (const chave of chaves) mapa.delete(chave);
+      for (const chave of chaves) {
+        mapa.delete(chave);
+      }
     },
     async encerrar() {
       mapa.clear();
@@ -92,13 +111,18 @@ export function criarContadorMemoria() {
  */
 export function criarContadorRedis(redis, reserva = criarContadorMemoria()) {
   let avisou = false;
+
   // Sem listener, o ioredis trata erro de conexão como exceção não
   // capturada. Um aviso por queda basta.
   redis.on('error', (erro) => {
-    if (avisou) return;
+    if (avisou) {
+      return;
+    }
+
     avisou = true;
     console.warn(`[contador] Redis indisponível, contando em memória: ${erro.message}`);
   });
+
   redis.on('ready', () => {
     avisou = false;
   });
@@ -111,13 +135,19 @@ export function criarContadorRedis(redis, reserva = criarContadorMemoria()) {
           .incr(chave)
           .pttl(chave)
           .exec();
-        if (erroIncr || erroTtl) throw erroIncr ?? erroTtl;
+
+        if (erroIncr || erroTtl) {
+          throw erroIncr ?? erroTtl;
+        }
+
         // Sem expiração = primeiro incremento da janela (ou um PEXPIRE que
         // não chegou a rodar): abre a janela agora.
         if (ttl === PTTL_SEM_EXPIRACAO) {
           await redis.pexpire(chave, janelaMs);
+
           return { total, restanteMs: janelaMs };
         }
+
         return { total, restanteMs: Math.max(ttl, 0) };
       } catch {
         return reserva.incrementar(chave, janelaMs);
@@ -130,16 +160,27 @@ export function criarContadorRedis(redis, reserva = criarContadorMemoria()) {
           .get(chave)
           .pttl(chave)
           .exec();
-        if (erroGet || erroTtl) throw erroGet ?? erroTtl;
-        if (bruto === null) return VAZIO;
+
+        if (erroGet || erroTtl) {
+          throw erroGet ?? erroTtl;
+        }
+
+        if (bruto === null) {
+          return VAZIO;
+        }
+
         return { total: Number(bruto), restanteMs: Math.max(ttl, 0) };
       } catch {
         return reserva.ler(chave);
       }
     },
     async zerar(chaves) {
-      if (chaves.length === 0) return;
+      if (chaves.length === 0) {
+        return;
+      }
+
       await reserva.zerar(chaves);
+
       try {
         await redis.del(...chaves);
       } catch {
@@ -163,6 +204,7 @@ function obterStore() {
       ? criarContadorRedis(criarConexaoRedis())
       : criarContadorMemoria();
   }
+
   return store;
 }
 
@@ -196,6 +238,7 @@ export function zerarContador(...chaves) {
  */
 export async function encerrarContadores() {
   const atual = store;
+
   store = null;
   await atual?.encerrar();
 }

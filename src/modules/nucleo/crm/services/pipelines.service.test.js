@@ -90,6 +90,7 @@ describe('criarPipeline', () => {
     for (const modelo of [STATUS_DE_VENDAS_NOVO, STATUS_DO_ATENDIMENTO]) {
       for (const status of modelo) {
         const aberto = status.category === CATEGORIAS_STATUS.ABERTO;
+
         expect(status.staleDays !== undefined, status.key).toBe(aberto);
       }
     }

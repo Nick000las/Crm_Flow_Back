@@ -1,11 +1,15 @@
+/**
+ * @file Orquestra a anonimização de titulares entre módulos registrados e registra pendências.
+ */
 import { criarNotificacoes, donosAtivosDoTenant } from '#core/notificacoes/notificacoes.js';
 import { anonimizadoresDeTitular } from '#core/registry/modules.js';
+
 import {
+  concluirPendencia,
   condicaoSemPendencia,
   inserirPendencias,
   listarPendentesDoTenant,
   listarVencidas,
-  concluirPendencia,
   registrarFalhaDaPendencia,
   reservarPendencia,
 } from './anonimizacao.repository.js';
@@ -52,7 +56,11 @@ import { codigoDoErro, contagensDoGancho, deveAvisar, esperaDepoisDaFalha } from
 export async function registrarPendencias(tx, { tenantId, pessoaIds }) {
   const modulos = anonimizadoresDeTitular().map(({ chave }) => chave);
   const pessoas = [...new Set(pessoaIds)];
-  if (modulos.length === 0 || pessoas.length === 0) return 0;
+
+  if (modulos.length === 0 || pessoas.length === 0) {
+    return 0;
+  }
+
   return inserirPendencias(tx, { tenantId, pessoaIds: pessoas, modulos });
 }
 
@@ -83,19 +91,33 @@ export async function processarPendencias({
       agora,
       reservaSegundos: ANONIMIZACAO_PENDENTE.RESERVA_SEGUNDOS,
     });
-    if (!pendencia) continue;
+
+    if (!pendencia) {
+      continue;
+    }
+
     relatorio.tentadas += 1;
+
     try {
       const afetados = await chamarGancho(ganchos.get(pendencia.modulo), tenantId, pendencia);
       const concluiu = await concluirPendencia(tenantId, { ...pendencia, afetados, agora });
-      if (concluiu) relatorio.concluidas += 1;
+
+      if (concluiu) {
+        relatorio.concluidas += 1;
+      }
     } catch (erro) {
       const codigo = codigoDoErro(erro);
+
       relatorio.falhas.push({ tenantId, erro: `${pendencia.modulo}/${codigo}` });
+
       const avisou = await registrarFalha(tenantId, pendencia, codigo, agora);
-      if (avisou) relatorio.avisos += 1;
+
+      if (avisou) {
+        relatorio.avisos += 1;
+      }
     }
   }
+
   return relatorio;
 }
 
@@ -109,11 +131,14 @@ async function chamarGancho(gancho, tenantId, pendencia) {
   if (!gancho) {
     throw Object.assign(new Error(ERRO_MODULO_SEM_GANCHO), { code: ERRO_MODULO_SEM_GANCHO });
   }
+
   const resposta = await gancho({ tenantId, pessoaId: pendencia.pessoaId });
   const afetados = contagensDoGancho(resposta);
+
   if (!afetados) {
     throw Object.assign(new Error(ERRO_RESPOSTA_INVALIDA), { code: ERRO_RESPOSTA_INVALIDA });
   }
+
   return afetados;
 }
 
@@ -130,9 +155,11 @@ async function chamarGancho(gancho, tenantId, pendencia) {
 async function registrarFalha(tenantId, pendencia, codigo, agora) {
   const tentativas = pendencia.tentativas + 1;
   const avisar = deveAvisar(tentativas, pendencia.avisada);
+
   console.warn(
     `[anonimizacao] pendência ${pendencia.id} (tenant ${tenantId}, módulo ${pendencia.modulo}) falhou (${codigo}), tentativa ${tentativas}`,
   );
+
   const { avisarAgora } = await registrarFalhaDaPendencia(tenantId, {
     id: pendencia.id,
     tentativas,
@@ -141,14 +168,20 @@ async function registrarFalha(tenantId, pendencia, codigo, agora) {
     avisar,
     agora,
   });
-  if (!avisarAgora) return false;
+
+  if (!avisarAgora) {
+    return false;
+  }
+
   try {
     await avisarDonos(tenantId, pendencia.id);
+
     return true;
   } catch (erro) {
     console.error(
       `[anonimizacao] aviso da pendência ${pendencia.id} (tenant ${tenantId}) falhou (${codigoDoErro(erro)})`,
     );
+
     return false;
   }
 }
@@ -160,6 +193,7 @@ async function registrarFalha(tenantId, pendencia, codigo, agora) {
 async function avisarDonos(tenantId, pendenciaId) {
   const donos = await donosAtivosDoTenant(tenantId);
   const { MODULO, TIPO, TITULO, CORPO } = AVISO_DE_ANONIMIZACAO_PENDENTE;
+
   await criarNotificacoes(
     tenantId,
     donos.map((usuarioId) => ({

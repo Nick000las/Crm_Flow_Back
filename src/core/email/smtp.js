@@ -8,6 +8,7 @@ import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
+import { escapeHtml, renderButton, renderEmailLayout, renderParagraphs } from './layout.js';
 import { renderVerificationEmail } from './verification-template.js';
 
 /**
@@ -67,7 +68,7 @@ async function sendVerificationCode(config, { to, code, subject, purpose, expira
 
   try {
     await transporter.sendMail({
-      from: { name: 'Flow CRM', address: SMTP_USER },
+      from: { name: 'Matiz', address: SMTP_USER },
       to,
       subject,
       ...renderVerificationEmail({ purpose, code, expirationMinutes }),
@@ -97,7 +98,7 @@ const NOTIFICATION_TITLES = {
   next_action: 'Você tem uma próxima ação pendente no Kanban',
 };
 
-/** O conteúdo dinâmico só entra em texto simples; não há HTML fornecido por usuários. */
+/** Conteúdo dinâmico é sempre escapado antes de entrar no HTML; não há HTML fornecido por usuários. */
 export async function sendKanbanNotification(
   config,
   { email, titulo, quadro, kind, id, boardId, cardId },
@@ -126,13 +127,30 @@ export async function sendKanbanNotification(
     socketTimeout: config.SMTP_TIMEOUT_MS,
   });
 
+  const optOut = 'Você pode desativar estes avisos no quadro, em Mais › Avisos por e-mail.';
+  const { html, attachments } = renderEmailLayout({
+    title,
+    preheader: `${titulo} · ${quadro}`,
+    bodyHtml: `        <tr><td style="padding:32px 24px 8px;">
+          <h1 style="margin:0 0 18px;font-size:22px;line-height:30px;font-weight:700;color:#101c31;">${escapeHtml(title)}</h1>
+          <p style="margin:0 0 4px;font-size:15px;line-height:24px;color:#101c31;"><strong>Card:</strong> ${escapeHtml(titulo)}</p>
+          <p style="margin:0 0 22px;font-size:15px;line-height:24px;color:#101c31;"><strong>Quadro:</strong> ${escapeHtml(quadro)}</p>
+          ${renderButton({ href: url.toString(), label: 'Abrir quadro' })}
+        </td></tr>
+        <tr><td style="padding:24px 24px 32px;">
+          <p style="margin:0;font-size:13px;line-height:21px;color:#667085;">${optOut}</p>
+        </td></tr>`,
+  });
+
   try {
     await transport.sendMail({
-      from: config.SMTP_USER,
+      from: { name: 'Matiz', address: config.SMTP_USER },
       to: email,
       subject: `[Kanban] ${title}`,
       messageId: `<kanban-${id}@${new URL(config.FRONTEND_URL).hostname}>`,
-      text: `${title}.\n\nCard: ${titulo}\nQuadro: ${quadro}\n\nAbrir quadro: ${url}\n\nVocê pode desativar estes avisos na opção E-mails do Kanban.`,
+      text: `${title}.\n\nCard: ${titulo}\nQuadro: ${quadro}\n\nAbrir quadro: ${url}\n\n${optOut}`,
+      html,
+      attachments,
     });
   } finally {
     transport.close();
@@ -149,8 +167,8 @@ export function smtpConfigurado(config) {
 }
 
 /**
- * E-mail de texto simples da plataforma (ex.: o alerta de cota do
- * armazenamento aos MASTER). Lança `EMAIL_UNAVAILABLE` sem SMTP ou se o envio
+ * E-mail da plataforma (ex.: o alerta de cota do armazenamento aos MASTER),
+ * com versão em texto simples e HTML com a logo. Lança `EMAIL_UNAVAILABLE` sem SMTP ou se o envio
  * falha.
  *
  * @param {{
@@ -160,7 +178,10 @@ export function smtpConfigurado(config) {
  * @param {{ to: string, subject: string, text: string }} email
  */
 export async function sendPlatformEmail(config, { to, subject, text }) {
-  if (!smtpConfigurado(config)) throw emailUnavailableError();
+  if (!smtpConfigurado(config)) {
+    throw emailUnavailableError();
+  }
+
   const transport = nodemailer.createTransport({
     host: config.SMTP_HOST,
     port: config.SMTP_PORT,
@@ -170,8 +191,25 @@ export async function sendPlatformEmail(config, { to, subject, text }) {
     greetingTimeout: config.SMTP_TIMEOUT_MS,
     socketTimeout: config.SMTP_TIMEOUT_MS,
   });
+
+  const { html, attachments } = renderEmailLayout({
+    title: subject,
+    preheader: text.split('\n')[0],
+    bodyHtml: `        <tr><td style="padding:32px 24px 18px;">
+          <h1 style="margin:0 0 18px;font-size:22px;line-height:30px;font-weight:700;color:#101c31;">${escapeHtml(subject)}</h1>
+          ${renderParagraphs(text)}
+        </td></tr>`,
+  });
+
   try {
-    await transport.sendMail({ from: config.SMTP_USER, to, subject, text });
+    await transport.sendMail({
+      from: { name: 'Matiz', address: config.SMTP_USER },
+      to,
+      subject,
+      text,
+      html,
+      attachments,
+    });
   } catch (error) {
     throw emailUnavailableError(error);
   } finally {

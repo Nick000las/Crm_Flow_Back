@@ -56,6 +56,18 @@ export const VARREDURA_VINCULOS = Object.freeze({
   FUSO: 'America/Sao_Paulo',
 });
 
+/** Notificações in-app (sino) emitidas por eventos do Kanban nativo. */
+export const NOTIFICACOES_KANBAN = Object.freeze({
+  MODULO: 'kanban',
+  CARD_ATRIBUIDO: 'kanban.card_atribuido',
+  CARD_MOVIDO: 'kanban.card_movido',
+  CARD_BLOQUEADO: 'kanban.card_bloqueado',
+  COMENTARIO: 'kanban.comentario',
+  MENCAO: 'kanban.mencao',
+  PRAZO_HOJE: 'kanban.prazo_hoje',
+  PROXIMA_ACAO: 'kanban.proxima_acao',
+});
+
 /** Ações que não gravam: não pegam lock nem publicam evento. */
 export const ACOES_DE_LEITURA = new Set([
   'report.get',

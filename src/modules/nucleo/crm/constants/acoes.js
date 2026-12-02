@@ -1,3 +1,6 @@
+/**
+ * @file Permissões por ação (C2, docs/bot/contratos.md). Os nomes são estáveis: a API pública do CRM (C3) e a tabela `crm_acao_permissao` (mig…
+ */
 import { ROLES } from '#shared/constants/index.js';
 
 /**

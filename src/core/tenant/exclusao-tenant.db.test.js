@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
 import { MODULES } from '#api/modules.js';
 import {
   configurarArmazenamento,
@@ -13,6 +15,7 @@ import { getAdminClient } from '#core/db/tenantClient.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { TenantManagement } from './management.js';
 
 /**
@@ -37,7 +40,9 @@ rodar('Exclusão de empresa com arquivos (B8) no banco', { timeout: TIMEOUT_MS }
 
   async function criarTenant(rotulo) {
     const id = randomUUID();
+
     criados.push(id);
+
     await prisma.tenant.create({
       data: {
         id,
@@ -45,6 +50,7 @@ rodar('Exclusão de empresa com arquivos (B8) no banco', { timeout: TIMEOUT_MS }
         subdomain: `smoke-exc-${id.slice(0, TAMANHO_SUFIXO)}`,
       },
     });
+
     return id;
   }
 
@@ -63,38 +69,51 @@ rodar('Exclusão de empresa com arquivos (B8) no banco', { timeout: TIMEOUT_MS }
   afterAll(async () => {
     vi.restoreAllMocks();
     await prisma.tenant.deleteMany({ where: { id: { in: criados } } });
+
     const restantes = await prisma.tenant.count({ where: { id: { in: criados } } });
+
     await encerrarCache();
     expect(restantes).toBe(NENHUM);
   });
 
   it('sucesso: os objetos de todos os módulos saem do provedor e a empresa é excluída', async () => {
     const provedor = criarProvedorFalso();
+
     configurarArmazenamento({ config: {}, provedor });
+
     const tenantId = await criarTenant('sucesso');
     const outro = await criarTenant('vizinho');
+
     await guardar(tenantId, 'atendimento');
     await guardar(tenantId, 'crm');
+
     // Exclusão que o provedor recusou antes: o objeto ainda está lá e sai agora.
     const pendente = await guardar(tenantId);
+
     provedor.falharCom(new Error('fora'));
     await excluirArquivo({ tenantId, arquivoId: pendente });
     provedor.falharCom(null);
+
     const doVizinho = await guardar(outro);
 
     await TenantManagement.deleteTenant(tenantId);
 
     expect(await existe(tenantId)).toBe(false);
+
     const chaves = [...provedor.objetos.keys()];
+
     expect(chaves.filter((chave) => chave.startsWith(`${tenantId}/`))).toEqual([]);
     expect(chaves).toContain(`${outro}/atendimento/${doVizinho}`);
   });
 
   it('falha no provedor: 503 com a mensagem aprovada e a empresa fica', async () => {
     const provedor = criarProvedorFalso();
+
     configurarArmazenamento({ config: {}, provedor });
+
     const tenantId = await criarTenant('falha');
     const arquivoId = await guardar(tenantId);
+
     provedor.falharCom(new Error('fora'));
 
     await expect(TenantManagement.deleteTenant(tenantId)).rejects.toMatchObject({
@@ -102,6 +121,7 @@ rodar('Exclusão de empresa com arquivos (B8) no banco', { timeout: TIMEOUT_MS }
       code: ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE,
       message: 'Não foi possível apagar os arquivos da empresa. Tente de novo.',
     });
+
     expect(await existe(tenantId)).toBe(true);
     expect(provedor.objetos.has(`${tenantId}/atendimento/${arquivoId}`)).toBe(true);
 
@@ -114,10 +134,13 @@ rodar('Exclusão de empresa com arquivos (B8) no banco', { timeout: TIMEOUT_MS }
 
   it('sem provedor: sem arquivo segue; com arquivo guardado, 503 e nada muda', async () => {
     const provedor = criarProvedorFalso();
+
     configurarArmazenamento({ config: {}, provedor });
+
     const comArquivo = await criarTenant('sem-provedor-com-arquivo');
     const arquivoId = await guardar(comArquivo);
     const semArquivo = await criarTenant('sem-provedor-vazio');
+
     configurarArmazenamento({ config: {}, provedor: null });
 
     await TenantManagement.deleteTenant(semArquivo);
@@ -126,10 +149,13 @@ rodar('Exclusão de empresa com arquivos (B8) no banco', { timeout: TIMEOUT_MS }
     await expect(TenantManagement.deleteTenant(comArquivo)).rejects.toMatchObject({
       statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
     });
+
     expect(await existe(comArquivo)).toBe(true);
+
     const [arquivo] = await prisma.$queryRaw`
       SELECT estado FROM public.arquivos WHERE id = ${arquivoId}::uuid
     `;
+
     expect(arquivo.estado).toBe('disponivel');
 
     configurarArmazenamento({ config: {}, provedor });

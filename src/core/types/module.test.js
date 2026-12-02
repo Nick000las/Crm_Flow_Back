@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+
 import { MODULES } from '#api/modules.js';
 import {
   anonimizadoresDeTitular,
@@ -6,6 +7,7 @@ import {
   obterApiPublica,
   registrarModulos,
 } from '#core/registry/modules.js';
+
 import { assertModule } from './module.js';
 
 const base = { key: 'crm', name: 'CRM', registerRoutes() {} };
@@ -32,6 +34,7 @@ describe('assertModule — featureFlags e reconciliar', () => {
 
   it('registerPublicRoutes é opcional, mas se vier precisa ser função', () => {
     expect(() => assertModule({ ...base, registerPublicRoutes() {} })).not.toThrow();
+
     expect(() => assertModule({ ...base, registerPublicRoutes: '/f' })).toThrow(
       /registerPublicRoutes/,
     );
@@ -39,6 +42,7 @@ describe('assertModule — featureFlags e reconciliar', () => {
 
   it('registerWebhooks é opcional, mas se vier precisa ser função', () => {
     expect(() => assertModule({ ...base, registerWebhooks() {} })).not.toThrow();
+
     expect(() => assertModule({ ...base, registerWebhooks: '/whatsapp' })).toThrow(
       /registerWebhooks/,
     );
@@ -46,6 +50,7 @@ describe('assertModule — featureFlags e reconciliar', () => {
 
   it('registerAdminRoutes é opcional, mas se vier precisa ser função', () => {
     expect(() => assertModule({ ...base, registerAdminRoutes() {} })).not.toThrow();
+
     expect(() => assertModule({ ...base, registerAdminRoutes: '/admin' })).toThrow(
       /registerAdminRoutes/,
     );
@@ -70,15 +75,19 @@ describe('assertModule — featureFlags e reconciliar', () => {
       tipo: 'oportunidade',
       ...metodos(['descrever', 'rotaFicha', 'resolverVinculos']),
     };
+
     expect(() => assertModule({ ...base, quadros: [quadro], entidades: [entidade] })).not.toThrow();
 
     expect(() => assertModule({ ...base, quadros: quadro })).toThrow(/deve ser um array/);
+
     expect(() => assertModule({ ...base, quadros: [{ ...quadro, mover: undefined }] })).toThrow(
       /método `mover`/,
     );
+
     expect(() => assertModule({ ...base, quadros: [{ ...quadro, entidadeTipo: '' }] })).toThrow(
       /`entidadeTipo`/,
     );
+
     expect(() =>
       assertModule({ ...base, entidades: [{ ...entidade, descrever: undefined }] }),
     ).toThrow(/método `descrever`/);
@@ -91,9 +100,11 @@ describe('assertModule — featureFlags e reconciliar', () => {
       lerPorIds: async () => [],
       limpar: async () => 0,
     };
+
     expect(() => assertModule({ ...base, fonteDeEventos: fonte })).not.toThrow();
     expect(() => assertModule({ ...base, fonteDeEventos: 'crm_event' })).toThrow(/objeto/);
     expect(() => assertModule({ ...base, fonteDeEventos: null })).toThrow(/objeto/);
+
     for (const metodo of Object.keys(fonte)) {
       expect(() =>
         assertModule({ ...base, fonteDeEventos: { ...fonte, [metodo]: undefined } }),
@@ -107,6 +118,7 @@ describe('assertModule — featureFlags e reconciliar', () => {
     expect(() => assertModule({ ...base, apiPublica: null })).toThrow(/objeto/);
     expect(() => assertModule({ ...base, apiPublica: [() => null] })).toThrow(/objeto/);
     expect(() => assertModule({ ...base, apiPublica: {} })).toThrow(/vazia/);
+
     expect(() => assertModule({ ...base, apiPublica: { ler: () => null, versao: 1 } })).toThrow(
       /apiPublica\.versao` deve ser função/,
     );
@@ -114,6 +126,7 @@ describe('assertModule — featureFlags e reconciliar', () => {
 
   it('autorizarArquivo é opcional; se vier, é função', () => {
     expect(() => assertModule({ ...base, autorizarArquivo: () => true })).not.toThrow();
+
     expect(() => assertModule({ ...base, autorizarArquivo: true })).toThrow(
       /autorizarArquivo\(ator, arquivo\)` deve ser função/,
     );
@@ -121,10 +134,12 @@ describe('assertModule — featureFlags e reconciliar', () => {
 
   it('autorizadorDeArquivo acha o gancho pela key; sem gancho ou sem módulo, null', () => {
     const gancho = () => true;
+
     registrarModulos([
       { ...base, autorizarArquivo: gancho },
       { ...base, key: 'sem_gancho' },
     ]);
+
     expect(autorizadorDeArquivo('crm')).toBe(gancho);
     expect(autorizadorDeArquivo('sem_gancho')).toBeNull();
     expect(autorizadorDeArquivo('nenhum')).toBeNull();
@@ -134,6 +149,7 @@ describe('assertModule — featureFlags e reconciliar', () => {
     expect(() =>
       assertModule({ ...base, anonimizarTitular: async () => ({ afetados: {} }) }),
     ).not.toThrow();
+
     expect(() => assertModule({ ...base, anonimizarTitular: 'sim' })).toThrow(
       /anonimizarTitular\(\{ tenantId, pessoaId \}\)` deve ser função/,
     );
@@ -141,19 +157,23 @@ describe('assertModule — featureFlags e reconciliar', () => {
 
   it('anonimizadoresDeTitular lista só os módulos com o gancho, na ordem do registro', () => {
     const gancho = async () => ({ afetados: {} });
+
     registrarModulos([
       { ...base, key: 'sem_gancho' },
       { ...base, key: 'atendimento', anonimizarTitular: gancho },
     ]);
+
     expect(anonimizadoresDeTitular()).toEqual([{ chave: 'atendimento', anonimizar: gancho }]);
   });
 
   it('obterApiPublica acha a API pela key e lança sem módulo ou sem API', () => {
     const api = { ler: async () => null };
+
     registrarModulos([
       { ...base, apiPublica: api },
       { ...base, key: 'sem_api' },
     ]);
+
     expect(obterApiPublica('crm')).toBe(api);
     expect(() => obterApiPublica('sem_api')).toThrow(/sem `apiPublica`/);
     expect(() => obterApiPublica('nenhum')).toThrow(/não registrado/);
@@ -162,6 +182,7 @@ describe('assertModule — featureFlags e reconciliar', () => {
   it('todo módulo registrado passa no contrato e as flags não se repetem', () => {
     const modulos = MODULES.map(assertModule);
     const flags = modulos.flatMap((modulo) => modulo.featureFlags ?? []);
+
     expect(new Set(flags).size).toBe(flags.length);
   });
 });

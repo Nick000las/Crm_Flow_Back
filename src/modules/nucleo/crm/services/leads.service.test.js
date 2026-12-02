@@ -255,6 +255,7 @@ describe('registrarNovoLead', () => {
       { autorId: null }, // evento "criado" do histórico (M6)
       expect.any(Function), // a oportunidade que nasce com o lead
       undefined, // pelo formulário, no pipeline padrão
+      expect.objectContaining({ atendimentosCriados: [] }), // efeitos do pipeline, notificados depois
     );
   });
 });

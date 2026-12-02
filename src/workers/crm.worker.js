@@ -97,15 +97,21 @@ const JOBS_DE_MANUTENCAO = Object.freeze({
 let anonimizando = false;
 
 async function processarAnonimizacoes() {
-  if (anonimizando) return;
+  if (anonimizando) {
+    return;
+  }
+
   anonimizando = true;
+
   try {
     const relatorio = await processarPendencias();
+
     if (relatorio.tentadas > 0) {
       console.info(
         `[anonimizacao] ${relatorio.concluidas} de ${relatorio.tentadas} pendência(s) concluída(s), ${relatorio.avisos} aviso(s)`,
       );
     }
+
     for (const falha of relatorio.falhas) {
       console.error(`[anonimizacao] falhou no tenant ${falha.tenantId}: ${falha.erro}`);
     }
@@ -118,6 +124,7 @@ async function processarAnonimizacoes() {
 
 async function main() {
   const config = loadEnv();
+
   // A limpeza de eventos lê cada fonte pelo módulo dono (`Module.fonteDeEventos`),
   // e as pendências de anonimização chamam o gancho de cada módulo.
   registrarModulos(MODULES);
@@ -126,6 +133,7 @@ async function main() {
   configurarArmazenamento({ config });
   // Os consumidores do atendimento entram no B4/B6; hoje não há nenhum neste processo.
   await sincronizarConsumidores();
+
   const conexao = () => criarConexaoRedis({ paraWorker: true, redisUrl: config.REDIS_URL });
 
   const importacao = new Worker(
@@ -200,6 +208,7 @@ async function main() {
     () => void processarAnonimizacoes(),
     ANONIMIZACAO_PENDENTE.INTERVALO_DO_JOB_MS,
   );
+
   void processarAnonimizacoes();
 
   const encerrar = async () => {

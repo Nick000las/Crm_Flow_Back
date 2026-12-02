@@ -20,12 +20,19 @@
 
 ## Tabelas Ativas por Schema (`prisma/migrations/`)
 
-### `public` (13)
+### `public` (20)
 
+- `public.anonimizacao_pendente` — origem: `0055_core_anonimizacao_pendente`
+- `public.armazenamento_alerta` — origem: `0054_core_arquivos`
+- `public.armazenamento_uso` — origem: `0054_core_arquivos`
+- `public.arquivos` — origem: `0054_core_arquivos`
 - `public.assinaturas` — origem: `0001_init`
 - `public.audit_log` — origem: `0001_init`
 - `public.cobrancas` — origem: `0001_init`
 - `public.codigos_verificacao` — origem: `0002_invited_user_activation`
+- `public.evento_consumidor` — origem: `0050_core_eventos_cursor`
+- `public.evento_cursor` — origem: `0050_core_eventos_cursor`
+- `public.evento_falho` — origem: `0050_core_eventos_cursor`
 - `public.notificacoes` — origem: `0023_crm_inatividade`
 - `public.payment_webhook_events` — origem: `0001_init`
 - `public.quality_rating_history` — origem: `0001_init`
@@ -36,8 +43,9 @@
 - `public.wallet_ledger` — origem: `0001_init`
 - `public.wallets` — origem: `0001_init`
 
-### `modulo_crm` (34)
+### `modulo_crm` (35)
 
+- `modulo_crm.crm_acao_permissao` — origem: `0052_crm_ator_bot`
 - `modulo_crm.crm_activity` — origem: `0019_crm_atividades_eventos`
 - `modulo_crm.crm_assignment_rule` — origem: `0026_crm_distribuicao`
 - `modulo_crm.crm_cnpj_cache` — origem: `0025_crm_cnpj`
@@ -94,11 +102,16 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (3)
+### `modulo_atendimento` (8)
 
-- `modulo_atendimento.conversas` — origem: `0001_init`
-- `modulo_atendimento.mensagens` — origem: `0001_init`
-- `modulo_atendimento.templates_hsm` — origem: `0001_init`
+- `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
+- `modulo_atendimento.canais` — origem: `0070_atendimento_base`
+- `modulo_atendimento.config_ia` — origem: `0073_atendimento_uso_ia`
+- `modulo_atendimento.contatos_canal` — origem: `0070_atendimento_base`
+- `modulo_atendimento.conversas` — origem: `0070_atendimento_base`
+- `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
+- `modulo_atendimento.templates_hsm` — origem: `0070_atendimento_base`
+- `modulo_atendimento.uso_ia` — origem: `0073_atendimento_uso_ia`
 
 ### `modulo_estetica_capilar` (2)
 

@@ -1,3 +1,6 @@
+/**
+ * @file Bytes iniciais válidos de cada MIME aceito (em hexadecimal), para testes. `amostra(mime)` devolve um conteúdo pequeno que passa na ass…
+ */
 import { Buffer } from 'node:buffer';
 
 /**

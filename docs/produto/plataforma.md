@@ -124,7 +124,7 @@ Tarefas demoradas ou agendadas rodam em processos separados do servidor, com fil
 
 - `worker:crm`: importação de planilha, purga da lixeira, resumo de esfriando, snapshot semanal do forecast, enriquecimento por CNPJ e limpeza diária de eventos entre módulos (03:30).
 - `worker:kanban`: varredura diária dos vínculos de card com pessoa.
-- `worker:atendimento`: esqueleto (B4). Sobe e conecta ao Redis, mas ainda não processa fila; as filas do canal entram no B6. Ver [Atendimento](atendimento.md).
+- `worker:atendimento`: consome as filas `atendimento-entrada` e `atendimento-midia` (B6), reprocessa as exclusões de arquivo a cada 15 min (B5) e roda a retenção de conversas uma vez por dia (B8). Ver [Atendimento](atendimento.md).
 - Os e-mails do Kanban não usam worker: rodam dentro do servidor HTTP.
 
 ### Fuso horário da empresa
@@ -321,7 +321,7 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 | ------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------- |
 | Cobrança automática e efeito do status na conta        | Há tabelas de assinatura e cobrança, sem rotina nem regra | Sem data; depende de decisão comercial |
 | Tela de eventos falhos e reprocessamento manual        | Hoje só a função `reprocessarFalhos` do core              | Sem data                               |
-| Consumidor `atendimento` do bot (eventos)              | Entra com o bot                                           | Marcos B4 e B6                         |
+| Consumidor `atendimento` do bot (eventos)              | Só faz sentido com o envio de mensagens                   | Sprint 1                               |
 | Exclusão de empresa só depois do prazo de cancelamento | Falta o job agendado                                      | Sem data                               |
 | Tela de convite de usuários                            | Hoje só o script `create:user`                            | Sem data                               |
 | MFA por aplicativo autenticador (TOTP)                 | Decisão: só código por e-mail                             | Sem data                               |

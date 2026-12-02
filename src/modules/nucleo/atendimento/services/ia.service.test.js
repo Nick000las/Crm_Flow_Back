@@ -1,9 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { chamarIA, ErroDaIA } from '../adapters/ia-openai-compat.provider.js';
 import { gerarRespostaIA } from './ia.service.js';
 import { podeUsarIA, registrarUsoIA } from './uso-ia.service.js';
@@ -12,6 +15,7 @@ vi.mock('../adapters/ia-openai-compat.provider.js', async (importOriginal) => ({
   ...(await importOriginal()),
   chamarIA: vi.fn(),
 }));
+
 vi.mock('./uso-ia.service.js', () => ({ podeUsarIA: vi.fn(), registrarUsoIA: vi.fn() }));
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -51,6 +55,7 @@ beforeEach(() => {
   vi.mocked(podeUsarIA).mockResolvedValue({ permitido: true });
   vi.mocked(registrarUsoIA).mockResolvedValue({ id: 'linha' });
   vi.mocked(chamarIA).mockResolvedValue(RESPOSTA_DA_IA);
+
   for (const metodo of ['info', 'warn', 'error', 'log']) {
     vi.spyOn(console, metodo).mockImplementation(() => {});
   }
@@ -70,6 +75,7 @@ describe('gerarRespostaIA', () => {
       tokens: { entrada: ENTRADA, saida: SAIDA, cache: CACHE },
       custoCentavos: CUSTO_COM_CACHE,
     });
+
     expect(chamarIA).toHaveBeenCalledWith({
       baseUrl: CONFIG.IA_BASE_URL,
       apiKey: CONFIG.IA_API_KEY,
@@ -77,7 +83,9 @@ describe('gerarRespostaIA', () => {
       mensagens: MENSAGENS,
       maxTokens: MAX_TOKENS,
     });
+
     expect(registrarUsoIA).toHaveBeenCalledTimes(1);
+
     expect(registrarUsoIA).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId: TENANT,
@@ -96,10 +104,12 @@ describe('gerarRespostaIA', () => {
     'barrado por %s: devolve semIA sem chamar o provedor nem registrar',
     async (motivo) => {
       vi.mocked(podeUsarIA).mockResolvedValue({ permitido: false, motivo });
+
       const resultado = await gerarRespostaIA(
         { tenantId: TENANT, mensagens: MENSAGENS },
         { config: CONFIG },
       );
+
       expect(resultado).toEqual({ semIA: true, motivo });
       expect(chamarIA).not.toHaveBeenCalled();
       expect(registrarUsoIA).not.toHaveBeenCalled();
@@ -116,6 +126,7 @@ describe('gerarRespostaIA', () => {
       statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
       code: ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE,
     });
+
     expect(chamarIA).not.toHaveBeenCalled();
     expect(registrarUsoIA).not.toHaveBeenCalled();
   });
@@ -129,6 +140,7 @@ describe('gerarRespostaIA', () => {
           { config: { ...CONFIG, [faltando]: undefined } },
         ),
       ).rejects.toMatchObject({ statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE });
+
       expect(chamarIA).not.toHaveBeenCalled();
       expect(registrarUsoIA).not.toHaveBeenCalled();
     },
@@ -136,10 +148,13 @@ describe('gerarRespostaIA', () => {
 
   it('falha do provedor: lança o erro do provedor e não registra uso (C6-4)', async () => {
     const falha = new ErroDaIA('http_503', true);
+
     vi.mocked(chamarIA).mockRejectedValue(falha);
+
     await expect(
       gerarRespostaIA({ tenantId: TENANT, mensagens: MENSAGENS }, { config: CONFIG }),
     ).rejects.toBe(falha);
+
     expect(registrarUsoIA).not.toHaveBeenCalled();
   });
 
@@ -151,10 +166,13 @@ describe('gerarRespostaIA', () => {
       tokensCache: 0,
       usageAusente: true,
     });
+
     await gerarRespostaIA({ tenantId: TENANT, mensagens: MENSAGENS }, { config: CONFIG });
+
     expect(registrarUsoIA).toHaveBeenCalledWith(
       expect.objectContaining({ tokensEntrada: 0, tokensSaida: 0, custoEstimadoCentavos: 0 }),
     );
+
     expect(console.warn).toHaveBeenCalledTimes(1);
     expect(tudoQueFoiLogado()).toContain('usage_ausente');
   });
@@ -163,33 +181,40 @@ describe('gerarRespostaIA', () => {
     await expect(
       gerarRespostaIA({ tenantId: 'x', mensagens: MENSAGENS }, { config: CONFIG }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
+
     for (const mensagens of [undefined, [], [{ role: 'user' }], 'oi']) {
       await expect(
         gerarRespostaIA({ tenantId: TENANT, mensagens }, { config: CONFIG }),
       ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
     }
+
     expect(podeUsarIA).not.toHaveBeenCalled();
   });
 
   it('nada do prompt nem da resposta vai para o log, no sucesso e na falha', async () => {
     await gerarRespostaIA({ tenantId: TENANT, mensagens: MENSAGENS }, { config: CONFIG });
     vi.mocked(chamarIA).mockRejectedValue(new ErroDaIA('http_400', false));
+
     await gerarRespostaIA({ tenantId: TENANT, mensagens: MENSAGENS }, { config: CONFIG }).catch(
       () => {},
     );
+
     vi.mocked(chamarIA).mockResolvedValue({ ...RESPOSTA_DA_IA, usageAusente: true });
     await gerarRespostaIA({ tenantId: TENANT, mensagens: MENSAGENS }, { config: CONFIG });
 
     const log = tudoQueFoiLogado();
+
     expect(log.length).toBeGreaterThan(0);
     expect(log).not.toContain(SEGREDO_DO_CLIENTE);
     expect(log).not.toContain('resposta-secreta-da-ia');
     expect(log).not.toContain(CONFIG.IA_API_KEY);
+
     // O que é gravado também não leva texto: só ids, modelo e números.
     for (const [uso] of vi.mocked(registrarUsoIA).mock.calls) {
       expect(JSON.stringify(uso)).not.toContain(SEGREDO_DO_CLIENTE);
       expect(JSON.stringify(uso)).not.toContain('resposta-secreta-da-ia');
     }
+
     expect(vi.mocked(registrarUsoIA).mock.calls.length).toBe(DUAS);
   });
 });
@@ -202,7 +227,11 @@ describe('um só ponto de chamada à IA (C6)', () => {
   function arquivosJs(pasta) {
     return readdirSync(pasta, { withFileTypes: true }).flatMap((entrada) => {
       const caminho = path.join(pasta, entrada.name);
-      if (entrada.isDirectory()) return arquivosJs(caminho);
+
+      if (entrada.isDirectory()) {
+        return arquivosJs(caminho);
+      }
+
       return caminho.endsWith('.js') ? [caminho] : [];
     });
   }
@@ -213,6 +242,7 @@ describe('um só ponto de chamada à IA (C6)', () => {
       .filter((arquivo) => !arquivo.endsWith(`${ADAPTER}.js`))
       .filter((arquivo) => readFileSync(arquivo, 'utf8').includes(ADAPTER))
       .map((arquivo) => path.basename(arquivo));
+
     expect(importadores).toEqual(['ia.service.js']);
   });
 });

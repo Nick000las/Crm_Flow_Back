@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { buildApp } from '#api/app.js';
 import { signAccessToken } from '#core/auth/jwt.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { loadEnv } from '#core/config/env.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { LIMITES_DO_CANAL } from '../constants.js';
 import { cadastrarCanal, editarCanal, listarCanaisDoTenant } from '../services/canais.service.js';
 
@@ -24,11 +26,13 @@ vi.mock('#core/db/tenantClient.js', () => ({
   getTenantClient: vi.fn(),
   disconnectDatabase: vi.fn(),
 }));
+
 vi.mock('../adapters/filas.repository.js', () => ({
   enfileirarEntradas: vi.fn(),
   enfileirarMidia: vi.fn(),
   encerrarFilas: vi.fn(),
 }));
+
 vi.mock('../services/canais.service.js', () => ({
   listarCanaisDoTenant: vi.fn(),
   cadastrarCanal: vi.fn(),
@@ -63,6 +67,7 @@ beforeAll(async () => {
     }),
     logger: false,
   });
+
   tokenDono = signAccessToken(app, { tenantId: TENANT, userId: 'u-dono', role: 'DONO' });
   tokenMaster = signAccessToken(app, { tenantId: TENANT, userId: 'u-master', role: 'MASTER' });
   tokenOperador = signAccessToken(app, { tenantId: TENANT, userId: 'u-op', role: 'OPERADOR' });
@@ -89,12 +94,15 @@ describe('autenticação, módulo, flag e papel', () => {
     ['PUT', `${URL}/${CANAL}`],
   ])('sem token em %s %s → 401', async (method, url) => {
     const resposta = await app.inject({ method, url, payload: method === 'GET' ? undefined : {} });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
   });
 
   it('tenant sem o módulo atendimento → 403 MODULE_NOT_ENABLED', async () => {
     findManyModulos.mockResolvedValue([]);
+
     const resposta = await app.inject({ method: 'GET', url: URL, headers: autorizado(tokenDono) });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(resposta.json().error.code).toBe(ERROR_CODES.MODULE_NOT_ENABLED);
     expect(listarCanaisDoTenant).not.toHaveBeenCalled();
@@ -102,7 +110,9 @@ describe('autenticação, módulo, flag e papel', () => {
 
   it('flag desligada → 403 FEATURE_NOT_ENABLED', async () => {
     findManyFeatures.mockResolvedValue([]);
+
     const resposta = await app.inject({ method: 'GET', url: URL, headers: autorizado(tokenDono) });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(resposta.json().error.code).toBe(ERROR_CODES.FEATURE_NOT_ENABLED);
     expect(listarCanaisDoTenant).not.toHaveBeenCalled();
@@ -119,6 +129,7 @@ describe('autenticação, módulo, flag e papel', () => {
       headers: autorizado(tokenOperador),
       payload: method === 'GET' ? undefined : CORPO_VALIDO,
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(resposta.json().error.code).toBe(ERROR_CODES.FORBIDDEN);
     expect(listarCanaisDoTenant).not.toHaveBeenCalled();
@@ -128,11 +139,13 @@ describe('autenticação, módulo, flag e papel', () => {
 
   it('o papel é conferido antes da flag: OPERADOR sem flag também recebe FORBIDDEN', async () => {
     findManyFeatures.mockResolvedValue([]);
+
     const resposta = await app.inject({
       method: 'GET',
       url: URL,
       headers: autorizado(tokenOperador),
     });
+
     expect(resposta.json().error.code).toBe(ERROR_CODES.FORBIDDEN);
   });
 });
@@ -143,12 +156,16 @@ describe('GET /atendimento/canais', () => {
     ['MASTER', () => tokenMaster],
   ])('%s lista os canais do tenant do token', async (_papel, token) => {
     listarCanaisDoTenant.mockResolvedValue([{ id: CANAL, tokenConfigurado: false }]);
+
     const resposta = await app.inject({ method: 'GET', url: URL, headers: autorizado(token()) });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
+
     expect(resposta.json()).toEqual({
       statusCode: HTTP_STATUS.OK,
       data: [{ id: CANAL, tokenConfigurado: false }],
     });
+
     expect(listarCanaisDoTenant).toHaveBeenCalledWith(TENANT);
   });
 });
@@ -167,6 +184,7 @@ describe('POST /atendimento/canais', () => {
       estado: 'ativo',
     };
     const resposta = await postar(corpo);
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.CREATED);
     expect(resposta.json().data).toEqual({ id: CANAL });
     expect(cadastrarCanal).toHaveBeenCalledWith(TENANT, corpo);
@@ -194,9 +212,14 @@ describe('POST /atendimento/canais', () => {
     ['campo a mais', { ...CORPO_VALIDO, tipo: 'whatsapp' }, null],
   ])('%s → 400', async (_caso, corpo, campo) => {
     const resposta = await postar(corpo);
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(resposta.json().error.code).toBe(ERROR_CODES.VALIDATION_ERROR);
-    if (campo) expect(resposta.json().error.fields).toHaveProperty(campo);
+
+    if (campo) {
+      expect(resposta.json().error.fields).toHaveProperty(campo);
+    }
+
     expect(cadastrarCanal).not.toHaveBeenCalled();
   });
 });
@@ -213,6 +236,7 @@ describe('PUT /atendimento/canais/:id', () => {
 
   it('parcial → 200 e o service recebe tenant, id e só o que veio', async () => {
     const resposta = await colocar({ nome: 'Novo nome' });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(editarCanal).toHaveBeenCalledWith(TENANT, CANAL, { nome: 'Novo nome' });
   });
@@ -236,14 +260,20 @@ describe('PUT /atendimento/canais/:id', () => {
     ['campo a mais', { id: CANAL }, null],
   ])('%s → 400', async (_caso, corpo, campo) => {
     const resposta = await colocar(corpo);
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(resposta.json().error.code).toBe(ERROR_CODES.VALIDATION_ERROR);
-    if (campo) expect(resposta.json().error.fields).toHaveProperty(campo);
+
+    if (campo) {
+      expect(resposta.json().error.fields).toHaveProperty(campo);
+    }
+
     expect(editarCanal).not.toHaveBeenCalled();
   });
 
   it('id que não é uuid → 400, sem chegar ao service', async () => {
     const resposta = await colocar({ nome: 'x' }, 'nao-e-uuid');
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(editarCanal).not.toHaveBeenCalled();
   });

@@ -1,8 +1,12 @@
+/**
+ * @file Serviço de consulta, limites e alertas de consumo de IA por tenant.
+ */
 import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { criarNotificacoes, donosAtivosDoTenant } from '#core/notificacoes/notificacoes.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
 import { uuidSchema } from '#shared/validators/index.js';
+
 import {
   buscarFusoDoTenant,
   buscarTeto,
@@ -57,13 +61,18 @@ const MENSAGEM_EMPRESA_NAO_ENCONTRADA = 'Empresa não encontrada.';
 function codigoDoErro(erro) {
   const { name, code } = /** @type {{ name?: unknown, code?: unknown }} */ (erro ?? {});
   const nome = typeof name === 'string' && name ? name : 'Erro';
+
   return typeof code === 'string' && code ? `${nome}/${code}` : nome;
 }
 
 /** @param {string} tenantId */
 async function fusoOuErro(tenantId) {
   const fuso = uuidSchema.safeParse(tenantId).success ? await buscarFusoDoTenant(tenantId) : null;
-  if (!fuso) throw erroNaoEncontrado(MENSAGEM_EMPRESA_NAO_ENCONTRADA);
+
+  if (!fuso) {
+    throw erroNaoEncontrado(MENSAGEM_EMPRESA_NAO_ENCONTRADA);
+  }
+
   return fuso;
 }
 
@@ -74,6 +83,7 @@ async function fusoOuErro(tenantId) {
 function validarContagens(campos, inteirosNaoNegativos) {
   for (const nome of inteirosNaoNegativos) {
     const valor = campos[nome];
+
     if (!Number.isInteger(valor) || /** @type {number} */ (valor) < 0) {
       throw erroDeValidacao(nome, `Valor inválido em ${nome}: use um inteiro maior ou igual a 0.`);
     }
@@ -104,22 +114,29 @@ export async function registrarUsoIA(uso) {
     custoEstimadoCentavos,
     em = new Date(),
   } = uso ?? {};
-  if (!uuidSchema.safeParse(tenantId).success)
+
+  if (!uuidSchema.safeParse(tenantId).success) {
     throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
   if (typeof modulo !== 'string' || !modulo || modulo.length > USO_IA.MODULO_MAX) {
     throw erroDeValidacao('modulo', 'Módulo inválido.');
   }
+
   if (typeof modelo !== 'string' || !modelo || modelo.length > USO_IA.MODELO_MAX) {
     throw erroDeValidacao('modelo', 'Modelo inválido.');
   }
+
   if (conversaId !== null && !uuidSchema.safeParse(conversaId).success) {
     throw erroDeValidacao('conversaId', 'Conversa inválida.');
   }
+
   validarContagens({ tokensEntrada, tokensSaida, tokensCache }, [
     'tokensEntrada',
     'tokensSaida',
     'tokensCache',
   ]);
+
   if (
     typeof custoEstimadoCentavos !== 'number' ||
     !Number.isFinite(custoEstimadoCentavos) ||
@@ -130,6 +147,7 @@ export async function registrarUsoIA(uso) {
       'Custo inválido: use um número maior ou igual a 0.',
     );
   }
+
   if (!(em instanceof Date) || Number.isNaN(em.getTime())) {
     throw erroDeValidacao('em', 'Data inválida.');
   }
@@ -145,7 +163,9 @@ export async function registrarUsoIA(uso) {
     versaoPrecos: PRECOS_IA.VERSAO,
     em,
   });
+
   await avisarSemLancar(tenantId, em);
+
   return { id };
 }
 
@@ -164,6 +184,7 @@ export async function obterUsoMensal(tenantId, mes) {
     buscarTeto(tenantId),
     usoDoMesPorModelo(tenantId, referencia, fuso),
   ]);
+
   return {
     mes: referencia,
     totalCentavos: custoComoNumero(total),
@@ -194,15 +215,23 @@ export async function podeUsarIA(tenantId, { avisar = true, agora = new Date() }
   const iaLigada = moduloLigado && flagLigada;
   const tetoCentavos = iaLigada ? await buscarTeto(tenantId) : null;
   let total = '0';
+
   if (tetoCentavos !== null) {
     const fuso = await fusoOuErro(tenantId);
+
     total = await somarDoMes(tenantId, mesDoInstante(agora, fuso), fuso);
   }
+
   const motivo = motivoDoBloqueio({ iaLigada, tetoCentavos, total });
-  if (motivo === null) return { permitido: true };
+
+  if (motivo === null) {
+    return { permitido: true };
+  }
+
   if (avisar && motivo === MOTIVOS_DO_BLOQUEIO_DA_IA.TETO_MENSAL) {
     await avisarSemLancar(tenantId, agora);
   }
+
   return { permitido: false, motivo };
 }
 
@@ -217,6 +246,7 @@ export async function obterUsoComPermissao(tenantId, mes) {
     obterUsoMensal(tenantId, mes),
     podeUsarIA(tenantId, { avisar: false }),
   ]);
+
   return { ...uso, ...permissao };
 }
 
@@ -229,8 +259,10 @@ export async function obterUsoComPermissao(tenantId, mes) {
 export async function listarUsoDasEmpresasParaOMaster(mes) {
   const referencia = mes === undefined ? null : validarMes(mes);
   const empresas = await listarUsoDasEmpresas(referencia);
+
   return empresas.map(({ tenantId, nome, tetoCentavos, iaLigada, total }) => {
     const motivo = motivoDoBloqueio({ iaLigada, tetoCentavos, total });
+
     return {
       tenantId,
       nome,
@@ -255,14 +287,17 @@ export async function definirTetoDeIA({ tenantId, tetoCentavos, usuarioId }) {
     (Number.isInteger(tetoCentavos) &&
       tetoCentavos >= 0 &&
       tetoCentavos <= USO_IA.TETO_MAXIMO_CENTAVOS);
+
   if (!valido) {
     throw erroDeValidacao(
       'tetoCentavos',
       'Teto inválido: use um inteiro maior ou igual a 0, ou null.',
     );
   }
+
   await fusoOuErro(tenantId);
   await gravarTeto(tenantId, tetoCentavos, usuarioId);
+
   return obterUsoComPermissao(tenantId);
 }
 
@@ -272,8 +307,14 @@ export async function definirTetoDeIA({ tenantId, tetoCentavos, usuarioId }) {
  * @param {number | null} percentual
  */
 function nivelAlcancado(percentual) {
-  if (percentual === null) return null;
-  if (percentual >= NIVEIS_DO_AVISO_DE_IA.ESGOTADO) return NIVEIS_DO_AVISO_DE_IA.ESGOTADO;
+  if (percentual === null) {
+    return null;
+  }
+
+  if (percentual >= NIVEIS_DO_AVISO_DE_IA.ESGOTADO) {
+    return NIVEIS_DO_AVISO_DE_IA.ESGOTADO;
+  }
+
   return percentual >= NIVEIS_DO_AVISO_DE_IA.AVISO ? NIVEIS_DO_AVISO_DE_IA.AVISO : null;
 }
 
@@ -289,23 +330,34 @@ function nivelAlcancado(percentual) {
  */
 async function avisarSeCruzou(tenantId, instante) {
   const tetoCentavos = await buscarTeto(tenantId);
-  if (tetoCentavos === null || tetoCentavos === 0) return null;
+
+  if (tetoCentavos === null || tetoCentavos === 0) {
+    return null;
+  }
+
   const fuso = await fusoOuErro(tenantId);
   const mes = mesDoInstante(instante, fuso);
   const nivel = nivelAlcancado(
     percentualDoTeto(await somarDoMes(tenantId, mes, fuso), tetoCentavos),
   );
-  if (nivel === null) return null;
+
+  if (nivel === null) {
+    return null;
+  }
 
   // Os níveis abaixo do alcançado são reservados em silêncio.
   for (const abaixo of Object.values(NIVEIS_DO_AVISO_DE_IA).filter((n) => n < nivel)) {
     await reservarAviso(tenantId, mes, abaixo);
   }
-  if (!(await reservarAviso(tenantId, mes, nivel))) return null;
+
+  if (!(await reservarAviso(tenantId, mes, nivel))) {
+    return null;
+  }
 
   try {
     const donos = await donosAtivosDoTenant(tenantId);
     const { titulo, corpo } = AVISOS_DE_USO_IA.TEXTOS[nivel];
+
     await criarNotificacoes(
       tenantId,
       donos.map((usuarioId) => ({
@@ -321,9 +373,12 @@ async function avisarSeCruzou(tenantId, instante) {
   } catch (erro) {
     // Não saiu: solta a reserva para a próxima chamada tentar de novo.
     await liberarAviso(tenantId, mes, nivel).catch(() => {});
+
     throw erro;
   }
+
   console.info(`[atendimento] aviso de uso de IA em ${nivel}% (tenant ${tenantId}, mês ${mes})`);
+
   return nivel;
 }
 

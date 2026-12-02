@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { buildApp } from '#api/app.js';
 import { signAccessToken } from '#core/auth/jwt.js';
 import { encerrarCache } from '#core/cache/cache.js';
@@ -6,6 +7,7 @@ import { loadEnv } from '#core/config/env.js';
 import { erroNaoEncontrado } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { USO_IA } from '../constants.js';
 import {
   definirTetoDeIA,
@@ -29,11 +31,13 @@ vi.mock('#core/db/tenantClient.js', () => ({
   getTenantClient: vi.fn(),
   disconnectDatabase: vi.fn(),
 }));
+
 vi.mock('../adapters/filas.repository.js', () => ({
   enfileirarEntradas: vi.fn(),
   enfileirarMidia: vi.fn(),
   encerrarFilas: vi.fn(),
 }));
+
 vi.mock('../services/uso-ia.service.js', () => ({
   obterUsoComPermissao: vi.fn(),
   listarUsoDasEmpresasParaOMaster: vi.fn(),
@@ -76,6 +80,7 @@ beforeAll(async () => {
     }),
     logger: false,
   });
+
   tokenDono = signAccessToken(app, { tenantId: TENANT, userId: 'u-dono', role: 'DONO' });
   tokenMaster = signAccessToken(app, { tenantId: TENANT, userId: USUARIO_MASTER, role: 'MASTER' });
   tokenOperador = signAccessToken(app, { tenantId: TENANT, userId: 'u-op', role: 'OPERADOR' });
@@ -98,6 +103,7 @@ beforeEach(async () => {
 describe(`GET ${URL_GESTAO} (gestão da empresa)`, () => {
   it('sem token → 401', async () => {
     const resposta = await app.inject({ method: 'GET', url: URL_GESTAO });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
   });
 
@@ -107,6 +113,7 @@ describe(`GET ${URL_GESTAO} (gestão da empresa)`, () => {
       url: URL_GESTAO,
       headers: autorizado(tokenOperador),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(resposta.json().error.code).toBe(ERROR_CODES.FORBIDDEN);
     expect(obterUsoComPermissao).not.toHaveBeenCalled();
@@ -114,22 +121,26 @@ describe(`GET ${URL_GESTAO} (gestão da empresa)`, () => {
 
   it('sem o módulo atendimento → 403 MODULE_NOT_ENABLED', async () => {
     findManyModulos.mockResolvedValue([]);
+
     const resposta = await app.inject({
       method: 'GET',
       url: URL_GESTAO,
       headers: autorizado(tokenDono),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(resposta.json().error.code).toBe(ERROR_CODES.MODULE_NOT_ENABLED);
   });
 
   it('sem a flag atendimento.ia → 403 FEATURE_NOT_ENABLED', async () => {
     findManyFeatures.mockResolvedValue([{ featureKey: 'atendimento.canal_whatsapp' }]);
+
     const resposta = await app.inject({
       method: 'GET',
       url: URL_GESTAO,
       headers: autorizado(tokenDono),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(resposta.json().error.code).toBe(ERROR_CODES.FEATURE_NOT_ENABLED);
     expect(obterUsoComPermissao).not.toHaveBeenCalled();
@@ -144,11 +155,14 @@ describe(`GET ${URL_GESTAO} (gestão da empresa)`, () => {
       url: URL_GESTAO,
       headers: autorizado(token()),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
+
     expect(resposta.json()).toEqual({
       statusCode: HTTP_STATUS.OK,
       data: { ...USO, permitido: true },
     });
+
     expect(obterUsoComPermissao).toHaveBeenCalledWith(TENANT, undefined);
   });
 
@@ -158,6 +172,7 @@ describe(`GET ${URL_GESTAO} (gestão da empresa)`, () => {
       url: `${URL_GESTAO}?mes=2026-10`,
       headers: autorizado(tokenDono),
     });
+
     expect(obterUsoComPermissao).toHaveBeenCalledWith(TENANT, '2026-10');
   });
 
@@ -167,6 +182,7 @@ describe(`GET ${URL_GESTAO} (gestão da empresa)`, () => {
       url: `${URL_GESTAO}?mes=${mes}`,
       headers: autorizado(tokenDono),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(resposta.json().error.code).toBe(ERROR_CODES.VALIDATION_ERROR);
     expect(obterUsoComPermissao).not.toHaveBeenCalled();
@@ -176,6 +192,7 @@ describe(`GET ${URL_GESTAO} (gestão da empresa)`, () => {
 describe(`GET ${URL_ADMIN} (todas as empresas, MASTER)`, () => {
   it('sem token → 401', async () => {
     const resposta = await app.inject({ method: 'GET', url: URL_ADMIN });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
   });
 
@@ -188,6 +205,7 @@ describe(`GET ${URL_ADMIN} (todas as empresas, MASTER)`, () => {
       url: URL_ADMIN,
       headers: autorizado(token()),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(listarUsoDasEmpresasParaOMaster).not.toHaveBeenCalled();
   });
@@ -195,6 +213,7 @@ describe(`GET ${URL_ADMIN} (todas as empresas, MASTER)`, () => {
   it('MASTER: 200 com a lista (sem exigir o módulo nem a flag no tenant do token)', async () => {
     findManyModulos.mockResolvedValue([]);
     findManyFeatures.mockResolvedValue([]);
+
     const lista = [
       {
         tenantId: OUTRA_EMPRESA,
@@ -206,12 +225,15 @@ describe(`GET ${URL_ADMIN} (todas as empresas, MASTER)`, () => {
         motivo: 'teto_nao_definido',
       },
     ];
+
     listarUsoDasEmpresasParaOMaster.mockResolvedValue(lista);
+
     const resposta = await app.inject({
       method: 'GET',
       url: `${URL_ADMIN}?mes=2026-10`,
       headers: autorizado(tokenMaster),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(resposta.json().data).toEqual(lista);
     expect(listarUsoDasEmpresasParaOMaster).toHaveBeenCalledWith('2026-10');
@@ -223,6 +245,7 @@ describe(`GET ${URL_ADMIN} (todas as empresas, MASTER)`, () => {
       url: `${URL_ADMIN}?mes=2026-99`,
       headers: autorizado(tokenMaster),
     });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
   });
 });
@@ -234,6 +257,7 @@ describe('PUT /admin/tenants/:tenantId/atendimento/teto-ia', () => {
 
   it('sem token → 401', async () => {
     const resposta = await app.inject({ method: 'PUT', url: URL_TETO, payload: {} });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.UNAUTHORIZED);
   });
 
@@ -242,14 +266,17 @@ describe('PUT /admin/tenants/:tenantId/atendimento/teto-ia', () => {
     ['OPERADOR', () => tokenOperador],
   ])('%s → 403, nada gravado', async (_p, token) => {
     const resposta = await definir(token(), { tetoCentavos: TETO });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
     expect(definirTetoDeIA).not.toHaveBeenCalled();
   });
 
   it('MASTER grava o teto da empresa da URL e devolve o uso do mês', async () => {
     const resposta = await definir(tokenMaster, { tetoCentavos: TETO });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(resposta.json().data).toEqual({ ...USO, permitido: true });
+
     expect(definirTetoDeIA).toHaveBeenCalledWith({
       tenantId: OUTRA_EMPRESA,
       tetoCentavos: TETO,
@@ -259,6 +286,7 @@ describe('PUT /admin/tenants/:tenantId/atendimento/teto-ia', () => {
 
   it.each([[0], [null], [USO_IA.TETO_MAXIMO_CENTAVOS]])('aceita o teto %s', async (valor) => {
     const resposta = await definir(tokenMaster, { tetoCentavos: valor });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(definirTetoDeIA).toHaveBeenCalledWith(expect.objectContaining({ tetoCentavos: valor }));
   });
@@ -272,6 +300,7 @@ describe('PUT /admin/tenants/:tenantId/atendimento/teto-ia', () => {
     ['campo a mais', { tetoCentavos: TETO, outro: 1 }],
   ])('teto %s → 400', async (_nome, corpo) => {
     const resposta = await definir(tokenMaster, corpo);
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(resposta.json().error.code).toBe(ERROR_CODES.VALIDATION_ERROR);
     expect(definirTetoDeIA).not.toHaveBeenCalled();
@@ -283,13 +312,16 @@ describe('PUT /admin/tenants/:tenantId/atendimento/teto-ia', () => {
       { tetoCentavos: TETO },
       '/admin/tenants/abc/atendimento/teto-ia',
     );
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(definirTetoDeIA).not.toHaveBeenCalled();
   });
 
   it('empresa inexistente → 404', async () => {
     definirTetoDeIA.mockRejectedValue(erroNaoEncontrado('Empresa não encontrada.'));
+
     const resposta = await definir(tokenMaster, { tetoCentavos: TETO });
+
     expect(resposta.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
     expect(resposta.json().error.code).toBe(ERROR_CODES.RESOURCE_NOT_FOUND);
   });

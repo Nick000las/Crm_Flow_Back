@@ -1,5 +1,9 @@
+/**
+ * @file Rotina periódica de retenção e expurgo de conversas e mídias antigas.
+ */
 import { excluirPorIds } from '#core/armazenamento/armazenamento.js';
 import { listarTenantsDoModulo } from '#core/tenant/module-access.js';
+
 import {
   buscarPrazoDeRetencao,
   excluirContatosSemConversa,
@@ -51,6 +55,7 @@ export function prazoEmMeses(meses) {
 /** Nome e código do erro, nunca a mensagem. @param {unknown} erro */
 function codigoDoErro(erro) {
   const { name, code } = /** @type {{ name?: unknown, code?: unknown }} */ (erro ?? {});
+
   return [name, code].filter((parte) => typeof parte === 'string' && parte).join('/') || 'erro';
 }
 
@@ -70,25 +75,37 @@ async function aplicarNoTenant(tenantId, agora) {
       meses,
       limite: LOTE_DA_RETENCAO,
     });
-    if (vencidas.length === 0) break;
+
+    if (vencidas.length === 0) {
+      break;
+    }
+
     const conversaIds = vencidas.map((conversa) => conversa.id);
 
     const arquivoIds = await listarArquivosDasConversas(tenantId, conversaIds);
+
     if (arquivoIds.length > 0) {
       const midias = await excluirPorIds({ tenantId, ids: arquivoIds });
+
       total.midias += midias.excluidos;
     }
 
     const apagadas = await excluirConversas(tenantId, conversaIds, { agora, meses });
+
     total.conversas += apagadas.conversas;
     total.mensagens += apagadas.mensagens;
+
     total.contatos += await excluirContatosSemConversa(
       tenantId,
       vencidas.map((conversa) => conversa.contatoId),
     );
+
     // Nada saiu (todas receberam mensagem desde a listagem): evita laço sem fim.
-    if (apagadas.conversas === 0) break;
+    if (apagadas.conversas === 0) {
+      break;
+    }
   }
+
   return total;
 }
 
@@ -110,10 +127,12 @@ export async function aplicarRetencao({ agora = new Date() } = {}) {
   for (const tenantId of tenants) {
     try {
       const total = await aplicarNoTenant(tenantId, agora);
+
       relatorio.conversas += total.conversas;
       relatorio.mensagens += total.mensagens;
       relatorio.midias += total.midias;
       relatorio.contatos += total.contatos;
+
       if (total.conversas > 0) {
         console.info(
           `[atendimento] retenção do tenant ${tenantId}: ${total.conversas} conversa(s), ${total.mensagens} mensagem(ns), ${total.midias} mídia(s), ${total.contatos} contato(s)`,
@@ -124,5 +143,6 @@ export async function aplicarRetencao({ agora = new Date() } = {}) {
       console.error(`[atendimento] retenção do tenant ${tenantId} falhou: ${codigoDoErro(erro)}`);
     }
   }
+
   return { ...relatorio, falhas };
 }

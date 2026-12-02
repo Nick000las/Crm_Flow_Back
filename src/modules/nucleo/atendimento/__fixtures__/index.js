@@ -1,3 +1,6 @@
+/**
+ * @file Payloads do webhook do WhatsApp no formato oficial da Meta (`whatsapp_business_account`), com números e ids fictícios, para os testes.…
+ */
 import { Buffer } from 'node:buffer';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -35,6 +38,7 @@ export const FIXTURES = Object.freeze([
  */
 export function carregarFixture(nome) {
   const corpo = readFileSync(new URL(`./${nome}.json`, import.meta.url));
+
   return { corpo, json: JSON.parse(corpo.toString('utf8')) };
 }
 
@@ -55,5 +59,6 @@ export function valueDaFixture(nome) {
  */
 export function assinar(corpo, segredo) {
   const bytes = typeof corpo === 'string' ? Buffer.from(corpo, 'utf8') : corpo;
+
   return `sha256=${createHmac('sha256', segredo).update(bytes).digest('hex')}`;
 }

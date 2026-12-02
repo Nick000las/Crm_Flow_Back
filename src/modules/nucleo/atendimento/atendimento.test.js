@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { MODULES } from '#api/modules.js';
 import { assertModule } from '#core/types/module.js';
-import { atendimentoModule } from './index.js';
+
 import {
   ATENDIMENTO_FEATURES,
   MODULO_ATENDIMENTO,
   PENDENCIAS_DO_ATENDIMENTO,
 } from './constants.js';
+import { atendimentoModule } from './index.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
 
@@ -37,9 +39,11 @@ describe('módulo atendimento', () => {
 
   it('declara as três flags, todas com o prefixo do módulo', () => {
     expect(atendimentoModule.featureFlags).toHaveLength(TRES_FLAGS);
+
     expect(atendimentoModule.featureFlags).toEqual(
       expect.arrayContaining(['atendimento.canal_whatsapp', 'atendimento.midia', 'atendimento.ia']),
     );
+
     expect(Object.values(ATENDIMENTO_FEATURES)).toEqual(atendimentoModule.featureFlags);
   });
 
@@ -79,6 +83,7 @@ describe('reconciliar do atendimento', () => {
         PENDENCIAS_DO_ATENDIMENTO.BOT_AUSENTE,
       ],
     });
+
     expect(mocks.moduloAtivo).toHaveBeenCalledWith(TENANT, 'crm');
     expect(mocks.featureAtiva).toHaveBeenCalledWith(TENANT, 'crm.assistente');
   });
@@ -107,6 +112,7 @@ describe('reconciliar do atendimento', () => {
     mocks.buscarUsuarioBot.mockResolvedValue(BOT_ID);
 
     const texto = JSON.stringify(await reconciliarTenant(TENANT));
+
     expect(texto).not.toContain(BOT_ID);
     expect(texto).not.toContain(TENANT);
   });
@@ -127,6 +133,7 @@ describe('autorizarArquivo do atendimento (regra provisória do B5)', () => {
 
   it('está no módulo e libera pessoa do tenant, em qualquer papel humano', () => {
     expect(atendimentoModule.autorizarArquivo).toBe(autorizarArquivo);
+
     for (const papel of ['MASTER', 'DONO', 'OPERADOR']) {
       expect(autorizarArquivo({ ...pessoa, papel }, ARQUIVO)).toBe(true);
     }
@@ -136,14 +143,17 @@ describe('autorizarArquivo do atendimento (regra provisória do B5)', () => {
     expect(
       autorizarArquivo({ ...pessoa, papel: 'BOT', origem: 'bot', usuarioId: BOT_ID }, ARQUIVO),
     ).toBe(false);
+
     expect(autorizarArquivo({ ...pessoa, papel: 'BOT' }, ARQUIVO)).toBe(false);
   });
 
   it('nega job do sistema, outro tenant e arquivo de outro módulo', () => {
     expect(autorizarArquivo({ ...pessoa, origem: 'sistema' }, ARQUIVO)).toBe(false);
+
     expect(
       autorizarArquivo({ ...pessoa, tenantId: '00000000-0000-4000-8000-000000000002' }, ARQUIVO),
     ).toBe(false);
+
     expect(autorizarArquivo(pessoa, { ...ARQUIVO, modulo: 'crm' })).toBe(false);
     expect(autorizarArquivo(pessoa, undefined)).toBe(false);
   });

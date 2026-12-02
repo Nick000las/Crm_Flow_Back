@@ -1,5 +1,10 @@
+/**
+ * @file Repositório das pendências e auditoria de anonimização no núcleo.
+ */
 import { Prisma } from '@prisma/client';
+
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
+
 import { AUDITORIA_DA_ANONIMIZACAO } from './constants.js';
 
 /**
@@ -37,10 +42,15 @@ const momento = (agora) => agora ?? null;
  */
 export function inserirPendencias(tx, { tenantId, pessoaIds, modulos }) {
   return tx.$executeRaw`
-    INSERT INTO public.anonimizacao_pendente (tenant_id, pessoa_id, modulo)
-    SELECT ${tenantId}::uuid, p.pessoa_id, m.modulo
-    FROM unnest(${pessoaIds}::uuid[]) AS p(pessoa_id)
-    CROSS JOIN unnest(${modulos}::varchar[]) AS m(modulo)
+    INSERT INTO
+      public.anonimizacao_pendente (tenant_id, pessoa_id, modulo)
+    SELECT
+      ${tenantId}::uuid,
+      p.pessoa_id,
+      m.modulo
+    FROM
+      unnest(${pessoaIds}::UUID[]) AS p (pessoa_id)
+      CROSS JOIN unnest(${modulos}::VARCHAR[]) AS m (modulo)
     ON CONFLICT (tenant_id, pessoa_id, modulo) DO NOTHING
   `;
 }
@@ -56,15 +66,29 @@ export function inserirPendencias(tx, { tenantId, pessoaIds, modulos }) {
 export async function listarVencidas({ agora, lote, tenantIds }) {
   const filtro = tenantIds ?? null;
   const linhas = await getAdminClient().$queryRaw`
-    SELECT id::text, tenant_id::text FROM public.anonimizacao_pendente
-    WHERE concluida_em IS NULL
-      AND (${filtro}::uuid[] IS NULL OR tenant_id = ANY(${filtro}::uuid[]))
+    SELECT
+      id::text,
+      tenant_id::text
+    FROM
+      public.anonimizacao_pendente
+    WHERE
+      concluida_em IS NULL
+      AND (
+        ${filtro}::UUID[] IS NULL
+        OR tenant_id = ANY (${filtro}::UUID[])
+      )
       AND proxima_tentativa_em <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-      AND (reservada_ate IS NULL
-        OR reservada_ate <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP))
-    ORDER BY proxima_tentativa_em, id
-    LIMIT ${lote}
+      AND (
+        reservada_ate IS NULL
+        OR reservada_ate <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+      )
+    ORDER BY
+      proxima_tentativa_em,
+      id
+    LIMIT
+      ${lote}
   `;
+
   return linhas.map((linha) => ({ id: linha.id, tenantId: linha.tenant_id }));
 }
 
@@ -82,17 +106,30 @@ export function reservarPendencia(tenantId, id, { agora, reservaSegundos }) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
       UPDATE public.anonimizacao_pendente
-      SET reservada_ate = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-        + make_interval(secs => ${reservaSegundos}::int)
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid
+      SET
+        reservada_ate = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP) + make_interval(secs => ${reservaSegundos}::int)
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${id}::uuid
         AND concluida_em IS NULL
         AND proxima_tentativa_em <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-        AND (reservada_ate IS NULL
-          OR reservada_ate <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP))
-      RETURNING id::text, pessoa_id::text, modulo, tentativas, (avisada_em IS NOT NULL) AS avisada
+        AND (
+          reservada_ate IS NULL
+          OR reservada_ate <= COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+        )
+      RETURNING
+        id::text,
+        pessoa_id::text,
+        modulo,
+        tentativas,
+        (avisada_em IS NOT NULL) AS avisada
     `;
     const linha = linhas[0];
-    if (!linha) return null;
+
+    if (!linha) {
+      return null;
+    }
+
     return {
       id: linha.id,
       pessoaId: linha.pessoa_id,
@@ -116,19 +153,28 @@ export function concluirPendencia(tenantId, { id, pessoaId, modulo, afetados, ag
   return getTenantClient(tenantId, async (tx) => {
     const concluidas = await tx.$executeRaw`
       UPDATE public.anonimizacao_pendente
-      SET concluida_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP),
+      SET
+        concluida_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP),
         reservada_ate = NULL
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND concluida_em IS NULL
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${id}::uuid
+        AND concluida_em IS NULL
     `;
-    if (concluidas === 0) return false;
+
+    if (concluidas === 0) {
+      return false;
+    }
+
     const detalhes = JSON.stringify({ pendenciaId: id, afetados });
+
     await tx.$executeRaw`
-      INSERT INTO audit_log (tenant_id, usuario_id, acao, entidade, entidade_id, detalhes)
-      VALUES (
-        ${tenantId}::uuid, NULL, ${AUDITORIA_DA_ANONIMIZACAO.ACAO}, ${modulo},
-        ${pessoaId}::uuid, ${detalhes}::jsonb
-      )
+      INSERT INTO
+        audit_log (tenant_id, usuario_id, acao, entidade, entidade_id, detalhes)
+      VALUES
+        (${tenantId}::uuid, NULL, ${AUDITORIA_DA_ANONIMIZACAO.ACAO}, ${modulo}, ${pessoaId}::uuid, ${detalhes}::jsonb)
     `;
+
     return true;
   });
 }
@@ -147,27 +193,43 @@ export function concluirPendencia(tenantId, { id, pessoaId, modulo, afetados, ag
  */
 export function registrarFalhaDaPendencia(tenantId, falha) {
   const { id, tentativas, ultimoErro, esperaSegundos, avisar, agora } = falha;
+
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
       UPDATE public.anonimizacao_pendente p
-      SET tentativas = ${tentativas}::int, ultimo_erro = ${ultimoErro},
-        proxima_tentativa_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
-          + make_interval(secs => ${esperaSegundos}::int),
+      SET
+        tentativas = ${tentativas}::int,
+        ultimo_erro = ${ultimoErro},
+        proxima_tentativa_em = COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP) + make_interval(secs => ${esperaSegundos}::int),
         reservada_ate = NULL,
         avisada_em = CASE
-          WHEN ${avisar}::boolean AND p.avisada_em IS NULL
-            THEN COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
+          WHEN ${avisar}::boolean
+          AND p.avisada_em IS NULL THEN COALESCE(${momento(agora)}::timestamptz, CURRENT_TIMESTAMP)
           ELSE p.avisada_em
         END
-      FROM (
-        SELECT avisada_em FROM public.anonimizacao_pendente
-        WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid
-        FOR UPDATE
-      ) AS antes
-      WHERE p.tenant_id = ${tenantId}::uuid AND p.id = ${id}::uuid AND p.concluida_em IS NULL
-      RETURNING (${avisar}::boolean AND antes.avisada_em IS NULL) AS avisar_agora
+      FROM
+        (
+          SELECT
+            avisada_em
+          FROM
+            public.anonimizacao_pendente
+          WHERE
+            tenant_id = ${tenantId}::uuid
+            AND id = ${id}::uuid
+          FOR UPDATE
+        ) AS antes
+      WHERE
+        p.tenant_id = ${tenantId}::uuid
+        AND p.id = ${id}::uuid
+        AND p.concluida_em IS NULL
+      RETURNING
+        (
+          ${avisar}::boolean
+          AND antes.avisada_em IS NULL
+        ) AS avisar_agora
     `;
     const linha = linhas[0];
+
     return { registrada: Boolean(linha), avisarAgora: Boolean(linha?.avisar_agora) };
   });
 }
@@ -201,13 +263,25 @@ export async function listarPendentesDoTenant(tenantId) {
   const linhas = await getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
-      SELECT id::text, pessoa_id::text, modulo, tentativas, ultimo_erro,
-        proxima_tentativa_em, criada_em
-      FROM public.anonimizacao_pendente
-      WHERE tenant_id = ${tenantId}::uuid AND concluida_em IS NULL
-      ORDER BY criada_em, id
+      SELECT
+        id::text,
+        pessoa_id::text,
+        modulo,
+        tentativas,
+        ultimo_erro,
+        proxima_tentativa_em,
+        criada_em
+      FROM
+        public.anonimizacao_pendente
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND concluida_em IS NULL
+      ORDER BY
+        criada_em,
+        id
     `,
   );
+
   return linhas.map((linha) => ({
     id: linha.id,
     pessoaId: linha.pessoa_id,

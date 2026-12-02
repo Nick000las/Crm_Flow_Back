@@ -1,5 +1,10 @@
+/**
+ * @file Repositório de anonimização de conversas e mensagens no módulo de atendimento.
+ */
 import { Prisma } from '@prisma/client';
+
 import { getTenantClient } from '#core/db/tenantClient.js';
+
 import {
   ANONIMIZACAO_DO_CONTATO,
   DIRECOES_DA_MENSAGEM,
@@ -56,13 +61,24 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = /** @type {{ id: string }[]} */ (
       await tx.$queryRaw`
-        WITH ${alcance(tenantId, pessoaId)}
-        SELECT DISTINCT m.arquivo_id::text AS id FROM modulo_atendimento.mensagens m
-        WHERE m.tenant_id = ${tenantId}::uuid
-          AND m.conversa_id IN (SELECT id FROM alvo_conversas)
+        WITH
+          ${alcance(tenantId, pessoaId)}
+        SELECT DISTINCT
+          m.arquivo_id::text AS id
+        FROM
+          modulo_atendimento.mensagens m
+        WHERE
+          m.tenant_id = ${tenantId}::uuid
+          AND m.conversa_id IN (
+            SELECT
+              id
+            FROM
+              alvo_conversas
+          )
           AND m.arquivo_id IS NOT NULL
       `
     );
+
     return linhas.map((linha) => linha.id);
   });
 }
@@ -93,55 +109,105 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
  */
 export function anonimizarDadosDoTitular(tenantId, pessoaId) {
   const { PREFIXO } = ANONIMIZACAO_DO_CONTATO;
+
   return getTenantClient(tenantId, async (tx) => {
     const [mensagens] = /** @type {{ mensagens: number, conversas: number, midias: number }[]} */ (
       await tx.$queryRaw`
-        WITH ${alcance(tenantId, pessoaId)},
-        alvo AS (
-          SELECT m.id, (m.arquivo_id IS NOT NULL) AS tinha_midia
-          FROM modulo_atendimento.mensagens m
-          WHERE m.tenant_id = ${tenantId}::uuid
-            AND m.conversa_id IN (SELECT id FROM alvo_conversas)
-            AND (
-              m.conteudo IS NOT NULL OR m.transcricao IS NOT NULL OR m.arquivo_id IS NOT NULL
-              OR (m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
-                AND m.tipo = ANY(${[...TIPOS_COM_MIDIA]}::varchar[]) AND m.erro_codigo IS NULL)
-            )
-          FOR UPDATE OF m
-        ),
-        limpas AS (
-          UPDATE modulo_atendimento.mensagens m
-          SET conteudo = NULL, transcricao = NULL, arquivo_id = NULL,
-            erro_codigo = CASE
-              WHEN m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
-                AND m.tipo = ANY(${[...TIPOS_COM_MIDIA]}::varchar[]) AND m.erro_codigo IS NULL
-                THEN ${ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL}
-              ELSE m.erro_codigo
-            END
-          FROM alvo
-          WHERE m.tenant_id = ${tenantId}::uuid AND m.id = alvo.id
-          RETURNING m.conversa_id, alvo.tinha_midia
-        )
-        SELECT count(*)::int AS mensagens,
+        WITH
+          ${alcance(tenantId, pessoaId)},
+          alvo AS (
+            SELECT
+              m.id,
+              (m.arquivo_id IS NOT NULL) AS tinha_midia
+            FROM
+              modulo_atendimento.mensagens m
+            WHERE
+              m.tenant_id = ${tenantId}::uuid
+              AND m.conversa_id IN (
+                SELECT
+                  id
+                FROM
+                  alvo_conversas
+              )
+              AND (
+                m.conteudo IS NOT NULL
+                OR m.transcricao IS NOT NULL
+                OR m.arquivo_id IS NOT NULL
+                OR (
+                  m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
+                  AND m.tipo = ANY (${[...TIPOS_COM_MIDIA]}::VARCHAR[])
+                  AND m.erro_codigo IS NULL
+                )
+              )
+            FOR UPDATE OF
+              m
+          ),
+          limpas AS (
+            UPDATE modulo_atendimento.mensagens m
+            SET
+              conteudo = NULL,
+              transcricao = NULL,
+              arquivo_id = NULL,
+              erro_codigo = CASE
+                WHEN m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
+                AND m.tipo = ANY (${[...TIPOS_COM_MIDIA]}::VARCHAR[])
+                AND m.erro_codigo IS NULL THEN ${ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL}
+                ELSE m.erro_codigo
+              END
+            FROM
+              alvo
+            WHERE
+              m.tenant_id = ${tenantId}::uuid
+              AND m.id = alvo.id
+            RETURNING
+              m.conversa_id,
+              alvo.tinha_midia
+          )
+        SELECT
+          count(*)::int AS mensagens,
           count(DISTINCT conversa_id)::int AS conversas,
-          count(*) FILTER (WHERE tinha_midia)::int AS midias
-        FROM limpas
+          count(*) FILTER (
+            WHERE
+              tinha_midia
+          )::int AS midias
+        FROM
+          limpas
       `
     );
 
     const conversasResolvidas = await tx.$executeRaw`
-      WITH ${alcance(tenantId, pessoaId)}
-      UPDATE modulo_atendimento.conversas v SET status = ${STATUS_DA_CONVERSA.RESOLVIDA}
-      WHERE v.tenant_id = ${tenantId}::uuid AND v.id IN (SELECT id FROM alvo_conversas)
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.conversas v
+      SET
+        status = ${STATUS_DA_CONVERSA.RESOLVIDA}
+      WHERE
+        v.tenant_id = ${tenantId}::uuid
+        AND v.id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
         AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
     `;
 
     const contatos = await tx.$executeRaw`
-      WITH ${alcance(tenantId, pessoaId)}
+      WITH
+        ${alcance(tenantId, pessoaId)}
       UPDATE modulo_atendimento.contatos_canal c
-      SET nome_perfil = NULL, chave_telefone = NULL,
+      SET
+        nome_perfil = NULL,
+        chave_telefone = NULL,
         identificador_externo = ${PREFIXO}::text || c.id::text
-      WHERE c.tenant_id = ${tenantId}::uuid AND c.id IN (SELECT id FROM alvo_contatos)
+      WHERE
+        c.tenant_id = ${tenantId}::uuid
+        AND c.id IN (
+          SELECT
+            id
+          FROM
+            alvo_contatos
+        )
         AND c.identificador_externo <> ${PREFIXO}::text || c.id::text
     `;
 

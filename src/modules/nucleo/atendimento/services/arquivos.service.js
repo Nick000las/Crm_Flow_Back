@@ -1,4 +1,8 @@
+/**
+ * @file Serviço de controle de acesso a arquivos privados do módulo de atendimento.
+ */
 import { ROLES } from '#shared/constants/index.js';
+
 import { MODULO_ATENDIMENTO } from '../constants.js';
 
 /** Papéis de pessoa logada: o `BOT` fica de fora. */

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { ROLES } from '#shared/constants/index.js';
+
 import { buscarPipelinesOcultos } from '../adapters/crm-pipelines.repository.js';
 import { papelComPipelinesOcultos, pipelinesOcultos } from './visibilidade-pipeline.service.js';
 

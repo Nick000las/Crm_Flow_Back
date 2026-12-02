@@ -1,5 +1,10 @@
+/**
+ * @file Schemas Zod da API pública interna do CRM.
+ */
 import { z } from 'zod';
+
 import { ROLES, TEXT_LIMITS } from '#shared/constants/index.js';
+
 import {
   CANAIS_DO_ATENDIMENTO,
   CHAVES_FORA_DA_EDICAO_PELA_API,

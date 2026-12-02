@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { criarConexaoRedis } from '#core/queue/connection.js';
+
 import {
   criarContadorMemoria,
   criarContadorRedis,
@@ -33,27 +35,37 @@ function criarRedisFalso() {
         incr(chave) {
           comandos.push(() => {
             const total = Number(dados.get(chave) ?? 0) + 1;
+
             dados.set(chave, String(total));
+
             return total;
           });
+
           return fila;
         },
         get(chave) {
           comandos.push(() => dados.get(chave) ?? null);
+
           return fila;
         },
         pttl(chave) {
           comandos.push(() => {
-            if (!dados.has(chave)) return PTTL_SEM_CHAVE;
+            if (!dados.has(chave)) {
+              return PTTL_SEM_CHAVE;
+            }
+
             return ttls.get(chave) ?? PTTL_SEM_EXPIRACAO;
           });
+
           return fila;
         },
         exec: vi.fn(async () => comandos.map((comando) => [null, comando()])),
       };
+
       return fila;
     }),
   };
+
   return redis;
 }
 
@@ -73,7 +85,9 @@ describe('contador em memória', () => {
       total: 1,
       restanteMs: JANELA_MS,
     });
+
     vi.advanceTimersByTime(METADE_DA_JANELA_MS);
+
     const segunda = await contador.incrementar('k', JANELA_MS);
 
     expect(segunda.total).toBe(['primeira', 'segunda'].length);
@@ -84,12 +98,14 @@ describe('contador em memória', () => {
 
   it('expira quando a janela passa e recomeça do zero', async () => {
     const contador = criarContadorMemoria();
+
     await contador.incrementar('k', JANELA_MS);
     await contador.incrementar('k', JANELA_MS);
 
     vi.advanceTimersByTime(JANELA_MS);
 
     await expect(contador.ler('k')).resolves.toEqual({ total: 0, restanteMs: 0 });
+
     await expect(contador.incrementar('k', JANELA_MS)).resolves.toEqual({
       total: 1,
       restanteMs: JANELA_MS,
@@ -98,6 +114,7 @@ describe('contador em memória', () => {
 
   it('zerar apaga só as chaves pedidas', async () => {
     const contador = criarContadorMemoria();
+
     await contador.incrementar('a', JANELA_MS);
     await contador.incrementar('b', JANELA_MS);
 
@@ -117,12 +134,14 @@ describe('contador Redis', () => {
       total: 1,
       restanteMs: JANELA_MS,
     });
+
     await expect(contador.incrementar('auth:falhas:x', JANELA_MS)).resolves.toMatchObject({
       total: ['primeira', 'segunda'].length,
     });
 
     expect(redis.pexpire).toHaveBeenCalledTimes(1);
     expect(redis.pexpire).toHaveBeenCalledWith('auth:falhas:x', JANELA_MS);
+
     await expect(contador.ler('auth:falhas:x')).resolves.toMatchObject({
       total: ['primeira', 'segunda'].length,
     });
@@ -134,25 +153,32 @@ describe('contador Redis', () => {
 
   it('Redis fora do ar cai no contador em memória, sem lançar', async () => {
     const redis = criarRedisFalso();
+
     redis.multi.mockImplementation(() => {
       throw new Error('ECONNREFUSED');
     });
+
     redis.del.mockRejectedValue(new Error('ECONNREFUSED'));
+
     const contador = criarContadorRedis(redis);
 
     await contador.incrementar('k', JANELA_MS);
+
     await expect(contador.incrementar('k', JANELA_MS)).resolves.toMatchObject({
       total: ['primeira', 'segunda'].length,
     });
+
     await expect(contador.ler('k')).resolves.toMatchObject({
       total: ['primeira', 'segunda'].length,
     });
+
     await expect(contador.zerar(['k'])).resolves.toBeUndefined();
     await expect(contador.ler('k')).resolves.toEqual({ total: 0, restanteMs: 0 });
   });
 
   it('registra listener de erro (senão o ioredis derruba o processo)', () => {
     const redis = criarRedisFalso();
+
     criarContadorRedis(redis);
     expect(redis.on).toHaveBeenCalledWith('error', expect.any(Function));
   });
@@ -170,7 +196,9 @@ describe('escolha do store', () => {
 
   it('com REDIS_URL usa o Redis e desconecta ao encerrar', async () => {
     vi.stubEnv('REDIS_URL', 'redis://localhost:6379');
+
     const redis = criarRedisFalso();
+
     criarConexaoRedis.mockReturnValue(redis);
 
     await incrementarContador('k', JANELA_MS);

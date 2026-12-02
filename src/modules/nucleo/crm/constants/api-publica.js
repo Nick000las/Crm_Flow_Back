@@ -1,3 +1,6 @@
+/**
+ * @file API pública do CRM para o atendimento (C3 e C7, docs/bot/contratos.md). Os textos e valores aqui são os do contrato: o atendimento dep…
+ */
 import { ACOES_DUPLICIDADE } from './duplicidade.js';
 import { ORIGENS_REGISTRO } from './lgpd.js';
 

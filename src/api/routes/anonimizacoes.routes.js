@@ -1,5 +1,8 @@
-import { PAPEIS_DAS_PENDENCIAS } from '#core/anonimizacao/constants.js';
+/**
+ * @file Rotas HTTP para consulta de pendências de anonimização de titulares.
+ */
 import { listarPendencias } from '#core/anonimizacao/anonimizacao.js';
+import { PAPEIS_DAS_PENDENCIAS } from '#core/anonimizacao/constants.js';
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -23,6 +26,7 @@ export function registerAnonimizacoesRoutes(app) {
 
   app.get('/anonimizacoes/pendentes', opcoes, async (req, reply) => {
     const { tenantId } = req.tenantContext;
+
     if (!tenantId) {
       throw new AppError({
         statusCode: HTTP_STATUS.FORBIDDEN,
@@ -30,6 +34,7 @@ export function registerAnonimizacoesRoutes(app) {
         message: 'Escolha uma empresa para ver as pendências de anonimização.',
       });
     }
+
     return sendSuccess(reply, await listarPendencias(tenantId));
   });
 }

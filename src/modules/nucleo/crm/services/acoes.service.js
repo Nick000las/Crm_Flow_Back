@@ -1,8 +1,12 @@
+/**
+ * @file Serviço de leitura e atualização das ações liberáveis do Assistente no CRM.
+ */
 import { cacheDel, lerComCache } from '#core/cache/cache.js';
 import { AppError, erroDeValidacao } from '#core/errors/app-error.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import {
   listarPermissoesDeAcao,
   salvarPermissoesDeAcao,
@@ -55,7 +59,10 @@ const ehConfiguracao = (acao) =>
  * @returns {acao is string}
  */
 export function acaoConhecida(acao) {
-  if (typeof acao !== 'string') return false;
+  if (typeof acao !== 'string') {
+    return false;
+  }
+
   return (
     LIBERAVEIS.has(acao) ||
     ACOES_PROIBIDAS_BOT.some((item) => item.acao === acao) ||
@@ -85,8 +92,14 @@ function permissoesDoBot(tenantId) {
  * @param {string} acao  já conhecida
  */
 async function botPode(ator, acao) {
-  if (!LIBERAVEIS.has(acao)) return false;
-  if (!(await featureAtiva(ator.tenantId, CRM_FEATURES.ASSISTENTE))) return false;
+  if (!LIBERAVEIS.has(acao)) {
+    return false;
+  }
+
+  if (!(await featureAtiva(ator.tenantId, CRM_FEATURES.ASSISTENTE))) {
+    return false;
+  }
+
   return (await permissoesDoBot(ator.tenantId))[acao] === true;
 }
 
@@ -101,12 +114,22 @@ async function botPode(ator, acao) {
  */
 export async function podeExecutar(ator, acao) {
   try {
-    if (!ator?.tenantId || !acaoConhecida(acao)) return false;
-    if (ator.papel === ROLES.BOT) return await botPode(ator, acao);
-    if (!PAPEIS_HUMANOS.includes(/** @type {any} */ (ator.papel))) return false;
+    if (!ator?.tenantId || !acaoConhecida(acao)) {
+      return false;
+    }
+
+    if (ator.papel === ROLES.BOT) {
+      return await botPode(ator, acao);
+    }
+
+    if (!PAPEIS_HUMANOS.includes(/** @type {any} */ (ator.papel))) {
+      return false;
+    }
+
     if (ehConfiguracao(acao) || SO_GESTAO.has(acao)) {
       return PAPEIS_GESTAO.includes(/** @type {any} */ (ator.papel));
     }
+
     return true;
   } catch {
     return false;
@@ -121,7 +144,10 @@ export async function podeExecutar(ator, acao) {
  * @param {string} acao
  */
 export async function exigir(ator, acao) {
-  if (await podeExecutar(ator, acao)) return;
+  if (await podeExecutar(ator, acao)) {
+    return;
+  }
+
   throw new AppError({
     statusCode: HTTP_STATUS.FORBIDDEN,
     code: ERROR_CODES.FORBIDDEN,
@@ -142,6 +168,7 @@ export async function exigir(ator, acao) {
  */
 export async function obterAcoesDoAssistente(tenantId) {
   const permissoes = await permissoesDoBot(tenantId);
+
   return {
     liberaveis: ACOES_LIBERAVEIS_BOT.map(({ acao, label }) => ({
       acao,
@@ -161,10 +188,13 @@ export async function obterAcoesDoAssistente(tenantId) {
 export async function salvarAcoesDoAssistente(tenantId, acoes) {
   // A borda já recusa; aqui de novo porque proibida nunca pode virar linha.
   const fora = Object.keys(acoes).find((acao) => !LIBERAVEIS.has(acao));
+
   if (fora !== undefined) {
     throw erroDeValidacao(`acoes.${fora}`, 'Esta ação não pode ser liberada para o Assistente');
   }
+
   await salvarPermissoesDeAcao(tenantId, ROLES.BOT, acoes);
   await cacheDel(chaveCache(tenantId));
+
   return obterAcoesDoAssistente(tenantId);
 }

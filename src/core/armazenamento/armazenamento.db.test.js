@@ -1,11 +1,14 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { MODULES } from '#api/modules.js';
-import { sendPlatformEmail } from '#core/email/smtp.js';
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
+import { sendPlatformEmail } from '#core/email/smtp.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
+
 import {
   configurarArmazenamento,
   excluirArquivo,
@@ -98,6 +101,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
     const linhas = await prisma.$queryRaw`
       SELECT bytes::text, arquivos FROM public.armazenamento_uso WHERE tenant_id = ${tenantId}::uuid
     `;
+
     return linhas.length === 0
       ? { bytes: 0, arquivos: 0 }
       : { bytes: Number(linhas[0].bytes), arquivos: Number(linhas[0].arquivos) };
@@ -124,6 +128,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
   beforeAll(async () => {
     registrarModulos(MODULES);
+
     for (const [id, nome] of [
       [tenantA, 'SMOKE arquivos A'],
       [tenantB, 'SMOKE arquivos B'],
@@ -132,6 +137,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         data: { id, nome, subdomain: `smoke-arq-${id.slice(0, TAMANHO_SUFIXO)}` },
       });
     }
+
     await prisma.usuario.create({
       data: {
         id: donoA,
@@ -141,6 +147,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         role: ROLES.DONO,
       },
     });
+
     await prisma.usuario.create({
       data: {
         id: masterSmoke,
@@ -150,6 +157,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         role: ROLES.MASTER,
       },
     });
+
     alertasSalvos = await prisma.$queryRaw`
       SELECT nivel, ultimo_envio_em FROM public.armazenamento_alerta
     `;
@@ -157,12 +165,14 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
   afterAll(async () => {
     await prisma.$executeRaw`DELETE FROM public.armazenamento_alerta`;
+
     for (const { nivel, ultimo_envio_em: ultimo } of alertasSalvos) {
       await prisma.$executeRaw`
         INSERT INTO public.armazenamento_alerta (nivel, ultimo_envio_em)
         VALUES (${nivel}::smallint, ${ultimo}::timestamptz)
       `;
     }
+
     await prisma.tenant.deleteMany({ where: { id: { in: [tenantA, tenantB] } } });
   });
 
@@ -177,12 +187,15 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
   it('guarda: linha disponível, objeto com a chave tenant/modulo/id e uso somado', async () => {
     const antes = await usoDoTenant(tenantA);
     const { arquivoId, estado } = await guardarPng(tenantA, { retencaoDias: RETENCAO_DIAS });
+
     expect(estado).toBe(ESTADOS_DO_ARQUIVO.DISPONIVEL);
 
     const linha = await linhaDoArquivo(tenantA, arquivoId);
+
     expect(linha.chave).toBe(`${tenantA}/atendimento/${arquivoId}`);
     expect(linha.retencao_ate).not.toBeNull();
     expect(provedor.objetos.has(linha.chave)).toBe(true);
+
     expect(await usoDoTenant(tenantA)).toEqual({
       bytes: antes.bytes + amostra('image/png').length,
       arquivos: antes.arquivos + 1,
@@ -196,6 +209,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
     await expect(
       urlAssinada({ tenantId: tenantA, arquivoId: deB, ator: atorA }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
+
     await expect(
       urlAssinada({ tenantId: tenantB, arquivoId: deB, ator: atorA }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
@@ -205,16 +219,19 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       tenantA,
       (tx) => tx.$queryRaw`SELECT id FROM public.arquivos WHERE id = ${deB}::uuid`,
     );
+
     expect(visiveis).toHaveLength(0);
 
     const { arquivoId: deA } = await guardarPng(tenantA);
     const { url } = await urlAssinada({ tenantId: tenantA, arquivoId: deA, ator: atorA });
+
     expect(provedor.ler(url)).toMatchObject({ contentType: 'image/png' });
   });
 
   it('o BOT não lê mídia do atendimento (403)', async () => {
     const { arquivoId } = await guardarPng(tenantA);
     const bot = { tenantId: tenantA, usuarioId: randomUUID(), papel: ROLES.BOT, origem: 'bot' };
+
     await expect(urlAssinada({ tenantId: tenantA, arquivoId, ator: bot })).rejects.toMatchObject({
       statusCode: HTTP_STATUS.FORBIDDEN,
     });
@@ -224,14 +241,19 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
     const { arquivoId } = await guardarPng(tenantA, { retencaoDias: RETENCAO_DIAS });
     const { retencao_ate: retencaoAte } = await linhaDoArquivo(tenantA, arquivoId);
     const atorA = ator(tenantA, donoA);
+
     agora = new Date(retencaoAte).getTime() - MS_POR_SEGUNDO;
+
     await expect(
       urlAssinada({ tenantId: tenantA, arquivoId, ator: atorA }),
     ).resolves.toHaveProperty('url');
+
     agora = new Date(retencaoAte).getTime();
+
     await expect(urlAssinada({ tenantId: tenantA, arquivoId, ator: atorA })).rejects.toMatchObject({
       statusCode: HTTP_STATUS.NOT_FOUND,
     });
+
     expect((await linhaDoArquivo(tenantA, arquivoId)).estado).toBe(ESTADOS_DO_ARQUIVO.DISPONIVEL);
   });
 
@@ -243,6 +265,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       ator: ator(tenantA, donoA),
       ttlSegundos: TTL_CURTO,
     });
+
     expect(provedor.ler(url)).not.toBeNull();
     agora += TTL_CURTO * MS_POR_SEGUNDO;
     expect(provedor.expirou(url)).toBe(true);
@@ -251,15 +274,19 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
   it('3. MIME fora da lista, acima do teto e assinatura que não bate são recusados', async () => {
     const antes = await contarArquivos(tenantA);
+
     await expect(guardarPng(tenantA, { mime: 'image/gif' })).rejects.toMatchObject({
       statusCode: HTTP_STATUS.BAD_REQUEST,
     });
+
     await expect(
       guardarPng(tenantA, { buffer: Buffer.alloc(TETO_POR_ARQUIVO_BYTES + 1) }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
+
     await expect(guardarPng(tenantA, { buffer: amostra('application/pdf') })).rejects.toMatchObject(
       { statusCode: HTTP_STATUS.BAD_REQUEST },
     );
+
     expect(await contarArquivos(tenantA)).toBe(antes);
   });
 
@@ -271,10 +298,12 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
     const chave = (id) => `${tenantA}/atendimento/${id}`;
 
     const antes = await usoDoTenant(tenantA);
+
     await excluirArquivo({ tenantId: tenantA, arquivoId: um });
     expect(provedor.objetos.has(chave(um))).toBe(false);
     expect((await linhaDoArquivo(tenantA, um)).estado).toBe(ESTADOS_DO_ARQUIVO.EXCLUIDO);
     expect((await linhaDoArquivo(tenantA, um)).excluido_em).not.toBeNull();
+
     expect(await usoDoTenant(tenantA)).toEqual({
       bytes: antes.bytes - tamanho,
       arquivos: antes.arquivos - 1,
@@ -285,6 +314,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
     expect((await usoDoTenant(tenantA)).arquivos).toBe(antes.arquivos - 1);
 
     const relatorio = await excluirPorIds({ tenantId: tenantA, ids: [dois, tres, randomUUID()] });
+
     expect(relatorio).toEqual({ excluidos: DOIS, pendentes: 0, naoEncontrados: 1 });
     expect(provedor.objetos.has(chave(dois))).toBe(false);
     expect(provedor.objetos.has(chave(tres))).toBe(false);
@@ -299,50 +329,65 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
   it('excluirArquivosDoTenant zera o uso; falha do provedor deixa pendência e o reprocesso conclui', async () => {
     await guardarPng(tenantB);
     provedor.falharCom(new Error('rede'));
+
     const relatorio = await excluirArquivosDoTenant({ tenantId: tenantB, modulo: 'atendimento' });
+
     expect(relatorio.excluidos).toBeGreaterThan(0);
     expect(relatorio.pendentes).toBe(relatorio.excluidos);
     expect(await usoDoTenant(tenantB)).toEqual({ bytes: 0, arquivos: 0 });
 
     provedor.falharCom(null);
     await reprocessarExclusoesPendentes();
+
     const pendentes = await prisma.$queryRaw`
       SELECT count(*)::int AS total FROM public.arquivos
       WHERE tenant_id = ${tenantB}::uuid AND exclusao_pendente
     `;
+
     expect(pendentes[0].total).toBe(0);
+
     const restantes = [...provedor.objetos.keys()].filter((chave) => chave.startsWith(tenantB));
+
     expect(restantes).toEqual([]);
   });
 
   it('6. cota estourada, sem provedor e provedor falhando: indisponível com o motivo, sem lançar', async () => {
     await guardarPng(tenantA);
     configurarArmazenamento({ config: { STORAGE_COTA_BYTES: 1 }, provedor });
+
     const cota = await guardarPng(tenantA);
+
     expect(cota.estado).toBe(ESTADOS_DO_ARQUIVO.INDISPONIVEL);
+
     expect((await linhaDoArquivo(tenantA, cota.arquivoId)).motivo).toBe(
       MOTIVOS_DE_INDISPONIVEL.COTA_ESTOURADA,
     );
 
     configurarArmazenamento({ config: {}, provedor: null });
+
     const semProvedor = await guardarPng(tenantA);
+
     expect((await linhaDoArquivo(tenantA, semProvedor.arquivoId)).motivo).toBe(
       MOTIVOS_DE_INDISPONIVEL.SEM_PROVEDOR,
     );
 
     configurarArmazenamento({ config: {}, provedor });
+
     provedor.falharCom(
       Object.assign(new Error('503'), {
         $metadata: { httpStatusCode: HTTP_STATUS.SERVICE_UNAVAILABLE },
       }),
     );
+
     const falha = await guardarPng(tenantA);
+
     expect((await linhaDoArquivo(tenantA, falha.arquivoId)).motivo).toBe(
       MOTIVOS_DE_INDISPONIVEL.FALHA_PROVEDOR,
     );
 
     // Indisponível não soma uso e a URL dá 404.
     provedor.falharCom(null);
+
     await expect(
       urlAssinada({ tenantId: tenantA, arquivoId: falha.arquivoId, ator: ator(tenantA, donoA) }),
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
@@ -350,12 +395,15 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
   it('o alerta de 80% manda um e-mail só por dia, a cada MASTER ativo (SMTP falso)', async () => {
     await prisma.$executeRaw`DELETE FROM public.armazenamento_alerta`;
+
     const masters = await prisma.usuario.count({ where: { role: ROLES.MASTER, ativo: true } });
     const usado = await totalUsado();
+
     configurarArmazenamento({
       config: { ...SMTP_FALSO, STORAGE_COTA_BYTES: Math.ceil(usado / OITENTA_E_CINCO) },
       provedor,
     });
+
     vi.mocked(sendPlatformEmail).mockClear();
 
     const dia1 = new Date('2026-11-29T13:00:00Z');
@@ -366,11 +414,14 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       nivel: AVISO,
       enviados: masters,
     });
+
     expect(await verificarAlertaDeCota({ usado, agora: dia1MaisTarde })).toEqual({
       nivel: AVISO,
       enviados: 0,
     });
+
     expect(sendPlatformEmail).toHaveBeenCalledTimes(masters);
+
     expect(sendPlatformEmail).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -385,6 +436,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
     // O de 100% é outro nível: no mesmo dia, sai mesmo já tendo saído o de 80%.
     configurarArmazenamento({ config: { ...SMTP_FALSO, STORAGE_COTA_BYTES: usado }, provedor });
     expect((await verificarAlertaDeCota({ usado, agora: dia2 })).nivel).toBe(ESGOTADA);
+
     expect(sendPlatformEmail).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ subject: 'CRMFlow: armazenamento em 100% da cota' }),
@@ -394,10 +446,13 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
   it('resumo do MASTER: lista por tenant do maior para o menor, com nome', async () => {
     const resumo = await resumoDoArmazenamento();
     const bytes = resumo.porTenant.map((linha) => linha.bytes);
+
     expect(bytes).toEqual([...bytes].sort((a, b) => b - a));
+
     expect(resumo.porTenant).toContainEqual(
       expect.objectContaining({ tenantId: tenantA, nome: 'SMOKE arquivos A' }),
     );
+
     expect(resumo.usadoBytes).toBe(await totalUsado());
   });
 

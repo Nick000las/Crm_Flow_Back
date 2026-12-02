@@ -1,3 +1,6 @@
+/**
+ * @file Definição e registro público do módulo de atendimento (rotas, webhooks, reconcile e anonimização).
+ */
 import { ATENDIMENTO_FEATURES, MODULO_ATENDIMENTO } from './constants.js';
 import { registrarRotasDeCanais } from './controllers/canais.controller.js';
 import {

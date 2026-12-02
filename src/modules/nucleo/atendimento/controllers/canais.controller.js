@@ -1,7 +1,11 @@
+/**
+ * @file Controller HTTP para cadastro e gestão de canais de atendimento.
+ */
 import { requireRole } from '#core/auth/rbac.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
+
 import { ATENDIMENTO_FEATURES, PAPEIS_DO_CADASTRO_DE_CANAIS } from '../constants.js';
 import {
   atualizarCanalBodySchema,
@@ -33,12 +37,14 @@ export function registrarRotasDeCanais(app) {
 
   app.get(url, opcoes, async (req, reply) => {
     const { tenantId } = req.tenantContext;
+
     return sendSuccess(reply, await listarCanaisDoTenant(tenantId));
   });
 
   app.post(url, opcoes, async (req, reply) => {
     const { tenantId } = req.tenantContext;
     const corpo = criarCanalBodySchema.parse(req.body);
+
     return sendSuccess(reply, await cadastrarCanal(tenantId, corpo), HTTP_STATUS.CREATED);
   });
 
@@ -46,6 +52,7 @@ export function registrarRotasDeCanais(app) {
     const { tenantId } = req.tenantContext;
     const { id } = canalIdParamSchema.parse(req.params);
     const corpo = atualizarCanalBodySchema.parse(req.body);
+
     return sendSuccess(reply, await editarCanal(tenantId, id, corpo));
   });
 }

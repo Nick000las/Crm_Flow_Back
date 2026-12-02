@@ -1,3 +1,6 @@
+/**
+ * @file Consumo de eventos com cursor por consumidor (C1, docs/bot/contratos.md).
+ */
 /** Consumo de eventos com cursor por consumidor (C1, docs/bot/contratos.md). */
 export const CONSUMO_DE_EVENTOS = Object.freeze({
   /** Eventos por rodada de `processarConsumidor`, quando o consumidor não diz. */

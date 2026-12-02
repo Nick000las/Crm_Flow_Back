@@ -149,6 +149,25 @@ async function requestLoginMfaCode(usuario, emailConfig) {
   return { mfaRequired: true, userId: usuario.id, mfaCodeId: codigoCriado.id };
 }
 
+/**
+ * Reenvia um novo código de MFA usando o usuário já autenticado no cookie `mfa_token`,
+ * invalidando o código anterior.
+ *
+ * @param {{ userId: string, emailConfig: Parameters<typeof sendLoginMfaCode>[0] }} input
+ */
+export async function resendLoginMfaCode({ userId, emailConfig }) {
+  const usuario = await getUserById({ userId });
+
+  if (!usuario || !usuario.ativo || !usuario.mfaAtivo || !ROLES_VALIDOS.includes(usuario.role)) {
+    throw unauthorizedError(
+      ERROR_CODES.AUTH_INVALID_MFA_TOKEN,
+      'Sessão de verificação inválida ou expirada',
+    );
+  }
+
+  return requestLoginMfaCode(usuario, emailConfig);
+}
+
 /** @param {{ email: string, verificationCode: string }} input */
 export async function verifyActivationCode({ email, verificationCode }) {
   const usuario = await getUserEmailAndPassword({ email });

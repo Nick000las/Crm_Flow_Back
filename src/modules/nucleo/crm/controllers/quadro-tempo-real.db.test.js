@@ -485,6 +485,7 @@ rodar('quadro em tempo real (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
         LEFT JOIN public.evento_cursor c ON c.consumidor = k.nome AND c.tenant_id = e.tenant_id
         WHERE e.id = ${id}::uuid
       `;
+
       return linha.consumido;
     };
     const esperarConsumido = async (id) => {
@@ -540,8 +541,10 @@ rodar('quadro em tempo real (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
 
     it('as colunas antigas de controle não contam mais: evento com attempts esgotado é entregue', async () => {
       const { deal } = await novoLead();
+
       await esperarCard(deal.id);
       recebidos = [];
+
       const [{ id }] = await prisma.$queryRaw`
         INSERT INTO modulo_crm.crm_event (tenant_id, tipo, entidade, entidade_id, payload, attempts)
         VALUES (

@@ -1,9 +1,14 @@
+/**
+ * @file Download e armazenamento privado de mídias recebidas via WhatsApp.
+ */
 import { UnrecoverableError } from 'bullmq';
+
 import { excluirArquivo, guardarArquivo } from '#core/armazenamento/armazenamento.js';
 import { TETO_POR_ARQUIVO_BYTES, TIPOS_ACEITOS } from '#core/armazenamento/constants.js';
 import { normalizarMime } from '#core/armazenamento/tipos.js';
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import { buscarTokenCifradoDoCanal } from '../adapters/canais.repository.js';
 import {
   abrirDownloadDaMidia,
@@ -50,9 +55,16 @@ class FalhaFinal extends Error {
 
 /** @param {unknown} erro */
 function codigoDoErro(erro) {
-  if (erro instanceof FalhaFinal || erro instanceof ErroDaGraph) return erro.codigo;
-  if (erro instanceof AppError) return erro.code;
+  if (erro instanceof FalhaFinal || erro instanceof ErroDaGraph) {
+    return erro.codigo;
+  }
+
+  if (erro instanceof AppError) {
+    return erro.code;
+  }
+
   const { name } = /** @type {{ name?: unknown }} */ (erro ?? {});
+
   return typeof name === 'string' && name ? name : 'erro';
 }
 
@@ -65,7 +77,11 @@ function codigoDoErro(erro) {
  */
 function tipoAceito(mimeDaGraph, mimeDoWebhook) {
   const mime = normalizarMime(mimeDaGraph) || normalizarMime(mimeDoWebhook);
-  if (!Object.hasOwn(TIPOS_ACEITOS, mime)) throw new FalhaFinal('tipo_nao_aceito');
+
+  if (!Object.hasOwn(TIPOS_ACEITOS, mime)) {
+    throw new FalhaFinal('tipo_nao_aceito');
+  }
+
   return { mime, extensao: TIPOS_ACEITOS[mime].extensoes[0] };
 }
 
@@ -78,14 +94,22 @@ function conferirTamanho(tamanho) {
 
 /** @param {unknown} url */
 function urlHttps(url) {
-  if (typeof url !== 'string') throw new FalhaFinal('sem_url');
+  if (typeof url !== 'string') {
+    throw new FalhaFinal('sem_url');
+  }
+
   let endereco;
+
   try {
     endereco = new URL(url);
   } catch {
     throw new FalhaFinal('url_invalida');
   }
-  if (endereco.protocol !== GRAPH_API.PROTOCOLO_ACEITO) throw new FalhaFinal('url_sem_https');
+
+  if (endereco.protocol !== GRAPH_API.PROTOCOLO_ACEITO) {
+    throw new FalhaFinal('url_sem_https');
+  }
+
   return endereco.toString();
 }
 
@@ -97,19 +121,27 @@ function urlHttps(url) {
  */
 async function buscarEGuardar({ tenantId, canalId, mensagemId, mediaId, mime }, graphUrl) {
   const cifrado = await buscarTokenCifradoDoCanal(tenantId, canalId);
-  if (!cifrado) throw new FalhaFinal('canal_sem_token');
+
+  if (!cifrado) {
+    throw new FalhaFinal('canal_sem_token');
+  }
+
   const token = decifrarTokenDoCanal(cifrado);
 
   const metadados = await buscarMetadadosDaMidia({ graphUrl, mediaId, token });
   const tipo = tipoAceito(metadados.mimeType, mime);
+
   conferirTamanho(metadados.tamanho);
+
   const url = urlHttps(metadados.url);
 
   const download = await abrirDownloadDaMidia({ url, token });
+
   try {
     conferirTamanho(download.tamanho);
   } catch (erro) {
     download.stream.destroy();
+
     throw erro;
   }
 
@@ -121,13 +153,16 @@ async function buscarEGuardar({ tenantId, canalId, mensagemId, mediaId, mime }, 
       nome: `${mensagemId}.${tipo.extensao}`,
       stream: download.stream,
     });
+
     return arquivoId;
   } catch (erro) {
     download.stream.destroy();
+
     // Recusa do armazenamento (tipo, extensão, teto, assinatura): não melhora.
     if (erro instanceof AppError && erro.statusCode === HTTP_STATUS.BAD_REQUEST) {
       throw new FalhaFinal('arquivo_recusado');
     }
+
     throw erro;
   }
 }
@@ -142,30 +177,43 @@ async function buscarEGuardar({ tenantId, canalId, mensagemId, mediaId, mime }, 
 export async function baixarMidia(dados, { graphUrl, tentativaFinal = false }) {
   const { tenantId, mensagemId } = dados;
   const atual = await buscarMidiaDaMensagem(tenantId, mensagemId);
-  if (!atual) return { resultado: 'mensagem_ausente' };
+
+  if (!atual) {
+    return { resultado: 'mensagem_ausente' };
+  }
+
   if (atual.arquivoId || atual.erroCodigo === ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL) {
     return { resultado: 'ja_resolvida' };
   }
 
   try {
     const arquivoId = await buscarEGuardar(dados, graphUrl);
+
     if (!(await gravarArquivoDaMensagem(tenantId, mensagemId, arquivoId))) {
       // A mensagem ganhou arquivo ou ficou indisponível durante o download
       // (ex.: a pessoa foi anonimizada, C4): o arquivo novo não fica órfão.
       await excluirArquivo({ tenantId, arquivoId });
+
       return { resultado: 'ja_resolvida' };
     }
+
     return { resultado: 'baixada', arquivoId };
   } catch (erro) {
     const final = erro instanceof FalhaFinal || (erro instanceof ErroDaGraph && !erro.transitorio);
     const codigo = codigoDoErro(erro);
+
     if (final || tentativaFinal) {
       await marcarMidiaIndisponivel(tenantId, mensagemId);
+
       console.warn(
         `${PREFIXO_DO_LOG} mídia da mensagem ${mensagemId} (tenant ${tenantId}) indisponível: ${codigo}`,
       );
     }
-    if (final) throw new UnrecoverableError(codigo);
+
+    if (final) {
+      throw new UnrecoverableError(codigo);
+    }
+
     throw erro;
   }
 }

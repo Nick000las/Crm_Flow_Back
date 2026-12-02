@@ -1,4 +1,8 @@
+/**
+ * @file Cifragem e decifragem de tokens de acesso dos canais de atendimento.
+ */
 import { Buffer } from 'node:buffer';
+
 import { chaveDoAmbiente, cifrar, decifrar } from '#core/crypto/cifra.js';
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -20,6 +24,7 @@ const VARIAVEL_DA_CHAVE = 'CANAL_TOKEN_KEY';
  */
 function chaveDosCanais(ambiente) {
   const chave = chaveDoAmbiente(VARIAVEL_DA_CHAVE, ambiente);
+
   if (!chave) {
     throw new AppError({
       statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
@@ -27,6 +32,7 @@ function chaveDosCanais(ambiente) {
       message: 'Os canais de atendimento não estão configurados neste servidor',
     });
   }
+
   return chave;
 }
 

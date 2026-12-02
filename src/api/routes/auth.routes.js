@@ -12,6 +12,7 @@ import {
   loginWithPassword,
   logout,
   refreshAccessToken,
+  resendMfaCode,
   restoreCurrentSession,
   verifyActivationCode,
   verifyMfaCode,
@@ -53,6 +54,7 @@ export function registerAuthRoutes(app) {
   app.post('/auth/activation/password', activatePassword);
 
   app.post('/auth/mfa/verify', verifyMfaCode);
+  app.post('/auth/mfa/resend', resendMfaCode);
 
   app.post('/auth/refresh', refreshAccessToken);
 

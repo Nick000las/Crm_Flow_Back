@@ -28,6 +28,12 @@ import {
 } from '../constants/oportunidades.js';
 import { leadAnonimizadoNaoEditavel } from './lgpd.service.js';
 import {
+  criarColetorDeEfeitos,
+  notificarEfeitosDoPipeline,
+  notificarOportunidadeAtribuida,
+  notificarOportunidadeMovida,
+} from './notificacoes-pipeline.service.js';
+import {
   avisosDoPlano,
   diffDaOportunidade,
   novaOportunidadeDoLead,
@@ -160,8 +166,9 @@ export async function criarLeadComOportunidade(tenantId, dados, historico, desti
   validarComerciais(comerciais);
 
   const completos = { ...comerciais, ...(destino.status && { status: destino.status }) };
+  const efeitos = criarColetorDeEfeitos();
 
-  return criarLead(
+  const criado = await criarLead(
     tenantId,
     contato,
     historico,
@@ -174,7 +181,12 @@ export async function criarLeadComOportunidade(tenantId, dados, historico, desti
       return nova;
     },
     destino.pipelineId,
+    efeitos,
   );
+
+  await notificarEfeitosDoPipeline(tenantId, efeitos, historico?.autorId ?? null);
+
+  return criado;
 }
 
 /**
@@ -232,10 +244,12 @@ export async function atualizarLeadComOportunidade(
 
   const exigeOportunidade = Object.keys(comerciais).length > 0;
   const { usuarioResponsavelId } = contato;
+  const efeitos = criarColetorDeEfeitos();
   const oportunidade =
     exigeOportunidade || usuarioResponsavelId !== undefined
       ? {
           exigeOportunidade,
+          efeitos,
           nova: (status) => novaOportunidadeDoLead(status, comerciais),
           planejar: (deal, status) => {
             // D4: o OPERADOR edita o contato, mas não alcança uma principal oculta.
@@ -269,7 +283,16 @@ export async function atualizarLeadComOportunidade(
     avisos.lista = [];
   }
 
-  return atualizarLead(tenantId, leadId, contato, historico, { ...doLead, oportunidade });
+  const atualizado = await atualizarLead(tenantId, leadId, contato, historico, {
+    ...doLead,
+    oportunidade,
+  });
+
+  if (atualizado) {
+    await notificarEfeitosDoPipeline(tenantId, efeitos, historico?.autorId ?? null);
+  }
+
+  return atualizado;
 }
 
 /**
@@ -363,6 +386,7 @@ export async function criarOportunidade(tenantId, leadId, dados, usuarioId, { pa
 
   const opcao = opcaoDoStatus(opcoes, dados.status ?? primeiroStatusAberto(opcoes)?.key);
   const regras = await regrasAplicaveis(tenantId, schema);
+  const efeitos = criarColetorDeEfeitos();
 
   const criada = await criarOportunidadeRepository(
     tenantId,
@@ -397,14 +421,31 @@ export async function criarOportunidade(tenantId, leadId, dados, usuarioId, { pa
         opcoes,
       );
     },
-    { autorId: usuarioId ?? null },
+    { autorId: usuarioId ?? null, efeitos },
   );
 
   if (!criada) {
     throw erroNaoEncontrado('Lead não encontrado');
   }
 
-  await recalcularScoreDosLeads(tenantId, [leadId]);
+  await Promise.all([
+    recalcularScoreDosLeads(tenantId, [leadId]),
+    notificarEfeitosDoPipeline(tenantId, efeitos, usuarioId ?? null),
+    notificarOportunidadeAtribuida(
+      tenantId,
+      {
+        oportunidadeId: criada.id,
+        leadId: criada.lead_id,
+        leadNome: efeitos.leadNome,
+        pipelineId: pipeline.id,
+        pipelineNome: pipeline.nome,
+        pipelineTipo: pipeline.tipo,
+        responsavelId: criada.owner_id,
+        atualizadaEm: criada.updated_at,
+      },
+      usuarioId ?? null,
+    ),
+  ]);
 
   return oportunidadeParaOPapel(criada, schema);
 }
@@ -428,9 +469,10 @@ export async function mudarStatusDaOportunidade(tenantId, id, dados, usuarioId, 
     throw naoEncontrada();
   }
 
-  const [schema, opcoes] = await Promise.all([
+  const [schema, opcoes, pipelines] = await Promise.all([
     obterSchemaDoPapel(tenantId, papel),
     buscarStatusDoPipeline(tenantId, atual.pipeline_id),
+    buscarPipelines(tenantId),
   ]);
 
   validarComerciais(dados);
@@ -445,6 +487,9 @@ export async function mudarStatusDaOportunidade(tenantId, id, dados, usuarioId, 
 
   let conflito = false;
   let avisos = [];
+  let statusMudou = false;
+  let opcaoDestino = null;
+  const efeitos = criarColetorDeEfeitos();
   const depois = await alterarOportunidade(
     tenantId,
     id,
@@ -483,6 +528,9 @@ export async function mudarStatusDaOportunidade(tenantId, id, dados, usuarioId, 
         new Date(dados.expectedUpdatedAt).getTime() !== new Date(deal.updated_at).getTime(),
       );
 
+      statusMudou = plano.statusMudou;
+      opcaoDestino = opcao;
+
       // O aviso traz a probabilidade anterior: só para quem vê o campo.
       if (schema.campos.some((campo) => campo.chave === 'probabilidadeFechamento')) {
         avisos = avisosDoPlano(plano);
@@ -493,14 +541,37 @@ export async function mudarStatusDaOportunidade(tenantId, id, dados, usuarioId, 
         diff: diffDaOportunidade(deal, plano.mudancas, CAMPOS_NO_HISTORICO),
       };
     },
-    { autorId: usuarioId ?? null },
+    { autorId: usuarioId ?? null, efeitos },
   );
 
   if (!depois) {
     throw naoEncontrada();
   }
 
-  await recalcularScoreDosLeads(tenantId, [depois.lead_id]);
+  const pipeline = pipelines.find((item) => item.id === depois.pipeline_id);
+
+  await Promise.all([
+    recalcularScoreDosLeads(tenantId, [depois.lead_id]),
+    notificarEfeitosDoPipeline(tenantId, efeitos, usuarioId ?? null),
+    statusMudou && opcaoDestino
+      ? notificarOportunidadeMovida(
+          tenantId,
+          {
+            oportunidadeId: depois.id,
+            leadId: depois.lead_id,
+            leadNome: efeitos.leadNome,
+            pipelineId: depois.pipeline_id,
+            pipelineNome: pipeline?.nome,
+            pipelineTipo: pipeline?.tipo,
+            statusKey: opcaoDestino.key,
+            statusLabel: opcaoDestino.label,
+            responsavelId: depois.owner_id,
+            atualizadaEm: depois.updated_at,
+          },
+          usuarioId ?? null,
+        )
+      : Promise.resolve(),
+  ]);
 
   return { ...oportunidadeParaOPapel(depois, schema), conflito, avisos };
 }
@@ -564,6 +635,8 @@ export async function editarOportunidade(tenantId, id, dados, usuarioId, { papel
     Object.entries(entradas).filter(([, valor]) => valor !== undefined),
   );
 
+  let ownerAnterior = null;
+  const efeitos = criarColetorDeEfeitos();
   const depois = await alterarOportunidade(
     tenantId,
     id,
@@ -587,20 +660,45 @@ export async function editarOportunidade(tenantId, id, dados, usuarioId, { papel
         });
       }
 
+      ownerAnterior = deal.owner_id ?? null;
+
       return {
         mudancas,
         diff: diffDaOportunidade(deal, mudancas, CAMPOS_NO_HISTORICO),
         evento: EVENTOS_OPORTUNIDADE.ATUALIZADA,
       };
     },
-    { autorId: usuarioId ?? null },
+    { autorId: usuarioId ?? null, efeitos },
   );
 
   if (!depois) {
     throw naoEncontrada();
   }
 
-  await recalcularScoreDosLeads(tenantId, [depois.lead_id]);
+  const reatribuida = depois.owner_id && depois.owner_id !== ownerAnterior;
+  const pipeline = reatribuida
+    ? (await buscarPipelines(tenantId)).find((item) => item.id === depois.pipeline_id)
+    : null;
+
+  await Promise.all([
+    recalcularScoreDosLeads(tenantId, [depois.lead_id]),
+    reatribuida
+      ? notificarOportunidadeAtribuida(
+          tenantId,
+          {
+            oportunidadeId: depois.id,
+            leadId: depois.lead_id,
+            leadNome: efeitos.leadNome,
+            pipelineId: depois.pipeline_id,
+            pipelineNome: pipeline?.nome,
+            pipelineTipo: pipeline?.tipo,
+            responsavelId: depois.owner_id,
+            atualizadaEm: depois.updated_at,
+          },
+          usuarioId ?? null,
+        )
+      : Promise.resolve(),
+  ]);
 
   return oportunidadeParaOPapel(depois, schema);
 }

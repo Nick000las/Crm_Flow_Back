@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { buildApp } from '#api/app.js';
 import { MODULES } from '#api/modules.js';
 import { signAccessToken } from '#core/auth/jwt.js';
@@ -10,6 +12,7 @@ import { registrarModulos } from '#core/registry/modules.js';
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
+
 import { chamarIA, ErroDaIA } from './adapters/ia-openai-compat.provider.js';
 import { ATENDIMENTO_FEATURES, MODULO_ATENDIMENTO, PRECOS_IA } from './constants.js';
 import { gerarRespostaIA } from './services/ia.service.js';
@@ -147,9 +150,11 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
   /** @param {string} tenantId @param {string[]} flags */
   async function definirFlags(tenantId, flags) {
     await prisma.tenantModuleFeature.deleteMany({ where: { tenantId } });
+
     await prisma.tenantModuleFeature.createMany({
       data: flags.map((featureKey) => ({ tenantId, moduleKey: MODULO_ATENDIMENTO, featureKey })),
     });
+
     await invalidarFeatures(tenantId);
   }
 
@@ -159,6 +164,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       where: { tenantId, moduleKey: MODULO_ATENDIMENTO },
       data: { disabledAt: ativo ? null : new Date() },
     });
+
     await invalidarAcessoModulo(tenantId);
   }
 
@@ -196,6 +202,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
   beforeAll(async () => {
     registrarModulos(MODULES);
+
     for (const [chave, tenantId] of Object.entries(tenants)) {
       await prisma.tenant.create({
         data: {
@@ -205,11 +212,13 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         },
       });
     }
+
     for (const tenantId of [tenants.a, tenants.b]) {
       await prisma.tenantModule.create({ data: { tenantId, moduleKey: MODULO_ATENDIMENTO } });
       await invalidarAcessoModulo(tenantId);
       await definirFlags(tenantId, [ATENDIMENTO_FEATURES.IA]);
     }
+
     await prisma.usuario.create({
       data: {
         id: donoA,
@@ -219,6 +228,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         role: ROLES.DONO,
       },
     });
+
     await prisma.usuario.create({
       data: {
         id: masterA,
@@ -228,6 +238,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         role: ROLES.MASTER,
       },
     });
+
     app = await buildApp({
       config: loadEnv({
         NODE_ENV: 'test',
@@ -236,13 +247,16 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       }),
       logger: false,
     });
+
     tokenMaster = signAccessToken(app, { tenantId: tenants.a, userId: masterA, role: 'MASTER' });
     tokenDono = signAccessToken(app, { tenantId: tenants.a, userId: donoA, role: 'DONO' });
   });
 
   afterAll(async () => {
     await prisma.tenant.deleteMany({ where: { id: { in: todosOsTenants } } });
+
     const restantes = await prisma.tenant.count({ where: { id: { in: todosOsTenants } } });
+
     await app?.close();
     await encerrarCache();
     expect(restantes).toBe(NENHUMA);
@@ -251,9 +265,11 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.mocked(chamarIA).mockResolvedValue(respostaDoProvedor());
+
     for (const metodo of ['info', 'warn', 'error', 'log']) {
       vi.spyOn(console, metodo).mockImplementation(() => {});
     }
+
     await resetarA();
   });
 
@@ -263,16 +279,19 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
   describe('C6-1: cada chamada gera uma linha', () => {
     it('duas chamadas, duas linhas, com modelo, tokens, custo e versão da tabela', async () => {
       const primeira = await gerar();
+
       expect(primeira).toMatchObject({ semIA: false, custoCentavos: CUSTO_DE_1M_DE_ENTRADA });
       await gerar();
 
       expect(await contarUso(tenants.a)).toBe(DUAS);
+
       const [linha] = await consultar(
         tenants.a,
         `SELECT modulo, modelo, tokens_entrada, tokens_saida, tokens_cache,
                 custo_centavos::text AS custo, versao_precos
          FROM modulo_atendimento.uso_ia LIMIT 1`,
       );
+
       expect(linha).toMatchObject({
         modulo: MODULO_ATENDIMENTO,
         modelo: MODELO,
@@ -281,15 +300,18 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         tokens_cache: NENHUMA,
         versao_precos: PRECOS_IA.VERSAO,
       });
+
       expect(Number(linha.custo)).toBe(CUSTO_DE_1M_DE_ENTRADA);
     });
 
     it('sem tokens de cache no log do provedor, 4 casas guardadas (fração de centavo)', async () => {
       await registrar(MES_DE_OUTUBRO, FRACAO);
+
       const [linha] = await consultar(
         tenants.a,
         'SELECT custo_centavos::text AS custo FROM modulo_atendimento.uso_ia',
       );
+
       expect(linha.custo).toBe('0.0001');
       expect(linha.custo.split('.')[UMA]).toHaveLength(CASAS);
     });
@@ -305,6 +327,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         custoEstimadoCentavos: CUSTO_QUEBRADO,
         em: INSTANTE_DA_VIRADA,
       });
+
       await registrar(MES_DE_NOVEMBRO, CUSTO_DE_NOVEMBRO);
       await registrar(MES_DE_NOVEMBRO, FRACAO);
       await registrar(MES_DE_OUTUBRO, CUSTO_DE_OUTUBRO);
@@ -321,6 +344,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
     it('agrupa por modelo e traz teto e percentual', async () => {
       await definirTeto(tenants.a, TETO_DE_100_CENTAVOS);
+
       await registrarUsoIA({
         tenantId: tenants.a,
         modelo: 'openai/gpt-oss-20b',
@@ -330,16 +354,19 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         custoEstimadoCentavos: 0,
         em: new Date(`${MES_DE_OUTUBRO}-15T15:00:00Z`),
       });
+
       await registrar(MES_DE_OUTUBRO, CUSTO_DE_UMA_CHAMADA);
       await registrar(MES_DE_OUTUBRO, CUSTO_DE_UMA_CHAMADA);
 
       const uso = await obterUsoMensal(tenants.a, MES_DE_OUTUBRO);
+
       expect(uso).toMatchObject({
         mes: MES_DE_OUTUBRO,
         totalCentavos: METADE_DO_TETO,
         tetoCentavos: TETO_DE_100_CENTAVOS,
         percentual: METADE_DO_TETO,
       });
+
       expect(uso.porModelo).toEqual([
         {
           modelo: MODELO,
@@ -364,6 +391,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       await expect(obterUsoMensal(tenants.a, '2026-13')).rejects.toMatchObject({
         statusCode: HTTP_STATUS.BAD_REQUEST,
       });
+
       await expect(obterUsoMensal(randomUUID(), MES_DE_OUTUBRO)).rejects.toMatchObject({
         statusCode: HTTP_STATUS.NOT_FOUND,
       });
@@ -379,6 +407,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       expect(chamarIA).toHaveBeenCalledTimes(DUAS);
 
       const barrada = await gerar();
+
       expect(barrada).toEqual({ semIA: true, motivo: 'teto_mensal' });
       expect(chamarIA).toHaveBeenCalledTimes(DUAS);
       expect(await contarUso(tenants.a)).toBe(DUAS);
@@ -394,15 +423,19 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
     it('sem teto definido: bloqueado (teto_nao_definido)', async () => {
       await prisma.$executeRaw`DELETE FROM modulo_atendimento.config_ia WHERE tenant_id = ${tenants.a}::uuid`;
+
       expect(await podeUsarIA(tenants.a)).toEqual({
         permitido: false,
         motivo: 'teto_nao_definido',
       });
+
       await definirTeto(tenants.a, null);
+
       expect(await podeUsarIA(tenants.a)).toEqual({
         permitido: false,
         motivo: 'teto_nao_definido',
       });
+
       expect(await gerar()).toEqual({ semIA: true, motivo: 'teto_nao_definido' });
       expect(chamarIA).not.toHaveBeenCalled();
     });
@@ -420,6 +453,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       await definirTeto(tenants.a, TETO_DE_100_CENTAVOS);
       await registrar(MES_DE_OUTUBRO, TETO_DE_100_CENTAVOS * DUAS);
       expect(await podeUsarIA(tenants.a)).toEqual({ permitido: true });
+
       expect(
         await podeUsarIA(tenants.a, { agora: new Date(`${MES_DE_OUTUBRO}-20T15:00:00Z`) }),
       ).toEqual({ permitido: false, motivo: 'teto_mensal' });
@@ -443,6 +477,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
           { config: { ...CONFIG, IA_MODELO: 'gpt-5' } },
         ),
       ).rejects.toMatchObject({ statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE });
+
       expect(chamarIA).not.toHaveBeenCalled();
       expect(await contarUso(tenants.a)).toBe(NENHUMA);
     });
@@ -451,11 +486,14 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       vi.mocked(chamarIA).mockResolvedValue(
         respostaDoProvedor({ tokensEntrada: NENHUMA, usageAusente: true }),
       );
+
       await gerar();
+
       const [linha] = await consultar(
         tenants.a,
         'SELECT tokens_entrada, custo_centavos::text AS custo FROM modulo_atendimento.uso_ia',
       );
+
       expect(linha).toMatchObject({ tokens_entrada: NENHUMA });
       expect(Number(linha.custo)).toBe(NENHUMA);
     });
@@ -487,6 +525,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         `SELECT titulo, corpo FROM notificacoes WHERE tipo = 'uso_ia_100' AND usuario_id = $1::uuid`,
         donoA,
       );
+
       expect(aviso.titulo).toBe('Limite de IA do mês atingido');
       expect(aviso.corpo).toContain('passou a funcionar sem IA');
     });
@@ -512,13 +551,16 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
     it('barrar por teto_mensal dispara o aviso de 100% (uma vez)', async () => {
       await definirTeto(tenants.a, TETO_DE_100_CENTAVOS);
+
       // Uso gravado direto, sem passar pelo registro (o aviso ainda não saiu).
       await prisma.$executeRaw`
         INSERT INTO modulo_atendimento.uso_ia
           (tenant_id, modulo, modelo, tokens_entrada, tokens_saida, custo_centavos, versao_precos)
         VALUES (${tenants.a}::uuid, 'atendimento', ${MODELO}, 1, 1, ${TETO_DE_100_CENTAVOS}::numeric, 'x')
       `;
+
       const mes = mesDoInstante(new Date(), 'America/Sao_Paulo');
+
       expect(await podeUsarIA(tenants.a)).toEqual({ permitido: false, motivo: 'teto_mensal' });
       expect(await podeUsarIA(tenants.a)).toEqual({ permitido: false, motivo: 'teto_mensal' });
       expect(await notificacoes('uso_ia_100', mes)).toBe(UMA);
@@ -541,12 +583,15 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
       expect(await contarUso(tenants.a)).toBe(UMA);
       expect(await contarUso(tenants.b)).toBe(UMA);
+
       const deB = await consultar(
         tenants.a,
         'SELECT 1 FROM modulo_atendimento.uso_ia WHERE tenant_id = $1::uuid',
         tenants.b,
       );
+
       expect(deB).toHaveLength(NENHUMA);
+
       await expect(
         consultar(
           tenants.a,
@@ -556,23 +601,29 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
           tenants.b,
         ),
       ).rejects.toThrow();
+
       const uso = await obterUsoMensal(tenants.b, MES_DE_OUTUBRO);
+
       expect(uso.totalCentavos).toBe(UMA);
     });
 
     it('nada de prompt ou resposta no banco: só ids, modelo, tokens e custo', async () => {
       await gerar();
+
       const colunas = await prisma.$queryRaw`
         SELECT column_name FROM information_schema.columns
         WHERE table_schema = 'modulo_atendimento' AND table_name = 'uso_ia'
         ORDER BY ordinal_position
       `;
+
       expect(colunas.map((coluna) => coluna.column_name)).toEqual(COLUNAS_DE_USO);
+
       const linhas = await consultar(
         tenants.a,
         'SELECT to_jsonb(u)::text AS linha FROM modulo_atendimento.uso_ia u',
       );
       const tudo = JSON.stringify(linhas);
+
       expect(tudo).not.toContain(PROMPT_SECRETO);
       expect(tudo).not.toContain(RESPOSTA_SECRETA);
     });
@@ -589,6 +640,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         .flat()
         .map(String)
         .join('\n');
+
       expect(log).not.toContain(PROMPT_SECRETO);
       expect(log).not.toContain(RESPOSTA_SECRETA);
       expect(log).not.toContain(CHAVE_DE_IA);
@@ -606,17 +658,21 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         headers: com(tokenMaster),
         payload: { tetoCentavos: TETO_DE_100_CENTAVOS },
       });
+
       expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
+
       expect(resposta.json().data).toMatchObject({
         tetoCentavos: TETO_DE_100_CENTAVOS,
         totalCentavos: NENHUMA,
         percentual: NENHUMA,
         permitido: true,
       });
+
       const [config] = await prisma.$queryRaw`
         SELECT teto_mensal_centavos AS teto, atualizado_por::text AS por
         FROM modulo_atendimento.config_ia WHERE tenant_id = ${tenants.a}::uuid
       `;
+
       expect(config).toEqual({ teto: TETO_DE_100_CENTAVOS, por: masterA });
     });
 
@@ -627,18 +683,21 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         headers: com(tokenMaster),
         payload: { tetoCentavos: null },
       });
+
       expect(semTeto.json().data).toMatchObject({
         tetoCentavos: null,
         percentual: null,
         permitido: false,
         motivo: 'teto_nao_definido',
       });
+
       const zero = await app.inject({
         method: 'PUT',
         url: URL_TETO(tenants.a),
         headers: com(tokenMaster),
         payload: { tetoCentavos: NENHUMA },
       });
+
       expect(zero.json().data).toMatchObject({ permitido: false, motivo: 'teto_mensal' });
     });
 
@@ -649,6 +708,7 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         headers: com(tokenMaster),
         payload: { tetoCentavos: TETO_DE_100_CENTAVOS },
       });
+
       expect(inexistente.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
 
       const proibido = await app.inject({
@@ -657,11 +717,14 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         headers: com(tokenDono),
         payload: { tetoCentavos: UMA },
       });
+
       expect(proibido.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+
       const [config] = await prisma.$queryRaw`
         SELECT teto_mensal_centavos AS teto FROM modulo_atendimento.config_ia
         WHERE tenant_id = ${tenants.a}::uuid
       `;
+
       expect(config.teto).toBe(TETO_GRANDE);
     });
 
@@ -676,16 +739,21 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         url: `/admin/atendimento/uso-ia?mes=${MES_DE_OUTUBRO}`,
         headers: com(tokenMaster),
       });
+
       expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
+
       const lista = resposta.json().data;
       const nossas = lista.filter((item) => [tenants.a, tenants.b].includes(item.tenantId));
+
       expect(nossas.map((item) => item.tenantId)).toEqual([tenants.a, tenants.b]);
+
       expect(nossas[NENHUMA]).toMatchObject({
         totalCentavos: TRINTA,
         tetoCentavos: TETO_DE_100_CENTAVOS,
         percentual: TRINTA,
         permitido: true,
       });
+
       expect(nossas[UMA]).toMatchObject({
         totalCentavos: VINTE,
         tetoCentavos: null,
@@ -693,20 +761,26 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         permitido: false,
         motivo: 'teto_nao_definido',
       });
+
       // Quem não tem o módulo não aparece.
       expect(lista.some((item) => item.tenantId === tenants.semModulo)).toBe(false);
+
       const valores = lista.map((item) => item.totalCentavos);
+
       expect(valores).toEqual([...valores].sort((x, y) => y - x));
     });
 
     it('GET /atendimento/uso-ia: o DONO vê o uso da própria empresa e a permissão', async () => {
       await registrar(MES_DE_OUTUBRO, TRINTA);
+
       const resposta = await app.inject({
         method: 'GET',
         url: `/atendimento/uso-ia?mes=${MES_DE_OUTUBRO}`,
         headers: com(tokenDono),
       });
+
       expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
+
       expect(resposta.json().data).toMatchObject({
         mes: MES_DE_OUTUBRO,
         totalCentavos: TRINTA,

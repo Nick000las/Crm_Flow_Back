@@ -1,3 +1,6 @@
+/**
+ * @file Provedor S3/R2 para armazenamento privado de arquivos com URLs assinadas.
+ */
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -5,7 +8,9 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+
 import { VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS } from '#core/config/env.js';
+
 import { PROVEDOR_S3 } from '../constants.js';
 
 /**
@@ -90,5 +95,6 @@ export function criarProvedorS3(config) {
  */
 export function provedorDoAmbiente(config) {
   const completo = VARIAVEIS_DO_PROVEDOR_DE_ARQUIVOS.every((nome) => Boolean(config?.[nome]));
+
   return completo ? criarProvedorS3(config) : null;
 }

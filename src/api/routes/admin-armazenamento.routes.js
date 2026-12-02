@@ -1,3 +1,6 @@
+/**
+ * @file Rotas administrativas MASTER para resumo e monitoramento do armazenamento privado de arquivos.
+ */
 import { resumoDoArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
 import { sendSuccess } from '#shared/http/response.js';

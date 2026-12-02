@@ -1,5 +1,9 @@
+/**
+ * @file Reconciliação e ativação do usuário técnico BOT e permissões do Assistente no CRM.
+ */
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { garantirUsuarioBot } from '#core/tenant/usuario-bot.js';
+
 import { CRM_FEATURES } from '../constants.js';
 import { aoLigarForecast } from './forecast-flag.service.js';
 
@@ -42,5 +46,8 @@ export async function aoLigarFeaturesDoCrm(tenantId, chaves) {
     chaves.includes(CRM_FEATURES.ASSISTENTE) ? garantirUsuarioBot(tenantId) : null,
   ]);
   const falha = resultados.find((resultado) => resultado.status === 'rejected');
-  if (falha) throw falha.reason;
+
+  if (falha) {
+    throw falha.reason;
+  }
 }

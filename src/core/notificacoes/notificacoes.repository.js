@@ -168,9 +168,16 @@ export function marcarTodasLidas(tenantId, usuarioId) {
 export function listarDonosAtivos(tenantId) {
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
-      SELECT id::text FROM usuarios
-      WHERE tenant_id = ${tenantId}::uuid AND ativo = true AND role = ${ROLES.DONO}
-      ORDER BY id
+      SELECT
+        id::text
+      FROM
+        usuarios
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND ativo = TRUE
+        AND role = ${ROLES.DONO}
+      ORDER BY
+        id
     `.then((rows) => rows.map((row) => row.id)),
   );
 }

@@ -1,6 +1,10 @@
+/**
+ * @file Controller HTTP para configuração de ações permitidas ao Assistente (BOT) no CRM.
+ */
 import { requireRole } from '#core/auth/rbac.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { sendSuccess } from '#shared/http/response.js';
+
 import { CRM_FEATURES, PAPEIS_GESTAO } from '../constants.js';
 import { salvarAcoesAssistenteBodySchema } from '../schemas/assistente.schema.js';
 import { obterAcoesDoAssistente, salvarAcoesDoAssistente } from '../services/acoes.service.js';
@@ -23,12 +27,14 @@ export function registrarRotasAssistente(app) {
 
   app.get(url, apenasGestao, async (req, reply) => {
     const { tenantId } = req.tenantContext;
+
     return sendSuccess(reply, await obterAcoesDoAssistente(tenantId));
   });
 
   app.put(url, apenasGestao, async (req, reply) => {
     const { tenantId } = req.tenantContext;
     const { acoes } = salvarAcoesAssistenteBodySchema.parse(req.body);
+
     return sendSuccess(reply, await salvarAcoesDoAssistente(tenantId, acoes));
   });
 }

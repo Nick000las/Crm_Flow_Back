@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
 import { MODULES } from '#api/modules.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
@@ -8,6 +10,7 @@ import { TenantManagement } from '#core/tenant/management.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { ROLES } from '#shared/constants/index.js';
+
 import { DEPENDENCIAS_DO_CRM, MODULO_ATENDIMENTO, PENDENCIAS_DO_ATENDIMENTO } from './constants.js';
 
 /**
@@ -70,9 +73,11 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
   /** @param {string} tenantId */
   const reconciliarTodos = async (tenantId) => {
     const relatorios = {};
+
     for (const modulo of MODULES.filter((m) => typeof m.reconciliar === 'function')) {
       relatorios[modulo.key] = await modulo.reconciliar?.(tenantId);
     }
+
     return relatorios;
   };
 
@@ -80,6 +85,7 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
     registrarModulos(MODULES);
     await tenantSmoke(tenantA, 'SMOKE atendimento A');
     await tenantSmoke(tenantB, 'SMOKE atendimento B');
+
     await prisma.usuario.create({
       data: {
         id: donoA,
@@ -90,6 +96,7 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
         ativo: true,
       },
     });
+
     leadA = /** @type {string} */ (
       (
         await prisma.$queryRaw`
@@ -119,6 +126,7 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
         RETURNING id::text
       `.then((linhas) => /** @type {string} */ (linhas[0].id)),
     );
+
     conversaA = await getTenantClient(tenantA, (tx) =>
       tx.$queryRaw`
         INSERT INTO modulo_atendimento.conversas
@@ -127,9 +135,11 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
         RETURNING id::text, status, modo_ia
       `.then((linhas) => {
         expect(linhas[0]).toMatchObject({ status: 'aberta', modo_ia: 'shadow' });
+
         return /** @type {string} */ (linhas[0].id);
       }),
     );
+
     await getTenantClient(
       tenantA,
       (tx) => tx.$executeRaw`
@@ -138,6 +148,7 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
         VALUES (${tenantA}::uuid, ${conversaA}::uuid, ${canalA}::uuid, 'entrada', 'oi', 'wamid.1')
       `,
     );
+
     await getTenantClient(
       tenantA,
       (tx) => tx.$executeRaw`
@@ -155,6 +166,7 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
     for (const tabela of ['canais', 'contatos_canal', 'conversas', 'mensagens', 'templates_hsm']) {
       expect(await contar(tenantB, tabela)).toBe(NENHUMA_LINHA);
     }
+
     await expect(
       getTenantClient(
         tenantB,
@@ -200,6 +212,7 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
       (tx) =>
         tx.$queryRaw`SELECT lead_id, tenant_id::text, usuario_atribuido_id::text AS atribuido FROM modulo_atendimento.conversas WHERE id = ${conversaA}::uuid`,
     );
+
     expect(contato).toHaveLength(UMA_LINHA);
     expect(contato[0].lead_id).toBeNull();
     expect(contato[0].tenant_id).toBe(tenantA);
@@ -220,36 +233,46 @@ rodar('Atendimento (B4) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () 
     // Sem o CRM nem a flag: relata e não cria o bot.
     const primeiro = await reconciliar(tenantA);
     const segundo = await reconciliar(tenantA);
+
     expect(segundo).toEqual(primeiro);
+
     expect(primeiro.pendencias).toEqual([
       PENDENCIAS_DO_ATENDIMENTO.CRM_INATIVO,
       PENDENCIAS_DO_ATENDIMENTO.ASSISTENTE_DESLIGADO,
       PENDENCIAS_DO_ATENDIMENTO.BOT_AUSENTE,
     ]);
+
     expect(await buscarUsuarioBot(tenantA)).toBeNull();
 
     // Com o CRM e a flag ligados pelo MASTER: o bot nasce pelo CRM, não por aqui.
     await prisma.tenantModule.create({
       data: { tenantId: tenantA, moduleKey: DEPENDENCIAS_DO_CRM.MODULO },
     });
+
     // A lista de módulos ativos é cacheada: a leitura anterior ficou velha.
     await invalidarAcessoModulo(tenantA);
+
     await TenantManagement.atualizarFeaturesTenant(tenantA, [
       DEPENDENCIAS_DO_CRM.FEATURE_ASSISTENTE,
     ]);
+
     const completo = await reconciliar(tenantA);
+
     expect(await reconciliar(tenantA)).toEqual(completo);
     expect(completo.pendencias).toEqual([]);
 
     const depois = await Promise.all(tabelas.map((t) => contar(tenantA, t)));
+
     expect(depois).toEqual(antes);
   });
 
   it('7. reconciliar duas vezes não duplica o usuário bot', async () => {
     expect(await contarBots(tenantA)).toBe(UMA_LINHA);
+
     for (let rodada = 0; rodada < DUAS_VEZES; rodada += 1) {
       await reconciliarTodos(tenantA);
     }
+
     expect(await contarBots(tenantA)).toBe(UMA_LINHA);
   });
 });

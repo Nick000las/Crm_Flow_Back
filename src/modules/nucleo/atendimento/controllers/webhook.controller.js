@@ -1,6 +1,10 @@
+/**
+ * @file Controller HTTP para verificação e recebimento de webhooks do WhatsApp.
+ */
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { sendError, sendSuccess } from '#shared/http/response.js';
+
 import { WEBHOOK_WHATSAPP } from '../constants.js';
 import {
   desafioDaVerificacao,
@@ -26,6 +30,7 @@ export function registrarWebhookDoWhatsapp(app) {
       /** @type {Record<string, unknown>} */ (request.query),
       app.config?.WHATSAPP_VERIFY_TOKEN,
     );
+
     if (desafio === null) {
       return sendError(reply, {
         statusCode: HTTP_STATUS.FORBIDDEN,
@@ -33,28 +38,33 @@ export function registrarWebhookDoWhatsapp(app) {
         message: 'Verificação recusada',
       });
     }
+
     return reply.code(HTTP_STATUS.OK).type('text/plain; charset=utf-8').send(desafio);
   });
 
   // Notificação: confere a assinatura, enfileira e responde logo.
   app.post(WEBHOOK_WHATSAPP.ROTA, async (request, reply) => {
     const segredo = app.config?.WHATSAPP_APP_SECRET;
+
     if (!segredo) {
       if (!avisouSemSegredo) {
         avisouSemSegredo = true;
         request.log.error('Webhook do WhatsApp sem WHATSAPP_APP_SECRET: respondendo 503');
       }
+
       return sendError(reply, {
         statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
         code: ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE,
         message: 'Webhook não configurado neste servidor',
       });
     }
+
     const resultado = await receberNotificacao({
       corpo: request.body,
       assinatura: request.headers[WEBHOOK_WHATSAPP.CABECALHO_ASSINATURA],
       segredo,
     });
+
     return sendSuccess(reply, resultado);
   });
 

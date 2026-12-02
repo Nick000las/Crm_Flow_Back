@@ -1,8 +1,12 @@
+/**
+ * @file Orquestração de chamadas de LLM com controle de orçamento e medição de uso.
+ */
 import { loadEnv } from '#core/config/env.js';
 import { AppError, erroDeValidacao } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { uuidSchema } from '#shared/validators/index.js';
+
 import { chamarIA } from '../adapters/ia-openai-compat.provider.js';
 import { USO_IA } from '../constants.js';
 import { custoEmCentavos, precoDoModelo } from './uso-ia.calculo.js';
@@ -47,6 +51,7 @@ function validarMensagens(mensagens) {
     mensagens.every(
       (mensagem) => typeof mensagem?.role === 'string' && typeof mensagem?.content === 'string',
     );
+
   if (!valido) {
     throw erroDeValidacao('mensagens', 'Informe ao menos uma mensagem com `role` e `content`.');
   }
@@ -70,46 +75,60 @@ export async function gerarRespostaIA(pedido, { config } = {}) {
     maxTokens,
     modulo = USO_IA.MODULO_PADRAO,
   } = pedido ?? {};
-  if (!uuidSchema.safeParse(tenantId).success)
+
+  if (!uuidSchema.safeParse(tenantId).success) {
     throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
   validarMensagens(mensagens);
 
   const permissao = await podeUsarIA(tenantId);
+
   if (!permissao.permitido) {
     return { semIA: true, motivo: /** @type {string} */ (permissao.motivo) };
   }
 
   const { IA_BASE_URL: baseUrl, IA_API_KEY: apiKey, IA_MODELO: modelo } = config ?? loadEnv();
+
   if (!baseUrl || !apiKey || !modelo) {
     console.error(`[atendimento] IA sem configuração (IA_BASE_URL, IA_API_KEY, IA_MODELO)`);
+
     throw erroDeConfiguracao('A IA não está configurada.');
   }
+
   if (!precoDoModelo(modelo)) {
     console.error(`[atendimento] IA recusada: modelo ${modelo} fora da tabela de preços`);
+
     throw erroDeConfiguracao('O modelo de IA configurado não está na tabela de preços.');
   }
 
   /** @type {Awaited<ReturnType<typeof chamarIA>>} */
   let resposta;
+
   try {
     resposta = await chamarIA({ baseUrl, apiKey, modelo, mensagens, maxTokens });
   } catch (erro) {
     const { codigo } = /** @type {{ codigo?: string }} */ (erro ?? {});
+
     console.error(
       `[atendimento] chamada de IA falhou (tenant ${tenantId}, modelo ${modelo}): ${codigo ?? 'erro'}`,
     );
+
     throw erro;
   }
 
   const { texto, tokensEntrada, tokensSaida, tokensCache, usageAusente } = resposta;
+
   if (usageAusente) {
     console.warn(
       `[atendimento] resposta de IA sem usage (tenant ${tenantId}, modelo ${modelo}): usage_ausente; uso registrado com 0`,
     );
   }
+
   const custoCentavos = /** @type {number} */ (
     custoEmCentavos({ modelo, tokensEntrada, tokensSaida, tokensCache })
   );
+
   await registrarUsoIA({
     tenantId,
     modulo,
@@ -121,6 +140,7 @@ export async function gerarRespostaIA(pedido, { config } = {}) {
     custoEstimadoCentavos: custoCentavos,
     em: new Date(),
   });
+
   return {
     semIA: false,
     texto,

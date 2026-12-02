@@ -8,7 +8,9 @@
 - `src/api/app.js` — Monta a instância Fastify da API: plugins, CORS, rate limit, rotas de plataforma, módulos e shutdown.
 - `src/api/listen-options.js` — Aceita localhost tanto em IPv4 quanto em IPv6 no desenvolvimento local.
 - `src/api/modules.js` — ÚNICO lugar do repositório onde módulos são listados. Adicionar um módulo novo = adicionar uma linha aqui. Ver MODULE_CONTRACT.md, seção 9.
+- `src/api/routes/admin-armazenamento.routes.js` — Rotas administrativas MASTER para resumo e monitoramento do armazenamento privado de arquivos.
 - `src/api/routes/admin-tenants.routes.js` — Rotas administrativas de tenant (Bloco 1.1.5) — não são produto de nenhum módulo, por isso moram em api/routes/ e não em modules/.
+- `src/api/routes/anonimizacoes.routes.js` — Rotas HTTP para consulta de pendências de anonimização de titulares.
 - `src/api/routes/auth.routes.js` — Centraliza o transporte HTTP de auth routes, na área de aplicação, preservando os contratos da API.
 - `src/api/routes/health.routes.js` — Centraliza o transporte HTTP de health routes, na área de aplicação, preservando os contratos da API.
 - `src/api/routes/notificacoes.routes.js` — Notificações in-app do usuário logado (sino do shell). Do core, não de um módulo: qualquer módulo gera (`#core/notificacoes`), e o usuário…
@@ -16,6 +18,15 @@
 
 ## Infraestrutura Compartilhada (`src/core/`)
 
+- `src/core/anonimizacao/anonimizacao.js` — Orquestra a anonimização de titulares entre módulos registrados e registra pendências.
+- `src/core/anonimizacao/anonimizacao.repository.js` — Repositório das pendências e auditoria de anonimização no núcleo.
+- `src/core/anonimizacao/constants.js` — Anonimização do titular em todos os módulos (C4, docs/bot/contratos.md; migration 0055). Os prazos são decisão do dono (B8).
+- `src/core/anonimizacao/regras.js` — Regras puras das pendências de anonimização (C4): sem banco, para testar sem mock.
+- `src/core/armazenamento/armazenamento.js` — Serviço compartilhado de armazenamento privado de arquivos (upload, URL assinada, exclusão e resumo).
+- `src/core/armazenamento/armazenamento.repository.js` — Repositório de metadados de arquivos privados por tenant.
+- `src/core/armazenamento/constants.js` — Constantes do armazenamento privado de arquivos (C5, docs/bot/contratos.md). Os valores fechados espelham os CHECKs da migration 0054:…
+- `src/core/armazenamento/provedores/s3.js` — Provedor S3/R2 para armazenamento privado de arquivos com URLs assinadas.
+- `src/core/armazenamento/tipos.js` — Validação de tipos MIME, extensões e magic bytes aceitos no armazenamento privado.
 - `src/core/auth/constants.js` — Sessões de tenant e admin persistidas em cookies httpOnly distintos. O cookie vive o mesmo tanto que o refresh token que carrega.
 - `src/core/auth/jwt.js` — Implementa a integração de jwt, na área de autenticação, mantendo seus recursos e contratos compartilhados.
 - `src/core/auth/login/controllers/login.controller.js` — Entrega os tokens de uma sessão recém-aberta. Refresh tokens vão somente em cookies httpOnly distintos por área. Tenant e MASTER sobrevivem…
@@ -23,18 +34,26 @@
 - `src/core/auth/login/repositories/login.repository.js` — Escopado por `id` — não precisa de `proposito` no filtro.
 - `src/core/auth/login/repositories/password-recovery.repository.js` — Persiste códigos de recuperação e senhas em transações de autenticação.
 - `src/core/auth/login/schemas/login.schema.js` — Schemas Zod do fluxo de login/ativação.
+- `src/core/auth/login/services/limite-tentativas.service.js` — Controle de limite de tentativas de login por IP e por par e-mail/IP.
 - `src/core/auth/login/services/login.service.js` — Dados de conta pra tela de configurações — não é `getUserContext` (aquele monta o `TenantContext` que vai dentro do JWT); este devolve o qu…
 - `src/core/auth/login/services/password-recovery-transaction.service.js` — Aplica cooldown e consumo único de códigos, com troca atômica da senha.
 - `src/core/auth/login/services/password-recovery.service.js` — Executa os casos de uso de password recovery, na área de autenticação; coordena validação, regras e operações dos adapters.
 - `src/core/auth/plugin.js` — Registra validadores separados para access e refresh tokens.
 - `src/core/auth/rbac.js` — RBAC governa ação humana direta (Bloco 8.1) — diferente do Human-in-the-Loop (Bloco 6.2).
 - `src/core/cache/cache.js` — Fecha a conexão (no `onClose` do app) e esquece o store — a próxima chamada escolhe de novo conforme `REDIS_URL` (usado também em teste).
+- `src/core/cache/contador-janela.js` — Contador com janela fixa (ex.: falhas de login em 15 minutos), no mesmo molde de `cache.js`: - Com `REDIS_URL`: Redis (`INCR` + `PEXPI…
 - `src/core/config/env.js` — Carrega e valida a configuração somente durante o bootstrap. Assim, importar services em testes não exige que toda a infraestrutura esteja…
+- `src/core/crypto/cifra.js` — Cifra simétrica do core: AES-256-GCM com IV aleatório de 12 bytes. Serve para guardar no banco um segredo que precisa voltar ao texto…
 - `src/core/db/tenantClient.js` — Gateway multi-tenant Prisma: expõe getTenantClient (role app_tenant com RLS), getAdminClient e shutdown dos pools.
+- `src/core/email/layout.js` — Layout HTML compartilhado dos e-mails do Matiz, com a logo embutida como anexo inline.
 - `src/core/email/smtp.js` — O conteúdo dinâmico só entra em texto simples; não há HTML fornecido por usuários.
 - `src/core/email/verification-template.js` — HTML de e-mail usa tabelas e estilos inline, sem fontes ou imagens externas.
 - `src/core/errors/app-error.js` — Define a classe AppError e fábricas padronizadas de erros públicos HTTP da aplicação.
 - `src/core/errors/error-handler.js` — Implementa a integração de error handler, na área de aplicação, mantendo seus recursos e contratos compartilhados.
+- `src/core/eventos/constants.js` — Consumo de eventos com cursor por consumidor (C1, docs/bot/contratos.md).
+- `src/core/eventos/eventos.js` — Serviço de consumo de eventos com cursor por consumidor, retry e limpeza.
+- `src/core/eventos/eventos.repository.js` — REPOSITORY: consumidores, cursores e falhos (migration 0050). O consumo é job sem usuário e cruza tenants, como o despacho antigo do o…
+- `src/core/eventos/regras.js` — Regras puras de cursor, lote, filtragem e backoff do consumo de eventos.
 - `src/core/notificacoes/notificacoes.js` — Notificação in-app (sino do shell) — do core, pra servir qualquer módulo (decisão D5, docs/produto/plataforma.md).
 - `src/core/notificacoes/notificacoes.repository.js` — Marcar de novo não muda a data da primeira leitura.
 - `src/core/quadros/registro.js` — Regras que olham todos os módulos juntos, conferidas ao subir: tipo repetido deixaria um provedor inalcançável, e quadro sem provedor da su…
@@ -46,6 +65,7 @@
 - `src/core/tenant/module-access.js` — PreHandler: exige `req.tenantContext` (registrar depois de `authenticateHook`) e o módulo ativo pro tenant do token.
 - `src/core/tenant/provisioning.js` — Cria tenant + usuário admin inicial + vínculo de módulos, em uma única transação atômica (Bloco 1.1.5).
 - `src/core/tenant/reconcile.js` — Roda `Module.aoLigarFeatures(tenantId, chaves)` de cada módulo dono das flags que **acabaram** de ligar no tenant.
+- `src/core/tenant/usuario-bot.js` — Usuário técnico do Assistente (C2, docs/bot/contratos.md): um por tenant, com papel `BOT`, sem senha e sem login. Existe para dar auto…
 - `src/core/types/module.js` — Valida em runtime o que o `interface Module` garantia em compile time. Chamado ao registrar cada módulo (`#api/server.js`), de modo que um…
 
 ## Utilitários Puros (`src/shared/`)
@@ -59,6 +79,7 @@
 
 ## Workers Assíncronos (`src/workers/`)
 
+- `src/workers/atendimento.worker.js` — Worker BullMQ do módulo de atendimento (entrada, mídia e retenção).
 - `src/workers/crm.worker.js` — Job agendado da fila de manutenção → o que roda e como sai no log.
 - `src/workers/kanban.worker.js` — Entrypoint do worker do Kanban: processo separado do HTTP (`pnpm worker:kanban`), mesmo papel de um controller. Consome a fila `kanban-manu…
 
@@ -66,6 +87,7 @@
 
 ### controllers
 
+- `src/modules/nucleo/crm/controllers/assistente.controller.js` — Controller HTTP para configuração de ações permitidas ao Assistente (BOT) no CRM.
 - `src/modules/nucleo/crm/controllers/atividades.controller.js` — CONTROLLER: atividades e histórico do lead (M6).
 - `src/modules/nucleo/crm/controllers/cnpj.controller.js` — CONTROLLER: enriquecimento por CNPJ (M11b).
 - `src/modules/nucleo/crm/controllers/configuracoes.controller.js` — CONTROLLER: área Configurações → Campos (M2). HTTP fino. Sem feature flag: é a única tela de configuração de campos (a antiga foi removida)…
@@ -92,7 +114,10 @@
 
 ### services
 
+- `src/modules/nucleo/crm/services/acoes.service.js` — Serviço de leitura e atualização das ações liberáveis do Assistente no CRM.
+- `src/modules/nucleo/crm/services/api-publica.service.js` — Casos de uso da API pública interna do CRM (identificação, oportunidade, tags e links).
 - `src/modules/nucleo/crm/services/arquivo.service.js` — SERVICE: arquivo e lixeira do lead (M5, `docs/produto/crm-historico-arquivo-e-lgpd.md`).
+- `src/modules/nucleo/crm/services/assistente.service.js` — Reconciliação e ativação do usuário técnico BOT e permissões do Assistente no CRM.
 - `src/modules/nucleo/crm/services/atividades.service.js` — SERVICE: atividades do lead (M6) — ligação, reunião, tarefa...
 - `src/modules/nucleo/crm/services/campos-reconcile.service.js` — Todos os passos de campos em sequência — usado pelo resolver quando encontra um tenant ainda sem os campos do sistema.
 - `src/modules/nucleo/crm/services/cnpj-enriquecimento.service.js` — SERVICE: job do enriquecimento automático por CNPJ (M11b), rodado pelo worker (`src/workers/crm.worker.js`, fila `crm-cnpj`, com rate limit…
@@ -101,6 +126,7 @@
 - `src/modules/nucleo/crm/services/distribuicao-motor.service.js` — SERVICE (puro): o motor da distribuição automática (M12).
 - `src/modules/nucleo/crm/services/distribuicao.service.js` — SERVICE: distribuição automática de leads (M12).
 - `src/modules/nucleo/crm/services/duplicidade.service.js` — SERVICE: duplicidade de leads (M7).
+- `src/modules/nucleo/crm/services/eventos-fonte.service.js` — Fonte de eventos do CRM para o sistema de consumo por cursor do núcleo.
 - `src/modules/nucleo/crm/services/export.service.js` — SERVICE: export síncrono — gera o .xlsx no próprio request e o controller devolve o binário (decisão: sem storage de arquivo). O limite de…
 - `src/modules/nucleo/crm/services/field-definitions.service.js` — SERVICE: lógica de negócio pura. Nunca importa Fastify.
 - `src/modules/nucleo/crm/services/field-schema.service.js` — Regras do tenant, semeando antes as do sistema que faltarem (ex.: Perdido exige Motivo). Regra do sistema não pode ser excluída, só desliga…
@@ -126,6 +152,7 @@
 - `src/modules/nucleo/crm/services/listas-reconcile.service.js` — Reconciliação das listas (docs/produto/crm-pessoas-e-campos.md, M3): garante que o tenant tem as listas semeadas e que toda tag já usada nu…
 - `src/modules/nucleo/crm/services/listas.service.js` — SERVICE: listas configuráveis (docs/produto/crm-pessoas-e-campos.md, M3) — Status, Origem, Motivo de perda, Tipo de atividade e Tag.
 - `src/modules/nucleo/crm/services/mesclagem.service.js` — SERVICE: mesclagem de dois leads (M7).
+- `src/modules/nucleo/crm/services/notificacoes-pipeline.service.js` — Notificações in-app (sino) para eventos dos pipelines comercial e de atendimento.
 - `src/modules/nucleo/crm/services/oportunidade-transicao.service.js` — SERVICE (puro): o que muda quando uma oportunidade troca de status. Ganhar, perder e reabrir são o mesmo caminho: quem define é a categoria…
 - `src/modules/nucleo/crm/services/oportunidades.service.js` — SERVICE: a única porta para mudar uma oportunidade (M2.5, F3).
 - `src/modules/nucleo/crm/services/permissoes.service.js` — SERVICE: permissão por campo (M13).
@@ -150,10 +177,13 @@
 
 - `src/modules/nucleo/crm/adapters/cnpj-brasilapi.provider.js` — ADAPTER: provedor de dados de CNPJ — BrasilAPI (gratuito, sem chave).
 - `src/modules/nucleo/crm/adapters/cnpj-queue.adapter.js` — ADAPTER: produtor da fila de enriquecimento por CNPJ (M11b). O consumidor é `src/workers/crm.worker.js`, com rate limit por provedor. Como…
+- `src/modules/nucleo/crm/adapters/crm-acao-permissoes.repository.js` — ADAPTER: `crm_acao_permissao` (C2; tabela da 0052). O que o dono liberou (ou desligou) por ação para um papel — hoje só o BOT. Sem lin…
 - `src/modules/nucleo/crm/adapters/crm-activities.repository.js` — ADAPTER: `crm_activity` (M6). Toda operação exige o lead fora da lixeira (lead na lixeira = não existe, M5): sem linha, o service responde…
+- `src/modules/nucleo/crm/adapters/crm-api-publica.repository.js` — ADAPTER: as leituras próprias da API pública do CRM (C3). Toda escrita passa pelos services de sempre; aqui só se acha a pessoa e a si…
 - `src/modules/nucleo/crm/adapters/crm-cnpj.repository.js` — ADAPTER: enriquecimento por CNPJ (M11b, migration 0025).
 - `src/modules/nucleo/crm/adapters/crm-distribuicao.repository.js` — ADAPTER: configuração da distribuição automática (M12, migration 0026): `crm_distribuicao_config`, `crm_assignment_rule` e os grupos de usu…
 - `src/modules/nucleo/crm/adapters/crm-duplicates.repository.js` — ADAPTER: regras de duplicidade (`crm_duplicate_rule`) e busca de candidatos pelas colunas `dedup_*` de `leads` (migration 0020).
+- `src/modules/nucleo/crm/adapters/crm-evento.read-model.js` — Linha de `modulo_crm.crm_event` → `EventoCRM` do contrato C1 (`#core/types/module.js`), com o `txid` e o `seq` que o core usa como pos…
 - `src/modules/nucleo/crm/adapters/crm-field-permissions.repository.js` — ADAPTER: `crm_field_permission` (M13; tabela da 0012). Só as restrições são gravadas — campo sem linha pro papel = `edit`.
 - `src/modules/nucleo/crm/adapters/crm-field-rules.repository.js` — ADAPTER: `crm_field_rule` (M8; tabela da 0012, completada na 0022).
 - `src/modules/nucleo/crm/adapters/crm-fields.repository.js` — ADAPTER: registro único de campos (`modulo_crm.crm_field` + `crm_field_visibility`, migration 0012 — docs/produto/crm-pessoas-e-campos.md M…
@@ -189,6 +219,8 @@
 
 ### schemas
 
+- `src/modules/nucleo/crm/schemas/api-publica.schema.js` — Schemas Zod da API pública interna do CRM.
+- `src/modules/nucleo/crm/schemas/assistente.schema.js` — Schemas Zod de configuração de permissões de ação do Assistente no CRM.
 - `src/modules/nucleo/crm/schemas/atividades.schema.js` — Valida a estrutura de entrada de atividades, na área de CRM, antes da execução dos casos de uso.
 - `src/modules/nucleo/crm/schemas/cnpj.schema.js` — Valida a estrutura de entrada de cnpj, na área de CRM, antes da execução dos casos de uso.
 - `src/modules/nucleo/crm/schemas/configuracoes.schema.js` — Valida a estrutura de entrada de configuracoes, na área de CRM, antes da execução dos casos de uso.
@@ -217,6 +249,8 @@
 
 - `src/modules/nucleo/crm/constants.js` — Constantes do módulo CRM, separadas por assunto — este arquivo só reexporta, pra todo `import ...
 - `src/modules/nucleo/crm/constants/acesso.js` — Catálogo das feature flags do CRM (`docs/produto/plataforma.md`). Rollout gradual e kill switch, não cobrança — cada uma sai do código 1-2…
+- `src/modules/nucleo/crm/constants/acoes.js` — Permissões por ação (C2, docs/bot/contratos.md). Os nomes são estáveis: a API pública do CRM (C3) e a tabela `crm_acao_permissao` (mig…
+- `src/modules/nucleo/crm/constants/api-publica.js` — API pública do CRM para o atendimento (C3 e C7, docs/bot/contratos.md). Os textos e valores aqui são os do contrato: o atendimento dep…
 - `src/modules/nucleo/crm/constants/arquivo.js` — Fila de manutenção do CRM (jobs agendados, não disparados por usuário). A purga roda uma vez por dia, de madrugada no horário de Brasília.
 - `src/modules/nucleo/crm/constants/campos.js` — Edição em massa (M10, `PATCH /crm/leads/bulk`): o mesmo teto da página da busca — o front marca os leads dentro de uma página.
 - `src/modules/nucleo/crm/constants/cnpj.js` — Configuração de tenant que nunca salvou: ligado, modo manual (só a lupa), sem sobrescrever. O mapeamento padrão é por `systemKey` — o servi…
@@ -236,6 +270,7 @@
 - `src/modules/nucleo/crm/constants/regras.js` — Regras de obrigatoriedade por status e condicionais (M8, `docs/produto/crm-pessoas-e-campos.md`). O "sempre obrigatório" é o `obrigatorio`…
 - `src/modules/nucleo/crm/constants/score.js` — Leads por UPDATE no recálculo em lote (cada lote grava o progresso).
 - `src/modules/nucleo/crm/index.js` — Registra e expõe as integrações de CRM definidas nesta pasta, preservando o contrato público do módulo.
+- `src/modules/nucleo/crm/public-api.js` — Fachada da API pública interna do CRM exposta a outros módulos via registro.
 - `src/modules/nucleo/crm/types/index.js` — Status de um job de importação (`modulo_crm.import_jobs`, migration 0010), sem o `payload`.
 
 ## Módulo Kanban Universal (`src/modules/nucleo/kanban-universal/`)
@@ -255,6 +290,7 @@
 - `src/modules/nucleo/kanban-universal/services/board.service.js` — Resolução de conflito concorrente (last-write-wins + aviso via socket, Bloco 4.2) acontece na camada de evento/socket que consome este serv…
 - `src/modules/nucleo/kanban-universal/services/boards.service.js` — Lista os boards visíveis no contexto do tenant autenticado. Com a flag `kanban_universal.quadros_entidade`, soma os quadros publicados pelo…
 - `src/modules/nucleo/kanban-universal/services/flow-rules.js` — Regras puras: referências são sempre resolvidas no snapshot autorizado do quadro.
+- `src/modules/nucleo/kanban-universal/services/kanban-notifications.service.js` — Monta e persiste notificações in-app (sino) para eventos relevantes dos quadros Kanban.
 - `src/modules/nucleo/kanban-universal/services/kanban.service.js` — Executa os casos de uso de kanban, na área de Kanban; coordena validação, regras e operações dos adapters.
 - `src/modules/nucleo/kanban-universal/services/legacy-cards.service.js` — Executa os casos de uso de legacy cards, na área de Kanban; coordena validação, regras e operações dos adapters.
 - `src/modules/nucleo/kanban-universal/services/native-kanban-batch.service.js` — Valida versões e coordena ações atômicas sobre vários cards do mesmo quadro.
@@ -303,6 +339,36 @@
 ## Módulos em Esqueleto (`src/modules/`)
 
 - `src/modules/nucleo/agendamento/index.js` — STUB — mesma estrutura de crm/ e kanban-universal/. Implementar Bloco 1.6.2.
+- `src/modules/nucleo/atendimento/__fixtures__/index.js` — Payloads do webhook do WhatsApp no formato oficial da Meta (`whatsapp_business_account`), com números e ids fictícios, para os testes.…
+- `src/modules/nucleo/atendimento/adapters/anonimizacao.repository.js` — Repositório de anonimização de conversas e mensagens no módulo de atendimento.
+- `src/modules/nucleo/atendimento/adapters/canais-cadastro.repository.js` — Repositório multi-tenant de cadastro de canais (`modulo_atendimento.canais`), omitindo o token cifrado nas leituras.
+- `src/modules/nucleo/atendimento/adapters/canais.repository.js` — ADAPTER: leitura dos canais (`modulo_atendimento.canais`) pelo webhook e pelo job de mídia.
+- `src/modules/nucleo/atendimento/adapters/entrada.repository.js` — Repositório de persistência de conversas e mensagens de entrada do atendimento.
+- `src/modules/nucleo/atendimento/adapters/filas.repository.js` — Adapter das filas BullMQ do módulo de atendimento.
+- `src/modules/nucleo/atendimento/adapters/graph-api.provider.js` — Cliente HTTP da Graph API do WhatsApp Business para mídia e envio.
+- `src/modules/nucleo/atendimento/adapters/ia-openai-compat.provider.js` — Provedor HTTP compatível com OpenAI para chamadas de LLM no atendimento.
+- `src/modules/nucleo/atendimento/adapters/midia.repository.js` — Repositório de vínculo e estado de download de mídias no atendimento.
+- `src/modules/nucleo/atendimento/adapters/retencao.repository.js` — Repositório de retenção e expiração de conversas e mídias do atendimento.
+- `src/modules/nucleo/atendimento/adapters/uso-ia.repository.js` — Repositório de medição, limites e alertas de uso de IA por tenant.
+- `src/modules/nucleo/atendimento/constants.js` — Constantes de domínio, flags, canais, filas e limites do módulo de atendimento.
+- `src/modules/nucleo/atendimento/controllers/canais.controller.js` — Controller HTTP para cadastro e gestão de canais de atendimento.
+- `src/modules/nucleo/atendimento/controllers/uso-ia.controller.js` — Controller HTTP para consulta e configuração de uso e limites de IA.
+- `src/modules/nucleo/atendimento/controllers/webhook.controller.js` — Controller HTTP para verificação e recebimento de webhooks do WhatsApp.
+- `src/modules/nucleo/atendimento/index.js` — Definição e registro público do módulo de atendimento (rotas, webhooks, reconcile e anonimização).
+- `src/modules/nucleo/atendimento/schemas/canais.schema.js` — Schemas Zod para validação do cadastro de canais de atendimento.
+- `src/modules/nucleo/atendimento/schemas/uso-ia.schema.js` — Schemas Zod para consulta e limites de uso de IA.
+- `src/modules/nucleo/atendimento/services/anonimizacao.service.js` — Serviço de anonimização de dados do titular no módulo de atendimento.
+- `src/modules/nucleo/atendimento/services/arquivos.service.js` — Serviço de controle de acesso a arquivos privados do módulo de atendimento.
+- `src/modules/nucleo/atendimento/services/canais.service.js` — Serviço de cadastro, atualização e validação de canais do WhatsApp.
+- `src/modules/nucleo/atendimento/services/canal-token.service.js` — Cifragem e decifragem de tokens de acesso dos canais de atendimento.
+- `src/modules/nucleo/atendimento/services/entrada.service.js` — Processamento de mensagens recebidas via webhook e integração com o CRM.
+- `src/modules/nucleo/atendimento/services/ia.service.js` — Orquestração de chamadas de LLM com controle de orçamento e medição de uso.
+- `src/modules/nucleo/atendimento/services/midia.service.js` — Download e armazenamento privado de mídias recebidas via WhatsApp.
+- `src/modules/nucleo/atendimento/services/reconcile.service.js` — Reconciliação de metadados iniciais do módulo de atendimento por tenant.
+- `src/modules/nucleo/atendimento/services/retencao.service.js` — Rotina periódica de retenção e expurgo de conversas e mídias antigas.
+- `src/modules/nucleo/atendimento/services/uso-ia.calculo.js` — Cálculos puros de custo, consumo e bloqueio de uso de IA.
+- `src/modules/nucleo/atendimento/services/uso-ia.service.js` — Serviço de consulta, limites e alertas de consumo de IA por tenant.
+- `src/modules/nucleo/atendimento/services/webhook.service.js` — Validação de assinatura, parsing e enfileiramento de eventos do webhook do WhatsApp.
 - `src/modules/nucleo/pagamento-inchat/index.js` — STUB — implementar checkout conversacional Pix/cartão/boleto in-chat.
 - `src/modules/verticais/estetica-capilar/index.js` — STUB — primeiro módulo vertical candidato (ticket alto, sem concorrente maduro).
 - `src/modules/verticais/tatuagem/index.js` — STUB — preço deve ser calibrado ao ticket do nicho, NÃO usar o preço padrão do combo.

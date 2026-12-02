@@ -1,4 +1,8 @@
+/**
+ * @file Serviço compartilhado de armazenamento privado de arquivos (upload, URL assinada, exclusão e resumo).
+ */
 import { randomUUID } from 'node:crypto';
+
 import { loadEnv } from '#core/config/env.js';
 import { sendPlatformEmail, smtpConfigurado } from '#core/email/smtp.js';
 import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
@@ -6,6 +10,7 @@ import { autorizadorDeArquivo } from '#core/registry/modules.js';
 import { HTTP_STATUS, TIME_UNITS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { uuidSchema } from '#shared/validators/index.js';
+
 import {
   buscarArquivo,
   concluirExclusao,
@@ -90,13 +95,17 @@ export function configurarArmazenamento({ config = {}, provedor, agora = Date.no
  * inválido não derruba quem guarda: fica sem provedor e loga.
  */
 function estado() {
-  if (estadoAtual) return estadoAtual;
+  if (estadoAtual) {
+    return estadoAtual;
+  }
+
   try {
     configurarArmazenamento({ config: loadEnv() });
   } catch {
     console.error('[armazenamento] configuração de ambiente inválida: seguindo sem provedor');
     configurarArmazenamento({ config: {}, provedor: null });
   }
+
   return /** @type {NonNullable<typeof estadoAtual>} */ (estadoAtual);
 }
 
@@ -106,6 +115,7 @@ function codigoDoErro(erro) {
     /** @type {{ name?: unknown, $metadata?: { httpStatusCode?: unknown } }} */ (erro ?? {});
   const nome = typeof name === 'string' && name ? name : 'Erro';
   const status = $metadata?.httpStatusCode;
+
   return status === undefined ? nome : `${nome}/${status}`;
 }
 
@@ -125,16 +135,22 @@ export function chaveDoObjeto(tenantId, modulo, arquivoId) {
  * @param {{ tenantId: unknown, modulo: unknown, tamanho: unknown, retencaoDias: unknown }} entrada
  */
 function validarEntrada({ tenantId, modulo, tamanho, retencaoDias }) {
-  if (!ehUuid(tenantId)) throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  if (!ehUuid(tenantId)) {
+    throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
   if (typeof modulo !== 'string' || !/^[a-z0-9_-]+$/.test(modulo) || modulo.length > MAX_MODULO) {
     throw erroDeValidacao('modulo', 'Módulo inválido.');
   }
+
   if (tamanho !== undefined && tamanho !== null) {
     if (typeof tamanho !== 'number' || !Number.isFinite(tamanho) || tamanho < 0) {
       throw erroDeValidacao('tamanho', 'Tamanho inválido.');
     }
+
     validarTamanho(tamanho);
   }
+
   if (retencaoDias !== undefined && retencaoDias !== null) {
     if (!Number.isInteger(retencaoDias) || /** @type {number} */ (retencaoDias) <= 0) {
       throw erroDeValidacao('retencaoDias', 'Retenção inválida: use um número inteiro de dias.');
@@ -155,10 +171,15 @@ function validarEntrada({ tenantId, modulo, tamanho, retencaoDias }) {
  */
 export async function guardarArquivo(entrada) {
   const { tenantId, modulo, mime, tamanho, nome, stream, buffer, retencaoDias } = entrada ?? {};
+
   validarEntrada({ tenantId, modulo, tamanho, retencaoDias });
+
   const tipo = validarMime(mime);
+
   validarExtensao(tipo, nome);
+
   const conteudo = await lerConteudo({ buffer, stream });
+
   conferirAssinatura(tipo, conteudo);
 
   const arquivoId = randomUUID();
@@ -169,10 +190,12 @@ export async function guardarArquivo(entrada) {
   let motivo = null;
   /** @type {number | null} */
   let usado = null;
+
   if (!provedor) {
     motivo = MOTIVOS_DE_INDISPONIVEL.SEM_PROVEDOR;
   } else {
     usado = await totalUsado();
+
     if (usado >= cotaBytes) {
       motivo = MOTIVOS_DE_INDISPONIVEL.COTA_ESTOURADA;
     } else {
@@ -180,6 +203,7 @@ export async function guardarArquivo(entrada) {
         await provedor.enviar({ chave, mime: tipo, corpo: conteudo, tamanho: conteudo.length });
       } catch (erro) {
         motivo = MOTIVOS_DE_INDISPONIVEL.FALHA_PROVEDOR;
+
         console.error(
           `[armazenamento] envio do arquivo ${arquivoId} (tenant ${tenantId}) falhou: ${codigoDoErro(erro)}`,
         );
@@ -188,6 +212,7 @@ export async function guardarArquivo(entrada) {
   }
 
   const estadoFinal = motivo ? ESTADOS_DO_ARQUIVO.INDISPONIVEL : ESTADOS_DO_ARQUIVO.DISPONIVEL;
+
   try {
     await inserirArquivo({
       id: arquivoId,
@@ -205,6 +230,7 @@ export async function guardarArquivo(entrada) {
     if (provedor && estadoFinal === ESTADOS_DO_ARQUIVO.DISPONIVEL) {
       await apagarNoProvedor(provedor, chave, arquivoId);
     }
+
     throw erro;
   }
 
@@ -213,11 +239,14 @@ export async function guardarArquivo(entrada) {
       `[armazenamento] arquivo ${arquivoId} (tenant ${tenantId}) indisponível: ${motivo}`,
     );
   }
+
   if (usado !== null) {
     const usadoAgora =
       estadoFinal === ESTADOS_DO_ARQUIVO.DISPONIVEL ? usado + conteudo.length : usado;
+
     await alertarSemLancar(usadoAgora);
   }
+
   return { arquivoId, estado: estadoFinal };
 }
 
@@ -230,7 +259,11 @@ export async function guardarArquivo(entrada) {
  */
 function cabecalhoDeDisposicao(arquivoId, mime) {
   const disposicao = disposicaoDoMime(mime);
-  if (disposicao === DISPOSICOES.INLINE) return disposicao;
+
+  if (disposicao === DISPOSICOES.INLINE) {
+    return disposicao;
+  }
+
   return `${disposicao}; filename="${arquivoId}.${TIPOS_ACEITOS[mime].extensoes[0]}"`;
 }
 
@@ -243,6 +276,7 @@ function ttlValido(ttlSegundos) {
   if (!Number.isInteger(ttlSegundos) || /** @type {number} */ (ttlSegundos) <= 0) {
     throw erroDeValidacao('ttlSegundos', 'Validade da URL inválida: use segundos inteiros.');
   }
+
   return Math.min(/** @type {number} */ (ttlSegundos), TTL_URL.MAXIMO_SEGUNDOS);
 }
 
@@ -266,11 +300,16 @@ export async function urlAssinada({
   ttlSegundos = TTL_URL.PADRAO_SEGUNDOS,
 }) {
   const ttl = ttlValido(ttlSegundos);
+
   if (!ehUuid(tenantId) || !ehUuid(arquivoId) || ator?.tenantId !== tenantId) {
     throw erroArquivoNaoEncontrado();
   }
+
   const arquivo = await buscarArquivo(tenantId, arquivoId);
-  if (!arquivo) throw erroArquivoNaoEncontrado();
+
+  if (!arquivo) {
+    throw erroArquivoNaoEncontrado();
+  }
 
   if (!(await moduloAutoriza(ator, arquivo))) {
     throw new AppError({
@@ -279,14 +318,22 @@ export async function urlAssinada({
       message: 'Sem permissão para ver este arquivo.',
     });
   }
-  if (arquivo.estado !== ESTADOS_DO_ARQUIVO.DISPONIVEL) throw erroArquivoNaoEncontrado();
+
+  if (arquivo.estado !== ESTADOS_DO_ARQUIVO.DISPONIVEL) {
+    throw erroArquivoNaoEncontrado();
+  }
 
   const { provedor, agora } = estado();
   const instante = agora();
+
   if (arquivo.retencaoAte && arquivo.retencaoAte.getTime() <= instante) {
     throw erroArquivoNaoEncontrado();
   }
-  if (!provedor) throw erroProvedorIndisponivel();
+
+  if (!provedor) {
+    throw erroProvedorIndisponivel();
+  }
+
   try {
     const url = await provedor.urlDeLeitura({
       chave: arquivo.chave,
@@ -295,9 +342,11 @@ export async function urlAssinada({
       disposicao: cabecalhoDeDisposicao(arquivo.id, arquivo.mime),
     });
     const expiraEm = new Date(instante + ttl * TIME_UNITS.MILLISECONDS_PER_SECOND);
+
     return { url, expiraEm: expiraEm.toISOString() };
   } catch (erro) {
     console.error(`[armazenamento] URL do arquivo ${arquivo.id} falhou: ${codigoDoErro(erro)}`);
+
     throw erroProvedorIndisponivel(erro);
   }
 }
@@ -321,18 +370,24 @@ function erroProvedorIndisponivel(cause) {
  */
 async function moduloAutoriza(ator, arquivo) {
   const autorizar = autorizadorDeArquivo(arquivo.modulo);
-  if (!autorizar) return false;
+
+  if (!autorizar) {
+    return false;
+  }
+
   try {
     const liberado = await autorizar(ator, {
       arquivoId: arquivo.id,
       tenantId: arquivo.tenantId,
       modulo: arquivo.modulo,
     });
+
     return liberado === true;
   } catch (erro) {
     console.error(
       `[armazenamento] autorização do arquivo ${arquivo.id} pelo módulo ${arquivo.modulo} falhou: ${codigoDoErro(erro)}`,
     );
+
     return false;
   }
 }
@@ -346,9 +401,11 @@ async function moduloAutoriza(ator, arquivo) {
 async function apagarNoProvedor(provedor, chave, arquivoId) {
   try {
     await provedor.apagar({ chave });
+
     return true;
   } catch (erro) {
     console.error(`[armazenamento] apagar o arquivo ${arquivoId} falhou: ${codigoDoErro(erro)}`);
+
     return false;
   }
 }
@@ -364,20 +421,34 @@ async function apagarNoProvedor(provedor, chave, arquivoId) {
  *   `estado: null`: o arquivo não existe no tenant
  */
 export async function excluirArquivo({ tenantId, arquivoId }) {
-  if (!ehUuid(tenantId)) throw erroDeValidacao('tenantId', 'Tenant inválido.');
-  if (!ehUuid(arquivoId)) throw erroDeValidacao('arquivoId', 'Arquivo inválido.');
+  if (!ehUuid(tenantId)) {
+    throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
+  if (!ehUuid(arquivoId)) {
+    throw erroDeValidacao('arquivoId', 'Arquivo inválido.');
+  }
+
   const arquivo = await buscarArquivo(tenantId, arquivoId);
-  if (!arquivo) return { arquivoId, estado: null, exclusaoPendente: false };
+
+  if (!arquivo) {
+    return { arquivoId, estado: null, exclusaoPendente: false };
+  }
+
   if (arquivo.estado === ESTADOS_DO_ARQUIVO.EXCLUIDO) {
     return { arquivoId, estado: arquivo.estado, exclusaoPendente: arquivo.exclusaoPendente };
   }
 
   let pendente = false;
+
   if (arquivo.estado === ESTADOS_DO_ARQUIVO.DISPONIVEL) {
     const { provedor } = estado();
+
     pendente = !provedor || !(await apagarNoProvedor(provedor, arquivo.chave, arquivo.id));
   }
+
   await marcarExcluido(tenantId, arquivoId, { pendente });
+
   return { arquivoId, estado: ESTADOS_DO_ARQUIVO.EXCLUIDO, exclusaoPendente: pendente };
 }
 
@@ -389,14 +460,26 @@ export async function excluirArquivo({ tenantId, arquivoId }) {
  * @returns {Promise<{ excluidos: number, pendentes: number, naoEncontrados: number }>}
  */
 export async function excluirPorIds({ tenantId, ids }) {
-  if (!Array.isArray(ids)) throw erroDeValidacao('ids', 'Lista de arquivos inválida.');
+  if (!Array.isArray(ids)) {
+    throw erroDeValidacao('ids', 'Lista de arquivos inválida.');
+  }
+
   const relatorio = { excluidos: 0, pendentes: 0, naoEncontrados: 0 };
+
   for (const arquivoId of new Set(ids)) {
     const resultado = await excluirArquivo({ tenantId, arquivoId });
-    if (resultado.estado === null) relatorio.naoEncontrados += 1;
-    else relatorio.excluidos += 1;
-    if (resultado.exclusaoPendente) relatorio.pendentes += 1;
+
+    if (resultado.estado === null) {
+      relatorio.naoEncontrados += 1;
+    } else {
+      relatorio.excluidos += 1;
+    }
+
+    if (resultado.exclusaoPendente) {
+      relatorio.pendentes += 1;
+    }
   }
+
   return relatorio;
 }
 
@@ -408,19 +491,29 @@ export async function excluirPorIds({ tenantId, ids }) {
  * @returns {Promise<{ excluidos: number, pendentes: number, naoEncontrados: number }>}
  */
 export async function excluirArquivosDoTenant({ tenantId, modulo }) {
-  if (!ehUuid(tenantId)) throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  if (!ehUuid(tenantId)) {
+    throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
   const total = { excluidos: 0, pendentes: 0, naoEncontrados: 0 };
   /** @type {string | null} */
   let depoisDe = null;
+
   for (;;) {
     const ids = await listarIdsAtivos({ tenantId, modulo, depoisDe, limite: LOTE_DE_EXCLUSAO });
-    if (ids.length === 0) break;
+
+    if (ids.length === 0) {
+      break;
+    }
+
     const parcial = await excluirPorIds({ tenantId, ids });
+
     total.excluidos += parcial.excluidos;
     total.pendentes += parcial.pendentes;
     total.naoEncontrados += parcial.naoEncontrados;
     depoisDe = ids[ids.length - 1];
   }
+
   return total;
 }
 
@@ -439,23 +532,35 @@ export async function excluirArquivosDoTenant({ tenantId, modulo }) {
  * @returns {Promise<{ excluidos: number, restantes: number }>}
  */
 export async function apagarObjetosDoTenant({ tenantId }) {
-  if (!ehUuid(tenantId)) throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  if (!ehUuid(tenantId)) {
+    throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
   const { provedor } = estado();
-  if (!provedor) return { excluidos: 0, restantes: await contarObjetosNoProvedor(tenantId) };
+
+  if (!provedor) {
+    return { excluidos: 0, restantes: await contarObjetosNoProvedor(tenantId) };
+  }
 
   const { excluidos } = await excluirArquivosDoTenant({ tenantId });
+
   for (;;) {
     const pendentes = await listarExclusoesPendentesDoTenant(tenantId, EXCLUSAO_PENDENTE.LOTE);
     let concluidos = 0;
+
     for (const { id, chave } of pendentes) {
       if (await apagarNoProvedor(provedor, chave, id)) {
         await concluirExclusao(tenantId, id);
         concluidos += 1;
       }
     }
+
     // Lote sem nenhum sucesso: o provedor está recusando, não adianta insistir.
-    if (pendentes.length < EXCLUSAO_PENDENTE.LOTE || concluidos === 0) break;
+    if (pendentes.length < EXCLUSAO_PENDENTE.LOTE || concluidos === 0) {
+      break;
+    }
   }
+
   return { excluidos, restantes: await contarObjetosNoProvedor(tenantId) };
 }
 
@@ -468,15 +573,21 @@ export async function apagarObjetosDoTenant({ tenantId }) {
  */
 export async function reprocessarExclusoesPendentes({ limite = EXCLUSAO_PENDENTE.LOTE } = {}) {
   const { provedor } = estado();
-  if (!provedor) return { tentados: 0, concluidos: 0 };
+
+  if (!provedor) {
+    return { tentados: 0, concluidos: 0 };
+  }
+
   const pendentes = await listarExclusoesPendentes(limite);
   let concluidos = 0;
+
   for (const { id, tenantId, chave } of pendentes) {
     if (await apagarNoProvedor(provedor, chave, id)) {
       await concluirExclusao(tenantId, id);
       concluidos += 1;
     }
   }
+
   return { tentados: pendentes.length, concluidos };
 }
 
@@ -492,6 +603,7 @@ export async function reprocessarExclusoesPendentes({ limite = EXCLUSAO_PENDENTE
  */
 function percentualDe(usado, cota) {
   const fator = BASE_DECIMAL ** ALERTA_DE_COTA.CASAS_DO_PERCENTUAL;
+
   return Math.floor((usado * CEM_POR_CENTO * fator) / cota) / fator;
 }
 
@@ -508,6 +620,7 @@ const percentualEmTexto = (valor) =>
 export async function resumoDoArmazenamento() {
   const { cotaBytes } = estado();
   const [usadoBytes, porTenant] = await Promise.all([totalUsado(), usoPorTenant()]);
+
   return {
     usadoBytes,
     cotaBytes,
@@ -535,14 +648,22 @@ export async function verificarAlertaDeCota({ usado, agora }) {
   const percentual = percentualDe(usado, cotaBytes);
   const { AVISO, ESGOTADA } = ALERTA_DE_COTA.NIVEIS;
   const nivel = percentual >= ESGOTADA ? ESGOTADA : percentual >= AVISO ? AVISO : null;
-  if (nivel === null) return { nivel: null, enviados: 0 };
-  if (!(await reservarAlerta(nivel, agora))) return { nivel, enviados: 0 };
+
+  if (nivel === null) {
+    return { nivel: null, enviados: 0 };
+  }
+
+  if (!(await reservarAlerta(nivel, agora))) {
+    return { nivel, enviados: 0 };
+  }
 
   const percentualDoTexto = percentualEmTexto(percentual);
+
   if (!smtpConfigurado(config)) {
     console.warn(
       `[armazenamento] cota em ${percentualDoTexto}% (nível ${nivel}%); sem SMTP, o alerta fica só no log`,
     );
+
     return { nivel, enviados: 0 };
   }
 
@@ -554,6 +675,7 @@ export async function verificarAlertaDeCota({ usado, agora }) {
   });
   const destinatarios = await emailsDosMasterAtivos();
   let enviados = 0;
+
   for (const destinatario of destinatarios) {
     try {
       await sendPlatformEmail(/** @type {Parameters<typeof sendPlatformEmail>[0]} */ (config), {
@@ -561,14 +683,17 @@ export async function verificarAlertaDeCota({ usado, agora }) {
         subject: assunto,
         text: texto,
       });
+
       enviados += 1;
     } catch (erro) {
       console.error(`[armazenamento] e-mail de alerta de cota falhou: ${codigoDoErro(erro)}`);
     }
   }
+
   console.info(
     `[armazenamento] alerta de cota de ${nivel}% enviado a ${enviados} de ${destinatarios.length} MASTER`,
   );
+
   return { nivel, enviados };
 }
 

@@ -7,6 +7,7 @@ import {
   registrarConsumidor,
   reservarLote,
 } from '#core/eventos/eventos.js';
+
 import { buscarOportunidadesParaEventos } from '../adapters/crm-outbox.repository.js';
 import { DESPACHO_DE_EVENTOS, MODULO_CRM } from '../constants.js';
 
@@ -39,7 +40,10 @@ const MS_POR_SEGUNDO = 1000;
  * banco é feita pelo core na primeira leitura.
  */
 export function registrarConsumidorDoQuadro() {
-  if (consumidorRegistrado(DESPACHO_DE_EVENTOS.CONSUMIDOR)) return;
+  if (consumidorRegistrado(DESPACHO_DE_EVENTOS.CONSUMIDOR)) {
+    return;
+  }
+
   registrarConsumidor({
     nome: DESPACHO_DE_EVENTOS.CONSUMIDOR,
     fonte: MODULO_CRM,
@@ -54,6 +58,7 @@ export function registrarConsumidorDoQuadro() {
  */
 export async function drenarEventos(limite) {
   registrarConsumidorDoQuadro();
+
   const lotes = await reservarLote(DESPACHO_DE_EVENTOS.CONSUMIDOR, limite);
   // O antigo é confirmado sem ser emitido: quem abre o quadro já lê o estado atual.
   const validoDesde = Date.now() - DESPACHO_DE_EVENTOS.VALIDADE_SEGUNDOS * MS_POR_SEGUNDO;

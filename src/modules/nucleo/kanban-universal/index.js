@@ -8,7 +8,10 @@ import { registrarRotasKanbanCompleto } from './controllers/kanban.controller.js
 import { registrarRotasQuadros } from './controllers/quadros.controller.js';
 import { registrarSocketsKanban } from './controllers/realtime.controller.js';
 import { registrarRotasVinculos } from './controllers/vinculos.controller.js';
-import { registrarEmailsKanban } from './services/notifications.service.js';
+import {
+  registrarEmailsKanban,
+  registrarLembretesNoSinoKanban,
+} from './services/notifications.service.js';
 
 /** @type {import('#core/types/module.js').Module} */
 export const kanbanUniversalModule = {
@@ -20,6 +23,7 @@ export const kanbanUniversalModule = {
   async registerRoutes(app) {
     registrarSocketsKanban(app);
     registrarEmailsKanban(app);
+    registrarLembretesNoSinoKanban(app);
     registrarRotasBoards(app);
     registrarRotasQuadros(app);
     registrarRotasVinculos(app);
