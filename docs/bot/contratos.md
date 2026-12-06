@@ -389,7 +389,7 @@ Regra de entrada, a mesma no CRM inteiro (`normalizarTelefone`, `chaveTelefone`,
 - **Número brasileiro nunca é gravado com `+`**; número estrangeiro sempre é. Assim os dois formatos não colidem, e telefone já gravado não muda.
 - **9º dígito (S1-B02):** só para DDI 55. A chave já tira o 9 depois do DDD, então a busca acha a mesma pessoa com ou sem o 9 (já é assim). Na **criação**, celular brasileiro que chega com 10 dígitos (o WhatsApp ainda entrega `wa_id` sem o 9 para números antigos) e primeiro dígito do assinante de 6 a 9 é gravado **com** o 9 (11 dígitos). Fixo (2 a 5) fica como veio. A normalização roda antes de buscar e antes de criar.
 - **O envio usa o `wa_id`, nunca o telefone do CRM.** O contato do canal (`modulo_atendimento.contatos_canal`) guarda o identificador que a Meta mandou; o telefone do CRM é dado cadastral.
-- **Mudança de banco:** `modulo_crm.chave_telefone` passa a tratar o `+` (estrangeiro: `'+' || dígitos`; `+55`: regra de hoje). Como a função gera a coluna `dedup_telefone`, a migration recria a função e a coluna gerada. Migration da faixa do Dev A: **`0067`** (o S1-B03 não tem número reservado; `0067–0069` é a reserva). O espelho em JS (`chaveTelefone`) muda no mesmo PR. `contatos_canal.chave_telefone` (migration `0070`, do Dev B) segue "a mesma regra de `modulo_crm.chave_telefone`" e precisa da mesma mudança (ver D-C3-6).
+- **Mudança de banco:** `modulo_crm.chave_telefone` passa a tratar o `+` (estrangeiro: `'+' || dígitos`; `+55`: regra de hoje). Como a função gera a coluna `dedup_telefone`, a migration recria a função e a coluna gerada. Migration da faixa do Dev A: **`0093`** (o S1-B03 não tem número reservado; `0093–0103` é a reserva). O espelho em JS (`chaveTelefone`) muda no mesmo PR. `contatos_canal.chave_telefone` (migration `0070`, do Dev B) segue "a mesma regra de `modulo_crm.chave_telefone`" e precisa da mesma mudança (ver D-C3-6).
 - Nome padrão da pessoa criada sem nome: hoje `formatarTelefoneBR(normalizado)`; para estrangeiro, o próprio E.164.
 - `MENSAGENS_API_PUBLICA.TELEFONE_INVALIDO` passa a citar o formato internacional ("Informe um telefone com DDD ou com + e o código do país").
 
@@ -411,7 +411,7 @@ Regra de entrada, a mesma no CRM inteiro (`normalizarTelefone`, `chaveTelefone`,
 
 ### Segunda venda e destino da oportunidade (S1-B07, S1-B08)
 
-- **Configuração (S1-B08):** por ação do bot, o dono escolhe pipeline e etapa em CRM → Configurações → Assistente (padrão HubSpot, decisão da seção 3). Tabela nova em `modulo_crm` (migration **`0057`**), com `tenant_id`, RLS, FK composta para o pipeline do mesmo tenant; uma linha por `(tenant_id, acao)`. Rota de gestão (`configurar.*`: o BOT nunca altera).
+- **Configuração (S1-B08):** por ação do bot, o dono escolhe pipeline e etapa em CRM → Configurações → Assistente (padrão HubSpot, decisão da seção 3). Tabela nova em `modulo_crm` (migration **`0094`**), com `tenant_id`, RLS, FK composta para o pipeline do mesmo tenant; uma linha por `(tenant_id, acao)`. Rota de gestão (`configurar.*`: o BOT nunca altera).
 - `obterDestinoOportunidade(ator, { acao })`: lê a configuração. `null` quando o dono não configurou, quando o pipeline foi apagado, quando a etapa deixou de existir ou quando o pipeline está oculto para o papel do ator (D4). Não exige ação além do CRM ativo.
 - `registrarOportunidadeDaAcao(ator, pessoaId, { acao, titulo?, valor? })`, a regra de segunda venda (decisão da seção 3):
   1. Sem destino: 409 com `details.motivo = 'destino_nao_configurado'` (o bot transborda ou só registra atividade).
@@ -427,11 +427,11 @@ Regra de entrada, a mesma no CRM inteiro (`normalizarTelefone`, `chaveTelefone`,
 - Exatamente um entre `busca` (mínimo 2 caracteres, mesma busca livre de `POST /crm/leads/search`, via `pesquisarLeads` com o papel do ator) e `ids` (até 20; é o caso "duplicidade sem escolha": o inbox mostra os `candidatos` que a identificação devolveu).
 - Fora: lixeira, anonimizadas e pessoas só em pipeline oculto para o papel (D4). Arquivadas entram, com `situacao: 'arquivada'`, para o atendente ver que vai ligar a conversa a um cadastro arquivado.
 - Campos devolvidos: só os que o papel lê (`nome`, `telefone`, `email`); campo oculto sai `null`. `limite` padrão 10, máximo 20. Ordem: relevância da busca, depois a mais recente.
-- O vínculo em si (gravar `lead_id` no contato e na conversa) é do atendimento (`inbox/`, migration `0066`), não do CRM.
+- O vínculo em si (gravar `lead_id` no contato e na conversa) é do atendimento (`inbox/`, migration `0101`), não do CRM.
 
 ### Catálogo (S1-B12, S1-B13)
 
-- Tabela nova em `modulo_crm` (migration **`0056`**): nome, descrição, preço em centavos (ou vazio = "sob consulta"), "a partir de", ativo; RLS; CRUD só para gestão.
+- Tabela nova em `modulo_crm` (migration **`0090`**): nome, descrição, preço em centavos (ou vazio = "sob consulta"), "a partir de", ativo; RLS; CRUD só para gestão.
 - `listarCatalogo`: só itens **ativos**, ordenados por nome; `limite` padrão e máximo 200; `truncado: true` se havia mais. Sem dado pessoal. O catálogo não é campo de pessoa, então não passa pela permissão por campo (ver D-C3-4 sobre exigir ação).
 - O bot usa o preço como regra de preço (VEN-04): o que não está no catálogo não é preço prometido. `aPartirDe: true` obriga o bot a dizer "a partir de".
 
@@ -456,7 +456,7 @@ Regra de entrada, a mesma no CRM inteiro (`normalizarTelefone`, `chaveTelefone`,
 
 ### Tenant e RLS
 
-- O tenant vem só do `ator` (exceto `podeReceberMarketing`). Toda leitura e escrita por `getTenantClient`. As tabelas novas (catálogo `0056`, destino `0057`) têm `tenant_id`, RLS e FKs compostas com o tenant e entram nos três gates (`test:rls-coverage`, `test:tenant-isolation`, `test:fk-coverage`).
+- O tenant vem só do `ator` (exceto `podeReceberMarketing`). Toda leitura e escrita por `getTenantClient`. As tabelas novas (catálogo `0090`, destino `0094`) têm `tenant_id`, RLS e FKs compostas com o tenant e entram nos três gates (`test:rls-coverage`, `test:tenant-isolation`, `test:fk-coverage`).
 - A trava do telefone e a da segunda venda usam chave com o `tenantId` (advisory lock, como `comTravaDoTelefone`).
 
 ### Fica de fora
@@ -941,7 +941,7 @@ prepararEnvioDeTemplate(ator, { templateId, conversaId, pessoaId, valoresManuais
 - O template pertence à **WABA**, não ao número: exige `canais.waba_id` preenchido (hoje é opcional).
 - **Aviso de categoria (S1-F05):** a tela mostra que marketing custa cerca de 9 vezes a utilidade antes de enviar. A Meta pode recategorizar; o que vale para custo e para opt-out é a categoria que a Meta devolve.
 - Edição: só em `rascunho` e `rejeitado` (reenviar). Aprovado não é editado na Sprint 1: duplica-se (ver D-C10-3).
-- Migration **`0059`** evolui `templates_hsm`: `componentes` (JSONB), `variaveis` (JSONB), `meta_template_id`, `motivo_rejeicao`, `categoria` obrigatória, novo CHECK de status com `rascunho`, `pausado`, `desativado`; e `0060` (S1-F02) o que faltar para o status (data do último evento aplicado).
+- Migration **`0096`** evolui `templates_hsm`: `componentes` (JSONB), `variaveis` (JSONB), `meta_template_id`, `motivo_rejeicao`, `categoria` obrigatória, novo CHECK de status com `rascunho`, `pausado`, `desativado`; e `0097` (S1-F02) o que faltar para o status (data do último evento aplicado).
 
 ### Status pelo webhook (S1-F02)
 
@@ -1105,7 +1105,7 @@ Validados na **gravação** (400 com o campo), para o contexto nunca estourar o 
 
 ### Tenant e RLS
 
-- Tabelas em `modulo_atendimento` com `tenant_id`, RLS e os três gates: base (FAQ e dados fixos, `0061`), persona (`0063`), horário e feriados (`0064`). Leitura por `getTenantClient(tenantId)`.
+- Tabelas em `modulo_atendimento` com `tenant_id`, RLS e os três gates: base (FAQ e dados fixos, `0091`), persona (`0098`), horário e feriados (`0099`). Leitura por `getTenantClient(tenantId)`.
 - A chave do cache leva o `tenantId`; nenhum valor de um tenant é lido com a chave de outro.
 
 ### Fica de fora
@@ -1268,7 +1268,7 @@ O que a implementação da onda 1 fechou ou mudou nos contratos acima. Vale como
 
 | Contrato | Decisão                    | O que ficou                                                                                                                                                                        |
 | -------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C3 v2    | Telefone (S1-B03)          | Tabela do C3 v2 seguida: sem `+` é Brasil, `+55` é Brasil, `+` com outro DDI grava E.164 com `+`. Migration `0067`.                                                                |
+| C3 v2    | Telefone (S1-B03)          | Tabela do C3 v2 seguida: sem `+` é Brasil, `+55` é Brasil, `+` com outro DDI grava E.164 com `+`. Migration `0093`.                                                                |
 | C3 v2    | D-C3-6                     | `contatos_canal.chave_telefone` ainda não mudou: fica com o Dev B (faixa `0087–0089`). Até lá, a entrada não usa essa coluna para número estrangeiro.                              |
 | C6 v2    | Onde mora                  | Continua em `src/modules/nucleo/atendimento/` (não foi para `src/core`). `PRECOS_IA` segue em `constants.js` (o lint só libera números soltos lá).                                 |
 | C6 v2    | Preço do `whisper-1`       | US$ 0,006/min, conferido na página da OpenAI em 06/12/2026 (`CONFERIDO_EM`). A página não fala de arredondamento: segundos ÷ 60 com 4 casas, mínimo 1 segundo.                     |

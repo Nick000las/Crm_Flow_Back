@@ -4,7 +4,7 @@
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 
 /**
- * REPOSITORY: `modulo_atendimento.faq` e `dados_fixos` (migration 0061).
+ * REPOSITORY: `modulo_atendimento.faq` e `dados_fixos` (migration 0091).
  *
  * - FAQ e dados fixos saem numa só transação do tenant (RLS + filtro `tenant_id`).
  * - Nome e fuso da empresa estão em `tenants` (fora do RLS do módulo): cliente admin, por id.

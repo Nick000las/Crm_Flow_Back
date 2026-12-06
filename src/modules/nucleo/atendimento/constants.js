@@ -196,6 +196,9 @@ export const PALAVRAS_DE_SAIDA = Object.freeze(['PARAR', 'SAIR', 'STOP', 'CANCEL
 /** `origem` do opt-out gravado pelo canal (contrato C7 do CRM). */
 export const ORIGEM_DO_OPT_OUT = 'whatsapp';
 
+/** `canal` de `identificarOuCriarPessoa` na entrada do WhatsApp (S1-B01). */
+export const CANAL_DA_ENTRADA = 'whatsapp';
+
 /** `mensagens.erro_codigo` gravado pelo atendimento. */
 export const ERROS_DA_MENSAGEM = Object.freeze({
   MIDIA_INDISPONIVEL: 'midia_indisponivel',

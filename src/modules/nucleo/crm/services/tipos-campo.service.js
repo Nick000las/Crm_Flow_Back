@@ -283,7 +283,7 @@ export function normalizarTelefone(texto) {
 /**
  * Chaves de duplicidade (M7) — espelho em JS das funções SQL
  * `modulo_crm.chave_telefone`/`chave_documento` e da coluna `dedup_email`
- * (migrations 0020 e 0067). Mudar um lado sem o outro quebra a comparação.
+ * (migrations 0020 e 0093). Mudar um lado sem o outro quebra a comparação.
  */
 // Fixo ou celular com o 55 na frente.
 const TAMANHOS_COM_DDI = new Set([

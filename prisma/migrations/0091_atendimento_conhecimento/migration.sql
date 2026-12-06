@@ -3,7 +3,7 @@
 --
 -- Decisões:
 --   * Persona, instruções, horário, feriados e textos de mensagens ficam em
---     tabelas de outras tarefas (S1-G04 `0063`, S1-G02, S1-G05 `0064`, S1-C09
+--     tabelas de outras tarefas (S1-G04 `0098`, S1-G02, S1-G05 `0099`, S1-C09
 --     `0085`): não são criadas aqui.
 --   * Os limites de tamanho (pergunta 300, resposta 1.500, rótulo 60, valor 500)
 --     são do CHECK como rede de segurança; o 400 com o campo sai do service que

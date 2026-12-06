@@ -123,6 +123,8 @@ rodar('Sprint 0 do bot, ponta a ponta (B9) (CRM_DB_TESTS=1)', { timeout: TIMEOUT
   const numeroDoCanal = `98${randomInt(LIMITE_ALEATORIO)}1`;
   const telefone = `${DDD_E_PREFIXO}${String(randomInt(LIMITE_DO_NUMERO_LOCAL)).padStart(TAMANHO_DO_NUMERO_LOCAL, '0')}`;
   const waId = `${PREFIXO_DO_DDI}${telefone}`;
+  /** A entrada cria a pessoa com `+waId`; o CRM guarda o número brasileiro sem o DDI. */
+  const telefoneGravado = telefone;
   const provedor = criarProvedorFalso();
   let app;
   let botId = '';
@@ -345,12 +347,20 @@ rodar('Sprint 0 do bot, ponta a ponta (B9) (CRM_DB_TESTS=1)', { timeout: TIMEOUT
     const salvo = await contato();
 
     contatoId = salvo.id;
-    expect(salvo).toMatchObject({ leadId: null, nomePerfil: expect.any(String) });
+    // D-C3-1: o bot ainda não tem ação liberada, e a entrada cria a pessoa mesmo assim.
+    expect(salvo).toMatchObject({ leadId: expect.any(String), nomePerfil: expect.any(String) });
+    pessoaId = salvo.leadId;
+
+    const [lead] = await prisma.$queryRaw`
+      SELECT telefone, origem_registro FROM modulo_crm.leads WHERE id = ${pessoaId}::uuid
+    `;
+
+    expect(lead).toEqual({ telefone: telefoneGravado, origem_registro: 'whatsapp' });
 
     const [conversa] = await conversas();
 
     conversaId = conversa.id;
-    expect(conversa).toMatchObject({ status: STATUS_DA_CONVERSA.ABERTA, leadId: null });
+    expect(conversa).toMatchObject({ status: STATUS_DA_CONVERSA.ABERTA, leadId: pessoaId });
 
     // A mesma entrega de novo, pela rota e pela fila: nada duplica.
     const repetido = await entregarPelaRota('E2E');
@@ -360,41 +370,24 @@ rodar('Sprint 0 do bot, ponta a ponta (B9) (CRM_DB_TESTS=1)', { timeout: TIMEOUT
     expect(await conversas()).toHaveLength(UMA);
   });
 
-  it('2. o bot cria a pessoa pelo telefone, lê só o liberado e a próxima mensagem liga o contato', async () => {
-    // Default-deny: sem as ações, nem criar nem ler.
-    await expect(
-      api.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: waId }),
-    ).rejects.toMatchObject({
-      statusCode: HTTP_STATUS.FORBIDDEN,
-      details: { acao: ACOES_CRM.PESSOA_CRIAR },
-    });
-
+  it('2. o bot acha a pessoa que a entrada criou, lê só o liberado e a próxima mensagem mantém a ligação', async () => {
+    // Criar pelo canal não exige `pessoa.criar`; ler continua default-deny.
     await liberar([ACOES_CRM.PESSOA_CRIAR, ACOES_CRM.PESSOA_LER, ACOES_CRM.ATIVIDADE_CRIAR]);
     await liberarCamposDoBot();
 
-    const criada = await api.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: waId });
+    const achada = await api.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: waId });
 
-    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true });
-    pessoaId = criada.pessoaId;
-
-    const [lead] = await prisma.$queryRaw`
-      SELECT telefone, origem_registro FROM modulo_crm.leads WHERE id = ${pessoaId}::uuid
-    `;
-
-    expect(lead).toMatchObject({ telefone, origem_registro: 'whatsapp' });
+    expect(achada).toMatchObject({ pessoaId, criada: false });
 
     const contexto = await api.lerContextoPessoa(ator, pessoaId);
 
-    expect(contexto.campos).toMatchObject({ telefone });
+    expect(contexto.campos).toMatchObject({ telefone: telefoneGravado });
     expect(Object.keys(contexto.campos).sort()).toEqual(['nome', 'telefone']);
     expect(contexto.campos).not.toHaveProperty('email');
 
     const filtrado = await api.lerContextoPessoa(ator, pessoaId, { campos: ['telefone', 'email'] });
 
-    expect(filtrado.campos).toEqual({ telefone });
-
-    // Antes de uma mensagem nova, a conversa e o contato seguem sem pessoa.
-    expect((await contato()).leadId).toBeNull();
+    expect(filtrado.campos).toEqual({ telefone: telefoneGravado });
 
     const nova = await entregarPelaRota('E2E2');
 

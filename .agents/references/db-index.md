@@ -45,7 +45,7 @@
 
 ### `modulo_crm` (36)
 
-- `modulo_crm.catalogo_item` — origem: `0056_crm_catalogo`
+- `modulo_crm.catalogo_item` — origem: `0090_crm_catalogo`
 - `modulo_crm.crm_acao_permissao` — origem: `0052_crm_ator_bot`
 - `modulo_crm.crm_activity` — origem: `0019_crm_atividades_eventos`
 - `modulo_crm.crm_assignment_rule` — origem: `0026_crm_distribuicao`
@@ -107,13 +107,13 @@
 
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.canais` — origem: `0070_atendimento_base`
-- `modulo_atendimento.config_bot` — origem: `0062_atendimento_config_bot`
-- `modulo_atendimento.config_bot_canal` — origem: `0062_atendimento_config_bot`
+- `modulo_atendimento.config_bot` — origem: `0092_atendimento_config_bot`
+- `modulo_atendimento.config_bot_canal` — origem: `0092_atendimento_config_bot`
 - `modulo_atendimento.config_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.contatos_canal` — origem: `0070_atendimento_base`
 - `modulo_atendimento.conversas` — origem: `0070_atendimento_base`
-- `modulo_atendimento.dados_fixos` — origem: `0061_atendimento_conhecimento`
-- `modulo_atendimento.faq` — origem: `0061_atendimento_conhecimento`
+- `modulo_atendimento.dados_fixos` — origem: `0091_atendimento_conhecimento`
+- `modulo_atendimento.faq` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
 - `modulo_atendimento.templates_hsm` — origem: `0070_atendimento_base`
 - `modulo_atendimento.uso_ia` — origem: `0073_atendimento_uso_ia`

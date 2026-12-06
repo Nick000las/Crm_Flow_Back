@@ -7,6 +7,7 @@ import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { ROLES } from '#shared/constants/index.js';
+import { uuidSchema } from '#shared/validators/index.js';
 
 import { buscarCanalPorNumero } from '../adapters/canais.repository.js';
 import {
@@ -15,9 +16,11 @@ import {
   ligarPessoaAoContato,
 } from '../adapters/entrada.repository.js';
 import { enfileirarMidia } from '../adapters/filas.repository.js';
+import { codigoDoCanal } from '../canais/whatsapp.canal.js';
 import {
   ANTERIORES_DO_STATUS,
   ATENDIMENTO_FEATURES,
+  CANAL_DA_ENTRADA,
   DEPENDENCIAS_DO_CRM,
   ESTADOS_DO_CANAL,
   JANELA_DE_SERVICO_MS,
@@ -189,10 +192,17 @@ export function mapearMensagem(bruta, nomes, agora) {
 
 /**
  * `statuses[]` da Meta → mudança de status de entrega; `null` se faltar id ou
- * o status não for conhecido. `erroCodigo` só no `failed` (`errors[0].code`).
+ * o status não for conhecido. No `failed`, o `errors[0]` vira o código do C9
+ * em `erroCodigo` (pela mesma `codigoDoCanal` do envio) e o código cru da
+ * Meta em `erroExterno` (decisão 4 do C9). `referencia` é o
+ * `biz_opaque_callback_data` que o envio mandou (o id da mensagem de saída),
+ * só quando tem o formato de um id.
  *
  * @param {any} bruto
- * @returns {{ externalId: string, status: string, anteriores: readonly string[], erroCodigo: string | null } | null}
+ * @returns {{
+ *   externalId: string, status: string, anteriores: readonly string[],
+ *   erroCodigo: string | null, erroExterno: string | null, referencia: string | null,
+ * } | null}
  */
 export function mapearStatus(bruto) {
   const { id, status } = bruto ?? {};
@@ -202,13 +212,22 @@ export function mapearStatus(bruto) {
   }
 
   const destino = STATUS_DA_META[status];
-  const codigo = bruto.errors?.[0]?.code;
-  const erroCodigo =
-    destino === STATUS_DE_ENTREGA.FALHOU && codigo !== undefined && codigo !== null
-      ? String(codigo)
-      : null;
+  const erroDaMeta = bruto.errors?.[0];
+  const temErro =
+    destino === STATUS_DE_ENTREGA.FALHOU &&
+    erroDaMeta?.code !== undefined &&
+    erroDaMeta?.code !== null;
+  const erro = temErro ? codigoDoCanal({ erro: erroDaMeta }) : null;
+  const eco = bruto.biz_opaque_callback_data;
 
-  return { externalId: id, status: destino, anteriores: ANTERIORES_DO_STATUS[destino], erroCodigo };
+  return {
+    externalId: id,
+    status: destino,
+    anteriores: ANTERIORES_DO_STATUS[destino],
+    erroCodigo: erro?.codigo ?? null,
+    erroExterno: erro?.codigoExterno ?? null,
+    referencia: uuidSchema.safeParse(eco).success ? eco : null,
+  };
 }
 
 /**
@@ -305,17 +324,20 @@ function tratarErroDoEfeito(erro, oQue, { tenantId }, mensagemId) {
 }
 
 /**
- * A pessoa do contato. Contato sem pessoa: pergunta ao CRM pelo telefone
- * (`identificarPessoa`, como o bot) e, achando, liga ao contato e à conversa.
+ * A pessoa do contato. Contato sem pessoa: pede ao CRM pelo telefone
+ * (`identificarOuCriarPessoa`, S1-B01): acha ou cria com origem `whatsapp`, e
+ * liga ao contato e à conversa. O `waId` não traz `+`: vai como `'+' + waId`
+ * (E.164; `+55` é Brasil). O nome é o do perfil da Meta, se houver.
  * Contato com pessoa e conversa sem: completa a conversa. Sem bot, sem a API
  * do CRM ou duplicidade sem escolha: segue sem ligar.
  *
  * @param {Contexto} contexto
  * @param {import('../adapters/entrada.repository.js').MensagemGravada} gravada
  * @param {string} waId
+ * @param {string | null} [nomePerfil]
  * @returns {Promise<string | null>} a pessoa do contato, se há
  */
-async function garantirPessoa(contexto, gravada, waId) {
+async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
   const { tenantId } = contexto;
   const { mensagemId, contato, conversa } = gravada;
   const ligar = (pessoaId) =>
@@ -330,7 +352,7 @@ async function garantirPessoa(contexto, gravada, waId) {
   }
 
   const ator = await contexto.atorBot();
-  const identificar = apiDoCrm()?.identificarPessoa;
+  const identificar = apiDoCrm()?.identificarOuCriarPessoa;
 
   if (!ator || typeof identificar !== 'function') {
     console.info(
@@ -342,7 +364,11 @@ async function garantirPessoa(contexto, gravada, waId) {
 
   try {
     const { pessoaId } = /** @type {{ pessoaId: string | null }} */ (
-      await identificar(ator, { telefone: waId })
+      await identificar(ator, {
+        canal: CANAL_DA_ENTRADA,
+        telefone: `+${waId}`,
+        ...(nomePerfil ? { nome: nomePerfil } : {}),
+      })
     );
 
     if (!pessoaId) {
@@ -446,7 +472,7 @@ async function receberMensagem(contexto, mensagem) {
     await pedirMidia(contexto, gravada, mensagem.midia);
   }
 
-  const pessoaId = await garantirPessoa(contexto, gravada, mensagem.waId);
+  const pessoaId = await garantirPessoa(contexto, gravada, mensagem.waId, mensagem.nomePerfil);
 
   if (gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo)) {
     await registrarSaida(contexto, pessoaId, gravada.mensagemId);

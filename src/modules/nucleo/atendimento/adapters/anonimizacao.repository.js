@@ -86,7 +86,8 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
 /**
  * Numa transação, apaga o dado pessoal do alcance:
  *
- * - mensagens: sem `conteudo`, sem `transcricao` e sem `arquivo_id`. A de
+ * - mensagens: sem `conteudo`, sem `conteudo_saida` (a mensagem de saída
+ *   guardada para o envio, 0074), sem `transcricao` e sem `arquivo_id`. A de
  *   entrada com mídia ainda sem `erro_codigo` fica `midia_indisponivel`, para
  *   o job de mídia (ou um webhook repetido) não baixar de novo;
  * - contatos: sem `nome_perfil` e sem `chave_telefone`, e o
@@ -131,6 +132,7 @@ export function anonimizarDadosDoTitular(tenantId, pessoaId) {
               )
               AND (
                 m.conteudo IS NOT NULL
+                OR m.conteudo_saida IS NOT NULL
                 OR m.transcricao IS NOT NULL
                 OR m.arquivo_id IS NOT NULL
                 OR (
@@ -146,6 +148,7 @@ export function anonimizarDadosDoTitular(tenantId, pessoaId) {
             UPDATE modulo_atendimento.mensagens m
             SET
               conteudo = NULL,
+              conteudo_saida = NULL,
               transcricao = NULL,
               arquivo_id = NULL,
               erro_codigo = CASE

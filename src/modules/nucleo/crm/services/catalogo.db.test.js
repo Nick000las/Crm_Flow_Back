@@ -7,7 +7,7 @@ import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 import { criarItem, editarItem, excluirItem, listarItens, obterItem } from './catalogo.service.js';
 
 /**
- * Catálogo (CAT-01, migration 0056) contra o Postgres de verdade: RLS entre tenants, nome único
+ * Catálogo (CAT-01, migration 0090) contra o Postgres de verdade: RLS entre tenants, nome único
  * sem diferenciar maiúscula, "a partir de" só com preço e listagem de ativos.
  *
  * GRAVA no banco de `DATABASE_URL` (dois tenants "SMOKE catalogo", apagados no fim) — só roda

@@ -1,8 +1,8 @@
 /**
- * @file Limites do catálogo de produtos e serviços (CAT-01, migration 0056).
+ * @file Limites do catálogo de produtos e serviços (CAT-01, migration 0090).
  */
 
-/** Limites do catálogo: o tamanho do nome e do preço seguem as colunas da `0056`. */
+/** Limites do catálogo: o tamanho do nome e do preço seguem as colunas da `0090`. */
 export const LIMITES_CATALOGO = Object.freeze({
   NOME_MAXIMO: 120,
   DESCRICAO_MAXIMA: 2000,

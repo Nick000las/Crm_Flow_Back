@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   featureAtiva: vi.fn(),
   buscarUsuarioBot: vi.fn(),
   obterApiPublica: vi.fn(),
-  identificarPessoa: vi.fn(),
+  identificarOuCriarPessoa: vi.fn(),
   registrarOptOut: vi.fn(),
 }));
 
@@ -62,6 +62,7 @@ const MS = 1_000;
 const UMA_HORA_EM_S = 3_600;
 const DOBRO = 2;
 const CODIGO_DA_META = 131026;
+const CODIGO_FORA_DA_TABELA = 999_999;
 const AGORA = new Date((SEGUNDOS + UMA_HORA_EM_S) * MS);
 const ATOR_BOT = { tenantId: TENANT, usuarioId: BOT, papel: ROLES.BOT, origem: 'bot' };
 
@@ -269,16 +270,56 @@ describe('ordem do status de entrega', () => {
       status: destino,
       anteriores: ANTERIORES_DO_STATUS[destino],
       erroCodigo: null,
+      erroExterno: null,
+      referencia: null,
     });
   });
 
-  it('failed → falhou, com o errors[0].code', () => {
+  it('failed → falhou, com o código do C9 e o da Meta à parte (decisão 4 do C9)', () => {
     const bruto = { id: 'w1', status: 'failed', errors: [{ code: CODIGO_DA_META, title: 'x' }] };
 
     expect(mapearStatus(bruto)).toMatchObject({
       status: STATUS_DE_ENTREGA.FALHOU,
-      erroCodigo: String(CODIGO_DA_META),
+      erroCodigo: 'destinatario_invalido',
+      erroExterno: `meta:${CODIGO_DA_META}`,
     });
+  });
+
+  it('failed com código fora da tabela: mensagem_invalida, com o número cru', () => {
+    const bruto = { id: 'w1', status: 'failed', errors: [{ code: CODIGO_FORA_DA_TABELA }] };
+
+    expect(mapearStatus(bruto)).toMatchObject({
+      erroCodigo: 'mensagem_invalida',
+      erroExterno: 'meta:999999',
+    });
+  });
+
+  it('failed sem errors[0].code: sem código', () => {
+    expect(mapearStatus({ id: 'w1', status: 'failed' })).toMatchObject({
+      status: STATUS_DE_ENTREGA.FALHOU,
+      erroCodigo: null,
+      erroExterno: null,
+    });
+  });
+
+  it('o código de erro só entra no failed', () => {
+    const bruto = { id: 'w1', status: 'delivered', errors: [{ code: CODIGO_DA_META }] };
+
+    expect(mapearStatus(bruto)).toMatchObject({ erroCodigo: null, erroExterno: null });
+  });
+
+  it('referencia: o biz_opaque_callback_data só quando é um id (uuid)', () => {
+    const referencia = '00000000-0000-4000-8000-0000000000f1';
+
+    expect(
+      mapearStatus({ id: 'w1', status: 'sent', biz_opaque_callback_data: referencia }),
+    ).toMatchObject({ referencia });
+
+    for (const eco of ['texto livre', CODIGO_DA_META, null, '']) {
+      expect(
+        mapearStatus({ id: 'w1', status: 'sent', biz_opaque_callback_data: eco }),
+      ).toMatchObject({ referencia: null });
+    }
   });
 
   it('status desconhecido ou sem id: null', () => {
@@ -300,11 +341,11 @@ describe('processarEntrada', () => {
     mocks.buscarUsuarioBot.mockResolvedValue(BOT);
 
     mocks.obterApiPublica.mockReturnValue({
-      identificarPessoa: mocks.identificarPessoa,
+      identificarOuCriarPessoa: mocks.identificarOuCriarPessoa,
       registrarOptOut: mocks.registrarOptOut,
     });
 
-    mocks.identificarPessoa.mockResolvedValue({ pessoaId: PESSOA });
+    mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: PESSOA });
     mocks.registrarOptOut.mockResolvedValue({ ok: true });
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada());
     mocks.ligarPessoaAoContato.mockResolvedValue(undefined);
@@ -381,7 +422,11 @@ describe('processarEntrada', () => {
       }),
     );
 
-    expect(mocks.identificarPessoa).toHaveBeenCalledWith(ATOR_BOT, { telefone: WA_ID });
+    expect(mocks.identificarOuCriarPessoa).toHaveBeenCalledWith(ATOR_BOT, {
+      canal: 'whatsapp',
+      telefone: `+${WA_ID}`,
+      nome: 'Cliente Fictício',
+    });
 
     expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
       contatoId: CONTATO,
@@ -395,6 +440,21 @@ describe('processarEntrada', () => {
     expect(logs()).not.toContain('Cliente');
   });
 
+  it('sem nome de perfil: cria só com o telefone', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(gravada());
+
+    const value = valueDaFixture('texto');
+
+    delete value.contacts[0].profile;
+
+    await processarEntrada(value, { agora: AGORA });
+
+    expect(mocks.identificarOuCriarPessoa).toHaveBeenCalledWith(ATOR_BOT, {
+      canal: 'whatsapp',
+      telefone: `+${WA_ID}`,
+    });
+  });
+
   it('repetida com tudo feito: conta como repetida e não refaz nada', async () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(
       gravada({ inserida: false, ...comPessoa(PESSOA) }),
@@ -403,7 +463,7 @@ describe('processarEntrada', () => {
     const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
 
     expect(relatorio).toMatchObject({ gravadas: 0, repetidas: 1 });
-    expect(mocks.identificarPessoa).not.toHaveBeenCalled();
+    expect(mocks.identificarOuCriarPessoa).not.toHaveBeenCalled();
     expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
     expect(mocks.registrarOptOut).not.toHaveBeenCalled();
   });
@@ -411,7 +471,12 @@ describe('processarEntrada', () => {
   it('repetida liga a pessoa que faltou', async () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada({ inserida: false }));
     await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
-    expect(mocks.identificarPessoa).toHaveBeenCalledWith(ATOR_BOT, { telefone: WA_ID });
+
+    expect(mocks.identificarOuCriarPessoa).toHaveBeenCalledWith(ATOR_BOT, {
+      canal: 'whatsapp',
+      telefone: `+${WA_ID}`,
+      nome: 'Cliente Fictício',
+    });
 
     expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
       contatoId: CONTATO,
@@ -462,14 +527,14 @@ describe('processarEntrada', () => {
   it('contato que já tem pessoa: não pergunta ao CRM', async () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada(comPessoa(PESSOA)));
     await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
-    expect(mocks.identificarPessoa).not.toHaveBeenCalled();
+    expect(mocks.identificarOuCriarPessoa).not.toHaveBeenCalled();
     expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
   });
 
   it('contato com pessoa e conversa sem: completa a conversa', async () => {
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada(comPessoa(PESSOA, null)));
     await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
-    expect(mocks.identificarPessoa).not.toHaveBeenCalled();
+    expect(mocks.identificarOuCriarPessoa).not.toHaveBeenCalled();
 
     expect(mocks.ligarPessoaAoContato).toHaveBeenCalledWith(TENANT, {
       contatoId: CONTATO,
@@ -487,11 +552,17 @@ describe('processarEntrada', () => {
           throw new Error('Módulo "crm" não registrado');
         }),
     ],
-    ['CRM inativo (AppError)', () => mocks.identificarPessoa.mockRejectedValue(ERRO_ESPERADO())],
+    [
+      'CRM inativo (AppError)',
+      () => mocks.identificarOuCriarPessoa.mockRejectedValue(ERRO_ESPERADO()),
+    ],
     [
       'duplicidade sem pessoa',
       () =>
-        mocks.identificarPessoa.mockResolvedValue({ pessoaId: null, duplicidade: { acao: 'x' } }),
+        mocks.identificarOuCriarPessoa.mockResolvedValue({
+          pessoaId: null,
+          duplicidade: { acao: 'x' },
+        }),
     ],
   ])('%s: grava e segue sem ligar', async (_caso, preparar) => {
     preparar();
@@ -508,7 +579,7 @@ describe('processarEntrada', () => {
   });
 
   it('palavra de saída sem pessoa ligada: nada no CRM', async () => {
-    mocks.identificarPessoa.mockResolvedValue({ pessoaId: null });
+    mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: null });
     await processarEntrada(valueDeTexto('SAIR'), { agora: AGORA });
     expect(mocks.registrarOptOut).not.toHaveBeenCalled();
   });
@@ -523,7 +594,10 @@ describe('processarEntrada', () => {
 
   it.each([
     ['no opt-out', () => mocks.registrarOptOut.mockRejectedValue(new Error('rede'))],
-    ['ao identificar a pessoa', () => mocks.identificarPessoa.mockRejectedValue(new Error('rede'))],
+    [
+      'ao identificar a pessoa',
+      () => mocks.identificarOuCriarPessoa.mockRejectedValue(new Error('rede')),
+    ],
     ['ao ligar a pessoa', () => mocks.ligarPessoaAoContato.mockRejectedValue(new Error('banco'))],
     ['ao buscar o bot', () => mocks.buscarUsuarioBot.mockRejectedValue(new Error('banco'))],
   ])('erro inesperado %s: relança (o BullMQ refaz)', async (_caso, preparar) => {
@@ -591,6 +665,8 @@ describe('processarEntrada', () => {
       status: STATUS_DE_ENTREGA.LIDO,
       anteriores: ANTERIORES_DO_STATUS[STATUS_DE_ENTREGA.LIDO],
       erroCodigo: null,
+      erroExterno: null,
+      referencia: null,
     });
   });
 

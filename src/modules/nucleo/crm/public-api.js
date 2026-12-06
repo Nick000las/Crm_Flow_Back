@@ -4,11 +4,13 @@
 import {
   adicionarTags,
   atualizarCamposPessoa,
+  buscarPessoasParaVinculo,
   criarOportunidade,
   gerarLinkFormulario,
   identificarOuCriarPessoa,
   identificarPessoa,
   lerContextoPessoa,
+  listarCatalogo,
   moverOportunidade,
   podeReceberMarketing,
   registrarAtividade,
@@ -29,8 +31,10 @@ import {
  */
 export const apiPublicaDoCrm = Object.freeze({
   identificarPessoa,
+  buscarPessoasParaVinculo,
   identificarOuCriarPessoa,
   lerContextoPessoa,
+  listarCatalogo,
   atualizarCamposPessoa,
   adicionarTags,
   removerTags,

@@ -1,5 +1,5 @@
 /**
- * @file ADAPTER: `modulo_crm.catalogo_item` (migration 0056). Toda leitura e escrita passa por
+ * @file ADAPTER: `modulo_crm.catalogo_item` (migration 0090). Toda leitura e escrita passa por
  * `getTenantClient` (RLS) e ainda filtra `tenant_id`. Também serve ao `listarCatalogo` da API
  * pública (S1-B13), com `ativo: true`.
  */
@@ -8,7 +8,7 @@ import { getTenantClient } from '#core/db/tenantClient.js';
 const FIRST_RESULT_INDEX = 0;
 
 /**
- * ADAPTER: `modulo_crm.catalogo_item` (migration 0056).
+ * ADAPTER: `modulo_crm.catalogo_item` (migration 0090).
  *
  * @typedef {object} ItemRow
  * @property {string} id

@@ -63,7 +63,7 @@ function calcularVersao(atualizadoEm, faq, dadosFixos) {
 
 /** @returns {Omit<ContextoDoNegocio, 'versao' | 'geradoEm' | 'empresa' | 'faq' | 'dadosFixos'>} */
 function partesComPadrao() {
-  // Pendência: persona (0063, S1-G04), instruções (S1-G02), horário e feriados (0064, S1-G05)
+  // Pendência: persona (0098, S1-G04), instruções (S1-G02), horário e feriados (0099, S1-G05)
   // e mensagens (0085, S1-C09) ainda não têm tabela; cada tarefa troca o padrão pela leitura
   // dentro de `lerBaseDeConhecimento` e passa a chamar `invalidarContextoDoNegocio` ao gravar.
   return {
