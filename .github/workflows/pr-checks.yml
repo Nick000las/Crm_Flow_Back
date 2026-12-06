@@ -31,9 +31,13 @@ jobs:
           --health-timeout 3s
           --health-retries 5
       postgres:
-        image: postgres:15 # PostgreSQL 14+ suporta as extensões necessárias
+        # Imagem com a extensão `vector` (migration 0001). O dono do banco é o
+        # `neondb_owner`, como no Neon: as migrations 0004 e 0006 dão os GRANTs
+        # padrão ao `app_tenant` com `ALTER DEFAULT PRIVILEGES FOR ROLE
+        # neondb_owner`, então quem aplica as migrations tem de ser ele.
+        image: pgvector/pgvector:pg15
         env:
-          POSTGRES_USER: tester
+          POSTGRES_USER: neondb_owner
           POSTGRES_PASSWORD: tester_password
           POSTGRES_DB: swas_test
         ports:
@@ -47,7 +51,7 @@ jobs:
     # Variáveis de ambiente injetadas no runner
     env:
       KANBAN_TEST_REDIS_URL: redis://127.0.0.1:6379
-      DATABASE_URL: postgresql://tester:tester_password@localhost:5432/swas_test?schema=public
+      DATABASE_URL: postgresql://neondb_owner:tester_password@localhost:5432/swas_test?schema=public
       # Role `app_tenant`, criado pela migration 0004 (o Postgres efêmero do
       # CI roda como superusuário, então o bloco CREATE ROLE da migration
       # não é no-op aqui — cria o role de verdade). Faz o gate de isolamento

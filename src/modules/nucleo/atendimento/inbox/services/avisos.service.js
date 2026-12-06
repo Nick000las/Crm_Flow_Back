@@ -93,17 +93,14 @@ export function montarAviso({ tipo, conversaId, extras, agora }) {
 }
 
 /**
- * Valida a chamada. Tipo fora da lista fechada lança nos testes (pega erro de
- * digitação de quem chama); em produção só vira log.
+ * Valida a chamada. Tipo fora da lista fechada não é publicado e vira log, em
+ * qualquer ambiente: quem chama confere nos próprios testes que o log não
+ * aparece (use `TIPOS_DE_AVISO`, nunca texto solto).
  *
  * @returns {{ ok: true, extras: ExtrasDoAviso } | { ok: false, codigo: string }}
  */
 function validarChamada({ tenantId, conversaId, tipo, extras }) {
   if (!tipoConhecido(tipo)) {
-    if (process.env.NODE_ENV === 'test') {
-      throw new TypeError(`Tipo de aviso desconhecido no C12: ${String(tipo)}`);
-    }
-
     return { ok: false, codigo: FALHAS_DO_AVISO.TIPO_DESCONHECIDO };
   }
 

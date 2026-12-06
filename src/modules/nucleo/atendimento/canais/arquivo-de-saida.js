@@ -13,11 +13,10 @@ import { erroDoCanal } from './erro-do-canal.js';
 
 /**
  * O adaptador lê o arquivo do tenant do pedido pelo C5 e o entrega à Meta por
- * upload (decisão 5 do C9, opção (a)). A leitura usa o ator `sistema`: até a
- * decisão 5 ser fechada com o Dev A, o gancho `autorizarArquivo` do
- * atendimento só libera `origem: 'usuario'` e a leitura falha com
- * `midia_invalida` (`codigoExterno: 'arquivo_sem_permissao'`). Quando o
- * gancho (ou uma leitura interna do C5) liberar, só este arquivo muda.
+ * upload (decisão 5 do C9, opção (a)). A leitura usa o ator `sistema`,
+ * que o gancho `autorizarArquivo` do atendimento libera para o próprio tenant.
+ * Se o gancho recusar, a leitura falha com `midia_invalida`
+ * (`codigoExterno: 'arquivo_sem_permissao'`).
  *
  * - Arquivo de outro tenant, inexistente, indisponível ou fora da retenção:
  *   `midia_invalida` (o C5 responde 404 nos três casos).
