@@ -7,19 +7,23 @@ import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import {
+  buscarPessoasParaVinculoNoBanco,
   buscarPessoasPorChaveDeTelefone,
   buscarSituacaoDaPessoa,
   comTravaDoTelefone,
 } from '../adapters/crm-api-publica.repository.js';
+import { listarItens as listarItensRepository } from '../adapters/crm-catalogo.repository.js';
 import { buscarOportunidade } from '../adapters/crm-oportunidades.repository.js';
 import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
 import { ACOES_CRM, ACOES_DUPLICIDADE, CRM_FEATURES } from '../constants.js';
 import { exigir } from './acoes.service.js';
 import {
   atualizarCamposPessoa,
+  buscarPessoasParaVinculo,
   gerarLinkFormulario,
   identificarOuCriarPessoa,
   identificarPessoa,
+  listarCatalogo,
   moverOportunidade,
   podeReceberMarketing,
   registrarOptOut,
@@ -28,6 +32,8 @@ import { obterRegras } from './duplicidade.service.js';
 import { criarLinkDoFormulario } from './formulario-links.service.js';
 import { atualizarLeadExistente, registrarNovoLead } from './leads.service.js';
 import { mudarStatusDaOportunidade } from './oportunidades.service.js';
+import { obterSchemaDoPapel } from './permissoes.service.js';
+import { pipelinesOcultos } from './visibilidade-pipeline.service.js';
 
 vi.mock('#core/tenant/feature-flags.js', () => ({
   featureAtiva: vi.fn(),
@@ -37,9 +43,19 @@ vi.mock('#core/tenant/feature-flags.js', () => ({
 vi.mock('#core/tenant/module-access.js', () => ({ moduloAtivo: vi.fn() }));
 
 vi.mock('../adapters/crm-api-publica.repository.js', () => ({
+  buscarPessoasParaVinculoNoBanco: vi.fn(),
   buscarPessoasPorChaveDeTelefone: vi.fn(),
   buscarSituacaoDaPessoa: vi.fn(),
   comTravaDoTelefone: vi.fn(),
+}));
+
+vi.mock('../adapters/crm-catalogo.repository.js', () => ({
+  listarItens: vi.fn(),
+  buscarItem: vi.fn(),
+  buscarItemPorNome: vi.fn(),
+  criarItem: vi.fn(),
+  atualizarItem: vi.fn(),
+  removerItem: vi.fn(),
 }));
 
 vi.mock('../adapters/crm-options.repository.js', () => ({ buscarStatusDoPipeline: vi.fn() }));
@@ -147,7 +163,8 @@ describe('identificarOuCriarPessoa', () => {
       criada: true,
     });
 
-    expect(exigir).toHaveBeenCalledWith(ator, ACOES_CRM.PESSOA_CRIAR);
+    // D-C3-1: criar pelo canal não exige `pessoa.criar`.
+    expect(exigir).not.toHaveBeenCalled();
 
     expect(registrarNovoLead).toHaveBeenCalledWith(
       TENANT,
@@ -346,5 +363,251 @@ describe('opt-out (C7)', () => {
     await expect(registrarOptOut(ator, PESSOA, { origem: 'whatsapp' })).rejects.toMatchObject({
       statusCode: HTTP_STATUS.NOT_FOUND,
     });
+  });
+});
+
+describe('listarCatalogo (S1-B13)', () => {
+  const ITEM_ID = '00000000-0000-4000-8000-000000000008';
+  const ITEM_SOB_CONSULTA = '00000000-0000-4000-8000-000000000009';
+  const DATA = new Date('2026-12-01T10:00:00.000Z');
+  const PRECO_CONSULTORIA = 15_000;
+  const PRECO_BAIXO = 100;
+  const PRECO_MEDIO = 200;
+  const PRECO_ALTO = 300;
+  const LIMITE_PADRAO = 200;
+  const LIMITE_PEDIDO = 5;
+  const LIMITE_DE_CORTE = 2;
+  const LIMITE_ACIMA_DO_MAXIMO = 201;
+
+  /** Linha do repositório, como o `SELECT` do `crm-catalogo.repository.js` devolve. */
+  const linha = (id, nome, precoCentavos, aPartirDe) => ({
+    id,
+    nome,
+    descricao: `Descrição de ${nome}`,
+    preco_centavos: precoCentavos,
+    a_partir_de: aPartirDe,
+    ativo: true,
+    created_at: DATA,
+    updated_at: DATA,
+  });
+
+  it('devolve só o que o bot usa: nome, descrição, preço e data, sem `ativo` nem `criadoEm`', async () => {
+    listarItensRepository.mockResolvedValue([
+      linha(ITEM_ID, 'Consultoria', PRECO_CONSULTORIA, true),
+      linha(ITEM_SOB_CONSULTA, 'Projeto', null, false),
+    ]);
+
+    const resultado = await listarCatalogo(ator);
+
+    expect(listarItensRepository).toHaveBeenCalledWith(TENANT, {
+      busca: undefined,
+      ativo: true,
+      limite: LIMITE_PADRAO,
+    });
+
+    expect(resultado).toEqual({
+      itens: [
+        {
+          id: ITEM_ID,
+          nome: 'Consultoria',
+          descricao: 'Descrição de Consultoria',
+          preco: { centavos: PRECO_CONSULTORIA, aPartirDe: true },
+          atualizadoEm: DATA.toISOString(),
+        },
+        {
+          id: ITEM_SOB_CONSULTA,
+          nome: 'Projeto',
+          descricao: 'Descrição de Projeto',
+          preco: null,
+          atualizadoEm: DATA.toISOString(),
+        },
+      ],
+      truncado: false,
+    });
+
+    expect(resultado.itens[0]).not.toHaveProperty('ativo');
+    expect(resultado.itens[0]).not.toHaveProperty('criadoEm');
+  });
+
+  it('confere a flag `crm.catalogo` (sem ação) e repassa busca e limite, com a busca aparada', async () => {
+    listarItensRepository.mockResolvedValue([]);
+
+    await listarCatalogo(ator, { busca: '  consult ', limite: LIMITE_PEDIDO });
+
+    expect(garantirFeature).toHaveBeenCalledWith(TENANT, CRM_FEATURES.CATALOGO);
+    expect(exigir).not.toHaveBeenCalled();
+
+    expect(listarItensRepository).toHaveBeenCalledWith(TENANT, {
+      busca: 'consult',
+      ativo: true,
+      limite: LIMITE_PEDIDO,
+    });
+  });
+
+  it('sinaliza `truncado` quando há mais itens que o limite', async () => {
+    listarItensRepository.mockResolvedValue([
+      linha(ITEM_ID, 'A', PRECO_BAIXO, false),
+      linha(ITEM_SOB_CONSULTA, 'B', PRECO_MEDIO, false),
+      linha('00000000-0000-4000-8000-00000000000a', 'C', PRECO_ALTO, false),
+    ]);
+
+    const resultado = await listarCatalogo(ator, { limite: LIMITE_DE_CORTE });
+
+    expect(resultado.truncado).toBe(true);
+    expect(resultado.itens.map((item) => item.nome)).toEqual(['A', 'B']);
+  });
+
+  it('flag `crm.catalogo` desligada: 403 FEATURE_NOT_ENABLED, sem consultar o repositório', async () => {
+    garantirFeature.mockRejectedValueOnce(
+      Object.assign(new Error('desligada'), {
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: ERROR_CODES.FEATURE_NOT_ENABLED,
+      }),
+    );
+
+    await expect(listarCatalogo(ator)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: ERROR_CODES.FEATURE_NOT_ENABLED,
+    });
+
+    expect(listarItensRepository).not.toHaveBeenCalled();
+  });
+
+  it('CRM desligado: 403 MODULE_NOT_ENABLED', async () => {
+    moduloAtivo.mockResolvedValue(false);
+
+    await expect(listarCatalogo(ator)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: ERROR_CODES.MODULE_NOT_ENABLED,
+    });
+
+    expect(listarItensRepository).not.toHaveBeenCalled();
+  });
+
+  it('entrada inválida: 400 no campo `limite` acima de 200', async () => {
+    await expect(listarCatalogo(ator, { limite: LIMITE_ACIMA_DO_MAXIMO })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      fields: { limite: [expect.any(String)] },
+    });
+
+    expect(listarItensRepository).not.toHaveBeenCalled();
+  });
+});
+
+describe('busca para vínculo manual (S1-E06)', () => {
+  const EQUIPE = { tenantId: TENANT, usuarioId: OUTRA, papel: ROLES.OPERADOR, origem: 'usuario' };
+  const LIMITE_PADRAO = 10;
+  const LIMITE_MAXIMO = 20;
+  const LIMITE_ACIMA_DO_MAXIMO = 21;
+  const LINHA = {
+    id: PESSOA,
+    nome: 'Ana',
+    telefone: '11987654321',
+    email: 'ana@exemplo.com',
+    arquivada: false,
+    criadaEm: new Date('2026-01-02T03:04:05.000Z'),
+  };
+  const SCHEMA_SEM_RESTRICAO = { campos: [], definicoes: [], regras: [] };
+
+  beforeEach(() => {
+    obterSchemaDoPapel.mockResolvedValue(SCHEMA_SEM_RESTRICAO);
+    pipelinesOcultos.mockResolvedValue([]);
+    buscarPessoasParaVinculoNoBanco.mockResolvedValue([LINHA]);
+  });
+
+  it('busca com texto: devolve as pessoas no contrato, com a situação e a data em ISO', async () => {
+    buscarPessoasParaVinculoNoBanco.mockResolvedValue([{ ...LINHA, arquivada: true }]);
+
+    expect(await buscarPessoasParaVinculo(EQUIPE, { busca: 'An' })).toEqual({
+      itens: [
+        {
+          pessoaId: PESSOA,
+          nome: 'Ana',
+          telefone: '11987654321',
+          email: 'ana@exemplo.com',
+          situacao: 'arquivada',
+          criadaEm: '2026-01-02T03:04:05.000Z',
+        },
+      ],
+    });
+
+    expect(buscarPessoasParaVinculoNoBanco).toHaveBeenCalledWith(TENANT, {
+      busca: 'An',
+      ids: undefined,
+      limite: LIMITE_PADRAO,
+      ocultos: [],
+      usarEmail: true,
+      usarTelefone: true,
+    });
+
+    expect(exigir).toHaveBeenCalledWith(EQUIPE, ACOES_CRM.PESSOA_LER);
+  });
+
+  it('aceita ids (candidatos da duplicidade) e limite até 20', async () => {
+    await buscarPessoasParaVinculo(EQUIPE, { ids: [PESSOA, OUTRA], limite: LIMITE_MAXIMO });
+
+    expect(buscarPessoasParaVinculoNoBanco).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ ids: [PESSOA, OUTRA], limite: LIMITE_MAXIMO }),
+    );
+
+    await expect(
+      buscarPessoasParaVinculo(EQUIPE, { busca: 'An', ids: [PESSOA] }),
+    ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
+
+    await expect(buscarPessoasParaVinculo(EQUIPE, {})).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    });
+
+    await expect(
+      buscarPessoasParaVinculo(EQUIPE, { busca: 'An', limite: LIMITE_ACIMA_DO_MAXIMO }),
+    ).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    });
+  });
+
+  it('BOT e ator sem origem humana levam 403 antes de qualquer leitura', async () => {
+    await expect(buscarPessoasParaVinculo(ator, { busca: 'An' })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: ERROR_CODES.FORBIDDEN,
+    });
+
+    await expect(
+      buscarPessoasParaVinculo({ ...EQUIPE, origem: 'sistema' }, { busca: 'An' }),
+    ).rejects.toMatchObject({ statusCode: HTTP_STATUS.FORBIDDEN });
+
+    expect(buscarPessoasParaVinculoNoBanco).not.toHaveBeenCalled();
+  });
+
+  it('campo que o papel não lê sai null, e o e-mail/telefone ocultos saem da busca', async () => {
+    obterSchemaDoPapel.mockResolvedValue({
+      ...SCHEMA_SEM_RESTRICAO,
+      restritos: new Map([
+        ['email', { acesso: 'hidden', label: 'E-mail', camada: 0 }],
+        ['telefone', { acesso: 'hidden', label: 'Telefone', camada: 0 }],
+      ]),
+    });
+
+    expect(await buscarPessoasParaVinculo(EQUIPE, { busca: 'An' })).toMatchObject({
+      itens: [{ pessoaId: PESSOA, nome: 'Ana', telefone: null, email: null }],
+    });
+
+    expect(buscarPessoasParaVinculoNoBanco).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ usarEmail: false, usarTelefone: false }),
+    );
+  });
+
+  it('passa os pipelines ocultos ao papel para a leitura (D4)', async () => {
+    pipelinesOcultos.mockResolvedValue([PIPELINE]);
+
+    await buscarPessoasParaVinculo(EQUIPE, { busca: 'An' });
+
+    expect(pipelinesOcultos).toHaveBeenCalledWith(TENANT, ROLES.OPERADOR);
+
+    expect(buscarPessoasParaVinculoNoBanco).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ ocultos: [PIPELINE] }),
+    );
   });
 });

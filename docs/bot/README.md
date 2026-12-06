@@ -201,7 +201,7 @@ O bot é um **ator** com papel próprio (decisão D-S0-1 em `sprint-0.md`). Regr
 
 **Arquivos compartilhados** (alto risco de conflito): `src/api/modules.js`, `src/api/app.js`, `src/core/tenant/reconcile.js`, constantes de flags, `package.json`/lockfile, `compose.yaml`. Regra: mudança nesses arquivos vai em **PR minúsculo, isolado, mergeado no mesmo dia**, e o outro dá rebase na hora.
 
-**Migrations — faixas reservadas** (proposta): Dev A usa `0050–0069`, Dev B usa `0070–0089`. Quem esgotar a faixa pede outra. Isso evita o conflito clássico de dois `0051_*.sql`.
+**Migrations — faixas reservadas** (proposta): Dev A usa `0050–0069` (Sprint 0) e `0090–0103` (Sprint 1), Dev B usa `0070–0089`. Quem esgotar a faixa pede outra. Migration nova sempre tem número maior que a última aplicada: o Prisma aplica pela ordem do número, então uma tabela que aponta para outra (FK) precisa vir depois dela. Isso evita o conflito clássico de dois `0051_*.sql`.
 
 **Git:** trunk-based, branches curtas (no máximo 2–3 dias), rebase diário, flag para tudo que é novo. Commits pequenos, PR com escopo único.
 

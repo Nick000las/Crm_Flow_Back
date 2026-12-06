@@ -93,6 +93,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     descarte: `98${randomInt(LIMITE_ALEATORIO)}3`,
     crm: `98${randomInt(LIMITE_ALEATORIO)}4`,
     midia: `98${randomInt(LIMITE_ALEATORIO)}5`,
+    semBot: `98${randomInt(LIMITE_ALEATORIO)}7`,
     desconhecido: `98${randomInt(LIMITE_ALEATORIO)}6`,
   };
   const tenants = {
@@ -101,6 +102,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     descarte: randomUUID(),
     crm: randomUUID(),
     midia: randomUUID(),
+    semBot: randomUUID(),
   };
   const todosOsTenants = Object.values(tenants);
   const canais = {};
@@ -353,6 +355,15 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     }
 
     canais.crm = await criarCanal(tenants.crm, numeros.crm);
+
+    // CRM sem o Assistente: o bot não existe, então a entrada não cria pessoa.
+    await prisma.tenantModule.create({
+      data: { tenantId: tenants.semBot, moduleKey: DEPENDENCIAS_DO_CRM.MODULO },
+    });
+
+    await invalidarAcessoModulo(tenants.semBot);
+    await definirFlags(tenants.semBot, [FLAGS.canal]);
+    canais.semBot = await criarCanal(tenants.semBot, numeros.semBot);
 
     app = await buildApp({
       config: loadEnv({
@@ -714,8 +725,8 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
   describe('pessoa do CRM e palavra de saída', () => {
     /** Entrega uma mensagem de texto de `waId` no canal do CRM. */
-    const entregarTexto = (waId, texto, sufixo) => {
-      const value = montar('texto', { numero: numeros.crm, waId, sufixo });
+    const entregarTexto = (waId, texto, sufixo, numero = numeros.crm) => {
+      const value = montar('texto', { numero, waId, sufixo });
 
       value.messages[0].text.body = texto;
 
@@ -740,9 +751,45 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       expect(conversa.leadId).toBe(leadId);
     });
 
-    it('telefone sem pessoa no CRM: o contato fica sem pessoa', async () => {
-      await entregarTexto(waIdDe(DUAS), 'Oi', 'LIGA2').entrega();
-      expect((await contatoPorWaId(tenants.crm, waIdDe(DUAS))).leadId).toBeNull();
+    it('telefone sem pessoa no CRM: a pessoa é criada (origem whatsapp) e ligada ao contato e à conversa', async () => {
+      const waId = waIdDe(DUAS);
+
+      await entregarTexto(waId, 'Oi', 'LIGA2').entrega();
+
+      const contato = await contatoPorWaId(tenants.crm, waId);
+
+      expect(contato.leadId).toEqual(expect.any(String));
+
+      const [pessoa] = await prisma.$queryRaw`
+        SELECT telefone, origem_registro FROM modulo_crm.leads
+        WHERE tenant_id = ${tenants.crm}::uuid AND id = ${contato.leadId}::uuid
+      `;
+
+      expect(pessoa).toEqual({ telefone: telefoneDe(DUAS), origem_registro: 'whatsapp' });
+      expect((await conversasDoContato(tenants.crm, contato.id))[0].leadId).toBe(contato.leadId);
+
+      // A mensagem seguinte reaproveita a pessoa, sem criar outra.
+      await entregarTexto(waId, 'Oi de novo', 'LIGA2B').entrega();
+      expect((await contatoPorWaId(tenants.crm, waId)).leadId).toBe(contato.leadId);
+    });
+
+    it('sem usuário bot (Assistente desligado): o contato fica sem pessoa e nada é criado', async () => {
+      const waId = waIdDe(novaPessoa());
+      const totalDeLeads = () =>
+        prisma.$queryRaw`
+          SELECT count(*)::int AS total FROM modulo_crm.leads
+          WHERE tenant_id = ${tenants.semBot}::uuid
+        `;
+
+      expect(await buscarUsuarioBot(tenants.semBot)).toBeFalsy();
+
+      await entregarTexto(waId, 'Oi', 'SEMBOT', numeros.semBot).entrega();
+
+      const contato = await contatoPorWaId(tenants.semBot, waId);
+
+      expect(contato.leadId).toBeNull();
+      expect((await conversasDoContato(tenants.semBot, contato.id))[0].leadId).toBeNull();
+      expect((await totalDeLeads())[0].total).toBe(NENHUMA);
     });
 
     it.each([
@@ -772,21 +819,20 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       expect(await optOutDa(leadId)).toBeNull();
     });
 
-    it('palavra de saída de contato sem pessoa não grava nada', async () => {
-      const antesDosLeads = await prisma.$queryRaw`
-        SELECT count(*)::int AS total FROM modulo_crm.leads
-        WHERE tenant_id = ${tenants.crm}::uuid AND marketing_opt_out_at IS NOT NULL
-      `;
+    it('palavra de saída de contato sem pessoa (sem bot) não grava nada', async () => {
+      const optOuts = () =>
+        prisma.$queryRaw`
+          SELECT count(*)::int AS total FROM modulo_crm.leads
+          WHERE tenant_id = ${tenants.semBot}::uuid AND marketing_opt_out_at IS NOT NULL
+        `;
+      const antesDosLeads = await optOuts();
       const waId = waIdDe(novaPessoa());
-      const relatorio = await entregarTexto(waId, 'PARAR', 'SEMPESSOA').entrega();
+      const relatorio = await entregarTexto(waId, 'PARAR', 'SEMPESSOA', numeros.semBot).entrega();
 
       expect(relatorio).toMatchObject({ gravadas: UMA });
-      expect((await contatoPorWaId(tenants.crm, waId)).leadId).toBeNull();
+      expect((await contatoPorWaId(tenants.semBot, waId)).leadId).toBeNull();
 
-      const depoisDosLeads = await prisma.$queryRaw`
-        SELECT count(*)::int AS total FROM modulo_crm.leads
-        WHERE tenant_id = ${tenants.crm}::uuid AND marketing_opt_out_at IS NOT NULL
-      `;
+      const depoisDosLeads = await optOuts();
 
       expect(depoisDosLeads[0].total).toBe(antesDosLeads[0].total);
     });
@@ -960,18 +1006,23 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       expect((await mensagensDe(value))[0].total).toBe(UMA);
     });
 
-    it('pessoa criada depois da primeira entrega: a repetida liga e grava o opt-out', async () => {
+    it('pessoa criada na primeira entrega: já liga e grava o opt-out; a repetida não duplica nem muda a data', async () => {
       const n = novaPessoa();
       const value = textoDe(n, 'Cancelar', 'REF2');
 
       expect(await processarEntrada(value)).toMatchObject({ gravadas: UMA });
-      expect((await contatoPorWaId(tenants.crm, waIdDe(n))).leadId).toBeNull();
 
-      const leadId = await criarPessoa(tenants.crm, n);
+      const { leadId } = await contatoPorWaId(tenants.crm, waIdDe(n));
+
+      expect(leadId).toEqual(expect.any(String));
+
+      const primeiro = await optOutDa(leadId);
+
+      expect(primeiro).not.toBeNull();
 
       expect(await processarEntrada(value)).toMatchObject({ repetidas: UMA });
       expect((await contatoPorWaId(tenants.crm, waIdDe(n))).leadId).toBe(leadId);
-      expect(await optOutDa(leadId)).not.toBeNull();
+      expect((await optOutDa(leadId)).getTime()).toBe(primeiro.getTime());
       expect((await mensagensDe(value))[0].total).toBe(UMA);
     });
 

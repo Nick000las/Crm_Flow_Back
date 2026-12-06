@@ -4,11 +4,12 @@
 import { AppError, erroDeConflito, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { featureAtiva, garantirFeature } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
-import { HTTP_STATUS } from '#shared/constants/index.js';
+import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { formatarTelefoneBR } from '#shared/formatters/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import {
+  buscarPessoasParaVinculoNoBanco,
   buscarPessoasPorChaveDeTelefone,
   buscarSituacaoDaPessoa,
   comTravaDoTelefone,
@@ -19,8 +20,10 @@ import { buscarLeadPorId } from '../adapters/leads.repository.js';
 import {
   ACAO_DE_DUPLICIDADE_NO_CONTRATO,
   ACAO_INFORMAR_DUPLICIDADE,
+  ACESSOS_CAMPO,
   ACOES_CRM,
   ACOES_DUPLICIDADE,
+  BUSCA_PARA_VINCULO,
   CAMPO_DAS_DATAS_DO_CICLO,
   CAMPO_DE_DUPLICIDADE_DO_CANAL,
   CAMPOS_DA_CRIACAO_PELO_CANAL,
@@ -31,11 +34,13 @@ import {
   MODULO_CRM,
   MOTIVOS_SEM_MARKETING,
   ORIGEM_DO_CANAL,
+  ORIGENS_ATOR,
   SITUACOES_DA_PESSOA_NA_API,
   TIPOS_LISTA,
 } from '../constants.js';
 import {
   atorSchema,
+  buscarParaVinculoSchema,
   criarOportunidadeSchema,
   gerarLinkSchema,
   idDaOportunidadeSchema,
@@ -44,6 +49,7 @@ import {
   identificarOuCriarPessoaSchema,
   identificarPessoaSchema,
   lerContextoSchema,
+  listarCatalogoSchema,
   moverOportunidadeSchema,
   optOutSchema,
   patchDaPessoaSchema,
@@ -53,6 +59,7 @@ import {
 } from '../schemas/api-publica.schema.js';
 import { exigir } from './acoes.service.js';
 import { registrarAtividade as registrarAtividadeDoLead } from './atividades.service.js';
+import { listarItens as listarItensDoCatalogo } from './catalogo.service.js';
 import { obterRegras } from './duplicidade.service.js';
 import { criarLinkDoFormulario } from './formulario-links.service.js';
 import { atualizarLeadExistente, leadParaApi, registrarNovoLead } from './leads.service.js';
@@ -296,8 +303,11 @@ function duplicidadeDoErro(erro) {
 }
 
 /**
- * Acha a pessoa pela chave do telefone ou a cria pelo canal. Achar não exige
- * ação; criar exige `pessoa.criar`. Telefone e nome entram sem a permissão por
+ * Acha a pessoa pela chave do telefone ou a cria pelo canal. Nenhum dos dois
+ * exige ação (D-C3-1: a criação pelo canal não depende de `pessoa.criar`).
+ * Só a entrada do canal (`entrada.service.js`) chama esta função: uma
+ * ferramenta do bot que crie pessoa por decisão própria usa outra função, que
+ * exige `pessoa.criar`. Telefone e nome entram sem a permissão por
  * campo, e a criação não exige obrigatório nem regra do M8 (a conversa nunca
  * fica sem pessoa por isso); a origem do registro é o canal; o responsável vem
  * da distribuição automática, se ligada (nunca o BOT); o autor é o ator.
@@ -344,8 +354,8 @@ async function acharOuCriar(ator, { canal, nome, normalizado, chave }) {
     return comVariasPessoas(tenantId, existentes);
   }
 
-  await exigir(ator, ACOES_CRM.PESSOA_CRIAR);
-
+  // D-C3-1: criar pela entrada do canal não exige `pessoa.criar`; a pessoa nasce
+  // do recebimento, não de uma decisão do bot (como o opt-out).
   try {
     const { id } = await registrarNovoLead(
       tenantId,
@@ -438,6 +448,41 @@ export async function lerContextoPessoa(ator, pessoaId, opcoes) {
     oportunidades: oportunidades
       .filter((oportunidade) => !oportunidade.arquivadaEm)
       .map(resumoDaOportunidade),
+  };
+}
+
+/**
+ * S1-B13 (BC-04): o que o bot pode citar de produto e serviço. Não exige ação: o catálogo é
+ * dado do negócio, como a FAQ (D-C3-4). Vale a flag `crm.catalogo` e o CRM ativo. Só itens
+ * ativos, por nome; sem dado pessoal e sem `criadoEm`/`ativo`, que o bot não usa.
+ *
+ * @param {Ator} ator
+ * @param {{ busca?: string, limite?: number }} [entrada]
+ * @returns {Promise<{ itens: { id: string, nome: string, descricao: string | null,
+ *   preco: { centavos: number, aPartirDe: boolean } | null, atualizadoEm: string }[],
+ *   truncado: boolean }>}
+ */
+export async function listarCatalogo(ator, entrada) {
+  const { tenantId } = await validarAtor(ator);
+  const { busca, limite } = validar(listarCatalogoSchema, entrada);
+
+  await garantirFeature(tenantId, CRM_FEATURES.CATALOGO);
+
+  const { itens, truncado } = await listarItensDoCatalogo(tenantId, {
+    busca,
+    ativo: true,
+    limite,
+  });
+
+  return {
+    itens: itens.map(({ id, nome, descricao, preco, atualizadoEm }) => ({
+      id,
+      nome,
+      descricao,
+      preco,
+      atualizadoEm,
+    })),
+    truncado,
   };
 }
 
@@ -826,4 +871,75 @@ export async function registrarOptOut(ator, pessoaId, entrada) {
 
 function pessoaNaoEncontrada() {
   return erroNaoEncontrado('Lead não encontrado');
+}
+
+// ---------------------------------------------------------------------------
+// Vínculo manual (S1-E06)
+// ---------------------------------------------------------------------------
+
+/** Papéis que podem vincular: a equipe. O BOT nunca (C3 v2). */
+const PAPEIS_DA_EQUIPE = Object.freeze([ROLES.MASTER, ROLES.DONO, ROLES.OPERADOR]);
+
+/** Campo oculto ao papel sai `null` na busca para vínculo. */
+const campoOculto = (schema, chave) =>
+  schema.restritos?.get(chave)?.acesso === ACESSOS_CAMPO.OCULTO;
+
+/**
+ * S1-E06: busca pessoas para o atendente escolher o vínculo da conversa.
+ * Só a equipe (origem `usuario`, papel MASTER, DONO ou OPERADOR); o BOT leva
+ * 403. Exige `pessoa.ler` e exatamente um entre `busca` e `ids`.
+ *
+ * Fora do resultado: lixeira, anonimizadas e pessoas só em pipeline oculto ao
+ * papel. Arquivadas entram, com `situacao: 'arquivada'`. Campo que o papel não
+ * lê sai `null`.
+ *
+ * @param {Ator} ator
+ * @param {{ busca?: string, ids?: string[], limite?: number }} entrada
+ * @returns {Promise<{ itens: { pessoaId: string, nome: string|null, telefone: string|null, email: string|null, situacao: 'ativa'|'arquivada', criadaEm: string }[] }>}
+ */
+export async function buscarPessoasParaVinculo(ator, entrada) {
+  const valido = await validarAtor(ator);
+  const { tenantId, papel } = valido;
+
+  if (valido.origem !== ORIGENS_ATOR.USUARIO || !PAPEIS_DA_EQUIPE.includes(papel)) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: ERROR_CODES.FORBIDDEN,
+      message: MENSAGENS_API_PUBLICA.SOMENTE_EQUIPE_VINCULA,
+    });
+  }
+
+  const {
+    busca,
+    ids,
+    limite = BUSCA_PARA_VINCULO.LIMITE_PADRAO,
+  } = validar(buscarParaVinculoSchema, entrada);
+
+  await exigir(valido, ACOES_CRM.PESSOA_LER);
+
+  const [schema, ocultos] = await Promise.all([
+    obterSchemaDoPapel(tenantId, papel),
+    pipelinesOcultos(tenantId, papel),
+  ]);
+  const linhas = await buscarPessoasParaVinculoNoBanco(tenantId, {
+    busca,
+    ids,
+    limite,
+    ocultos,
+    usarEmail: !campoOculto(schema, 'email'),
+    usarTelefone: !campoOculto(schema, 'telefone'),
+  });
+
+  return {
+    itens: linhas.map((linha) => ({
+      pessoaId: linha.id,
+      nome: campoOculto(schema, 'nome') ? null : linha.nome,
+      telefone: campoOculto(schema, 'telefone') ? null : linha.telefone,
+      email: campoOculto(schema, 'email') ? null : linha.email,
+      situacao: linha.arquivada
+        ? SITUACOES_DA_PESSOA_NA_API.ARQUIVADA
+        : SITUACOES_DA_PESSOA_NA_API.ATIVA,
+      criadaEm: linha.criadaEm.toISOString(),
+    })),
+  };
 }

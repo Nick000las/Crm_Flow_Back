@@ -46,17 +46,23 @@ A lista vem em `{ itens, truncado }`: o `limite` padrão e máximo é 200 e `tru
 
 ### Para o Assistente
 
-`listarCatalogo` na API pública (só ativos, com preço e descrição) é a S1-B13 e ainda não existe. O repository (`crm-catalogo.repository.js`, `listarItens` com `ativo: true`) e o formato (`formatarItem`) já servem a ele.
+`listarCatalogo(ator, { busca?, limite? })` na API pública do CRM (C3 v2, S1-B13) é a leitura do bot. Sem ação: o catálogo é dado do negócio, como a FAQ (D-C3-4). Vale a flag `crm.catalogo` e o CRM ativo (fora disso, 403 `FEATURE_NOT_ENABLED` ou `MODULE_NOT_ENABLED`).
+
+- Só itens **ativos**, por nome. `busca` é a mesma busca do catálogo (nome ou descrição, sem diferenciar maiúscula); aparada, vazia vira "sem busca".
+- `limite` padrão e máximo 200 (acima disso, 400). `truncado: true` se havia mais itens.
+- Cada item devolve `{ id, nome, descricao, preco, atualizadoEm }`. `preco` é `{ centavos, aPartirDe }` ou `null` (sob consulta). Sem `ativo`, `criadoEm` nem dado pessoal.
+- O bot usa o preço como regra: o que não está no catálogo não é preço prometido, e `aPartirDe: true` obriga a dizer "a partir de".
+- Não há rota HTTP para essa leitura: ela existe só na API pública (`apiPublicaDoCrm`), usada pelo atendimento.
 
 ## Regras e limites
 
-- Tabela `modulo_crm.catalogo_item` (migration `0056`), com `tenant_id`, RLS e `UNIQUE (tenant_id, id)`.
+- Tabela `modulo_crm.catalogo_item` (migration `0090`), com `tenant_id`, RLS e `UNIQUE (tenant_id, id)`.
 - O banco também recusa preço negativo, "a partir de" sem preço e nome vazio.
 - Sem dado pessoal. O catálogo não é campo de pessoa e não passa pela permissão por campo.
 
 ## Estado
 
-| Feature                | Back     | Front         | Flag           | Origem      |
-| ---------------------- | -------- | ------------- | -------------- | ----------- |
-| CRUD do catálogo       | pronto   | S1-B12-front  | `crm.catalogo` | S1-B12-back |
-| `listarCatalogo` (bot) | pendente | não se aplica | `crm.catalogo` | S1-B13      |
+| Feature                | Back   | Front         | Flag           | Origem      |
+| ---------------------- | ------ | ------------- | -------------- | ----------- |
+| CRUD do catálogo       | pronto | S1-B12-front  | `crm.catalogo` | S1-B12-back |
+| `listarCatalogo` (bot) | pronto | não se aplica | `crm.catalogo` | S1-B13      |

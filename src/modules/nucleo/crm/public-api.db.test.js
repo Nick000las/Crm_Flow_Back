@@ -201,11 +201,13 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       [
         'adicionarTags',
         'atualizarCamposPessoa',
+        'buscarPessoasParaVinculo',
         'criarOportunidade',
         'gerarLinkFormulario',
         'identificarOuCriarPessoa',
         'identificarPessoa',
         'lerContextoPessoa',
+        'listarCatalogo',
         'moverOportunidade',
         'podeReceberMarketing',
         'registrarAtividade',
@@ -215,16 +217,29 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     );
   });
 
-  it('(3) criar sem `pessoa.criar`: 403 com `details.acao`; identificar não exige ação', async () => {
-    await expect(
-      api.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '11987654321' }),
-    ).rejects.toMatchObject({
-      statusCode: HTTP_STATUS.FORBIDDEN,
-      details: { acao: ACOES_CRM.PESSOA_CRIAR },
-    });
-
+  it('(3) D-C3-1: criar pelo canal não exige `pessoa.criar`; identificar também não', async () => {
     expect(await api.identificarPessoa(ator, { telefone: '11987654321' })).toEqual({
       pessoaId: null,
+    });
+
+    const criada = await api.identificarOuCriarPessoa(ator, {
+      canal: 'whatsapp',
+      telefone: '+14155550123',
+      nome: 'Cliente Fictício',
+    });
+
+    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true });
+
+    const [lead] = await prisma.$queryRaw`
+      SELECT telefone, origem_registro FROM modulo_crm.leads WHERE id = ${criada.pessoaId}::uuid`;
+
+    expect(lead).toEqual({ telefone: '+14155550123', origem_registro: 'whatsapp' });
+
+    expect(
+      await api.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+14155550123' }),
+    ).toEqual({
+      pessoaId: criada.pessoaId,
+      criada: false,
     });
   });
 

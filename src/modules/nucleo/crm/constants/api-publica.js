@@ -83,6 +83,16 @@ export const MENSAGENS_API_PUBLICA = Object.freeze({
   TELEFONE_OBRIGATORIO: 'Informe o telefone: por enquanto, a pessoa é identificada só por ele',
   TELEFONE_INVALIDO: 'Informe um telefone com DDD ou com + e o código do país',
   TELEFONE_OCUPADO: 'Outra conversa está identificando este telefone. Tente de novo.',
+  SOMENTE_EQUIPE_VINCULA: 'Só quem está na equipe pode buscar pessoas para vincular a conversa',
+});
+
+/** S1-E06: busca para vínculo manual. Limites do contrato C3 v2. */
+export const BUSCA_PARA_VINCULO = Object.freeze({
+  BUSCA_MIN_LENGTH: 2,
+  LIMITE_MINIMO: 1,
+  LIMITE_PADRAO: 10,
+  LIMITE_MAXIMO: 20,
+  IDS_MAXIMO: 20,
 });
 
 /**

@@ -84,7 +84,7 @@ O atendimento obtém a API pelo registro do core (`obterApiPublica('crm')`), nun
 | Função                         | Ação exigida                                                         | O que faz                                                                 |
 | ------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `identificarPessoa`            | nenhuma                                                              | Só o id da pessoa pelo telefone, para ligar a conversa                    |
-| `identificarOuCriarPessoa`     | `pessoa.criar`, só quando cria                                       | Acha pelo telefone ou cria a pessoa com a origem do canal                 |
+| `identificarOuCriarPessoa`     | Nenhuma: criar pelo canal não exige `pessoa.criar` (D-C3-1)          | Acha pelo telefone ou cria a pessoa com a origem do canal                 |
 | `lerContextoPessoa`            | `pessoa.ler`                                                         | Campos que o Assistente lê, situação da pessoa e resumo das oportunidades |
 | `atualizarCamposPessoa`        | `pessoa.editar`; o responsável também exige `responsavel.atribuir`   | Edita campos com a permissão por campo; versão velha é 409                |
 | `adicionarTags`, `removerTags` | `tag.alterar` e editar o campo Tags                                  | Só tags que já existem                                                    |
@@ -100,7 +100,7 @@ O atendimento obtém a API pelo registro do core (`obterApiPublica('crm')`), nun
 - **Mesma pessoa:** o telefone é comparado pela chave da duplicidade, sem o 55 e sem o 9º dígito. `+55 (11) 98765-4321`, `11987654321` e `1187654321` são a mesma pessoa. Pessoa na lixeira ou anonimizada não conta.
 - **Uma pessoa:** volta `criada: false`, sem aviso de duplicidade.
 - **Mais de uma com o mesmo telefone:** vale a regra de duplicidade do telefone. "Bloquear" devolve a mais antiga, com os candidatos. "Avisar" não escolhe nem cria: devolve `pessoaId: null` com os candidatos. Sem a flag `crm.duplicidade`, ou com a regra desligada, volta a mais antiga com `duplicidade: { acao: "informar", candidatos }` (decisão do dono, 28/11/2026). `identificarPessoa` responde do mesmo jeito, sem o `criada`.
-- **Nenhuma:** cria. Telefone e nome entram só com `pessoa.criar`, sem olhar a permissão por campo; qualquer outro campo segue a permissão. Sem nome, o nome é o telefone formatado, ex.: "(11) 98765-4321".
+- **Nenhuma:** cria. Não exige a ação `pessoa.criar`: a pessoa nasce do recebimento da mensagem, não de uma decisão do bot (D-C3-1, como o opt-out), então o BOT cria mesmo sem a ação liberada. Telefone e nome entram sem olhar a permissão por campo; qualquer outro campo segue a permissão. Sem nome, o nome é o telefone formatado, ex.: "(11) 98765-4321".
 - **Obrigatórios e regras:** a criação pelo canal não exige campo obrigatório de criação nem regra de obrigatoriedade (M8): a conversa nunca fica sem pessoa por isso. Toda edição depois segue as regras (decisão do dono, 28/11/2026).
 - **Mensagens ao mesmo tempo:** busca e criação rodam com uma trava por empresa e telefone, então duas mensagens simultâneas do mesmo número criam uma pessoa só. Quem espera tenta de novo a cada 100 ms, por até 30 segundos; esgotado, 409.
 - **Origem do registro:** o canal, "WhatsApp" ou "Instagram" (opção nova, migration `0053`).

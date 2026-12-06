@@ -37,7 +37,7 @@ beforeEach(() => {
   buscarCandidatos.mockResolvedValue([]);
 });
 
-describe('normalizadores (espelho das funções SQL das migrations 0020 e 0067)', () => {
+describe('normalizadores (espelho das funções SQL das migrations 0020 e 0093)', () => {
   it.each([
     ['(11) 98765-4321', '1187654321'],
     ['+55 11 98765-4321', '1187654321'],

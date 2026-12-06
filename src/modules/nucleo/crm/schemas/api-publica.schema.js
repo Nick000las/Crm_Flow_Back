@@ -6,8 +6,10 @@ import { z } from 'zod';
 import { ROLES, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
+  BUSCA_PARA_VINCULO,
   CANAIS_DO_ATENDIMENTO,
   CHAVES_FORA_DA_EDICAO_PELA_API,
+  LIMITES_CATALOGO,
   MENSAGENS_API_PUBLICA,
   ORIGENS_ATOR,
 } from '../constants.js';
@@ -66,6 +68,25 @@ export const lerContextoSchema = z
   .strict()
   .default({});
 
+/** `listarCatalogo` (S1-B13): busca livre opcional e limite (padrão e máximo 200). */
+export const listarCatalogoSchema = z
+  .object({
+    busca: z
+      .string({ invalid_type_error: 'Informe a busca como texto' })
+      .trim()
+      .max(LIMITES_CATALOGO.BUSCA_MAXIMA, 'Busca muito longa')
+      .optional()
+      .transform((texto) => texto || undefined),
+    limite: z
+      .number({ invalid_type_error: 'Informe um limite válido' })
+      .int('Informe um limite inteiro')
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'O limite mínimo é 1')
+      .max(LIMITES_CATALOGO.LIMITE_MAXIMO, `O limite máximo é ${LIMITES_CATALOGO.LIMITE_MAXIMO}`)
+      .optional(),
+  })
+  .strict()
+  .default({});
+
 /** O patch é o do PUT de pessoa, sem as chaves que têm função própria. */
 export const patchDaPessoaSchema = atualizarLeadBodySchema
   .omit({
@@ -121,3 +142,31 @@ export const gerarLinkSchema = z
   .default({});
 
 export const optOutSchema = z.object({ origem: canal }).strict();
+
+/**
+ * S1-E06: exatamente um entre `busca` (texto livre) e `ids` (os candidatos da
+ * duplicidade). `limite` padrão e máximo vêm de `BUSCA_PARA_VINCULO`.
+ */
+export const buscarParaVinculoSchema = z
+  .object({
+    busca: z
+      .string({ invalid_type_error: 'Informe a busca como texto' })
+      .trim()
+      .min(BUSCA_PARA_VINCULO.BUSCA_MIN_LENGTH, 'Informe ao menos 2 caracteres na busca')
+      .optional(),
+    ids: z
+      .array(uuid('Id de pessoa inválido'))
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe ao menos um id')
+      .max(BUSCA_PARA_VINCULO.IDS_MAXIMO, `Informe até ${BUSCA_PARA_VINCULO.IDS_MAXIMO} ids`)
+      .optional(),
+    limite: z
+      .number({ invalid_type_error: 'Informe o limite como número' })
+      .int()
+      .min(BUSCA_PARA_VINCULO.LIMITE_MINIMO)
+      .max(BUSCA_PARA_VINCULO.LIMITE_MAXIMO)
+      .optional(),
+  })
+  .strict()
+  .refine((valor) => (valor.busca === undefined) !== (valor.ids === undefined), {
+    message: 'Informe a busca ou os ids, um dos dois',
+  });

@@ -4,6 +4,7 @@
 import { getTenantClient } from '#core/db/tenantClient.js';
 
 import { DIRECOES_DA_MENSAGEM, STATUS_DA_CONVERSA } from '../constants.js';
+import { ESTADOS_DO_ENVIO } from '../envio/constants.js';
 
 /**
  * ADAPTER: o que o webhook grava (contato, conversa, mensagem e status de
@@ -262,47 +263,110 @@ export function ligarPessoaAoContato(tenantId, { contatoId, conversaId, pessoaId
 }
 
 /**
- * Status de entrega de uma mensagem de saída, pelo id da Meta no canal. Só
- * muda se o status atual estiver em `anteriores` (nunca regride); `erroCodigo`
- * só é gravado quando vem.
+ * A mensagem de saída do status: pelo id da Meta no canal; se ainda não tem
+ * `external_id` (o webhook chegou antes da resposta do envio, ou o envio
+ * ficou incerto), pela `referencia` que o envio ecoou à Meta (C9, regra 5),
+ * só entre as que ainda estão `pendente` ou `enviando`.
+ *
+ * @param {any} tx
+ * @param {string} tenantId
+ * @param {{ canalId: string, externalId: string, referencia: string | null }} chaves
+ * @returns {Promise<{ id: string, statusEntrega: string, semExternalId: boolean } | null>}
+ */
+async function lerSaidaDoStatus(tx, tenantId, { canalId, externalId, referencia }) {
+  const [peloId] = /** @type {{ id: string, statusEntrega: string }[]} */ (
+    await tx.$queryRaw`
+      SELECT
+        id::text,
+        status_entrega AS "statusEntrega"
+      FROM
+        modulo_atendimento.mensagens
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND canal_id = ${canalId}::uuid
+        AND external_id = ${externalId}
+        AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
+      FOR UPDATE
+    `
+  );
+
+  if (peloId) {
+    return { ...peloId, semExternalId: false };
+  }
+
+  if (!referencia) {
+    return null;
+  }
+
+  const [pelaReferencia] = /** @type {{ id: string, statusEntrega: string }[]} */ (
+    await tx.$queryRaw`
+      SELECT
+        id::text,
+        status_entrega AS "statusEntrega"
+      FROM
+        modulo_atendimento.mensagens
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND canal_id = ${canalId}::uuid
+        AND id = ${referencia}::uuid
+        AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
+        AND external_id IS NULL
+        AND envio_estado IN (${ESTADOS_DO_ENVIO.PENDENTE}, ${ESTADOS_DO_ENVIO.ENVIANDO})
+      FOR UPDATE
+    `
+  );
+
+  return pelaReferencia ? { ...pelaReferencia, semExternalId: true } : null;
+}
+
+/**
+ * Status de entrega de uma mensagem de saída. Só muda se o status atual
+ * estiver em `anteriores` (nunca regride); `erroCodigo` (código do C9) e
+ * `erroExterno` (código cru da Meta) só são gravados quando vêm. Achada pela
+ * `referencia`, a mensagem ganha o `external_id` e fica `enviado`, mesmo que
+ * o status em si não mude nada.
  *
  * @param {string} tenantId
- * @param {{ canalId: string, externalId: string, status: string, anteriores: readonly string[], erroCodigo: string | null }} mudanca
+ * @param {{
+ *   canalId: string, externalId: string, status: string, anteriores: readonly string[],
+ *   erroCodigo: string | null, erroExterno?: string | null, referencia?: string | null,
+ * }} mudanca
  * @returns {Promise<{ mensagemId: string | null, mudou: boolean }>}
  */
 export function atualizarStatusDeEntrega(tenantId, mudanca) {
   const { canalId, externalId, status, anteriores, erroCodigo } = mudanca;
+  const erroExterno = mudanca.erroExterno ?? null;
+  const referencia = mudanca.referencia ?? null;
 
   return getTenantClient(tenantId, async (tx) => {
-    const [alvo] = /** @type {{ id: string, statusEntrega: string }[]} */ (
-      await tx.$queryRaw`
-        SELECT
-          id::text,
-          status_entrega AS "statusEntrega"
-        FROM
-          modulo_atendimento.mensagens
-        WHERE
-          tenant_id = ${tenantId}::uuid
-          AND canal_id = ${canalId}::uuid
-          AND external_id = ${externalId}
-          AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
-        FOR UPDATE
-      `
-    );
+    const alvo = await lerSaidaDoStatus(tx, tenantId, { canalId, externalId, referencia });
 
     if (!alvo) {
       return { mensagemId: null, mudou: false };
     }
 
+    if (alvo.semExternalId) {
+      await tx.$executeRaw`
+        UPDATE modulo_atendimento.mensagens
+        SET
+          external_id = ${externalId},
+          envio_estado = ${ESTADOS_DO_ENVIO.ENVIADO}
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND id = ${alvo.id}::uuid
+      `;
+    }
+
     if (!anteriores.includes(alvo.statusEntrega)) {
-      return { mensagemId: alvo.id, mudou: false };
+      return { mensagemId: alvo.id, mudou: alvo.semExternalId };
     }
 
     await tx.$executeRaw`
       UPDATE modulo_atendimento.mensagens
       SET
         status_entrega = ${status},
-        erro_codigo = COALESCE(${erroCodigo}, erro_codigo)
+        erro_codigo = COALESCE(${erroCodigo}, erro_codigo),
+        erro_externo = COALESCE(${erroExterno}, erro_externo)
       WHERE
         tenant_id = ${tenantId}::uuid
         AND id = ${alvo.id}::uuid

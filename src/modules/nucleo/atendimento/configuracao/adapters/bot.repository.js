@@ -1,5 +1,5 @@
 /**
- * @file ADAPTER: chaves do bot (`config_bot` e `config_bot_canal`, migration 0062) e leitura dos canais para a tela.
+ * @file ADAPTER: chaves do bot (`config_bot` e `config_bot_canal`, migration 0092) e leitura dos canais para a tela.
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
 

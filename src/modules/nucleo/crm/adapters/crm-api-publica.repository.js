@@ -3,9 +3,12 @@
  */
 import { setTimeout as esperar } from 'node:timers/promises';
 
+import { Prisma } from '@prisma/client';
+
 import { getTenantClient } from '#core/db/tenantClient.js';
 
 import { TRAVA_DO_TELEFONE } from '../constants.js';
+import { condicaoPessoaVisivel } from './crm-lead-read-model.js';
 
 /**
  * ADAPTER: as leituras próprias da API pública do CRM (C3). Toda escrita passa
@@ -113,4 +116,83 @@ export async function comTravaDoTelefone(tenantId, chave, executar) {
   }
 
   return { travado: false };
+}
+
+/** Telefone escrito com máscara ("(11) 9999"): a busca compara pelos dígitos. */
+const PADRAO_TELEFONE = /^[\d\s()+.-]*\d[\d\s()+.-]*$/;
+const TELEFONE_SO_DIGITOS = Prisma.raw("regexp_replace(l.telefone, '[^0-9]', '', 'g')");
+
+/** `%` e `_` da busca viram literais no LIKE. */
+const escaparLike = (texto) => texto.replace(/[\\%_]/g, '\\$&');
+
+/**
+ * Condição de texto da busca para vínculo: nome sempre; e-mail e telefone só
+ * se o papel lê o campo (`usarEmail`, `usarTelefone`), como na busca do CRM.
+ *
+ * @param {string} busca
+ * @param {{ usarEmail: boolean, usarTelefone: boolean }} campos
+ */
+function condicaoDaBuscaParaVinculo(busca, { usarEmail, usarTelefone }) {
+  const padrao = `%${escaparLike(busca)}%`;
+  const digitos = PADRAO_TELEFONE.test(busca) ? busca.replace(/\D/g, '') : '';
+  const porTelefone = digitos
+    ? Prisma.sql`${TELEFONE_SO_DIGITOS} LIKE ${`%${digitos}%`}`
+    : Prisma.sql`l.telefone ILIKE ${padrao}`;
+  const alternativas = [
+    Prisma.sql`l.nome ILIKE ${padrao}`,
+    ...(usarEmail ? [Prisma.sql`l.email ILIKE ${padrao}`] : []),
+    ...(usarTelefone ? [porTelefone] : []),
+  ];
+
+  return Prisma.sql`(${Prisma.join(alternativas, ' OR ')})`;
+}
+
+/**
+ * Candidatas ao vínculo manual (S1-E06): pelo texto ou pelos ids. Lixeira e
+ * anonimizadas ficam de fora; arquivadas entram (a situação vai junto). Pipeline
+ * oculto ao papel conta como D4: a pessoa só aparece se tiver ao menos uma
+ * oportunidade visível. Ordem: quem começa pela busca, depois a mais recente.
+ *
+ * @param {string} tenantId
+ * @param {{ busca?: string, ids?: string[], limite: number, ocultos: string[], usarEmail: boolean, usarTelefone: boolean }} filtro
+ * @returns {Promise<{ id: string, nome: string | null, telefone: string | null, email: string | null, arquivada: boolean, criadaEm: Date }[]>}
+ */
+export function buscarPessoasParaVinculoNoBanco(tenantId, filtro) {
+  const { busca, ids, limite, ocultos, usarEmail, usarTelefone } = filtro;
+  const visivel = ocultos.length > 0 ? condicaoPessoaVisivel(ocultos) : Prisma.sql`TRUE`;
+  const criterio = ids
+    ? Prisma.sql`l.id = ANY(${ids}::uuid[])`
+    : condicaoDaBuscaParaVinculo(busca ?? '', { usarEmail, usarTelefone });
+  const prefixo = `${escaparLike(busca ?? '')}%`;
+
+  return getTenantClient(
+    tenantId,
+    (tx) =>
+      tx.$queryRaw`
+        SELECT
+          l.id::text AS id,
+          l.nome,
+          l.telefone,
+          l.email,
+          (l.archived_at IS NOT NULL) AS arquivada,
+          l.created_at AS "criadaEm"
+        FROM
+          modulo_crm.leads l
+        WHERE
+          l.tenant_id = ${tenantId}::uuid
+          AND l.deleted_at IS NULL
+          AND l.anonimizado_em IS NULL
+          AND ${criterio}
+          AND ${visivel}
+        ORDER BY
+          CASE
+            WHEN l.nome ILIKE ${prefixo} THEN 0
+            ELSE 1
+          END,
+          l.created_at DESC,
+          l.id
+        LIMIT
+          ${limite}
+      `,
+  );
 }
