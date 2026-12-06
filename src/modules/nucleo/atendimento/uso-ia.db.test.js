@@ -13,9 +13,9 @@ import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 
-import { chamarIA, ErroDaIA } from './adapters/ia-openai-compat.provider.js';
+import { chamarIA, ErroDaIA, transcreverAudio } from './adapters/ia-openai-compat.provider.js';
 import { ATENDIMENTO_FEATURES, MODULO_ATENDIMENTO, PRECOS_IA } from './constants.js';
-import { gerarRespostaIA } from './services/ia.service.js';
+import { gerarRespostaIA, transcreverAudioIA } from './services/ia.service.js';
 import { mesDoInstante } from './services/uso-ia.calculo.js';
 import { obterUsoMensal, podeUsarIA, registrarUsoIA } from './services/uso-ia.service.js';
 
@@ -25,12 +25,13 @@ import { obterUsoMensal, podeUsarIA, registrarUsoIA } from './services/uso-ia.se
  * de IA é falso (nenhuma chamada de rede).
  *
  * GRAVA no banco de `DATABASE_URL` (tenants SMOKE, apagados no fim): só roda
- * com `CRM_DB_TESTS=1`. Exige a migration 0073.
+ * com `CRM_DB_TESTS=1`. Exige as migrations 0073 e 0076.
  */
 
 vi.mock('./adapters/ia-openai-compat.provider.js', async (importOriginal) => ({
   ...(await importOriginal()),
   chamarIA: vi.fn(),
+  transcreverAudio: vi.fn(),
 }));
 
 const rodar =
@@ -59,6 +60,10 @@ const MES_SEGUINTE_DO_AVISO = '2026-10';
 const MES_DO_SALTO = '2026-08';
 const MODELO = 'gpt-4o-mini';
 const FRACAO = 0.0001;
+const SEGUNDOS_DE_TRES_MINUTOS = 180;
+const TRES_MINUTOS = 3;
+const CUSTO_DE_TRES_MINUTOS = 10.8;
+const MODELO_DE_AUDIO = 'whisper-1';
 const CUSTO_QUEBRADO = 1.2345;
 const CUSTO_DE_NOVEMBRO = 2.5;
 const CUSTO_DE_OUTUBRO = 3;
@@ -76,6 +81,7 @@ const CONFIG = {
   IA_API_KEY: CHAVE_DE_IA,
   IA_MODELO: MODELO,
 };
+const CONFIG_DE_AUDIO = { ...CONFIG, IA_MODELO_TRANSCRICAO: MODELO_DE_AUDIO };
 const MENSAGENS = [{ role: 'user', content: PROMPT_SECRETO }];
 const COLUNAS_DE_USO = [
   'id',
@@ -89,6 +95,8 @@ const COLUNAS_DE_USO = [
   'custo_centavos',
   'versao_precos',
   'em',
+  'unidade',
+  'quantidade',
 ];
 
 rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
@@ -266,6 +274,11 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
     vi.clearAllMocks();
     vi.mocked(chamarIA).mockResolvedValue(respostaDoProvedor());
 
+    vi.mocked(transcreverAudio).mockResolvedValue({
+      texto: 'texto-transcrito-fictício',
+      duracaoSegundos: SEGUNDOS_DE_TRES_MINUTOS,
+    });
+
     for (const metodo of ['info', 'warn', 'error', 'log']) {
       vi.spyOn(console, metodo).mockImplementation(() => {});
     }
@@ -370,6 +383,8 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       expect(uso.porModelo).toEqual([
         {
           modelo: MODELO,
+          unidade: 'tokens',
+          quantidade: TOKENS_DA_CHAMADA * DUAS * DUAS,
           chamadas: DUAS,
           tokensEntrada: TOKENS_DA_CHAMADA * DUAS,
           tokensSaida: TOKENS_DA_CHAMADA * DUAS,
@@ -378,6 +393,8 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
         },
         {
           modelo: 'openai/gpt-oss-20b',
+          unidade: 'tokens',
+          quantidade: TOKENS_DA_CHAMADA * DUAS,
           chamadas: UMA,
           tokensEntrada: TOKENS_DA_CHAMADA,
           tokensSaida: TOKENS_DA_CHAMADA,
@@ -395,6 +412,97 @@ rodar('Uso de IA (B7, C6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       await expect(obterUsoMensal(randomUUID(), MES_DE_OUTUBRO)).rejects.toMatchObject({
         statusCode: HTTP_STATUS.NOT_FOUND,
       });
+    });
+  });
+
+  describe('C6 v2: tokens e minutos no mesmo teto', () => {
+    const PEDIDO_DE_AUDIO = () => ({
+      tenantId: tenants.a,
+      mensagemId: randomUUID(),
+      audio: {
+        buffer: new globalThis.TextEncoder().encode('audio'),
+        mime: 'audio/ogg',
+        nome: 'a.ogg',
+      },
+    });
+
+    const transcrever = () => transcreverAudioIA(PEDIDO_DE_AUDIO(), { config: CONFIG_DE_AUDIO });
+
+    it('tokens e minutos do mesmo mês somam no mesmo teto', async () => {
+      await definirTeto(tenants.a, TETO_DE_100_CENTAVOS);
+
+      expect(await gerar()).toMatchObject({ semIA: false }); // 90 de 100, em tokens
+      expect(await transcrever()).toMatchObject({ semIA: false, minutos: TRES_MINUTOS }); // +10,8
+
+      const uso = await obterUsoMensal(tenants.a);
+
+      expect(uso.totalCentavos).toBeCloseTo(CUSTO_DE_1M_DE_ENTRADA + CUSTO_DE_TRES_MINUTOS, CASAS);
+
+      expect(uso.porModelo).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ modelo: MODELO, unidade: 'tokens' }),
+          expect.objectContaining({
+            modelo: MODELO_DE_AUDIO,
+            unidade: 'minutos',
+            quantidade: TRES_MINUTOS,
+            chamadas: UMA,
+            tokensEntrada: NENHUMA,
+            totalCentavos: CUSTO_DE_TRES_MINUTOS,
+          }),
+        ]),
+      );
+
+      expect(await podeUsarIA(tenants.a)).toEqual({ permitido: false, motivo: 'teto_mensal' });
+    });
+
+    it('teste 5: acima do teto, nem a conversa nem a transcrição chamam o provedor nem gravam', async () => {
+      await definirTeto(tenants.a, TETO_DE_100_CENTAVOS);
+      await registrar(mesDoInstante(new Date(), 'America/Sao_Paulo'), TETO_DE_100_CENTAVOS);
+
+      const antes = await contarUso(tenants.a);
+
+      expect(await transcrever()).toEqual({ semIA: true, motivo: 'teto_mensal' });
+      expect(await gerar()).toEqual({ semIA: true, motivo: 'teto_mensal' });
+      expect(transcreverAudio).not.toHaveBeenCalled();
+      expect(chamarIA).not.toHaveBeenCalled();
+      expect(await contarUso(tenants.a)).toBe(antes);
+    });
+
+    it('falha do provedor na transcrição não registra uso', async () => {
+      vi.mocked(transcreverAudio).mockRejectedValue(new ErroDaIA('http_503', true));
+
+      await expect(transcrever()).rejects.toBeInstanceOf(ErroDaIA);
+      expect(await contarUso(tenants.a)).toBe(NENHUMA);
+    });
+
+    it('a chamada no formato da Sprint 0 grava unidade tokens e quantidade derivada', async () => {
+      await registrar(MES_DE_OUTUBRO, CUSTO_DE_UMA_CHAMADA);
+
+      const [linha] = await consultar(
+        tenants.a,
+        'SELECT unidade, quantidade::float8 AS quantidade FROM modulo_atendimento.uso_ia',
+      );
+
+      expect(linha).toEqual({ unidade: 'tokens', quantidade: TOKENS_DA_CHAMADA * DUAS });
+    });
+
+    it('o banco recusa minutos com tokens, unidade desconhecida e quantidade negativa (CHECK)', async () => {
+      const inserir = (unidade, tokens, quantidade) =>
+        consultar(
+          tenants.a,
+          `INSERT INTO modulo_atendimento.uso_ia
+             (tenant_id, modulo, modelo, unidade, quantidade, tokens_entrada, tokens_saida, custo_centavos, versao_precos)
+           VALUES ($1::uuid, 'atendimento', 'whisper-1', $2, $3::numeric, $4::int, 0, 1, 'teste')`,
+          tenants.a,
+          unidade,
+          quantidade,
+          tokens,
+        );
+
+      await expect(inserir('minutos', UMA, UMA)).rejects.toThrow();
+      await expect(inserir('horas', NENHUMA, UMA)).rejects.toThrow();
+      await expect(inserir('minutos', NENHUMA, -UMA)).rejects.toThrow();
+      await expect(inserir('minutos', NENHUMA, UMA)).resolves.toBeDefined();
     });
   });
 

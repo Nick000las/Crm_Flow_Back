@@ -7,9 +7,9 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { uuidSchema } from '#shared/validators/index.js';
 
-import { chamarIA } from '../adapters/ia-openai-compat.provider.js';
+import { chamarIA, transcreverAudio } from '../adapters/ia-openai-compat.provider.js';
 import { USO_IA } from '../constants.js';
-import { custoEmCentavos, precoDoModelo } from './uso-ia.calculo.js';
+import { custoEmCentavos, precoDoModelo, segundosEmMinutos } from './uso-ia.calculo.js';
 import { podeUsarIA, registrarUsoIA } from './uso-ia.service.js';
 
 /**
@@ -33,6 +33,9 @@ import { podeUsarIA, registrarUsoIA } from './uso-ia.service.js';
  *   semIA: false, texto: string, modelo: string,
  *   tokens: { entrada: number, saida: number, cache: number }, custoCentavos: number,
  * }} RespostaGerada
+ * @typedef {{
+ *   semIA: false, texto: string, modelo: string, minutos: number, custoCentavos: number,
+ * }} AudioTranscrito
  */
 
 /** @param {string} mensagem */
@@ -134,6 +137,7 @@ export async function gerarRespostaIA(pedido, { config } = {}) {
     modulo,
     conversaId,
     modelo,
+    unidade: USO_IA.UNIDADES.TOKENS,
     tokensEntrada,
     tokensSaida,
     tokensCache,
@@ -148,4 +152,104 @@ export async function gerarRespostaIA(pedido, { config } = {}) {
     tokens: { entrada: tokensEntrada, saida: tokensSaida, cache: tokensCache },
     custoCentavos,
   };
+}
+
+/**
+ * Transcreve um áudio (C6 v2), medindo o uso em minutos. Mesmas regras de
+ * `gerarRespostaIA`: confere `podeUsarIA` **antes** de tocar o provedor
+ * (barrado: `{ semIA: true, motivo }`, sem chamar nem gravar), recusa modelo
+ * ausente ou fora da tabela (503) e não registra uso se o provedor falhar. Os
+ * minutos vêm da duração da resposta (sem ela, no mínimo 1 segundo, com o log
+ * `duracao_ausente`). Áudio e texto transcrito nunca vão para log nem para
+ * `uso_ia`; gravar `mensagens.transcricao` é de quem chama (S1-C05).
+ *
+ * @param {{
+ *   tenantId: string, conversaId?: string | null, mensagemId: string,
+ *   audio: { buffer: Uint8Array, mime: string, nome: string }, idioma?: string,
+ * }} pedido
+ * @param {{ config?: ConfigDaIA }} [opcoes]
+ * @returns {Promise<SemIA | AudioTranscrito>}
+ */
+export async function transcreverAudioIA(pedido, { config } = {}) {
+  const { tenantId, conversaId = null, mensagemId, audio, idioma = 'pt' } = pedido ?? {};
+
+  if (!uuidSchema.safeParse(tenantId).success) {
+    throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
+  if (!uuidSchema.safeParse(mensagemId).success) {
+    throw erroDeValidacao('mensagemId', 'Mensagem inválida.');
+  }
+
+  if (!(audio?.buffer instanceof Uint8Array) || audio.buffer.length === 0) {
+    throw erroDeValidacao('audio', 'Informe o áudio a transcrever.');
+  }
+
+  const permissao = await podeUsarIA(tenantId);
+
+  if (!permissao.permitido) {
+    return { semIA: true, motivo: /** @type {string} */ (permissao.motivo) };
+  }
+
+  const {
+    IA_BASE_URL: baseUrl,
+    IA_API_KEY: apiKey,
+    IA_MODELO_TRANSCRICAO: modelo,
+  } = config ?? loadEnv();
+
+  if (!baseUrl || !apiKey || !modelo) {
+    console.error(
+      `[atendimento] transcrição sem configuração (IA_BASE_URL, IA_API_KEY, IA_MODELO_TRANSCRICAO)`,
+    );
+
+    throw erroDeConfiguracao('A transcrição de áudio não está configurada.');
+  }
+
+  if (precoDoModelo(modelo)?.unidade !== USO_IA.UNIDADES.MINUTOS) {
+    console.error(
+      `[atendimento] transcrição recusada: modelo ${modelo} fora da tabela de preços por minuto`,
+    );
+
+    throw erroDeConfiguracao('O modelo de transcrição não está na tabela de preços por minuto.');
+  }
+
+  /** @type {Awaited<ReturnType<typeof transcreverAudio>>} */
+  let resposta;
+
+  try {
+    resposta = await transcreverAudio({ baseUrl, apiKey, modelo, audio, idioma });
+  } catch (erro) {
+    const { codigo } = /** @type {{ codigo?: string }} */ (erro ?? {});
+
+    console.error(
+      `[atendimento] transcrição falhou (tenant ${tenantId}, mensagem ${mensagemId}, modelo ${modelo}): ${codigo ?? 'erro'}`,
+    );
+
+    throw erro;
+  }
+
+  const { minutos, duracaoAusente } = segundosEmMinutos(resposta.duracaoSegundos);
+
+  if (duracaoAusente) {
+    console.warn(
+      `[atendimento] transcrição sem duração (tenant ${tenantId}, modelo ${modelo}): duracao_ausente; uso registrado com 1 segundo`,
+    );
+  }
+
+  const custoCentavos = /** @type {number} */ (
+    custoEmCentavos({ modelo, unidade: USO_IA.UNIDADES.MINUTOS, quantidade: minutos })
+  );
+
+  await registrarUsoIA({
+    tenantId,
+    modulo: USO_IA.MODULO_PADRAO,
+    conversaId,
+    modelo,
+    unidade: USO_IA.UNIDADES.MINUTOS,
+    quantidade: minutos,
+    custoEstimadoCentavos: custoCentavos,
+    em: new Date(),
+  });
+
+  return { semIA: false, texto: resposta.texto, modelo, minutos, custoCentavos };
 }

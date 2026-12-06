@@ -19,8 +19,8 @@ import { ATENDIMENTO_FEATURES, MODULO_ATENDIMENTO } from '../constants.js';
  * do mês seguinte 00:00)`, em `timestamptz`.
  *
  * @typedef {{
- *   modelo: string, chamadas: number, tokensEntrada: number, tokensSaida: number,
- *   tokensCache: number, total: string,
+ *   modelo: string, unidade: string, quantidade: number, chamadas: number,
+ *   tokensEntrada: number, tokensSaida: number, tokensCache: number, total: string,
  * }} UsoDoModelo
  * @typedef {{
  *   tenantId: string, nome: string, tetoCentavos: number | null, iaLigada: boolean, total: string,
@@ -49,14 +49,15 @@ export async function buscarFusoDoTenant(tenantId) {
  *
  * @param {string} tenantId
  * @param {{
- *   modulo: string, conversaId: string | null, modelo: string, tokensEntrada: number,
- *   tokensSaida: number, tokensCache: number, custoCentavos: number, versaoPrecos: string,
- *   em: Date,
+ *   modulo: string, conversaId: string | null, modelo: string, unidade: string,
+ *   quantidade: number, tokensEntrada: number, tokensSaida: number, tokensCache: number,
+ *   custoCentavos: number, versaoPrecos: string, em: Date,
  * }} uso
  * @returns {Promise<string>}  o id da linha
  */
 export function inserirUso(tenantId, uso) {
-  const { modulo, conversaId, modelo, tokensEntrada, tokensSaida, tokensCache } = uso;
+  const { modulo, conversaId, modelo, unidade, quantidade } = uso;
+  const { tokensEntrada, tokensSaida, tokensCache } = uso;
 
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
@@ -66,6 +67,8 @@ export function inserirUso(tenantId, uso) {
           modulo,
           conversa_id,
           modelo,
+          unidade,
+          quantidade,
           tokens_entrada,
           tokens_saida,
           tokens_cache,
@@ -79,6 +82,8 @@ export function inserirUso(tenantId, uso) {
           ${modulo},
           ${conversaId}::uuid,
           ${modelo},
+          ${unidade},
+          ${String(quantidade)}::numeric,
           ${tokensEntrada}::int,
           ${tokensSaida}::int,
           ${tokensCache}::int,
@@ -132,6 +137,8 @@ export function usoDoMesPorModelo(tenantId, mes, fuso) {
     const linhas = await tx.$queryRaw`
       SELECT
         modelo,
+        unidade,
+        SUM(quantidade)::float8 AS quantidade,
         count(*)::int AS chamadas,
         SUM(tokens_entrada)::float8 AS tokens_entrada,
         SUM(tokens_saida)::float8 AS tokens_saida,
@@ -144,14 +151,18 @@ export function usoDoMesPorModelo(tenantId, mes, fuso) {
         AND em >= ((${mes}::text || '-01')::date)::timestamp AT TIME ZONE ${fuso}::text
         AND em < ((${mes}::text || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE ${fuso}::text
       GROUP BY
-        modelo
+        modelo,
+        unidade
       ORDER BY
         SUM(custo_centavos) DESC,
-        modelo
+        modelo,
+        unidade
     `;
 
     return linhas.map((linha) => ({
       modelo: linha.modelo,
+      unidade: linha.unidade,
+      quantidade: Number(linha.quantidade),
       chamadas: linha.chamadas,
       tokensEntrada: Number(linha.tokens_entrada),
       tokensSaida: Number(linha.tokens_saida),

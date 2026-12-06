@@ -1,6 +1,10 @@
 /**
  * @file Definição e registro público do módulo de atendimento (rotas, webhooks, reconcile e anonimização).
  */
+import { registrarBot } from './bot/registro.js';
+import { registrarCanais } from './canais/registro.js';
+import { registrarConfiguracao } from './configuracao/registro.js';
+import { registrarConhecimento } from './conhecimento/registro.js';
 import { ATENDIMENTO_FEATURES, MODULO_ATENDIMENTO } from './constants.js';
 import { registrarRotasDeCanais } from './controllers/canais.controller.js';
 import {
@@ -8,9 +12,14 @@ import {
   registrarRotasDeUsoIA,
 } from './controllers/uso-ia.controller.js';
 import { registrarWebhookDoWhatsapp } from './controllers/webhook.controller.js';
+import { registrarEnvio } from './envio/registro.js';
+import { registrarSocketsAtendimento } from './inbox/controllers/tempo-real.controller.js';
+import { registrarInbox } from './inbox/registro.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
+import { registrarTemplates } from './templates/registro.js';
+import { registrarTransbordo } from './transbordo/registro.js';
 
 /**
  * Atendimento (S0-09): conversas e mensagens do canal WhatsApp. Tem as tabelas
@@ -35,10 +44,20 @@ export const atendimentoModule = {
   anonimizarTitular,
   // Autenticação e módulo contratado já são aplicados por `#api/app.js` a todo
   // módulo, antes destas rotas. O cadastro de canais é DONO/MASTER e exige a
-  // flag `atendimento.canal_whatsapp`; o uso de IA, a `atendimento.ia`.
+  // flag `atendimento.canal_whatsapp`; o uso de IA, a `atendimento.ia`. O
+  // socket `/atendimento` (C12) faz a própria checagem na conexão.
   async registerRoutes(app) {
+    registrarSocketsAtendimento(app);
     registrarRotasDeCanais(app);
     registrarRotasDeUsoIA(app);
+    registrarInbox(app);
+    registrarTemplates(app);
+    registrarConfiguracao(app);
+    registrarConhecimento(app);
+    registrarCanais(app);
+    registrarEnvio(app);
+    registrarBot(app);
+    registrarTransbordo(app);
   },
   // Rotas da equipe da plataforma (MASTER), sob `/admin`: uso de IA e teto.
   async registerAdminRoutes(app) {
