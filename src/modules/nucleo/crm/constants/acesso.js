@@ -46,4 +46,6 @@ export const CRM_FEATURES = Object.freeze({
   FORECAST: 'crm.forecast',
   /** O Assistente (C2): o usuário técnico BOT, as ações e os campos que ele pode. */
   ASSISTENTE: 'crm.assistente',
+  /** O catálogo de produtos e serviços (CAT-01): o que o Assistente pode citar com preço. */
+  CATALOGO: 'crm.catalogo',
 });

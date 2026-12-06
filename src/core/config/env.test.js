@@ -128,7 +128,15 @@ describe('IA_* (uso de IA do atendimento, B7)', () => {
   const base = { ...SEGREDOS, NODE_ENV: 'test' };
 
   it('são opcionais, inclusive vazias', () => {
-    const config = loadEnv({ ...base, IA_BASE_URL: '', IA_API_KEY: '', IA_MODELO: '' });
+    const config = loadEnv({
+      ...base,
+      IA_BASE_URL: '',
+      IA_API_KEY: '',
+      IA_MODELO: '',
+      IA_MODELO_TRANSCRICAO: '',
+    });
+
+    expect(config.IA_MODELO_TRANSCRICAO).toBeUndefined();
 
     expect(config.IA_BASE_URL).toBeUndefined();
     expect(config.IA_API_KEY).toBeUndefined();
@@ -141,9 +149,11 @@ describe('IA_* (uso de IA do atendimento, B7)', () => {
       IA_BASE_URL: 'https://api.openai.com/v1',
       IA_API_KEY: 'chave',
       IA_MODELO: 'gpt-4o-mini',
+      IA_MODELO_TRANSCRICAO: 'whisper-1',
     });
 
     expect(config).toMatchObject({
+      IA_MODELO_TRANSCRICAO: 'whisper-1',
       IA_BASE_URL: 'https://api.openai.com/v1',
       IA_API_KEY: 'chave',
       IA_MODELO: 'gpt-4o-mini',

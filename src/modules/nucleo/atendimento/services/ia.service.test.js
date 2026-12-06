@@ -7,13 +7,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
-import { chamarIA, ErroDaIA } from '../adapters/ia-openai-compat.provider.js';
-import { gerarRespostaIA } from './ia.service.js';
+import { chamarIA, ErroDaIA, transcreverAudio } from '../adapters/ia-openai-compat.provider.js';
+import { gerarRespostaIA, transcreverAudioIA } from './ia.service.js';
 import { podeUsarIA, registrarUsoIA } from './uso-ia.service.js';
 
 vi.mock('../adapters/ia-openai-compat.provider.js', async (importOriginal) => ({
   ...(await importOriginal()),
   chamarIA: vi.fn(),
+  transcreverAudio: vi.fn(),
 }));
 
 vi.mock('./uso-ia.service.js', () => ({ podeUsarIA: vi.fn(), registrarUsoIA: vi.fn() }));
@@ -33,6 +34,16 @@ const CACHE = 400;
 const CUSTO_COM_CACHE = 0.252;
 const MAX_TOKENS = 200;
 const DUAS = 2;
+const MENSAGEM = '00000000-0000-4000-8000-0000000000d1';
+const CONFIG_DE_AUDIO = { ...CONFIG, IA_MODELO_TRANSCRICAO: 'whisper-1' };
+const BYTES_DO_AUDIO = new globalThis.TextEncoder().encode('audio');
+const AUDIO = { buffer: new Uint8Array(BYTES_DO_AUDIO), mime: 'audio/ogg', nome: 'audio.ogg' };
+const TRANSCRICAO = 'texto-transcrito-secreto';
+const DURACAO_DE_30_SEGUNDOS = 30;
+const MEIO_MINUTO = 0.5;
+const CUSTO_DE_MEIO_MINUTO = 1.8;
+const UM_SEGUNDO_EM_MINUTOS = 0.0167;
+const CUSTO_DE_UM_SEGUNDO = 0.0601;
 const RESPOSTA_DA_IA = {
   texto: 'resposta-secreta-da-ia',
   tokensEntrada: ENTRADA,
@@ -55,6 +66,11 @@ beforeEach(() => {
   vi.mocked(podeUsarIA).mockResolvedValue({ permitido: true });
   vi.mocked(registrarUsoIA).mockResolvedValue({ id: 'linha' });
   vi.mocked(chamarIA).mockResolvedValue(RESPOSTA_DA_IA);
+
+  vi.mocked(transcreverAudio).mockResolvedValue({
+    texto: TRANSCRICAO,
+    duracaoSegundos: DURACAO_DE_30_SEGUNDOS,
+  });
 
   for (const metodo of ['info', 'warn', 'error', 'log']) {
     vi.spyOn(console, metodo).mockImplementation(() => {});
@@ -216,6 +232,181 @@ describe('gerarRespostaIA', () => {
     }
 
     expect(vi.mocked(registrarUsoIA).mock.calls.length).toBe(DUAS);
+  });
+});
+
+const PEDIDO_DE_AUDIO = {
+  tenantId: TENANT,
+  conversaId: CONVERSA,
+  mensagemId: MENSAGEM,
+  audio: AUDIO,
+};
+
+describe('transcreverAudioIA (C6 v2)', () => {
+  it('sucesso: transcreve, calcula o custo por minuto e registra uma linha em minutos', async () => {
+    const resultado = await transcreverAudioIA(PEDIDO_DE_AUDIO, { config: CONFIG_DE_AUDIO });
+
+    expect(resultado).toEqual({
+      semIA: false,
+      texto: TRANSCRICAO,
+      modelo: 'whisper-1',
+      minutos: MEIO_MINUTO,
+      custoCentavos: CUSTO_DE_MEIO_MINUTO,
+    });
+
+    expect(transcreverAudio).toHaveBeenCalledWith({
+      baseUrl: CONFIG.IA_BASE_URL,
+      apiKey: CONFIG.IA_API_KEY,
+      modelo: 'whisper-1',
+      audio: AUDIO,
+      idioma: 'pt',
+    });
+
+    expect(registrarUsoIA).toHaveBeenCalledTimes(1);
+
+    expect(registrarUsoIA).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: TENANT,
+        conversaId: CONVERSA,
+        modelo: 'whisper-1',
+        unidade: 'minutos',
+        quantidade: MEIO_MINUTO,
+        custoEstimadoCentavos: CUSTO_DE_MEIO_MINUTO,
+      }),
+    );
+
+    expect(vi.mocked(registrarUsoIA).mock.calls[0][0]).not.toHaveProperty('tokensEntrada');
+  });
+
+  it.each(['ia_desligada', 'teto_nao_definido', 'teto_mensal'])(
+    'T5, barrado por %s: o provedor não é chamado e nada é gravado',
+    async (motivo) => {
+      vi.mocked(podeUsarIA).mockResolvedValue({ permitido: false, motivo });
+
+      const resultado = await transcreverAudioIA(PEDIDO_DE_AUDIO, { config: CONFIG_DE_AUDIO });
+
+      expect(resultado).toEqual({ semIA: true, motivo });
+      expect(transcreverAudio).not.toHaveBeenCalled();
+      expect(chamarIA).not.toHaveBeenCalled();
+      expect(registrarUsoIA).not.toHaveBeenCalled();
+    },
+  );
+
+  it('T5: o teto é conferido antes do provedor, também sem configuração (não vira 503)', async () => {
+    vi.mocked(podeUsarIA).mockResolvedValue({ permitido: false, motivo: 'teto_mensal' });
+
+    await expect(transcreverAudioIA(PEDIDO_DE_AUDIO, { config: {} })).resolves.toEqual({
+      semIA: true,
+      motivo: 'teto_mensal',
+    });
+
+    expect(vi.mocked(podeUsarIA).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(transcreverAudio).mock.invocationCallOrder[0] ?? Infinity,
+    );
+  });
+
+  it.each(['IA_BASE_URL', 'IA_API_KEY', 'IA_MODELO_TRANSCRICAO'])(
+    'sem %s: 503, sem chamar nem registrar',
+    async (faltando) => {
+      await expect(
+        transcreverAudioIA(PEDIDO_DE_AUDIO, {
+          config: { ...CONFIG_DE_AUDIO, [faltando]: undefined },
+        }),
+      ).rejects.toMatchObject({
+        statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+        code: ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE,
+      });
+
+      expect(transcreverAudio).not.toHaveBeenCalled();
+      expect(registrarUsoIA).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['gpt-5', 'gpt-4o-mini'])(
+    'modelo %s (fora da tabela ou de tokens): 503, sem chamar nem registrar',
+    async (modelo) => {
+      await expect(
+        transcreverAudioIA(PEDIDO_DE_AUDIO, {
+          config: { ...CONFIG_DE_AUDIO, IA_MODELO_TRANSCRICAO: modelo },
+        }),
+      ).rejects.toMatchObject({ statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE });
+
+      expect(transcreverAudio).not.toHaveBeenCalled();
+      expect(registrarUsoIA).not.toHaveBeenCalled();
+    },
+  );
+
+  it('falha do provedor: lança o erro e não registra uso (C6-4)', async () => {
+    const falha = new ErroDaIA('http_503', true);
+
+    vi.mocked(transcreverAudio).mockRejectedValue(falha);
+
+    await expect(transcreverAudioIA(PEDIDO_DE_AUDIO, { config: CONFIG_DE_AUDIO })).rejects.toBe(
+      falha,
+    );
+
+    expect(registrarUsoIA).not.toHaveBeenCalled();
+  });
+
+  it('Groq (whisper-large-v3-turbo): conta os minutos, custo 0', async () => {
+    await transcreverAudioIA(PEDIDO_DE_AUDIO, {
+      config: { ...CONFIG_DE_AUDIO, IA_MODELO_TRANSCRICAO: 'whisper-large-v3-turbo' },
+    });
+
+    expect(registrarUsoIA).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelo: 'whisper-large-v3-turbo',
+        unidade: 'minutos',
+        quantidade: MEIO_MINUTO,
+        custoEstimadoCentavos: 0,
+      }),
+    );
+  });
+
+  it('sem duração na resposta: registra 1 segundo e loga duracao_ausente', async () => {
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: TRANSCRICAO, duracaoSegundos: null });
+
+    await transcreverAudioIA(PEDIDO_DE_AUDIO, { config: CONFIG_DE_AUDIO });
+
+    expect(registrarUsoIA).toHaveBeenCalledWith(
+      expect.objectContaining({
+        unidade: 'minutos',
+        quantidade: UM_SEGUNDO_EM_MINUTOS,
+        custoEstimadoCentavos: CUSTO_DE_UM_SEGUNDO,
+      }),
+    );
+
+    expect(tudoQueFoiLogado()).toContain('duracao_ausente');
+  });
+
+  it('valida o pedido: tenant, mensagem e áudio (400), antes de consultar o teto', async () => {
+    for (const troca of [
+      { tenantId: 'x' },
+      { mensagemId: 'x' },
+      { audio: undefined },
+      { audio: { ...AUDIO, buffer: new Uint8Array() } },
+    ]) {
+      await expect(
+        transcreverAudioIA({ ...PEDIDO_DE_AUDIO, ...troca }, { config: CONFIG_DE_AUDIO }),
+      ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
+    }
+
+    expect(podeUsarIA).not.toHaveBeenCalled();
+  });
+
+  it('nada do texto transcrito nem da chave vai para o log, no sucesso e na falha', async () => {
+    await transcreverAudioIA(PEDIDO_DE_AUDIO, { config: CONFIG_DE_AUDIO });
+    vi.mocked(transcreverAudio).mockRejectedValue(new ErroDaIA('http_400', false));
+    await transcreverAudioIA(PEDIDO_DE_AUDIO, { config: CONFIG_DE_AUDIO }).catch(() => {});
+
+    const log = tudoQueFoiLogado();
+
+    expect(log).not.toContain(TRANSCRICAO);
+    expect(log).not.toContain(CONFIG.IA_API_KEY);
+
+    for (const [uso] of vi.mocked(registrarUsoIA).mock.calls) {
+      expect(JSON.stringify(uso)).not.toContain(TRANSCRICAO);
+    }
   });
 });
 

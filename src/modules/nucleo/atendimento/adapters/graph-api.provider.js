@@ -1,9 +1,10 @@
 /**
  * @file Cliente HTTP da Graph API do WhatsApp Business para mídia e envio.
  */
+import { Blob } from 'node:buffer';
 import { Readable } from 'node:stream';
 
-import { HTTP_STATUS } from '#shared/constants/index.js';
+import { HTTP_STATUS, TIME_UNITS } from '#shared/constants/index.js';
 
 import { GRAPH_API } from '../constants.js';
 
@@ -14,6 +15,25 @@ import { GRAPH_API } from '../constants.js';
  *
  * Erro sai como `ErroDaGraph`: `transitorio` diz se vale tentar de novo
  * (rede, timeout, 429, 5xx); `codigo` é só o status ou o nome do erro.
+ *
+ * Envio (C9, S1-A01): `enviarMensagemPelaGraph` (POST JSON em
+ * `/{phone_number_id}/messages`) e `subirMidiaPelaGraph` (upload em
+ * `/{phone_number_id}/media`). Nesses, o `ErroDaGraph` traz também os
+ * `detalhes` que o adaptador de canal traduz para o código do C9: status
+ * HTTP, `error.code`/`error_subcode` lidos do corpo da Meta (nunca a
+ * mensagem, que pode ter dado pessoal), o `Retry-After` e se a falha foi
+ * na conexão, antes de o pedido sair.
+ */
+
+/**
+ * @typedef {{
+ *   status?: number,
+ *   codigoMeta?: number,
+ *   subcodigoMeta?: number,
+ *   tentarAposMs?: number,
+ *   antesDoEnvio?: boolean,
+ *   corpoIlegivel?: boolean,
+ * }} DetalhesDaGraph
  */
 
 export class ErroDaGraph extends Error {
@@ -21,12 +41,14 @@ export class ErroDaGraph extends Error {
    * @param {string} codigo
    * @param {boolean} transitorio
    * @param {unknown} [cause]
+   * @param {DetalhesDaGraph} [detalhes]
    */
-  constructor(codigo, transitorio, cause) {
+  constructor(codigo, transitorio, cause, detalhes = {}) {
     super(`Graph API: ${codigo}`, { cause });
     this.name = 'ErroDaGraph';
     this.codigo = codigo;
     this.transitorio = transitorio;
+    this.detalhes = Object.freeze({ ...detalhes });
   }
 }
 
@@ -103,4 +125,191 @@ export async function abrirDownloadDaMidia({ url, token }) {
     stream: Readable.fromWeb(/** @type {any} */ (resposta.body)),
     tamanho: Number.isFinite(cabecalho) && cabecalho > 0 ? cabecalho : null,
   };
+}
+
+/** Partes fixas da Cloud API no envio (C9). */
+const ENVIO = Object.freeze({
+  PRODUTO: 'whatsapp',
+  CAMINHO_MENSAGENS: 'messages',
+  CAMINHO_MIDIA: 'media',
+});
+
+/**
+ * Erros de conexão do Node em que o pedido com certeza não saiu (DNS,
+ * conexão recusada). Timeout ou conexão cortada no meio não entram: o pedido
+ * pode ter chegado à Meta.
+ */
+const CONEXAO_ANTES_DO_ENVIO = Object.freeze([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/** @param {unknown} erro */
+function codigoDaConexao(erro) {
+  const causa = /** @type {{ cause?: { code?: unknown } }} */ (erro ?? {}).cause;
+
+  return typeof causa?.code === 'string' ? causa.code : null;
+}
+
+/**
+ * `Retry-After` em segundos ou data HTTP → ms; ausente ou inválido → indefinido.
+ *
+ * @param {string | null} valor
+ * @param {number} agora
+ */
+export function esperaDoRetryAfter(valor, agora = Date.now()) {
+  if (!valor) {
+    return undefined;
+  }
+
+  const segundos = Number(valor);
+
+  if (Number.isFinite(segundos) && segundos >= 0) {
+    return segundos * TIME_UNITS.MILLISECONDS_PER_SECOND;
+  }
+
+  const data = Date.parse(valor);
+
+  return Number.isNaN(data) ? undefined : Math.max(0, data - agora);
+}
+
+/** @param {unknown} valor */
+const numeroOuIndefinido = (valor) => {
+  const numero = typeof valor === 'string' && valor.trim() !== '' ? Number(valor) : valor;
+
+  return typeof numero === 'number' && Number.isInteger(numero) ? numero : undefined;
+};
+
+/**
+ * Lê só `error.code` e `error.error_subcode` do corpo de erro da Meta.
+ *
+ * @param {Response} resposta
+ */
+async function codigosDoErroDaMeta(resposta) {
+  try {
+    const corpo = await resposta.json();
+    const erro = corpo?.error;
+
+    return {
+      codigoMeta: numeroOuIndefinido(erro?.code),
+      subcodigoMeta: numeroOuIndefinido(erro?.error_subcode),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * POST autenticado com timeout, sem seguir redirecionamento. Resposta fora
+ * de 2xx lança `ErroDaGraph` com os detalhes; 2xx devolve o JSON (ou lança
+ * com `corpoIlegivel`).
+ *
+ * @param {string} url
+ * @param {string} token
+ * @param {{ corpo: string | FormData, json: boolean }} envio
+ */
+async function postar(url, token, { corpo, json }) {
+  let resposta;
+
+  try {
+    resposta = await globalThis.fetch(url, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(json ? { 'content-type': 'application/json' } : {}),
+      },
+      body: corpo,
+      redirect: 'error',
+      signal: globalThis.AbortSignal.timeout(GRAPH_API.TIMEOUT_MS),
+    });
+  } catch (erro) {
+    const conexao = codigoDaConexao(erro);
+    const antesDoEnvio = conexao !== null && CONEXAO_ANTES_DO_ENVIO.includes(conexao);
+    const nome = /** @type {Error} */ (erro)?.name;
+
+    throw new ErroDaGraph(conexao ?? nome ?? 'rede', true, erro, { antesDoEnvio });
+  }
+
+  if (!resposta.ok) {
+    const detalhes = {
+      status: resposta.status,
+      tentarAposMs: esperaDoRetryAfter(resposta.headers.get('retry-after')),
+      ...(await codigosDoErroDaMeta(resposta)),
+    };
+
+    throw new ErroDaGraph(
+      `http_${resposta.status}`,
+      statusTransitorio(resposta.status),
+      undefined,
+      detalhes,
+    );
+  }
+
+  try {
+    return await resposta.json();
+  } catch (erro) {
+    throw new ErroDaGraph('json_invalido', true, erro, {
+      status: resposta.status,
+      corpoIlegivel: true,
+    });
+  }
+}
+
+/**
+ * @param {string} graphUrl
+ * @param {string} phoneNumberId
+ * @param {string} caminho
+ */
+const urlDoNumero = (graphUrl, phoneNumberId, caminho) =>
+  `${graphUrl}/${encodeURIComponent(phoneNumberId)}/${caminho}`;
+
+/**
+ * POST JSON em `/{phone_number_id}/messages`: envio, "lida" e "digitando".
+ * Devolve o corpo da resposta da Meta (ex.: `{ messages: [{ id }] }`).
+ *
+ * @param {{ graphUrl: string, phoneNumberId: string, token: string, corpo: object }} pedido
+ * @returns {Promise<any>}
+ */
+export function enviarMensagemPelaGraph({ graphUrl, phoneNumberId, token, corpo }) {
+  return postar(urlDoNumero(graphUrl, phoneNumberId, ENVIO.CAMINHO_MENSAGENS), token, {
+    corpo: JSON.stringify(corpo),
+    json: true,
+  });
+}
+
+/**
+ * Upload de mídia em `/{phone_number_id}/media` (multipart). Devolve o `id`
+ * da mídia na Meta, para enviar a mensagem por `id`.
+ *
+ * @param {{ graphUrl: string, phoneNumberId: string, token: string, mime: string, nome: string, conteudo: Uint8Array }} pedido
+ * @returns {Promise<{ id: string }>}
+ */
+export async function subirMidiaPelaGraph({
+  graphUrl,
+  phoneNumberId,
+  token,
+  mime,
+  nome,
+  conteudo,
+}) {
+  const formulario = new globalThis.FormData();
+
+  formulario.append('messaging_product', ENVIO.PRODUTO);
+  formulario.append('type', mime);
+  formulario.append('file', new Blob([conteudo], { type: mime }), nome);
+
+  const corpo = await postar(urlDoNumero(graphUrl, phoneNumberId, ENVIO.CAMINHO_MIDIA), token, {
+    corpo: formulario,
+    json: false,
+  });
+
+  if (typeof corpo?.id !== 'string' || corpo.id.length === 0) {
+    throw new ErroDaGraph('sem_id_da_midia', true, undefined, { corpoIlegivel: true });
+  }
+
+  return { id: corpo.id };
 }

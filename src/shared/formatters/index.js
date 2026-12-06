@@ -42,10 +42,32 @@ export function formatarCep(cep) {
 }
 
 /**
+ * Estrangeiro (E.164): "+1 (415) 555-0123" para o plano norte-americano (+1);
+ * o resto fica "+" e os dígitos, sem agrupar (o DDI tem tamanho variável).
+ *
+ * @param {string} telefone
+ * @returns {string}
+ */
+export function formatarTelefoneInternacional(telefone) {
+  const digitos = telefone.replace(/\D/g, '');
+  const norteAmericano = /^1(\d{3})(\d{3})(\d{4})$/.exec(digitos);
+
+  return norteAmericano
+    ? `+1 (${norteAmericano[1]}) ${norteAmericano[2]}-${norteAmericano[3]}`
+    : `+${digitos}`;
+}
+
+/**
+ * Brasileiro com máscara; E.164 (`+`) via `formatarTelefoneInternacional`.
+ *
  * @param {string} telefone
  * @returns {string}
  */
 export function formatarTelefoneBR(telefone) {
+  if (telefone.trim().startsWith('+')) {
+    return formatarTelefoneInternacional(telefone);
+  }
+
   const digitos = telefone.replace(/\D/g, '');
 
   if (digitos.length === BRAZIL_PHONE.MOBILE_LENGTH) {

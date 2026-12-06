@@ -4,7 +4,7 @@
  * filtro (`lead-filter.service.js`), pra personalizados e pros nativos do mesmo tipo (e-mail,
  * telefone).
  */
-import { BRAZIL_DOCUMENTS, BRAZIL_PHONE } from '#shared/constants/index.js';
+import { BRAZIL_DOCUMENTS, BRAZIL_PHONE, E164_PHONE } from '#shared/constants/index.js';
 import { cnpjValido, cpfValido, emailSchema, uuidSchema } from '#shared/validators/index.js';
 
 import { PARTES_ENDERECO, TAMANHO_UF, TIPOS_CAMPO, TIPOS_LISTA } from '../constants.js';
@@ -19,7 +19,7 @@ import { PARTES_ENDERECO, TAMANHO_UF, TIPOS_CAMPO, TIPOS_LISTA } from '../consta
  *
  * Formato gravado em `custom_fields`:
  * - `texto`/`texto_longo`/`url`: string; `email`: string minúscula;
- * - `telefone`: só dígitos, sem DDI 55 (10 ou 11 dígitos);
+ * - `telefone`: BR só dígitos, sem DDI 55 (10 ou 11 dígitos); estrangeiro E.164 com `+`;
  * - `numero`/`monetario`: number (`monetario` em reais, até 2 casas);
  * - `data`: string ISO; `booleano`: boolean;
  * - `selecao`: uma das opções; `selecao_multipla`: lista de opções;
@@ -37,6 +37,7 @@ const CASAS_DECIMAIS_MONETARIO = 2;
 const BASE_DECIMAL = 10;
 const FATOR_CENTAVOS = BASE_DECIMAL ** CASAS_DECIMAIS_MONETARIO;
 const DDI_BRASIL = '55';
+const PREFIXO_E164 = '+';
 const PROTOCOLOS_URL = new Set(['http:', 'https:']);
 const PADRAO_DATA_BR = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
 const VALORES_VERDADEIROS = new Set(['sim', 's', 'true', 'verdadeiro', '1', 'x', 'yes']);
@@ -245,15 +246,31 @@ export function textoDeBusca(tipo, texto) {
 }
 
 /**
- * Telefone BR em dígitos (DDD + número), aceitando máscara e DDI 55.
+ * Telefone do CRM (C3 v2, S1-B03). Brasileiro: só dígitos, sem o 55 (10 ou
+ * 11 dígitos), aceitando máscara e DDI 55 com ou sem `+`. Estrangeiro: só
+ * com `+` e DDI diferente de 55, gravado como E.164 (`+` e de 8 a 15 dígitos).
+ * Sem `+`, a regra brasileira vale como sempre: `14155550123` é DDD 14.
  *
  * @param {string} texto
- * @returns {string | null} `null` se não for um telefone BR válido
+ * @returns {string | null} `null` se não for telefone BR nem E.164 válido
  */
 export function normalizarTelefone(texto) {
+  const internacional = texto.trim().startsWith(PREFIXO_E164);
   let digitos = somenteDigitos(texto);
 
-  if (digitos.length > BRAZIL_PHONE.MOBILE_LENGTH && digitos.startsWith(DDI_BRASIL)) {
+  if (internacional && !digitos.startsWith(DDI_BRASIL)) {
+    const valido =
+      digitos.length >= E164_PHONE.MIN_DIGITS &&
+      digitos.length <= E164_PHONE.MAX_DIGITS &&
+      !digitos.startsWith('0');
+
+    return valido ? `${PREFIXO_E164}${digitos}` : null;
+  }
+
+  if (
+    (internacional || digitos.length > BRAZIL_PHONE.MOBILE_LENGTH) &&
+    digitos.startsWith(DDI_BRASIL)
+  ) {
     digitos = digitos.slice(DDI_BRASIL.length);
   }
 
@@ -266,7 +283,7 @@ export function normalizarTelefone(texto) {
 /**
  * Chaves de duplicidade (M7) — espelho em JS das funções SQL
  * `modulo_crm.chave_telefone`/`chave_documento` e da coluna `dedup_email`
- * (migration 0020). Mudar um lado sem o outro quebra a comparação.
+ * (migrations 0020 e 0067). Mudar um lado sem o outro quebra a comparação.
  */
 // Fixo ou celular com o 55 na frente.
 const TAMANHOS_COM_DDI = new Set([
@@ -282,8 +299,10 @@ export function chaveEmail(valor) {
 }
 
 /**
- * Só dígitos, sem DDI 55 e sem o 9 depois do DDD: "(11) 98765-4321",
- * "+55 11 98765-4321" e o antigo "11 8765-4321" dão a mesma chave.
+ * Brasil (sem `+`, ou `+55`): só dígitos, sem DDI 55 e sem o 9 depois do DDD:
+ * "(11) 98765-4321", "+55 11 98765-4321" e o antigo "11 8765-4321" dão a
+ * mesma chave. Estrangeiro (`+` e DDI diferente de 55): `+` e os dígitos, sem
+ * a regra do 9º dígito (um `+54 9 11...` argentino mantém o 9 do DDI).
  *
  * @param {unknown} valor
  */
@@ -293,6 +312,10 @@ export function chaveTelefone(valor) {
   }
 
   let digitos = somenteDigitos(valor);
+
+  if (valor.trim().startsWith(PREFIXO_E164) && !digitos.startsWith(DDI_BRASIL)) {
+    return digitos ? `${PREFIXO_E164}${digitos}` : null;
+  }
 
   if (TAMANHOS_COM_DDI.has(digitos.length) && digitos.startsWith(DDI_BRASIL)) {
     digitos = digitos.slice(DDI_BRASIL.length);

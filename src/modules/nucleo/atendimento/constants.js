@@ -18,6 +18,8 @@ export const ATENDIMENTO_FEATURES = Object.freeze({
   CANAL_WHATSAPP: 'atendimento.canal_whatsapp',
   MIDIA: 'atendimento.midia',
   IA: 'atendimento.ia',
+  /** Inbox da equipe (S1-E01); sem ela, o socket `/atendimento` recusa (C12, D-C12-5). */
+  INBOX: 'atendimento.inbox',
 });
 
 /** Tipos de canal (`canais.tipo`). */
@@ -243,6 +245,15 @@ export const SQLSTATE_UNICIDADE = '23505';
  * Uso de IA (C6, B7). Valores fechados espelham a migration 0073.
  */
 export const USO_IA = Object.freeze({
+  /** `uso_ia.unidade`: tokens de conversa ou minutos de áudio (C6 v2). */
+  UNIDADES: Object.freeze({ TOKENS: 'tokens', MINUTOS: 'minutos' }),
+  /** `uso_ia.quantidade NUMERIC(14,4)`: minutos com até 4 casas. */
+  CASAS_DA_QUANTIDADE: 4,
+  /** Folga do ponto flutuante ao conferir as casas de `quantidade`. */
+  TOLERANCIA_DAS_CASAS: 1e-6,
+  /** Sem duração na resposta do provedor: registra no mínimo 1 segundo (em minutos). */
+  SEGUNDOS_POR_MINUTO: 60,
+  DURACAO_MINIMA_SEGUNDOS: 1,
   /** `uso_ia.modulo` de quem chama a IA pelo atendimento. */
   MODULO_PADRAO: MODULO_ATENDIMENTO,
   MODULO_MAX: 64,
@@ -270,33 +281,71 @@ export const MOTIVOS_DO_BLOQUEIO_DA_IA = Object.freeze({
 });
 
 /**
- * Tabela de preços da IA, versionada. Valores em USD por 1 milhão de tokens,
- * conferidos nas páginas oficiais em 29/11/2026 (OpenAI:
- * https://developers.openai.com/api/docs/pricing). Mudou o preço ou entrou um
- * modelo: nova `VERSAO` (cada linha de `uso_ia` guarda a que usou).
+ * Tabela de preços da IA, versionada, nunca buscada na rede. Cada modelo
+ * declara a sua `unidade`:
  *
- * Os modelos da Groq no plano gratuito (testes) custam 0, mas os tokens são
- * contados. Modelo fora desta tabela é recusado pelo serviço de IA.
+ * - `tokens`: USD por 1 milhão de tokens (`entrada`, `entradaEmCache`, `saida`),
+ *   conferidos nas páginas oficiais em 29/11/2026 (OpenAI:
+ *   https://developers.openai.com/api/docs/pricing).
+ * - `minutos`: USD por minuto de áudio (`porMinuto`). O preço do `whisper-1`
+ *   (US$ 0,006/min) vem do conhecimento atual e **falta conferir** na página
+ *   oficial antes de fechar a versão em produção; ao conferir, atualize
+ *   `CONFERIDO_EM`.
+ *
+ * Mudou o preço ou entrou um modelo: nova `VERSAO` (cada linha de `uso_ia`
+ * guarda a que usou). Os modelos da Groq no plano gratuito (testes) custam 0,
+ * mas os tokens e os minutos são contados. Modelo fora desta tabela é recusado
+ * pelo serviço de IA.
  */
 export const PRECOS_IA = Object.freeze({
-  VERSAO: '2026-11-29',
+  VERSAO: '2026-12-06',
   CONFERIDO_EM: '2026-11-29',
   /** Reais por dólar, usado para converter o preço em centavos de real. */
   CAMBIO_REAIS_POR_DOLAR: 6,
   CENTAVOS_POR_REAL: 100,
   TOKENS_POR_UNIDADE_DE_PRECO: 1_000_000,
   MODELOS: Object.freeze({
-    'gpt-4o-mini': Object.freeze({ entrada: 0.15, entradaEmCache: 0.075, saida: 0.6 }),
-    'openai/gpt-oss-20b': Object.freeze({ entrada: 0, entradaEmCache: 0, saida: 0 }),
-    'openai/gpt-oss-120b': Object.freeze({ entrada: 0, entradaEmCache: 0, saida: 0 }),
-    'llama-3.3-70b-versatile': Object.freeze({ entrada: 0, entradaEmCache: 0, saida: 0 }),
-    'llama-3.1-8b-instant': Object.freeze({ entrada: 0, entradaEmCache: 0, saida: 0 }),
+    'gpt-4o-mini': Object.freeze({
+      unidade: 'tokens',
+      entrada: 0.15,
+      entradaEmCache: 0.075,
+      saida: 0.6,
+    }),
+    'openai/gpt-oss-20b': Object.freeze({
+      unidade: 'tokens',
+      entrada: 0,
+      entradaEmCache: 0,
+      saida: 0,
+    }),
+    'openai/gpt-oss-120b': Object.freeze({
+      unidade: 'tokens',
+      entrada: 0,
+      entradaEmCache: 0,
+      saida: 0,
+    }),
+    'llama-3.3-70b-versatile': Object.freeze({
+      unidade: 'tokens',
+      entrada: 0,
+      entradaEmCache: 0,
+      saida: 0,
+    }),
+    'llama-3.1-8b-instant': Object.freeze({
+      unidade: 'tokens',
+      entrada: 0,
+      entradaEmCache: 0,
+      saida: 0,
+    }),
+    // Produção (OpenAI): por minuto de áudio.
+    'whisper-1': Object.freeze({ unidade: 'minutos', porMinuto: 0.006 }),
+    // Groq, plano gratuito: só testes, com dado fictício.
+    'whisper-large-v3-turbo': Object.freeze({ unidade: 'minutos', porMinuto: 0 }),
   }),
 });
 
-/** Provedor de IA compatível com a API da OpenAI (`IA_BASE_URL`, `IA_API_KEY`, `IA_MODELO`). */
+/** Provedor de IA compatível com a API da OpenAI (`IA_BASE_URL`, `IA_API_KEY`, `IA_MODELO`, `IA_MODELO_TRANSCRICAO`). */
 export const IA_PROVEDOR = Object.freeze({
   CAMINHO: '/chat/completions',
+  CAMINHO_TRANSCRICAO: '/audio/transcriptions',
   TIMEOUT_MS: 30_000,
 });
 

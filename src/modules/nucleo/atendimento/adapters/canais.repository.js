@@ -1,5 +1,6 @@
 /**
- * @file ADAPTER: leitura dos canais (`modulo_atendimento.canais`) pelo webhook e pelo job de mídia.
+ * @file ADAPTER: leitura dos canais (`modulo_atendimento.canais`) pelo webhook, pelo job de mídia e
+ * pelo adaptador de canal (C9).
  */
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 
@@ -52,5 +53,38 @@ export function buscarTokenCifradoDoCanal(tenantId, canalId) {
     `;
 
     return /** @type {{ tokenCifrado: string | null }[]} */ (linhas)[0]?.tokenCifrado ?? null;
+  });
+}
+
+/**
+ * O que o adaptador de canal (C9) precisa para falar com a Meta: tipo,
+ * estado, `phone_number_id` e o token ainda cifrado. Lido dentro do tenant
+ * (RLS): canal de outro tenant ou inexistente devolve `null`.
+ *
+ * @param {string} tenantId
+ * @param {string} canalId
+ * @returns {Promise<{ id: string, tipo: string, estado: string, phoneNumberId: string, tokenCifrado: string | null } | null>}
+ */
+export function buscarCanalParaEnvio(tenantId, canalId) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = await tx.$queryRaw`
+      SELECT
+        id::text,
+        tipo,
+        estado,
+        phone_number_id AS "phoneNumberId",
+        token_cifrado AS "tokenCifrado"
+      FROM
+        modulo_atendimento.canais
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${canalId}::uuid
+    `;
+
+    return (
+      /** @type {{ id: string, tipo: string, estado: string, phoneNumberId: string, tokenCifrado: string | null }[]} */ (
+        linhas
+      )[0] ?? null
+    );
   });
 }

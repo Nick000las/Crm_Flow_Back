@@ -5,9 +5,12 @@
  */
 import { z } from 'zod';
 
-import { BRAZIL_PHONE, TEXT_LIMITS } from '#shared/constants/index.js';
+import { E164_PHONE, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import { LISTA_BASES_LEGAIS } from '../constants.js';
+
+// Menor E.164 válido ("+" e 8 dígitos); a regra fina é de `normalizarTelefone`.
+const TELEFONE_MIN_CARACTERES = E164_PHONE.MIN_DIGITS;
 
 // Camada 1 (docs/produto/crm-pessoas-e-campos.md) — sempre ativa, mesmo nível
 // de nome/telefone. `email`/`telefone` são cada um opcional isoladamente
@@ -29,7 +32,7 @@ const camposCamada1 = {
     .optional(),
   telefone: z
     .string({ invalid_type_error: 'Informe um telefone válido' })
-    .min(BRAZIL_PHONE.LANDLINE_LENGTH, 'Informe um telefone válido')
+    .min(TELEFONE_MIN_CARACTERES, 'Informe um telefone válido')
     .optional(),
   // Listas configuráveis (M3): a opção válida depende do tenant, então só a
   // forma é checada aqui; `leads.service.js` confere contra `crm_option`.

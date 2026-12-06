@@ -37,7 +37,7 @@ beforeEach(() => {
   buscarCandidatos.mockResolvedValue([]);
 });
 
-describe('normalizadores (espelho das funções SQL da migration 0020)', () => {
+describe('normalizadores (espelho das funções SQL das migrations 0020 e 0067)', () => {
   it.each([
     ['(11) 98765-4321', '1187654321'],
     ['+55 11 98765-4321', '1187654321'],
@@ -47,6 +47,12 @@ describe('normalizadores (espelho das funções SQL da migration 0020)', () => {
     ['+55 (11) 3333-4444', '1133334444'],
     ['', null],
     ['abc', null],
+    // Estrangeiro (S1-B03): '+' e dígitos, sem a regra do 9º dígito.
+    ['+1 415 555 0123', '+14155550123'],
+    ['+351 912 345 678', '+351912345678'], // Portugal
+    ['+54 9 11 5555-1234', '+5491155551234'], // Argentina: o 9 depois do DDI fica
+    ['14155550123', '14155550123'], // sem '+' é Brasil (DDD 14), como sempre
+    ['+', null],
   ])('telefone %s → %s', (entrada, chave) => {
     expect(chaveTelefone(entrada)).toBe(chave);
   });

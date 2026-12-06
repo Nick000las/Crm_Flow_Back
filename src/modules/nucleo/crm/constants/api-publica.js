@@ -81,7 +81,7 @@ export const MENSAGENS_API_PUBLICA = Object.freeze({
   ATOR_INVALIDO: 'Ator inválido',
   REVISE_OS_CAMPOS: 'Revise os campos destacados',
   TELEFONE_OBRIGATORIO: 'Informe o telefone: por enquanto, a pessoa é identificada só por ele',
-  TELEFONE_INVALIDO: 'Informe um telefone com DDD (10 ou 11 dígitos)',
+  TELEFONE_INVALIDO: 'Informe um telefone com DDD ou com + e o código do país',
   TELEFONE_OCUPADO: 'Outra conversa está identificando este telefone. Tente de novo.',
 });
 

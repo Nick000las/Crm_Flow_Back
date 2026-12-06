@@ -16,6 +16,7 @@ import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '#modules/nucleo/atendimento/constants.js';
+import { encerrarAvisos } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { processarEntrada } from '#modules/nucleo/atendimento/services/entrada.service.js';
 import { baixarMidia } from '#modules/nucleo/atendimento/services/midia.service.js';
 import {
@@ -167,6 +168,8 @@ async function main() {
     await Promise.all([entrada.close(), midia.close()]);
     // O produtor da fila de mídia (usado pelo processamento da entrada).
     await encerrarFilasDoAtendimento();
+    // A conexão que publica os avisos da conversa (C12), se algum foi enviado.
+    await encerrarAvisos();
     await disconnectDatabase();
   };
 

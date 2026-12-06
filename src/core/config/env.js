@@ -237,6 +237,8 @@ const envSchema = z
     ),
     IA_API_KEY: textoOpcional(),
     IA_MODELO: textoOpcional(),
+    // C6 v2: modelo de transcrição de áudio (whisper-1 em produção); sem ele, transcrever responde 503.
+    IA_MODELO_TRANSCRICAO: textoOpcional(),
     // Teto total da plataforma, em bytes; sem ela, o padrão do core.
     STORAGE_COTA_BYTES: z.preprocess(
       (valor) => (valor === '' ? undefined : valor),
