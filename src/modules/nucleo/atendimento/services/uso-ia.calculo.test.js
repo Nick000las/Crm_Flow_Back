@@ -51,7 +51,7 @@ const TOKENS_DE_5_CENTAVOS = 55_556;
 describe('tabela de preços', () => {
   it('é versionada, com data e câmbio, e tem gpt-4o-mini e os modelos gratuitos da Groq', () => {
     expect(PRECOS_IA.VERSAO).toBe('2026-12-06');
-    expect(PRECOS_IA.CONFERIDO_EM).toBe('2026-11-29');
+    expect(PRECOS_IA.CONFERIDO_EM).toBe('2026-12-06');
     expect(PRECOS_IA.CAMBIO_REAIS_POR_DOLAR).toBe(CAMBIO);
 
     expect(Object.keys(PRECOS_IA.MODELOS)).toEqual([

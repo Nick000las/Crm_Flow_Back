@@ -125,19 +125,10 @@ describe('avisarConversa (C12)', () => {
     expect(erros.mock.calls[0][0]).toContain('entrada_invalida');
   });
 
-  it('tipo desconhecido falha nos testes (lista fechada)', async () => {
-    await expect(avisarConversa(tenantId, conversaId, 'mensagen')).rejects.toThrow(TypeError);
+  it('tipo desconhecido (lista fechada) vira log, não lança e não publica', async () => {
+    await expect(avisarConversa(tenantId, conversaId, 'mensagen')).resolves.toBeUndefined();
+
     expect(publicarNoCanal).not.toHaveBeenCalled();
-  });
-
-  it('tipo desconhecido fora de teste vira log e não lança', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-
-    try {
-      await expect(avisarConversa(tenantId, conversaId, 'mensagen')).resolves.toBeUndefined();
-    } finally {
-      vi.unstubAllEnvs();
-    }
 
     expect(erros.mock.calls[0][0]).toBe(
       `[atendimento] aviso não entregue: conversa ${conversaId} (tenant ${tenantId}): tipo_desconhecido`,

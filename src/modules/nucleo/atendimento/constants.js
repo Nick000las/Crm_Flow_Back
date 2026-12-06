@@ -288,9 +288,9 @@ export const MOTIVOS_DO_BLOQUEIO_DA_IA = Object.freeze({
  *   conferidos nas páginas oficiais em 29/11/2026 (OpenAI:
  *   https://developers.openai.com/api/docs/pricing).
  * - `minutos`: USD por minuto de áudio (`porMinuto`). O preço do `whisper-1`
- *   (US$ 0,006/min) vem do conhecimento atual e **falta conferir** na página
- *   oficial antes de fechar a versão em produção; ao conferir, atualize
- *   `CONFERIDO_EM`.
+ *   (US$ 0,006/min, linha "Whisper" da seção Transcription) foi conferido na
+ *   mesma página em 06/12/2026. A página não fala de arredondamento: medimos
+ *   em segundos ÷ 60, com 4 casas.
  *
  * Mudou o preço ou entrou um modelo: nova `VERSAO` (cada linha de `uso_ia`
  * guarda a que usou). Os modelos da Groq no plano gratuito (testes) custam 0,
@@ -299,7 +299,7 @@ export const MOTIVOS_DO_BLOQUEIO_DA_IA = Object.freeze({
  */
 export const PRECOS_IA = Object.freeze({
   VERSAO: '2026-12-06',
-  CONFERIDO_EM: '2026-11-29',
+  CONFERIDO_EM: '2026-12-06',
   /** Reais por dólar, usado para converter o preço em centavos de real. */
   CAMBIO_REAIS_POR_DOLAR: 6,
   CENTAVOS_POR_REAL: 100,

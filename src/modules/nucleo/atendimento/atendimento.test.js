@@ -152,9 +152,19 @@ describe('autorizarArquivo do atendimento (regra provisória do B5)', () => {
     expect(autorizarArquivo({ ...pessoa, papel: 'BOT' }, ARQUIVO)).toBe(false);
   });
 
-  it('nega job do sistema, outro tenant e arquivo de outro módulo', () => {
-    expect(autorizarArquivo({ ...pessoa, origem: 'sistema' }, ARQUIVO)).toBe(false);
+  it('o job do sistema lê a mídia do próprio tenant (envio pelo canal, C9)', () => {
+    const sistema = { tenantId: pessoa.tenantId, origem: 'sistema', papel: 'BOT' };
 
+    expect(autorizarArquivo(sistema, ARQUIVO)).toBe(true);
+
+    expect(
+      autorizarArquivo({ ...sistema, tenantId: '00000000-0000-4000-8000-000000000002' }, ARQUIVO),
+    ).toBe(false);
+
+    expect(autorizarArquivo(sistema, { ...ARQUIVO, modulo: 'crm' })).toBe(false);
+  });
+
+  it('nega outro tenant e arquivo de outro módulo', () => {
     expect(
       autorizarArquivo({ ...pessoa, tenantId: '00000000-0000-4000-8000-000000000002' }, ARQUIVO),
     ).toBe(false);

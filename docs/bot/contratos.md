@@ -1262,6 +1262,28 @@ Lida na hora do aviso, a partir de `conversas.usuario_atribuido_id`:
 
 ---
 
+## Decisões aplicadas na onda 1 (06/12/2026)
+
+O que a implementação da onda 1 fechou ou mudou nos contratos acima. Vale como emenda até a assinatura; quem assina confere esta lista junto.
+
+| Contrato | Decisão                    | O que ficou                                                                                                                                                                        |
+| -------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C3 v2    | Telefone (S1-B03)          | Tabela do C3 v2 seguida: sem `+` é Brasil, `+55` é Brasil, `+` com outro DDI grava E.164 com `+`. Migration `0067`.                                                                |
+| C3 v2    | D-C3-6                     | `contatos_canal.chave_telefone` ainda não mudou: fica com o Dev B (faixa `0087–0089`). Até lá, a entrada não usa essa coluna para número estrangeiro.                              |
+| C6 v2    | Onde mora                  | Continua em `src/modules/nucleo/atendimento/` (não foi para `src/core`). `PRECOS_IA` segue em `constants.js` (o lint só libera números soltos lá).                                 |
+| C6 v2    | Preço do `whisper-1`       | US$ 0,006/min, conferido na página da OpenAI em 06/12/2026 (`CONFERIDO_EM`). A página não fala de arredondamento: segundos ÷ 60 com 4 casas, mínimo 1 segundo.                     |
+| C6 v2    | Teto                       | Um só, em centavos, somando tokens e minutos. A chamada que cruza o teto passa; a seguinte é barrada.                                                                              |
+| C6 v2    | `transcreverAudioIA`       | Implementada no C6V2 (ponto único, com teto antes do provedor). O job, a fila e o limite de duração por áudio ficam com o S1-C05.                                                  |
+| C9       | Decisão 5 (mídia de saída) | Opção (a): upload em `/media` e envio por `id`. O gancho `autorizarArquivo` do atendimento passa a liberar o ator `sistema` do próprio tenant; o BOT continua sem ler mídia.       |
+| C9       | Decisões 1, 3 e 7          | `referencia` obrigatória; "digitando" vai junto com o "lida"; `limites` com campos extras (corpo interativo, cabeçalho, rodapé, ids de botão e item etc.).                         |
+| C9       | Botão de template          | Usa `sub_type: 'url'`. Botão de resposta rápida precisa de campo novo no C10.                                                                                                      |
+| C11      | Flag                       | `atendimento.ia`. Cache `atendimento:contexto:<tenantId>`, 5 minutos, invalidado a cada gravação.                                                                                  |
+| C12      | D-C12-1 a D-C12-6          | Pela recomendação: Redis pub/sub sem tabela, `extras` opcionais, MASTER é gestão, salas na conexão, flag `atendimento.inbox` (nasce desligada), rascunho segue a conversa.         |
+| C12      | Tipo desconhecido          | Igual em todo ambiente: não publica e vira log (`tipo_desconhecido`). Nunca lança.                                                                                                 |
+| C12      | Agrupamento de `status`    | Janela de 300 ms por conversa; grupo com mensagens diferentes sai sem `mensagemId`.                                                                                                |
+| S1-G01   | Chave do bot               | Rotas `GET/PUT /atendimento/configuracao/bot` e `PUT .../canais/:canalId`, só DONO, flag `atendimento.ia`. O bot nasce desligado; liga se o geral **e** o canal estiverem ligados. |
+| Front    | Flag das Configurações     | A área Configurações do Atendimento (as 7 seções do bot) usa `atendimento.ia`, a mesma das rotas do back. Templates e Canais seguem em `atendimento.canal_whatsapp`.               |
+
 ## Assinatura
 
 | Contrato                 | Dev A | Dev B | Data |
