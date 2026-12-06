@@ -294,6 +294,974 @@ podeUsarIA(tenantId) // -> { permitido: boolean, motivo?: 'teto_mensal' }
 
 ---
 
+# Contratos da Sprint 1
+
+> Versão 0.1 (06/12/2026) — **propostos nas tarefas CT-01 (Dev A) e CT-02 (Dev B), aguardando assinatura.** O C3 v2 evolui o C3 e o C6 v2 evolui o C6 acima: onde houver diferença, vale a versão v2. Cada contrato termina com **Decisões em aberto**, com uma recomendação; quem resolver atualiza o contrato no mesmo PR.
+> Base: código do back na Sprint 0 fechada e `docs/sprint-1.md` v0.2 do front.
+
+Resumo de quem usa o quê:
+
+| Contrato | Dono  | Consumidor                                                            | Tarefas que dependem                                     |
+| -------- | ----- | --------------------------------------------------------------------- | -------------------------------------------------------- |
+| C3 v2    | Dev A | Dev B (entrada, bot, transbordo) e o próprio Dev A (inbox, templates) | S1-B01, B02, B03, B04, B07, B11, B13, E06, F03, C04, C10 |
+| C10      | Dev A | Dev B (bot, transbordo, envio) e o inbox (F04)                        | S1-F01 a F05, B05 (T4), D02                              |
+| C11      | Dev A | Dev B (orquestrador, simulador)                                       | S1-C01, C06, C07, C08, C09, D06, G02, G04, G05, G06      |
+| C12      | Dev A | Dev B (chama `avisarConversa`) e o front do inbox                     | S1-A09, B11, E01, E02, E05, E10, D01, D03                |
+| C6 v2    | Dev B | Dev A (simulador) e o próprio Dev B (bot, transcrição)                | C6V2-back, S1-C01, C05, C12, G06                         |
+| C9       | Dev B | Dev A (inbox e templates)                                             | S1-A01 a A08, E01, E04, F01, F04, B05                    |
+
+---
+
+## C3 v2 — API pública do CRM para o atendimento
+
+**Dono:** Dev A. **Consumidor:** Dev B (entrada, bot, transbordo). O próprio Dev A também consome `buscarPessoasParaVinculo` (S1-E06) e `listarCamposLegiveis` (S1-F03) a partir de `atendimento/inbox` e `atendimento/templates`.
+
+**Problema:** o C3 da Sprint 0 só aceita telefone brasileiro, a entrada do WhatsApp só **liga** pessoa existente (não cria), não há catálogo, não há destino configurado para a oportunidade do bot e o atendente não tem como escolher a pessoa quando a duplicidade não decide. Além disso, pessoa arquivada e pessoa anonimizada devolvem o mesmo 409 (`RESOURCE_CONFLICT`, campo `lead`) e o atendimento não consegue distinguir uma da outra para avisar o atendente.
+
+**Onde está hoje (não muda de lugar):**
+
+- Fachada: `src/modules/nucleo/crm/public-api.js` (`apiPublicaDoCrm`, exposta por `Module.apiPublica`). O atendimento obtém por `obterApiPublica('crm')` (`#core/registry/modules.js`), **nunca por import**.
+- Regras: `src/modules/nucleo/crm/services/api-publica.service.js` (`identificarPessoa`, `identificarOuCriarPessoa`, `acharOuCriar`, `comVariasPessoas`, `lerContextoPessoa`, `criarOportunidade`, `moverOportunidade`, `podeReceberMarketing`, `registrarOptOut`...).
+- Entrada: `crm/schemas/api-publica.schema.js` (`identificarOuCriarPessoaSchema`, `identificarPessoaSchema`...); constantes e mensagens: `crm/constants/api-publica.js` (`ORIGEM_DO_CANAL`, `MENSAGENS_API_PUBLICA`, `TRAVA_DO_TELEFONE`, `SITUACOES_DA_PESSOA_NA_API`).
+- Telefone: `normalizarTelefone` e `chaveTelefone` em `crm/services/tipos-campo.service.js`, espelho da função SQL `modulo_crm.chave_telefone` (migration `0020_crm_duplicidade`), que gera `leads.dedup_telefone`. A busca é `buscarPessoasPorChaveDeTelefone` em `crm/adapters/crm-api-publica.repository.js` (exclui lixeira e anonimizada, **inclui arquivada**), sob a trava `comTravaDoTelefone`.
+- Quem chama hoje: `atendimento/services/entrada.service.js#garantirPessoa` chama só `identificarPessoa(ator, { telefone: waId })`; sem pessoa, a conversa fica sem ligação. É isso que o `sprint-1.md` chama de "hoje só liga".
+
+### Interface
+
+```js
+// Todas recebem `ator` (C2) e o tenant vem só dele. Exceções: podeReceberMarketing (tenantId).
+
+// ---- MUDA (compatível) ------------------------------------------------------
+
+identificarOuCriarPessoa(ator, { canal: 'whatsapp'|'instagram', telefone, nome? })
+  // -> { pessoaId: string|null, criada: boolean,
+  //      situacao?: 'ativa'|'arquivada',                                   // NOVO
+  //      duplicidade?: { acao: 'avisar'|'bloquear'|'informar', candidatos: string[] } }
+identificarPessoa(ator, { telefone })
+  // -> { pessoaId: string|null, situacao?: 'ativa'|'arquivada', duplicidade? }  // `situacao` NOVO
+
+// ---- NOVAS ------------------------------------------------------------------
+
+/** S1-E06: o atendente escolhe a pessoa da conversa. Só papel humano. */
+buscarPessoasParaVinculo(ator, { busca?: string, ids?: string[], limite?: number })
+  // -> { itens: PessoaParaVinculo[] }
+  // @typedef {{ pessoaId: string, nome: string|null, telefone: string|null, email: string|null,
+  //             situacao: 'ativa'|'arquivada', criadaEm: string }} PessoaParaVinculo
+
+/** S1-B13 (BC-04): o que o bot pode citar de produto e serviço. */
+listarCatalogo(ator, { busca?: string, limite?: number })
+  // -> { itens: ItemDoCatalogo[], truncado: boolean }
+  // @typedef {{ id: string, nome: string, descricao: string|null,
+  //             preco: { centavos: number, aPartirDe: boolean } | null,   // null = sob consulta
+  //             atualizadoEm: string }} ItemDoCatalogo
+
+/** S1-B07: pipeline e etapa que o dono escolheu para a ação do bot. */
+obterDestinoOportunidade(ator, { acao: string })
+  // -> { acao, pipelineId: string, statusKey: string } | null   // null = dono não configurou
+
+/** S1-B07: aplica a regra de segunda venda num passo só (ver Decisões, D-C3-3). */
+registrarOportunidadeDaAcao(ator, pessoaId, { acao: string, titulo?: string|null, valor?: number|null })
+  // -> { oportunidade: ResumoDaOportunidade, criada: boolean, conflito: boolean, avisos: unknown[] }
+
+/** S1-F03: campos que o papel do ator lê (com ator BOT: os liberados ao BOT). */
+listarCamposLegiveis(ator)
+  // -> { campos: { chave: string, rotulo: string, tipo: string, sensivel: boolean }[] }
+
+// ---- FICAM COMO ESTÃO -------------------------------------------------------
+// lerContextoPessoa, atualizarCamposPessoa, adicionarTags, removerTags,
+// criarOportunidade, moverOportunidade, registrarAtividade, gerarLinkFormulario,
+// podeReceberMarketing, registrarOptOut (assinaturas e retornos da Sprint 0).
+```
+
+### Telefone internacional (S1-B03) e 9º dígito (S1-B02)
+
+Regra de entrada, a mesma no CRM inteiro (`normalizarTelefone`, `chaveTelefone`, tipo Telefone, ficha, importação e API pública):
+
+| Entrada                                 | Interpretação         | Gravado em `leads.telefone`           | Chave (`dedup_telefone`)                       |
+| --------------------------------------- | --------------------- | ------------------------------------- | ---------------------------------------------- |
+| Sem `+`, 10 ou 11 dígitos               | Brasil sem DDI (hoje) | só dígitos, sem 55 (**igual a hoje**) | sem o 9 depois do DDD (**igual a hoje**)       |
+| Sem `+`, 12 ou 13 dígitos começando 55  | Brasil com DDI (hoje) | só dígitos, sem 55 (**igual a hoje**) | igual a hoje                                   |
+| `+55...`                                | Brasil                | só dígitos, sem 55                    | igual a hoje                                   |
+| `+<DDI ≠ 55>` e 8 a 15 dígitos no total | Estrangeiro (E.164)   | `+` e os dígitos, ex.: `+14155550123` | `+` e os dígitos, **sem** a regra do 9º dígito |
+| Qualquer outra coisa                    | inválido              | —                                     | —                                              |
+
+- **O canal sempre manda E.164 com `+`.** O `wa_id` da Meta vem só com dígitos e com o DDI (`5511987654321`, `14155550123`). Sem o `+`, um número americano de 11 dígitos (`14155550123`) seria lido como DDD 14 do Brasil. Por isso o Dev B passa `telefone: '+' + waId` em `identificarPessoa` e `identificarOuCriarPessoa`. Entrada sem `+` continua com a regra brasileira de hoje (compatível com a ficha, a importação e os testes da Sprint 0).
+- **Número brasileiro nunca é gravado com `+`**; número estrangeiro sempre é. Assim os dois formatos não colidem, e telefone já gravado não muda.
+- **9º dígito (S1-B02):** só para DDI 55. A chave já tira o 9 depois do DDD, então a busca acha a mesma pessoa com ou sem o 9 (já é assim). Na **criação**, celular brasileiro que chega com 10 dígitos (o WhatsApp ainda entrega `wa_id` sem o 9 para números antigos) e primeiro dígito do assinante de 6 a 9 é gravado **com** o 9 (11 dígitos). Fixo (2 a 5) fica como veio. A normalização roda antes de buscar e antes de criar.
+- **O envio usa o `wa_id`, nunca o telefone do CRM.** O contato do canal (`modulo_atendimento.contatos_canal`) guarda o identificador que a Meta mandou; o telefone do CRM é dado cadastral.
+- **Mudança de banco:** `modulo_crm.chave_telefone` passa a tratar o `+` (estrangeiro: `'+' || dígitos`; `+55`: regra de hoje). Como a função gera a coluna `dedup_telefone`, a migration recria a função e a coluna gerada. Migration da faixa do Dev A: **`0067`** (o S1-B03 não tem número reservado; `0067–0069` é a reserva). O espelho em JS (`chaveTelefone`) muda no mesmo PR. `contatos_canal.chave_telefone` (migration `0070`, do Dev B) segue "a mesma regra de `modulo_crm.chave_telefone`" e precisa da mesma mudança (ver D-C3-6).
+- Nome padrão da pessoa criada sem nome: hoje `formatarTelefoneBR(normalizado)`; para estrangeiro, o próprio E.164.
+- `MENSAGENS_API_PUBLICA.TELEFONE_INVALIDO` passa a citar o formato internacional ("Informe um telefone com DDD ou com + e o código do país").
+
+### Criação da pessoa pelo canal (S1-B01, S1-B04)
+
+- A entrada do WhatsApp (`entrada.service.js#garantirPessoa`) troca `identificarPessoa` por **`identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+' + waId, nome })`**, onde `nome` é o nome de perfil que a Meta manda (`contacts[].profile.name`), se houver.
+- Achou uma: liga (como hoje). Achou várias: regra de duplicidade do telefone (M7, `comVariasPessoas`), sem mudança: `bloquear` devolve a mais antiga, `avisar` devolve `pessoaId: null` e os candidatos (a conversa fica sem pessoa até o vínculo manual do S1-E06), sem regra devolve a mais antiga com `informar`.
+- Não achou: cria com `origem = 'whatsapp'` (`ORIGEM_DO_CANAL`), `semObrigatoriedade`, telefone e nome sem permissão por campo (`CAMPOS_DA_CRIACAO_PELO_CANAL`), distribuição automática se ligada (nunca o BOT), autor = o ator. Tudo isso já existe em `acharOuCriar`.
+- **Permissão para criar:** hoje `acharOuCriar` chama `exigir(ator, 'pessoa.criar')`, e o BOT nasce sem nenhuma ação (C2). Com isso, "toda conversa nova tem pessoa" só vale se o dono liberar "Criar pessoas". Ver **D-C3-1** (recomendação: criação pelo canal não exige a ação).
+- **Opt-out sem pessoa (S1-B04):** a entrada garante a pessoa (pelo fluxo acima) **antes** de tratar a palavra de saída; só então chama `registrarOptOut`. Se a duplicidade não escolher (`avisar`), registra o opt-out em **todos** os candidatos (ver D-C3-7).
+- Pessoa anonimizada não é achada (filtro `anonimizado_em IS NULL`), então o mesmo número cria pessoa nova, como o C4 exige.
+
+### Pessoa arquivada (S1-B11)
+
+- `identificarPessoa` e `identificarOuCriarPessoa` **acham** a arquivada (a busca já a inclui) e devolvem `situacao: 'arquivada'`. Arquivada nunca faz o canal criar outra pessoa.
+- O bot **lê** (`lerContextoPessoa` já devolve `situacao`) e **não grava**: toda escrita da API pública em arquivada continua dando 409 (`garantirPessoaEditavel`), exceto `registrarOptOut`, que é direito do titular e já passa.
+- **Mudança compatível no erro:** o 409 de arquivada e o de anonimizada ganham `details.motivo` (`'pessoa_arquivada'` | `'pessoa_anonimizada'`). Código (`RESOURCE_CONFLICT`), status e mensagem não mudam. Assim o atendimento distingue sem ler texto.
+- **Aviso ao atendente:** é do atendimento, não do CRM (o CRM não conhece o atendimento). Quem recebe `situacao: 'arquivada'` na identificação, ou um 409 com `motivo: 'pessoa_arquivada'`, chama `avisarConversa(tenantId, conversaId, 'aviso', { codigo: 'pessoa_arquivada' })` (C12). Uma vez por conversa basta (ver C12).
+
+### Segunda venda e destino da oportunidade (S1-B07, S1-B08)
+
+- **Configuração (S1-B08):** por ação do bot, o dono escolhe pipeline e etapa em CRM → Configurações → Assistente (padrão HubSpot, decisão da seção 3). Tabela nova em `modulo_crm` (migration **`0057`**), com `tenant_id`, RLS, FK composta para o pipeline do mesmo tenant; uma linha por `(tenant_id, acao)`. Rota de gestão (`configurar.*`: o BOT nunca altera).
+- `obterDestinoOportunidade(ator, { acao })`: lê a configuração. `null` quando o dono não configurou, quando o pipeline foi apagado, quando a etapa deixou de existir ou quando o pipeline está oculto para o papel do ator (D4). Não exige ação além do CRM ativo.
+- `registrarOportunidadeDaAcao(ator, pessoaId, { acao, titulo?, valor? })`, a regra de segunda venda (decisão da seção 3):
+  1. Sem destino: 409 com `details.motivo = 'destino_nao_configurado'` (o bot transborda ou só registra atividade).
+  2. A pessoa tem oportunidade **aberta** (categoria `aberto`, fora da lixeira e do arquivo) **no pipeline de destino**: **atualiza essa**, não cria (`criada: false`). Com mais de uma aberta no pipeline, a mais recentemente atualizada.
+  3. Não tem: cria no pipeline e na etapa do destino (`criada: true`), pelo `oportunidades.service` (única porta), exigindo `oportunidade.criar`.
+  4. Roda sob trava por `(tenant, pessoa, pipeline)`, para duas rodadas do bot não criarem duas oportunidades.
+  - O que "atualizar" faz está em **D-C3-3**.
+- `criarOportunidade` e `moverOportunidade` continuam como estão, para quem quiser compor à mão. A regra D-S0-4 do C3 ("o atendimento consulta o resumo e escolhe") é substituída por `registrarOportunidadeDaAcao`, que decide no CRM e sob trava.
+
+### Busca para vínculo manual (S1-E06)
+
+- Só papel humano (`origem: 'usuario'`, papel MASTER, DONO ou OPERADOR); ator BOT: 403. Exige `pessoa.ler` (todo humano tem).
+- Exatamente um entre `busca` (mínimo 2 caracteres, mesma busca livre de `POST /crm/leads/search`, via `pesquisarLeads` com o papel do ator) e `ids` (até 20; é o caso "duplicidade sem escolha": o inbox mostra os `candidatos` que a identificação devolveu).
+- Fora: lixeira, anonimizadas e pessoas só em pipeline oculto para o papel (D4). Arquivadas entram, com `situacao: 'arquivada'`, para o atendente ver que vai ligar a conversa a um cadastro arquivado.
+- Campos devolvidos: só os que o papel lê (`nome`, `telefone`, `email`); campo oculto sai `null`. `limite` padrão 10, máximo 20. Ordem: relevância da busca, depois a mais recente.
+- O vínculo em si (gravar `lead_id` no contato e na conversa) é do atendimento (`inbox/`, migration `0066`), não do CRM.
+
+### Catálogo (S1-B12, S1-B13)
+
+- Tabela nova em `modulo_crm` (migration **`0056`**): nome, descrição, preço em centavos (ou vazio = "sob consulta"), "a partir de", ativo; RLS; CRUD só para gestão.
+- `listarCatalogo`: só itens **ativos**, ordenados por nome; `limite` padrão e máximo 200; `truncado: true` se havia mais. Sem dado pessoal. O catálogo não é campo de pessoa, então não passa pela permissão por campo (ver D-C3-4 sobre exigir ação).
+- O bot usa o preço como regra de preço (VEN-04): o que não está no catálogo não é preço prometido. `aPartirDe: true` obriga o bot a dizer "a partir de".
+
+### Campos legíveis (S1-F03)
+
+- `listarCamposLegiveis(ator)`: as chaves que o papel do ator lê (`view` ou `edit`) em `obterSchemaDoPapel`, nativos e personalizados, com rótulo e tipo. Com o ator BOT, é exatamente o que o dono liberou na coluna BOT. Usado pelo editor de templates (C10) para oferecer variáveis e pelo C04 do Dev B para saber o que propor.
+
+### Erros
+
+| Situação                                                      | Resposta                                                                            |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Ator mal formado; entrada inválida; telefone inválido         | 400 `VALIDATION_ERROR` com `fields`                                                 |
+| CRM não contratado                                            | 403 `MODULE_NOT_ENABLED`                                                            |
+| Ação não liberada ao BOT                                      | 403 listando a ação (`exigir`)                                                      |
+| Flag desligada (`crm.catalogo`, `crm.assistente`)             | 403 `FEATURE_NOT_ENABLED`                                                           |
+| BOT em `buscarPessoasParaVinculo`                             | 403                                                                                 |
+| Pessoa na lixeira, inexistente ou oculta; oportunidade oculta | 404                                                                                 |
+| Pessoa arquivada / anonimizada na escrita                     | 409 `RESOURCE_CONFLICT`, `details.motivo` `pessoa_arquivada` / `pessoa_anonimizada` |
+| Destino não configurado em `registrarOportunidadeDaAcao`      | 409 `RESOURCE_CONFLICT`, `details.motivo: 'destino_nao_configurado'`                |
+| Trava do telefone ocupada além do limite                      | 409 (como hoje, `TELEFONE_OCUPADO`)                                                 |
+| Perdido sem motivo                                            | `CAMPOS_OBRIGATORIOS` (como hoje)                                                   |
+
+### Tenant e RLS
+
+- O tenant vem só do `ator` (exceto `podeReceberMarketing`). Toda leitura e escrita por `getTenantClient`. As tabelas novas (catálogo `0056`, destino `0057`) têm `tenant_id`, RLS e FKs compostas com o tenant e entram nos três gates (`test:rls-coverage`, `test:tenant-isolation`, `test:fk-coverage`).
+- A trava do telefone e a da segunda venda usam chave com o `tenantId` (advisory lock, como `comTravaDoTelefone`).
+
+### Fica de fora
+
+- `handle` do Instagram (Sprint 2): continua aceito e ignorado.
+- Validação por país (comprimento por DDI, número de serviço): sem `libphonenumber` (sem dependência nova). Só a forma E.164.
+- Criar opção de tag (continua só tag existente), CRM-12 (eventos da conversa no outbox), visão 360.
+- Ganhar ou perder pela ação do bot fora das ações `oportunidade.ganhar` / `perder` do C2.
+
+### Testes de aceite
+
+1. `+5511987654321`, `11 98765-4321`, `1187654321` e `+551187654321` resolvem a mesma pessoa; o celular criado a partir de `+551187654321` é gravado como `11987654321`.
+2. `+14155550123` cria pessoa estrangeira gravada como `+14155550123`; `14155550123` sem `+` continua lido como Brasil (DDD 14) e não acha a estrangeira; `+12095550123` não tem o 9 removido.
+3. Conversa nova de número desconhecido ganha pessoa com origem `whatsapp`; duas mensagens simultâneas criam uma só.
+4. "PARAR" de número desconhecido cria a pessoa e grava o opt-out (nenhum "PARAR" perdido).
+5. Pessoa arquivada: identificar devolve `situacao: 'arquivada'`; toda escrita do BOT dá 409 com `motivo: 'pessoa_arquivada'`; opt-out passa.
+6. `registrarOportunidadeDaAcao` duas vezes para a mesma pessoa e ação: uma oportunidade só; com oportunidade aberta em outro pipeline, cria no destino.
+7. `listarCatalogo` não devolve item inativo nem de outro tenant.
+8. `buscarPessoasParaVinculo` não devolve pessoa só em pipeline oculto para o OPERADOR, nem anonimizada; BOT recebe 403.
+9. Todos os testes de aceite do C3 da Sprint 0 continuam passando.
+
+### Decisões em aberto
+
+| #      | Decisão                                                                                                                                                                                            | Recomendação                                                                                                                                                                                                                  |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-C3-1 | Criar pessoa pelo canal exige `pessoa.criar` do BOT (default-deny do C2)? E sem a flag `crm.assistente` não há usuário BOT nem ator.                                                               | Criação **pelo canal** não exige a ação (como o opt-out): a pessoa nasce do recebimento, não de uma decisão do bot. Autoria "Assistente". Sem `crm.assistente`, a conversa fica sem pessoa e o inbox mostra o vínculo manual. |
+| D-C3-2 | Quem edita `atendimento/services/entrada.service.js` (pasta antiga, sem dono na divisão nova) para trocar `identificarPessoa` por `identificarOuCriarPessoa` e garantir a pessoa antes do "PARAR". | Dev A, no PR do S1-B01/B04, com o Dev B como revisor (o arquivo vai para `canais/` do Dev B depois).                                                                                                                          |
+| D-C3-3 | "Atualizar a oportunidade aberta" faz o quê? Mover para a etapa do destino? Trocar valor e título?                                                                                                 | Preenche `titulo` e `valor` só se estiverem vazios; move para a etapa do destino **só para frente** na ordem do pipeline e nunca para ganho ou perdido; registra no histórico com autoria do Assistente.                      |
+| D-C3-4 | `listarCatalogo` exige ação do C2 (nova `catalogo.ler`) ou só o CRM ativo e a flag?                                                                                                                | Sem ação: é dado do negócio, como a FAQ. Só flag `crm.catalogo` (nova) e CRM ativo.                                                                                                                                           |
+| D-C3-5 | Lista de ações com destino (S1-B08). O plano diz "por ação", mas não lista as ações.                                                                                                               | Começar com duas chaves fixas em `crm/constants`: `lead_qualificado` (VEN-01/VEN-09) e `pedido_de_orcamento`. Nova ação entra por PR.                                                                                         |
+| D-C3-6 | `contatos_canal.chave_telefone` (tabela do Dev B, `0070`) precisa da mesma regra do `+`.                                                                                                           | Dev B ajusta na faixa dele (`0087–0089`) no mesmo marco do S1-B03; até lá, a entrada não usa essa coluna para estrangeiro.                                                                                                    |
+| D-C3-7 | "PARAR" com duplicidade `avisar` (vários candidatos, nenhum escolhido): opt-out em quem?                                                                                                           | Em todos os candidatos: o titular é o dono do número, e errar para mais é o lado seguro na LGPD.                                                                                                                              |
+| D-C3-8 | Celular brasileiro de 10 dígitos: gravar com o 9 na criação (proposto acima) ou como veio?                                                                                                         | Gravar com o 9 (formato atual da Anatel); a chave já trata os dois.                                                                                                                                                           |
+
+---
+
+## C6 v2 — Uso de IA por unidade (tokens e minutos)
+
+**Dono:** Dev B. **Consumidor:** Dev B (orquestrador S1-C01, transcrição S1-C05), Dev A (simulador S1-G06, que lê o uso e o motivo `semIA`), painel MASTER e a futura cobrança.
+
+**Problema:** o C6 da Sprint 0 só mede **tokens** de conversa. A transcrição de áudio (ENT-02, decidida em 01/12/2026: OpenAI em produção, Whisper da Groq em teste, ator `sistema`) é cobrada pelos provedores **por minuto de áudio**. Sem a unidade, ou a transcrição fica fora do teto (furo na margem), ou é registrada como tokens falsos (número sem sentido no painel).
+
+### O que existe hoje (ponto de partida)
+
+| Peça                | Arquivo                                                                     | Papel atual                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `registrarUsoIA`    | `src/modules/nucleo/atendimento/services/uso-ia.service.js`                 | Valida e grava uma linha por chamada; exige `tokensEntrada`, `tokensSaida` (inteiros ≥ 0) e `custoEstimadoCentavos`; avisa 80%/100% |
+| `podeUsarIA`        | mesmo arquivo                                                               | Módulo + flag `atendimento.ia` + teto definido + gasto do mês `<` teto                                                              |
+| `custoEmCentavos`   | `src/modules/nucleo/atendimento/services/uso-ia.calculo.js`                 | Custo por tokens com `PRECOS_IA`; modelo fora da tabela → `null`                                                                    |
+| `motivoDoBloqueio`  | mesmo arquivo                                                               | Ordem: `ia_desligada`, `teto_nao_definido`, `teto_mensal`                                                                           |
+| `PRECOS_IA`         | `src/modules/nucleo/atendimento/constants.js`                               | Versão `2026-11-29`, câmbio fixo R$ 6,00, preços em USD por 1M tokens; Groq a custo 0                                               |
+| Ponto único da IA   | `src/modules/nucleo/atendimento/services/ia.service.js` (`gerarRespostaIA`) | `podeUsarIA` → confere modelo na tabela → `chamarIA` → `registrarUsoIA`; falha do provedor não registra uso                         |
+| Adapter do provedor | `src/modules/nucleo/atendimento/adapters/ia-openai-compat.provider.js`      | Só `/chat/completions` (`IA_BASE_URL`, `IA_API_KEY`, `IA_MODELO`); `ErroDaIA` com `transitorio`                                     |
+| Tabelas             | `prisma/migrations/0073_atendimento_uso_ia`                                 | `uso_ia` (`tokens_*`, `custo_centavos NUMERIC(14,4)`, `versao_precos`), `config_ia`, `aviso_ia`                                     |
+
+Quem chama `registrarUsoIA` hoje: só `ia.service.js` (mais os testes `uso-ia.db.test.js`, `sprint0.e2e.db.test.js`, `retencao.db.test.js`).
+
+### Interface v2
+
+```js
+/**
+ * Grava o uso de UMA chamada ao provedor de IA. O custo continua vindo
+ * calculado por quem chama (o ponto único `ia.service.js`), em centavos de
+ * real com até 4 casas. Uma linha por chamada; nunca prompt, áudio, texto
+ * transcrito ou resposta.
+ *
+ * @param {{
+ *   tenantId: string,
+ *   modulo?: string,                    // padrão 'atendimento'
+ *   conversaId?: string | null,
+ *   modelo: string,
+ *   unidade?: 'tokens' | 'minutos',     // NOVO. Padrão 'tokens' (compatibilidade)
+ *   quantidade?: number,                // NOVO. Ver regras abaixo
+ *   tokensEntrada?: number,             // obrigatório em 'tokens'; 0 ou ausente em 'minutos'
+ *   tokensSaida?: number,               // idem
+ *   tokensCache?: number,               // idem (já incluído em tokensEntrada)
+ *   custoEstimadoCentavos: number,      // ≥ 0, até 4 casas
+ *   em?: Date,
+ * }} uso
+ * @returns {Promise<{ id: string }>}
+ */
+registrarUsoIA(uso);
+
+/** Sem mudança de assinatura. */
+podeUsarIA(tenantId, { avisar?, agora? }) // -> { permitido: boolean, motivo?: 'ia_desligada'|'teto_nao_definido'|'teto_mensal' }
+
+/** Sem mudança de assinatura; cada item de `porModelo` ganha `unidade` e `quantidade`. */
+obterUsoMensal(tenantId, 'AAAA-MM')
+// -> { mes, totalCentavos, tetoCentavos, percentual,
+//      porModelo: [{ modelo, unidade, quantidade, chamadas,
+//                    tokensEntrada, tokensSaida, tokensCache, totalCentavos }] }
+
+/** Cálculo puro (uso-ia.calculo.js), assinatura ampliada. */
+custoEmCentavos({ modelo, unidade = 'tokens', quantidade?, tokensEntrada?, tokensSaida?, tokensCache? })
+// -> number | null   // null: modelo fora da tabela OU unidade diferente da do modelo
+
+/**
+ * NOVO no ponto único (ia.service.js), ao lado de `gerarRespostaIA`.
+ * Única porta para transcrever áudio. Quem chama é o job da transcrição
+ * (S1-C05), com o ator `sistema`.
+ *
+ * @param {{
+ *   tenantId: string, conversaId?: string | null, mensagemId: string,
+ *   audio: { buffer: Uint8Array, mime: string, nome: string },  // bytes vindos do C5
+ *   idioma?: string,                    // padrão 'pt'
+ * }} pedido
+ * @param {{ config?: Partial<ConfigDaIA> }} [opcoes]   // injeta IA_* nos testes
+ * @returns {Promise<
+ *   | { semIA: true, motivo: string }
+ *   | { semIA: false, texto: string, modelo: string, minutos: number, custoCentavos: number }
+ * >}
+ */
+transcreverAudioIA(pedido, opcoes);
+```
+
+### `PRECOS_IA` — nova versão
+
+A tabela continua uma **constante versionada** em `constants.js` (nunca buscada na rede). Cada modelo passa a declarar a sua unidade:
+
+```js
+export const PRECOS_IA = Object.freeze({
+  VERSAO: 'AAAA-MM-DD', // data da conferência nas páginas oficiais (nova versão)
+  CONFERIDO_EM: 'AAAA-MM-DD',
+  CAMBIO_REAIS_POR_DOLAR: 6, // inalterado
+  CENTAVOS_POR_REAL: 100,
+  TOKENS_POR_UNIDADE_DE_PRECO: 1_000_000,
+  MODELOS: Object.freeze({
+    // unidade 'tokens': USD por 1M tokens (os 5 modelos atuais, valores inalterados)
+    'gpt-4o-mini': Object.freeze({
+      unidade: 'tokens',
+      entrada: 0.15,
+      entradaEmCache: 0.075,
+      saida: 0.6,
+    }),
+    // ... os 4 modelos da Groq com unidade 'tokens' e preço 0
+    // unidade 'minutos': USD por minuto de áudio
+    'whisper-1': Object.freeze({ unidade: 'minutos', porMinuto: 0.006 }), // produção (a conferir)
+    'whisper-large-v3-turbo': Object.freeze({ unidade: 'minutos', porMinuto: 0 }), // Groq, plano gratuito, só testes
+  }),
+});
+```
+
+- Valores marcados "a conferir" são do conhecimento atual e **precisam ser conferidos** nas páginas oficiais no dia em que a versão for fechada (como foi feito em 29/11/2026). A US$ 0,006/min e R$ 6,00/US$, um minuto custa 3,6 centavos.
+- Modelo da Groq com preço 0 segue a regra do C6: os minutos são contados, o custo é zero.
+- A versão antiga não precisa continuar no código: cada linha de `uso_ia` guarda `versao_precos` e o custo já calculado.
+
+### Regras
+
+1. **Unidade e quantidade.**
+   - `unidade = 'tokens'`: `tokensEntrada` e `tokensSaida` obrigatórios (inteiros ≥ 0, como hoje). `quantidade` é **derivada** = `tokensEntrada + tokensSaida` (o cache já está dentro da entrada). Se vier informada e for diferente, 400.
+   - `unidade = 'minutos'`: `quantidade` obrigatória, número `> 0` com até 4 casas (segundos ÷ 60). Os três `tokens*` devem ser 0 ou ausentes (400 se vierem com valor).
+   - A unidade tem de ser a do modelo em `PRECOS_IA`. Modelo conhecido com unidade trocada → 400 `unidade`. (Hoje `registrarUsoIA` não confere o modelo na tabela; passa a conferir só a unidade, quando o modelo está na tabela.)
+2. **Teto único, em centavos.** `config_ia.teto_mensal_centavos` continua um só. Tokens e minutos somam no mesmo `SUM(custo_centavos)` do mês (no fuso do tenant). Não existe teto por unidade nem por modelo.
+3. **Teto aplicado antes da chamada (teste obrigatório 5 do sprint).** `gerarRespostaIA` e `transcreverAudioIA` chamam `podeUsarIA` **antes** de tocar o provedor. Barrado → devolvem `{ semIA: true, motivo }` sem chamar o provedor e sem gravar linha. "Acima do teto" = o gasto já registrado no mês é `>=` teto. Mantém-se o desvio do C6: a chamada que **cruza** o teto passa; a seguinte é barrada. O excesso máximo num mês fica limitado ao custo de uma chamada por execução concorrente (ver decisão em aberto 3).
+4. **Ponto único.** Nenhum código fora de `ia.service.js` chama o provedor, nem para transcrever. O adapter `ia-openai-compat.provider.js` ganha `transcreverAudio` (`POST /audio/transcriptions`, multipart, `response_format=verbose_json`) e continua importado só por `ia.service.js`.
+5. **Fonte dos minutos.** A duração vem da resposta do provedor (`duration`, em segundos, no `verbose_json` da OpenAI e da Groq). Resposta sem duração: registra com `quantidade` mínima de 1 segundo (não estima pelo tamanho do arquivo) e loga `duracao_ausente` (mesmo tratamento do `usage_ausente` de hoje). _(Verificar: a regra de arredondamento de cada provedor, por exemplo mínimo cobrado por pedido na Groq.)_
+6. **Configuração.** Mesmo provedor compatível com a OpenAI (`IA_BASE_URL`, `IA_API_KEY`) e uma variável nova, `IA_MODELO_TRANSCRICAO` (`whisper-1` em produção, `whisper-large-v3-turbo` em teste). Sem ela, `transcreverAudioIA` responde 503 (`EXTERNAL_SERVICE_UNAVAILABLE`), como `gerarRespostaIA` sem `IA_MODELO`.
+7. **Ator `sistema`.** A transcrição não é ação do BOT nem de usuário: é o job que roda com o ator `{ origem: 'sistema' }` (`#core/types/module.js`). `uso_ia` não guarda ator (não muda). O texto transcrito vai para `mensagens.transcricao` (coluna que já existe na `0070`) — gravação é do S1-C05.
+8. **Groq só com dado fictício.** Em teste, áudio real de cliente nunca vai à Groq (S1-C13). O contrato não impõe isso em código; é regra de ambiente.
+9. **Falha do provedor não registra uso** (C6-4 vale para minutos). `ErroDaIA` com `transitorio` como hoje.
+10. **Nada de conteúdo.** Áudio, texto transcrito, prompt e resposta não vão para log nem para `uso_ia`.
+
+### Compatibilidade com quem já chama
+
+- A chamada atual (`{ tenantId, modulo, conversaId, modelo, tokensEntrada, tokensSaida, tokensCache, custoEstimadoCentavos, em }`) **continua válida sem mudança**: sem `unidade`, vale `'tokens'` e `quantidade` é derivada. Os testes existentes não mudam.
+- `gerarRespostaIA` mantém assinatura e retorno. Por dentro, passa `unidade: 'tokens'` explícito (higiene, não obrigatório).
+- `custoEmCentavos({ modelo, tokensEntrada, tokensSaida, tokensCache })` continua dando o mesmo número para modelos de tokens.
+- `obterUsoMensal` e as rotas `GET /atendimento/uso-ia`, `GET /admin/atendimento/uso-ia` **só acrescentam** campos (`unidade`, `quantidade` em `porModelo`). Nenhum campo some. O front que já lê o uso continua funcionando; mostrar minutos é melhoria opcional.
+- `podeUsarIA` e `definirTetoDeIA`: sem mudança.
+
+### Migração de dados (migration `0076`, reservada ao C6V2-back; não escrita aqui)
+
+1. `uso_ia` ganha `unidade VARCHAR NOT NULL DEFAULT 'tokens'` com `CHECK (unidade IN ('tokens', 'minutos'))`.
+2. `uso_ia` ganha `quantidade NUMERIC(14,4) NOT NULL DEFAULT 0` com `CHECK (quantidade >= 0)`.
+3. Preenche as linhas existentes, na mesma migration: `quantidade = tokens_entrada + tokens_saida` (todas são `tokens`). `versao_precos` e `custo_centavos` das linhas antigas **não mudam**.
+4. `CHECK` de coerência: `unidade = 'tokens' OR (tokens_entrada = 0 AND tokens_saida = 0 AND tokens_cache = 0)`.
+5. Índice `(tenant_id, em)` continua servindo à soma do mês. Sem tabela nova: RLS e os três gates não mudam, mas rodam no PR.
+6. Deploy: migration antes do código. O `DEFAULT 'tokens'` cobre a janela em que o código antigo ainda grava. Volta atrás: o código antigo ignora as colunas novas.
+
+### Erros
+
+| Situação                                                | Resposta                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------- |
+| `unidade` fora da lista; unidade diferente da do modelo | 400 `VALIDATION_ERROR`, campo `unidade`                        |
+| `quantidade` inválida ou incoerente com os tokens       | 400 `VALIDATION_ERROR`, campo `quantidade`                     |
+| `tokens*` com valor em `minutos`                        | 400 `VALIDATION_ERROR`, campo do token                         |
+| Barrado por `podeUsarIA`                                | **Não é erro:** `{ semIA: true, motivo }`                      |
+| Sem `IA_MODELO_TRANSCRICAO` ou modelo fora da tabela    | 503 `EXTERNAL_SERVICE_UNAVAILABLE`, sem chamar e sem registrar |
+| Falha do provedor                                       | `ErroDaIA { codigo, transitorio }`, sem registrar uso          |
+
+### Regras de tenant
+
+- `tenantId` explícito; `uso_ia` só por `getTenantClient` (RLS), como hoje. Lista do MASTER e fuso seguem no cliente admin (`uso-ia.repository.js`).
+- `transcreverAudioIA` não aceita áudio de outro tenant: quem chama lê os bytes pelo C5 com `tenantId` do job, nunca do corpo de requisição.
+
+### Fora do escopo
+
+- Embeddings e RAG (Sprint 2), carteira recarregável, teto por unidade, preço por tenant, câmbio dinâmico.
+- O job da transcrição, a fila, a gravação de `mensagens.transcricao` e a exibição no inbox (S1-C05 e S1-E01).
+- O plano B ao bater o teto (S1-C12, dono do teste 5 na tabela de testes).
+
+### Testes de aceite
+
+1. Tokens e minutos do mesmo mês somam no mesmo teto (pronto do C6V2-back).
+2. A chamada no formato da Sprint 0 continua gravando, com `unidade = 'tokens'` e `quantidade` derivada.
+3. `minutos` com tokens, quantidade ≤ 0 ou modelo de tokens → 400; nada gravado.
+4. **Teste 5:** com o gasto do mês `>=` teto, nem `gerarRespostaIA` nem `transcreverAudioIA` chamam o provedor (fake não é chamado) e nenhuma linha nova aparece.
+5. Falha do provedor na transcrição não registra uso.
+6. `obterUsoMensal` devolve `unidade` e `quantidade` por modelo; os campos antigos continuam.
+7. Depois da `0076`, as linhas antigas têm `unidade = 'tokens'` e `quantidade = tokens_entrada + tokens_saida`.
+
+### Decisões em aberto (C6 v2)
+
+1. **Onde mora o C6.** O `sprint-1.md` (seção 5) e a tarefa C6V2-back falam em `src/core/**` "só para o C6 v2", mas o C6 está inteiro em `src/modules/nucleo/atendimento/` (`services/uso-ia.*`, `adapters/uso-ia.repository.js`, `constants.js`). Mover para o core agora mexe em pasta do Dev A e no `constants.js` compartilhado. **Recomendação:** não mover na Sprint 1; corrigir a seção 5 e a tarefa C6V2-back para apontar os arquivos do `atendimento`.
+2. **`PRECOS_IA` no `constants.js` compartilhado.** Editar o preço exige PR minúsculo no arquivo compartilhado. **Recomendação:** aceitar (mudança rara) ou mover `PRECOS_IA` para `services/uso-ia.precos.js` no mesmo PR da `0076`.
+3. **Teto com estimativa ou reserva.** Hoje a chamada que cruza o teto passa, e chamadas concorrentes podem passar juntas. Opções: (a) manter assim, com o excesso limitado a uma chamada por execução concorrente; (b) `podeUsarIA(tenantId, { custoPrevistoCentavos })`, que barra se `gasto + previsto > teto` (exige estimar antes: `maxTokens` na conversa; minutos pelo tamanho do arquivo, já que o webhook da Meta não informa a duração do áudio); (c) reserva de saldo com acerto depois. **Recomendação:** (a) na Sprint 1, mais um limite de duração por áudio (ver 4); (c) só com a carteira.
+4. **Duração máxima transcrita por áudio** (ex.: 10 min) para limitar o excesso do item 3. Acima dela: não transcreve e marca. Valor a definir pelo dono.
+5. **Modelo da OpenAI na produção.** `whisper-1` é cobrado por minuto. Os `gpt-4o-*-transcribe` aparecem com preço "estimado por minuto", mas a API os cobra por tokens de áudio. **Recomendação:** `whisper-1` (unidade natural `minutos`, `duration` no `verbose_json`); trocar depois exige nova versão de `PRECOS_IA`.
+6. **Arredondamento de `quantidade`:** segundos exatos ÷ 60 (4 casas) ou arredondar para cima ao segundo ou ao mínimo cobrado do provedor. Conferir as regras da OpenAI e da Groq antes de fechar a versão.
+
+---
+
+## C9 — Adaptador de canal
+
+**Dono:** Dev B. **Consumidor:** Dev B (envio S1-A02, fila S1-A03, lida/digitando S1-A06, janela S1-A08, bot S1-C01), Dev A (inbox S1-E01 e S1-E04, templates S1-F01 e S1-F04, confirmação do opt-out S1-B05).
+
+**Problema:** a Sprint 0 só **recebe** (C8). Na Sprint 1 o inbox, o bot e os templates enviam. Se cada um falar com a Graph API, o token, os erros da Meta, os limites e a idempotência se espalham. Também precisa haver lugar para um segundo canal (`whatsapp_nao_oficial`, Bloco H, condicional) sem mudar quem envia.
+
+### O que já existe (âncora)
+
+| Peça                     | Arquivo                                                                                                                                                                                                                             | Usa no C9                                                                                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cliente HTTP da Meta     | `atendimento/adapters/graph-api.provider.js` (`ErroDaGraph { codigo, transitorio }`, só GET)                                                                                                                                        | Ganha POST JSON (`/{phone_number_id}/messages`) e upload de mídia (`/{phone_number_id}/media`); passa a ler o `error.code` da Meta no corpo da resposta |
+| URL da Graph             | `src/core/config/env.js` (`WHATSAPP_GRAPH_URL`, padrão `v23.0`)                                                                                                                                                                     | Mesma base                                                                                                                                              |
+| Canal e token            | `atendimento/adapters/canais.repository.js` (`buscarTokenCifradoDoCanal`), `services/canal-token.service.js` (`decifrarTokenDoCanal`, `CANAL_TOKEN_KEY`)                                                                            | O adaptador lê o canal pelo tenant e decifra o token só na hora do envio                                                                                |
+| Tabelas                  | `0070`: `canais` (`tipo CHECK ('whatsapp')`, `phone_number_id`, `estado` ativo/inativo/erro), `mensagens` (`direcao`, `tipo_envio`, `status_entrega`, `external_id`, `erro_codigo`, `arquivo_id`), `conversas.janela_24h_expira_em` | `external_id` e a `UNIQUE (tenant_id, canal_id, external_id)` amarram o status do webhook à mensagem de saída                                           |
+| Recebimento (C8)         | `controllers/webhook.controller.js`, `services/webhook.service.js`, `services/entrada.service.js` (`mapearStatus` grava `erroCodigo = errors[0].code` no `failed`), worker `src/workers/atendimento.worker.js`                      | Status de entrega das mensagens de saída já chegam e já nunca regridem (`ANTERIORES_DO_STATUS`)                                                         |
+| Janela de 24 h           | `entrada.repository.js` atualiza `janela_24h_expira_em` a cada mensagem recebida; `JANELA_DE_SERVICO_MS` em `constants.js`                                                                                                          | S1-A08 confere antes de chamar o adaptador                                                                                                              |
+| Idempotência por `jobId` | `entrada.service.js` (`pedirMidia`: `jobId` fixo na fila `atendimento-midia`)                                                                                                                                                       | Mesmo padrão para a fila de envio                                                                                                                       |
+| Mídia (C5)               | `src/core/armazenamento/armazenamento.js` (`guardarArquivo`, `urlAssinada`); gancho `autorizarArquivo` em `services/arquivos.service.js`                                                                                            | Fonte da mídia de saída                                                                                                                                 |
+
+### Interface
+
+Arquivos (pasta do Dev B):
+
+- `src/modules/nucleo/atendimento/canais/whatsapp.canal.js` — o adaptador do WhatsApp oficial.
+- `src/modules/nucleo/atendimento/canais/adaptadores.js` — registro por `tipo` (`obterAdaptador`).
+- `src/modules/nucleo/atendimento/canais/erro-do-canal.js` — `ErroDoCanal` e a lista fechada de códigos.
+- `src/modules/nucleo/atendimento/canais/mensagem-de-saida.js` — formato e validação pura da `mensagem`.
+
+(O `canais/registro.js` criado pelo INT-B1 fica para rotas e ganchos, não para adaptadores. A pasta `canais/` não se confunde com `services/canais.service.js`, que é o **cadastro** de canais.)
+
+```js
+/**
+ * @typedef {{
+ *   templates: boolean,      // envia template aprovado (fora da janela)
+ *   janela24h: boolean,      // o canal impõe a janela de serviço de 24 h
+ *   botoes: boolean,         // botões de resposta rápida
+ *   listas: boolean,         // mensagem de lista
+ *   digitando: boolean,      // indicador "digitando…"
+ *   statusEntrega: boolean,  // enviado/entregue/lido/falhou chegam por webhook
+ *   midiaSaida: boolean,     // envia imagem, áudio, vídeo e documento
+ * }} Capacidades
+ *
+ * @typedef {{
+ *   textoMax: number, legendaMax: number, botoesMax: number, tituloBotaoMax: number,
+ *   itensListaMax: number, secoesListaMax: number, tituloItemMax: number, descricaoItemMax: number,
+ *   midiaMaxBytes: Record<'imagem'|'audio'|'video'|'documento', number>,
+ *   mimesSaida: Record<'imagem'|'audio'|'video'|'documento', string[]>,
+ * }} Limites
+ *
+ * @typedef {object} AdaptadorDeCanal
+ * @property {string} tipo                       // = canais.tipo: 'whatsapp' | 'whatsapp_nao_oficial'
+ * @property {Readonly<Capacidades>} capacidades
+ * @property {Readonly<Limites>} limites         // proposta deste rascunho (ver decisão 7)
+ * @property {(mensagem: MensagemDeSaida) => void} validar
+ *   // pura, sem rede: lança ErroDoCanal('mensagem_invalida' | 'nao_suportado')
+ * @property {(pedido: {
+ *   tenantId: string, canalId: string, para: string,   // para = contatos_canal.identificador_externo (wa_id)
+ *   mensagem: MensagemDeSaida,
+ *   referencia: string,                               // id da linha em `mensagens` (chave de idempotência)
+ * }) => Promise<{ externalId: string }>} enviar
+ * @property {(pedido: { tenantId: string, canalId: string, externalId: string })
+ *   => Promise<void>} marcarComoLida               // externalId de mensagem RECEBIDA
+ * @property {(pedido: { tenantId: string, canalId: string, para: string, externalId: string })
+ *   => Promise<void>} indicarDigitando             // ver decisão 3: a Meta exige o id da mensagem recebida
+ */
+
+/** canais/adaptadores.js */
+obterAdaptador(tipo); // -> AdaptadorDeCanal | lança ErroDoCanal('canal_nao_suportado')
+```
+
+O sprint fixou `enviar({ tenantId, canalId, para, mensagem })`. Este rascunho acrescenta `referencia` (o id da mensagem de saída) por causa da idempotência; ver as regras de envio e a decisão em aberto 1.
+
+### Formato de `mensagem`
+
+```js
+/**
+ * @typedef {(
+ *   | { tipo: 'texto', texto: string, previaDeLink?: boolean }
+ *   | { tipo: 'botoes', texto: string, cabecalho?: string, rodape?: string,
+ *       botoes: { id: string, titulo: string }[] }
+ *   | { tipo: 'lista', texto: string, cabecalho?: string, rodape?: string,
+ *       rotuloDoBotao: string,
+ *       secoes: { titulo?: string, itens: { id: string, titulo: string, descricao?: string }[] }[] }
+ *   | { tipo: 'midia', midia: 'imagem'|'audio'|'video'|'documento',
+ *       arquivoId: string,               // arquivo do C5, módulo 'atendimento', do mesmo tenant
+ *       legenda?: string, nomeDoArquivo?: string }   // legenda: não vale para áudio; nome: só documento
+ *   | { tipo: 'template', nome: string, idioma: string,   // template APROVADO (C10)
+ *       componentes: {
+ *         cabecalho?: { tipo: 'texto', valor: string } | { tipo: 'midia', midia: 'imagem'|'video'|'documento', arquivoId: string },
+ *         corpo?: string[],              // valores das variáveis, já resolvidos pelo C10, na ordem
+ *         botoes?: { indice: number, valor: string }[],   // sufixo de URL dinâmica ou payload de resposta rápida
+ *       } }
+ * ) & { respondendoA?: string }} MensagemDeSaida   // externalId de uma mensagem recebida (citação)
+ */
+```
+
+Limites do WhatsApp oficial (valores públicos da Cloud API; **conferir no S1-A01** e fixar em `limites`): texto até 4096 caracteres; corpo de botões e lista até 1024; legenda até 1024; até **3 botões** com título até 20; lista com até **10 itens no total**, até 10 seções, rótulo do botão até 20, título do item até 24, descrição até 72; cabeçalho e rodapé até 60. Mídia: imagem JPEG/PNG até 5 MB; áudio AAC/AMR/MP3/MP4/OGG (opus) até 16 MB; vídeo MP4/3GP até 16 MB; documento até 100 MB, **mas o C5 limita a 16 MB** e é ele que manda.
+
+Regras do formato:
+
+- O adaptador **não** monta texto, não resolve variável e não lê o CRM. Template chega com os valores prontos; o C10 (Dev A) garante que só entram campos que o BOT pode ler e que o template está aprovado.
+- Mídia sempre por `arquivoId` do C5, nunca por URL ou bytes vindos de fora. O adaptador lê o arquivo do tenant do pedido e o entrega à Meta (como: decisão 5).
+- `validar` roda **antes** de gravar a mensagem (o serviço de envio devolve 400 ao inbox) e de novo dentro de `enviar`. Tipo que o canal não tem nas `capacidades` → `nao_suportado`.
+
+### Códigos de erro (lista fechada)
+
+```js
+/** canais/erro-do-canal.js */
+class ErroDoCanal extends Error {
+  /** @param {{
+   *   codigo: CodigoDoCanal,
+   *   classe: 'transitorio' | 'definitivo' | 'incerto',
+   *   codigoExterno?: string,   // ex.: 'meta:131047', 'http_503' — só código, nunca texto da Meta
+   *   tentarAposMs?: number,    // quando o provedor indica (Retry-After) ou o código pede espera
+   * }} dados */
+}
+```
+
+- `transitorio`: com certeza **não** saiu; pode repetir.
+- `definitivo`: repetir não adianta.
+- `incerto`: o pedido pode ter chegado à Meta (timeout depois de enviar, 5xx, resposta ilegível). **Não** se repete às cegas (regra de idempotência abaixo).
+
+| Código                  | Classe      | Origem (WhatsApp oficial; códigos da Meta **a conferir** no S1-A01)                                                      | Quem trata                                                                                                                  |
+| ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `rede`                  | transitorio | Falha de conexão antes do envio (DNS, conexão recusada)                                                                  | Fila de envio (S1-A03): repete com espera crescente                                                                         |
+| `indisponivel`          | incerto     | Timeout aguardando resposta, HTTP 5xx, Meta `1`, `2`, `131000`, corpo ilegível                                           | S1-A03: regra do `incerto` (abaixo)                                                                                         |
+| `limite_taxa`           | transitorio | HTTP 429, Meta `4`, `80007`, `130429`, `131056` (par remetente-destinatário)                                             | S1-A03: espera `tentarAposMs` (ou a espera crescente) e respeita o limite por número                                        |
+| `token_invalido`        | definitivo  | HTTP 401, Meta `190` (token expirado), `0`, `10`, `200`–`299` (permissão)                                                | S1-A07: canal vai para `erro`, sino a DONO e MASTER (sem repetir enquanto continuar em erro); a mensagem falha com o código |
+| `conta_restrita`        | definitivo  | Meta `368`, `131031`, `131042`, `133010` e afins (conta bloqueada, pagamento, número não registrado)                     | S1-A07 (mesmo tratamento do token); motivo em português pelo S1-A05                                                         |
+| `canal_inativo`         | definitivo  | Local, antes da rede: canal `inativo` ou `erro`, módulo ou flag `atendimento.canal_whatsapp` desligados                  | Serviço de envio: não chama a Meta; inbox mostra o motivo                                                                   |
+| `canal_nao_encontrado`  | definitivo  | Local: `canalId` não existe no tenant (RLS)                                                                              | Serviço de envio: 404                                                                                                       |
+| `canal_nao_suportado`   | definitivo  | Local: `canais.tipo` sem adaptador registrado                                                                            | Erro de configuração: log e 503                                                                                             |
+| `fora_da_janela`        | definitivo  | Local (S1-A08, antes da rede) e, como rede de segurança, Meta `131047`                                                   | S1-A08 recusa antes; inbox oferece template (S1-F04); o bot não insiste (transbordo ou silêncio, S1-C01)                    |
+| `destinatario_invalido` | definitivo  | Meta `131026` (não entregável), `131030` (fora da lista de teste), `131021` (destinatário = remetente)                   | Mensagem `falhou` com o motivo (S1-A05)                                                                                     |
+| `marketing_recusado`    | definitivo  | Meta `131049` (limite de marketing por usuário), `131050` (usuário parou de receber marketing)                           | Mensagem `falhou`; o que fazer com o opt-out: decisão 6                                                                     |
+| `limite_da_meta`        | definitivo  | Meta `131048` (limite por qualidade/spam) e limites de conversas do nível do número                                      | Mensagem `falhou`; aviso ao DONO (S1-A07 pode reaproveitar o sino)                                                          |
+| `template_invalido`     | definitivo  | Meta `132000`, `132001`, `132005`, `132007`, `132012`, `132015`, `132016` (parâmetros, inexistente, pausado, desativado) | Mensagem `falhou`; C10 (Dev A) ressincroniza o status do template                                                           |
+| `midia_invalida`        | definitivo  | Local (MIME ou tamanho fora de `limites`, arquivo indisponível ou de outro tenant no C5) e Meta `131053`                 | Mensagem `falhou`; inbox pede outro arquivo                                                                                 |
+| `mensagem_invalida`     | definitivo  | Local (`validar`) e Meta `100`, `131008`, `131009`, `131051`                                                             | Antes de gravar: 400 ao inbox. Vindo da Meta: `falhou` e log com o código (indica bug nosso)                                |
+| `nao_suportado`         | definitivo  | Local: tipo de mensagem fora das `capacidades` do canal                                                                  | 400 ao inbox ou ao bot                                                                                                      |
+| `resultado_incerto`     | definitivo  | Gravado pela fila, não pelo adaptador: `incerto` que não se resolveu (regra abaixo)                                      | Mensagem `falhou` com aviso "pode ter sido entregue"; o atendente decide reenviar                                           |
+
+Código da Meta fora da tabela: `indisponivel` (incerto) se HTTP 5xx; `mensagem_invalida` se 4xx. O mapa fica numa função pura `codigoDoCanal(respostaDaMeta)` em `whatsapp.canal.js`, testada com fixtures de erro (como `__fixtures__/` do webhook).
+
+`mensagens.erro_codigo` passa a guardar o **código do contrato** (`fora_da_janela`), também quando a falha chega depois pelo webhook (`mapearStatus` hoje grava o número da Meta): o C8 usa a mesma `codigoDoCanal`. O código cru da Meta vai para outro lugar (decisão 4). Assim o S1-A05 traduz uma lista fechada, não centenas de números.
+
+### Regra de idempotência do envio (teste obrigatório 2)
+
+O adaptador **não** é idempotente sozinho: a Cloud API não aceita chave de idempotência em `/messages`. A garantia é do par **serviço de envio (S1-A02) + fila (S1-A03)**, com estas regras, que este contrato fixa:
+
+1. **Chave = id da mensagem de saída.** O serviço de envio grava a linha em `mensagens` (`direcao = 'saida'`, sem `external_id`) **antes** de enfileirar. O job leva só `{ tenantId, mensagemId }` e usa `jobId = envio:<mensagemId>` (como o `pedirMidia` faz na fila de mídia): o mesmo envio não entra duas vezes na fila.
+2. **Posse atômica antes da rede.** O job só chama `enviar` depois de um `UPDATE` condicional que move a mensagem de `pendente` para `enviando` (com o instante) e devolve a linha. Zero linhas atualizadas = outra execução já pegou ou já terminou: o job termina **sem** chamar o adaptador. (Os estados `pendente` e `enviando` são novos em `status_entrega` ou em coluna própria: migration `0074`/`0075`, do S1-A02/S1-A03.)
+3. **`external_id` preenchido = enviado.** Job que encontra `external_id` não chama nada. O `external_id` é gravado na mesma transação que move para `enviado`.
+4. **Só `transitorio` repete.** A fila volta a mensagem para `pendente` e repete com espera crescente (ou `tentarAposMs`). `definitivo` vai direto para `falhou` com o código (`UnrecoverableError`, como em `midia.service.js`).
+5. **`incerto` não repete às cegas.** A mensagem fica em `enviando`; o `enviar` manda a `referencia` à Meta no campo de eco `biz_opaque_callback_data` _(verificar na Cloud API v23: o campo volta nos `statuses[]` do webhook)_. Se o webhook trouxer status com essa referência, o C8 preenche o `external_id` e a mensagem segue. Se nada chegar no prazo (proposta: 2 min, decisão 2), a fila marca `falhou` com `resultado_incerto`; o atendente decide reenviar (reenvio = **nova** linha e nova chave). Preferimos não entregar a entregar duas vezes.
+6. **Reenvio manual** nunca reaproveita a linha antiga.
+7. **Teste 2 (dono: S1-A03):** rodar o mesmo job duas vezes (em sequência e em paralelo) chama o fake do adaptador **uma** vez; job repetido depois de `incerto` não chama o adaptador.
+
+`marcarComoLida` e `indicarDigitando` são idempotentes do lado da Meta e não usam a fila de envio: falha é logada (só código) e ignorada, exceto `token_invalido` e `conta_restrita`, que vão ao S1-A07.
+
+### Regras de tenant e segurança
+
+- `tenantId` e `canalId` vêm do contexto do serviço (conversa gravada), **nunca** do corpo da requisição. O adaptador lê o canal por `getTenantClient(tenantId)` filtrando `id = canalId`; canal de outro tenant é invisível (`canal_nao_encontrado`).
+- `para` é o `identificador_externo` do contato **da conversa**, lido pelo serviço; o adaptador não aceita número digitado. Contato anonimizado (`anonimizado:<id>`, C4) → `destinatario_invalido` local, sem rede.
+- O token é decifrado só dentro do adaptador, a cada envio (`decifrarTokenDoCanal`), e nunca sai em log, erro ou retorno. `ErroDoCanal` leva só códigos; texto de erro da Meta (pode conter número) não é guardado.
+- Mídia: o arquivo tem de ser do mesmo tenant e do módulo `atendimento`; o adaptador lê pelo C5 com o ator `sistema` (decisão 5).
+- Nenhum `fetch` à Meta fora de `canais/` e `adapters/graph-api.provider.js` (pronto do S1-A01). O inbox, o bot e os templates só enviam pelo serviço de envio, que usa o adaptador.
+- Opt-out de marketing (C7) e janela de 24 h **não** são do adaptador: são do serviço de envio (S1-A08, S1-B05, S1-F04). O adaptador só traduz a recusa da Meta, se vier.
+- Log: tenant, canal, mensagem, código. Nunca `para`, texto, legenda ou variáveis.
+
+### Segundo adaptador: `whatsapp_nao_oficial` (Bloco H, condicional a D-S1-1)
+
+Se o dono aprovar, ele entra **só** como mais um arquivo e uma linha no registro, sem mudar quem envia:
+
+- `canais/whatsapp-nao-oficial.canal.js`, com `tipo: 'whatsapp_nao_oficial'` e, por exemplo, `capacidades: { templates: false, janela24h: false, botoes: false, listas: false, digitando: true, statusEntrega: false, midiaSaida: true }` (valores finais dependem do provedor escolhido).
+- `obterAdaptador('whatsapp_nao_oficial')` só responde com a flag própria ligada (`atendimento.canal_whatsapp_nao_oficial`, a criar) e o termo de risco aceito.
+- `canais.tipo` ganha o valor no `CHECK` (migration da faixa do Dev B, `0087`–`0089`).
+- **Sem disparo proativo:** o serviço de envio recusa por `nao_suportado` todo envio que não seja resposta numa conversa iniciada pelo cliente; `templates: false` já tira o template do inbox. `janela24h: false` faz o S1-A08 não aplicar a janela.
+- `statusEntrega: false`: o inbox não mostra tiques; a mensagem fica `enviado`.
+- Mesmos códigos de erro; o mapa do provedor é do próprio adaptador.
+- **Recebimento não é C9.** O C8 hoje entende só o formato da Meta (`entrada.service.js`: `mapearMensagem`, `mapearStatus`). O canal não oficial exigiria uma entrada própria normalizada para o mesmo formato interno antes de `gravarMensagemDeEntrada`. Fica para o Bloco H, com contrato próprio.
+
+### Fora do escopo
+
+- Fila, retentativa, limite de taxa por número e ordem por conversa (S1-A03, S1-A04): o contrato só fixa a regra de idempotência que eles seguem.
+- Janela de 24 h, opt-out e escolha de template (S1-A08, S1-B05, C10).
+- Cadastro, aprovação e sincronização de templates (C10, Dev A).
+- Recebimento (C8), Instagram (Sprint 2), Embedded Signup (CAN-02).
+- Reações, localização, contatos, figurinha na saída, edição e exclusão de mensagem enviada.
+
+### Testes de aceite
+
+1. Nenhum `fetch` à Graph API fora de `canais/` e `adapters/graph-api.provider.js` (busca no código, no CI).
+2. Cada tipo de `mensagem` gera o corpo esperado pela Cloud API (fixtures) e devolve o `external_id` da resposta.
+3. `validar` recusa, sem rede: 4 botões, título longo, 11 itens de lista, MIME fora da lista, tipo fora das `capacidades`.
+4. Respostas de erro da Meta (fixtures) viram o código e a classe da tabela; código desconhecido segue a regra de 4xx/5xx.
+5. Tenant A não envia pelo canal do tenant B (`canal_nao_encontrado`), nem anexa arquivo do tenant B (`midia_invalida`).
+6. Canal `inativo` ou `erro` não chama a Meta.
+7. O token não aparece em log, erro nem retorno (busca no log do teste).
+8. **Teste 2 do sprint** (dono S1-A03): mesmo job duas vezes, uma chamada ao adaptador; `incerto` não reenvia.
+9. Um adaptador falso registrado com outro `tipo` é usado pelo serviço de envio sem mudar o serviço (prova do encaixe do Bloco H).
+
+### Decisões em aberto (C9)
+
+1. **`referencia` em `enviar`.** O sprint fixou `enviar({ tenantId, canalId, para, mensagem })`. A regra de idempotência precisa do id da mensagem para ecoar à Meta. **Recomendação:** acrescentar `referencia` (obrigatório) na assinatura.
+2. **Prazo do `incerto`** antes de marcar `resultado_incerto` (proposta: 2 min) e se, nesse caso, o reenvio é sempre manual (recomendado) ou automático uma vez.
+3. **`indicarDigitando` precisa do id da mensagem recebida.** Na Cloud API o "digitando" é enviado junto com o "lida" de uma mensagem recebida (`status: 'read'`, `message_id`, `typing_indicator`) _(verificar)_: logo, ele também marca como lida e dura até a resposta ou cerca de 25 s. **Recomendação:** assinatura com `externalId` da última mensagem recebida e regra no S1-A06: em modo sombra, não indicar "digitando" antes da aprovação (senão o cliente vê "lida" e "digitando" sem resposta).
+4. **Onde guardar o código cru da Meta.** `erro_codigo` passa a ter o código do contrato; o número da Meta vai para uma coluna nova (`erro_externo`, na `0074` do S1-A02) ou só para o log. **Recomendação:** coluna nova (ajuda no suporte, não tem dado pessoal). Inclui ajustar `mapearStatus` do C8.
+5. **Mídia de saída: como a Meta recebe o arquivo.** (a) upload em `/{phone_number_id}/media` e envio por `id` (recomendado: não depende de a Meta baixar dentro do TTL de 300 s); (b) `link` com `urlAssinada` do C5. Nos dois casos o adaptador lê o arquivo com o ator `sistema`, e o gancho atual `autorizarArquivo` (`services/arquivos.service.js`) **só libera `origem: 'usuario'`**. Opções: liberar `sistema` no gancho (mexe numa regra que o S1-E05 do Dev A vai substituir) ou uma leitura interna no C5 sem ator (mexe no core, do Dev A). A transcrição do C6 v2 tem o mesmo problema. Decidir com o Dev A.
+6. **`marketing_recusado` (Meta `131050`) grava opt-out?** O cliente parou o marketing pelo próprio WhatsApp. Registrar `registrarOptOut` automaticamente (C7) ou só avisar. **Recomendação:** registrar, com origem `whatsapp`, pelo mesmo caminho do "PARAR".
+7. **`limites` no contrato.** Não está no sprint; proposto para o inbox validar antes de enviar e para o segundo adaptador declarar os seus. Aceitar ou deixar só `capacidades`.
+8. **Estado da mensagem de saída** (`pendente`, `enviando`): valores novos em `status_entrega` (mexe no `CHECK` da `0070` e em `ANTERIORES_DO_STATUS`) ou coluna separada de envio. **Recomendação:** coluna separada (`envio_estado`), para não misturar envio com entrega.
+9. **Mensagens pendentes quando o canal cai em `erro`:** falham na hora com `canal_inativo` (recomendado; o atendente reenvia depois) ou ficam presas até o canal voltar.
+10. **Dono das pastas da Sprint 0** (`atendimento/adapters/`, `services/`, `controllers/`). A tabela da seção 14 do `sprint-1.md` só cita as pastas novas. O C9 mexe em `adapters/graph-api.provider.js` e `canais.repository.js`, e o C6 v2 em `services/uso-ia.*`. **Recomendação:** registrar essas pastas como do Dev B.
+
+---
+
+## C10 — Templates do WhatsApp
+
+**Dono:** Dev A (`src/modules/nucleo/atendimento/templates/**`). **Consumidor:** Dev B (bot e transbordo, quando precisa falar fora da janela; envio, que manda o template pelo adaptador C9) e o inbox (S1-F04).
+
+**Problema:** fora da janela de 24 h só sai template aprovado pela Meta (seção 9 do README). Hoje existe só a tabela `modulo_atendimento.templates_hsm` (migration `0070`: `nome`, `categoria`, `idioma`, `corpo`, `status_meta = 'pendente'`, `canal_id`, único por `(tenant_id, nome, idioma)`), sem cadastro, sem envio à Meta e sem status. O webhook (`atendimento/services/webhook.service.js`) só lê `field = messages`.
+
+### Interface
+
+```js
+// atendimento/templates/templates.publico.js — a única porta da pasta para o Dev B.
+
+/** @typedef {'marketing'|'utility'} CategoriaTemplate   // categorias da Meta aceitas na Sprint 1 */
+/** @typedef {'rascunho'|'pendente'|'aprovado'|'rejeitado'|'pausado'|'desativado'} StatusTemplate */
+/** @typedef {{ id: string, canalId: string, nome: string, idioma: string,
+ *   categoria: CategoriaTemplate, status: StatusTemplate, motivoRejeicao: string|null,
+ *   variaveis: { posicao: number, campo: string }[],   // {{1}} -> chave de campo do CRM
+ *   botoes: { tipo: 'resposta_rapida'|'url'|'telefone', texto: string }[],
+ *   atualizadoEm: string }} Template */
+
+listarTemplatesAprovados(tenantId, { canalId, categoria? })   // -> Template[]
+
+/**
+ * Monta a mensagem pronta para o C9 `enviar`. Lê as variáveis do CRM com o ator BOT
+ * (só campos que o BOT pode ler, C2) e confere opt-out se for marketing (C7).
+ * Não envia e não grava nada.
+ */
+prepararEnvioDeTemplate(ator, { templateId, conversaId, pessoaId, valoresManuais? })
+  // valoresManuais?: Record<posicao, string>  — só para ator humano (inbox), nunca para o BOT
+  // -> { mensagem: { tipo: 'template', nome, idioma,
+  //                  componentes: [{ type: 'body', parameters: [{ type: 'text', text }] }, ...] },
+  //      categoria, textoRenderizado: string }   // o texto final, para gravar na conversa
+
+// Uso interno (rotas do Dev A; o Dev B não chama):
+//   CRUD em /atendimento/templates (gestão), enviarParaAprovacao(ator, templateId),
+//   tratarStatusDeTemplate({ wabaId, value, recebidoEm })   // chamado pelo job do webhook
+```
+
+### Cadastro e envio à Meta (S1-F01, S1-F05)
+
+- Gestão (DONO e MASTER) cadastra: canal, nome (minúsculas, números e `_`, como a Meta exige), idioma (padrão `pt_BR`), categoria, cabeçalho de texto opcional, corpo, rodapé opcional, botões. Nasce `rascunho`.
+- No editor o dono escreve variáveis pelo **nome do campo** (`{{nome}}`); o back converte para as posições da Meta (`{{1}}`, `{{2}}`...), guarda o mapa `posicao → chave de campo` e manda os **exemplos** que a Meta exige (o rótulo do campo ou um valor fictício, nunca dado de cliente).
+- "Enviar para aprovação" chama a Graph API `POST /{waba_id}/message_templates` com o token do canal, guarda o `id` da Meta e passa para `pendente`. Erro síncrono da Meta (nome repetido, formato) volta como 400 com o motivo traduzido e o template continua `rascunho`.
+- O template pertence à **WABA**, não ao número: exige `canais.waba_id` preenchido (hoje é opcional).
+- **Aviso de categoria (S1-F05):** a tela mostra que marketing custa cerca de 9 vezes a utilidade antes de enviar. A Meta pode recategorizar; o que vale para custo e para opt-out é a categoria que a Meta devolve.
+- Edição: só em `rascunho` e `rejeitado` (reenviar). Aprovado não é editado na Sprint 1: duplica-se (ver D-C10-3).
+- Migration **`0059`** evolui `templates_hsm`: `componentes` (JSONB), `variaveis` (JSONB), `meta_template_id`, `motivo_rejeicao`, `categoria` obrigatória, novo CHECK de status com `rascunho`, `pausado`, `desativado`; e `0060` (S1-F02) o que faltar para o status (data do último evento aplicado).
+
+### Status pelo webhook (S1-F02)
+
+- A Meta manda `field = message_template_status_update` no mesmo endpoint do C8 (`POST /webhooks/atendimento/whatsapp`), com `entry[].id` = WABA e `value` = `{ event, message_template_id, message_template_name, message_template_language, reason }`.
+- O webhook do Dev B (assinatura, 200 imediato, fila) passa a aceitar também esse `field` e põe um job próprio na fila; o handler é do Dev A (`tratarStatusDeTemplate`). O tenant sai do **`canais.waba_id`**, nunca do payload sozinho; WABA desconhecida: descarta e registra só com ids (como número desconhecido no C8).
+- Mapa: `APPROVED → aprovado`, `REJECTED → rejeitado` (com `reason` em `motivo_rejeicao`, traduzido quando houver tradução), `PENDING → pendente`, `PAUSED → pausado`, `DISABLED → desativado`, `REINSTATED → aprovado`. Outros eventos: registrados só com ids, status não muda.
+- **Idempotente e sem regressão:** aplica só se o evento for mais novo que o último aplicado (pelo `entry[].time`/`changes` da Meta). O mesmo evento duas vezes não muda nada.
+- Mudança de status gera notificação no sino para a gestão (rejeitado, pausado, desativado).
+
+### Variáveis (S1-F03)
+
+- Só chaves de `listarCamposLegiveis(atorBot)` (C3 v2). O editor não oferece outra; o back recusa (400) template com variável fora da lista.
+- No envio, os valores vêm de `lerContextoPessoa(atorBot, pessoaId, { campos })`. **Sempre com o ator BOT**, mesmo quando é o atendente que envia pelo inbox: o template é a mesma peça para os dois, e o que ele expõe é o que o BOT pode ler.
+- Campo que deixou de ser legível pelo BOT, ou vazio: com ator humano, exige `valoresManuais` para aquela posição; com ator BOT, erro (não envia com variável em branco).
+- Texto de variável: sem quebra de linha nem tabulação e com tamanho limitado (regra da Meta); o back limpa e corta.
+
+### Opt-out e janela (C7)
+
+- **Marketing:** `prepararEnvioDeTemplate` chama `podeReceberMarketing(tenantId, pessoaId)` e recusa com 409 `motivo: 'opt_out' | 'anonimizada' | 'arquivada'`. Sem pessoa ligada, marketing é recusado (`motivo: 'sem_pessoa'`). **O envio do Dev B confere de novo** imediatamente antes de chamar o adaptador (teste obrigatório 4 da seção 6: "template de marketing nunca sai para quem está em opt-out").
+- **Utilidade:** não consulta opt-out (C7: opt-out de marketing não impede mensagem de serviço). A Meta ainda pode recategorizar; vale a categoria gravada pelo webhook.
+- O template é a saída fora da janela de 24 h (S1-A08, do Dev B, bloqueia só texto livre). Template não aprovado (`pendente`, `pausado`...) não é enviado.
+
+### Erros
+
+| Situação                                                  | Resposta                                               |
+| --------------------------------------------------------- | ------------------------------------------------------ |
+| Formato inválido (nome, variável fora da lista, corpo)    | 400 `VALIDATION_ERROR`                                 |
+| Módulo ou flag `atendimento.templates` desligados         | 403 `MODULE_NOT_ENABLED` / `FEATURE_NOT_ENABLED`       |
+| Não gestão no cadastro                                    | 403                                                    |
+| Template ou canal de outro tenant ou inexistente          | 404                                                    |
+| Nome e idioma repetidos                                   | 409 (`uq_atendimento_templates_nome_idioma`)           |
+| Template não aprovado no envio                            | 409 `motivo: 'template_nao_aprovado'`                  |
+| Opt-out, anonimizada, arquivada ou sem pessoa (marketing) | 409 `motivo` como acima                                |
+| Variável sem valor ou sem permissão                       | 409 `motivo: 'variavel_sem_valor'`, `details.posicoes` |
+| Canal sem `waba_id` ou sem token; Meta fora               | 503                                                    |
+
+### Tenant e RLS
+
+- `templates_hsm` já tem `tenant_id`, RLS e FK composta com o canal. As colunas novas não mudam isso; tabela nova (se houver, ex.: histórico de status) entra nos três gates.
+- O webhook de status roda no worker com o tenant descoberto pela WABA e grava por `getTenantClient`.
+
+### Fica de fora
+
+- Categoria `authentication` (OTP), cabeçalho de mídia, carrossel, WhatsApp Flows, catálogo da Meta.
+- Envio em massa e campanhas (Sprint 2+); o template sai um por conversa.
+- Editar template aprovado na Meta; biblioteca de templates prontos da Meta; evento `template_category_update` (só registrado, se chegar).
+- Métrica de custo por template (MET-*).
+
+### Testes de aceite
+
+1. Template criado vai para a Meta (fake do adaptador) e fica `pendente` com o id da Meta.
+2. Webhook `APPROVED` e depois `REJECTED` com motivo: status e motivo gravados; o mesmo evento repetido não muda nada; evento velho não regride.
+3. WABA desconhecida é descartada e registrada só com ids.
+4. Variável com campo não liberado ao BOT é recusada no cadastro; no envio pelo bot, campo vazio impede o envio.
+5. **T4:** template de marketing para pessoa em opt-out é recusado em `prepararEnvioDeTemplate` e no envio.
+6. Utilidade sai para pessoa em opt-out.
+7. Tenant A não lista nem envia template do tenant B.
+
+### Decisões em aberto
+
+| #       | Decisão                                                                                                                                      | Recomendação                                                                                                                                 |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-C10-1 | Chamada `POST /{waba_id}/message_templates`: adaptador próprio em `templates/` ou um método a mais no C9 / `graph-api.provider.js` do Dev B? | Adaptador próprio do Dev A em `templates/` (não é envio de mensagem, não entra no C9), reusando o token pelo `canal-token.service` do Dev B. |
+| D-C10-2 | Variáveis posicionais (`{{1}}`) ou nomeadas (a Meta aceita `parameter_format: NAMED`)?                                                       | Posicionais na Meta, nomes só no editor: funcionam em toda versão da API e o mapa fica nosso.                                                |
+| D-C10-3 | Editar template aprovado (a Meta limita edições e reabre a revisão)?                                                                         | Não na Sprint 1: duplicar com outro nome.                                                                                                    |
+| D-C10-4 | `canais.waba_id` passa a ser obrigatório e único por tenant? Hoje é opcional e sem índice.                                                   | Obrigatório para usar templates e único no banco (uma WABA, um tenant), em migration do Dev B, porque a tabela é dele.                       |
+| D-C10-5 | Nome da flag e se o envio pelo bot (Dev B) usa a mesma flag do cadastro.                                                                     | `atendimento.templates` para tudo.                                                                                                           |
+| D-C10-6 | O que conta como "evento mais novo" no webhook de status (a Meta não garante ordem).                                                         | `entry[].time` + ordem de chegada como desempate; conferir na doc da Meta na implementação.                                                  |
+
+---
+
+## C11 — Base de conhecimento (contexto do negócio)
+
+**Dono:** Dev A (`src/modules/nucleo/atendimento/conhecimento/**`; as telas de persona, instruções e horário também são do Dev A, em `configuracao/`). **Consumidor:** Dev B (orquestrador S1-C01, regras de resposta C07/C08, mensagens C09, transbordo fora do horário D06) e o simulador (G06).
+
+**Problema:** o orquestrador precisa, a cada rodada, de FAQ, dados fixos, persona, tom, instruções e horário. Ler seis tabelas por mensagem é caro e espalha a regra de "o que está ativo". Editar a base precisa valer na próxima resposta (critério do S1-C06).
+
+### Interface
+
+```js
+// atendimento/conhecimento/contexto.publico.js — a única porta da pasta para o Dev B
+// (mesmo módulo: import direto deste arquivo, nunca dos repositories).
+
+/**
+ * Uma leitura só, em cache. Nunca lança por base vazia: devolve listas vazias
+ * e a persona padrão. Lança só se o banco cair com o cache vazio.
+ * @param {string} tenantId
+ * @returns {Promise<ContextoDoNegocio>}
+ */
+obterContextoDoNegocio(tenantId);
+
+/** Chamado por todo service que grava algo do contexto, depois do commit. */
+invalidarContextoDoNegocio(tenantId); // -> Promise<void>, nunca lança
+
+/** Função pura (S1-G05): há humano no horário? Sem horário cadastrado: true. */
+haHumanoDisponivel(horario, (agora = new Date())); // -> { disponivel: boolean, proximaAbertura: string|null }
+
+/**
+ * @typedef {{
+ *   versao: string,                 // muda a cada edição; vai para a auditoria (S1-D09)
+ *   geradoEm: string,               // ISO
+ *   empresa: { nome: string, fuso: string },          // fuso IANA do tenant
+ *   persona: {
+ *     nomeAssistente: string,       // padrão "Assistente"
+ *     tom: 'formal'|'neutro'|'descontraido',
+ *     usarEmoji: boolean,
+ *     avisoAssistenteVirtual: string,                 // RESP-03, texto do dono
+ *   },
+ *   instrucoes: string,             // CFG-04, texto livre do dono
+ *   faq: { id: string, pergunta: string, resposta: string }[],     // só as ativas
+ *   dadosFixos: { id: string, rotulo: string, valor: string }[],  // endereço, formas de pagamento...
+ *   horario: {
+ *     fuso: string,
+ *     semana: { dia: 0|1|2|3|4|5|6, intervalos: { inicio: 'HH:MM', fim: 'HH:MM' }[] }[],
+ *     feriados: { data: 'AAAA-MM-DD', nome: string }[],   // de hoje até +365 dias
+ *   } | null,
+ *   mensagens: { boasVindas: string|null, foraDoHorario: string|null, encerramento: string|null },
+ * }} ContextoDoNegocio
+ */
+```
+
+- `mensagens` é o lugar dos três textos do S1-C09 (Dev B, migration `0085`): se o Dev B gravar em tabela própria, ele chama `invalidarContextoDoNegocio` e o C11 lê de lá; ou o campo sai do C11 (ver D-C11-4).
+- O **catálogo não entra** no C11: o bot o lê por `listarCatalogo` (C3 v2), que é do CRM e tem regra de ativo e preço própria (ver D-C11-3).
+
+### Cache e invalidação
+
+- **Onde:** `#core/cache/cache.js` (`lerComCache`, `cacheDel`). Com `REDIS_URL`, Redis compartilhado entre o HTTP e o `atendimento.worker`; sem ele (dev e teste), `Map` por processo. É o mesmo cache das flags (`#core/tenant/feature-flags.js`).
+- **Chave:** `atendimento:contexto:<tenantId>`. **TTL:** 300 s, o teto de atraso se uma invalidação se perder (o cache não é fonte da verdade e falha vira leitura do banco).
+- **Invalidação:** todo service que grava FAQ, dados fixos, persona, instruções, horário, feriados ou mensagens chama `invalidarContextoDoNegocio(tenantId)` **depois do commit**. Apagar a chave basta; a próxima leitura remonta.
+- **`versao`:** o maior `updated_at` das fontes mais a contagem de itens, em hash curto; a auditoria do bot (S1-D09) grava a versão usada, não o conteúdo.
+- O simulador (G06) usa a mesma função: o que o dono acabou de editar já aparece no teste.
+
+### Limites
+
+Validados na **gravação** (400 com o campo), para o contexto nunca estourar o prompt:
+
+| Item               | Limite proposto                                                                |
+| ------------------ | ------------------------------------------------------------------------------ |
+| FAQ ativa          | até 100 itens; pergunta 300, resposta 1.500 caracteres                         |
+| Dados fixos        | até 30 itens; rótulo 60, valor 500 caracteres                                  |
+| Instruções         | 4.000 caracteres                                                               |
+| Nome do assistente | 40 caracteres                                                                  |
+| Feriados           | até 60 no ano                                                                  |
+| Contexto inteiro   | até 48 KB em JSON (cerca de 12 mil tokens); acima disso, a gravação é recusada |
+
+### Regras
+
+- Dado do negócio, **não** dado pessoal: pode ir ao provedor de IA (é o que o bot precisa), mas **não vai para log** (nem conteúdo, nem tamanho por item; só `tenantId` e `versao`).
+- O `nomeAssistente` é o nome **na conversa** (RESP-01/02). O autor no CRM continua "Assistente", fixo (desvio do C2 na Sprint 0).
+- Horário no fuso da empresa (o mesmo que o C6 usa para o mês); sem horário cadastrado, `horario: null` e `haHumanoDisponivel` responde `true` (sem promessa de retorno).
+- Tudo atrás de flag (ver D-C11-2); com a flag desligada, o contexto sai vazio com a persona padrão, nunca erro.
+
+### Erros
+
+| Situação                             | Resposta                                                                   |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| Base vazia, flag desligada           | contexto válido com listas vazias (não é erro)                             |
+| Banco indisponível com o cache vazio | relança o erro de infraestrutura (o orquestrador cai no `semIA` do S1-C12) |
+| Gravação acima dos limites           | 400 `VALIDATION_ERROR` com o campo                                         |
+| Edição por não gestão                | 403                                                                        |
+
+### Tenant e RLS
+
+- Tabelas em `modulo_atendimento` com `tenant_id`, RLS e os três gates: base (FAQ e dados fixos, `0061`), persona (`0063`), horário e feriados (`0064`). Leitura por `getTenantClient(tenantId)`.
+- A chave do cache leva o `tenantId`; nenhum valor de um tenant é lido com a chave de outro.
+
+### Fica de fora
+
+- Upload de PDF e RAG (BC-03, Sprint 2): sem embeddings, sem busca semântica; a FAQ vai inteira no contexto.
+- Versão histórica da base (desfazer edição), FAQ por canal, base por idioma.
+- Sugestão de FAQ pela IA (BC-07).
+
+### Testes de aceite
+
+1. Duas leituras seguidas fazem uma consulta ao banco.
+2. Editar FAQ, dado fixo, persona, instruções ou horário muda a `versao` e a próxima leitura traz o novo valor.
+3. FAQ inativa não aparece.
+4. Redis fora: a leitura vai ao banco e não lança.
+5. Tenant A não lê o contexto do tenant B (inclusive pelo cache).
+6. `haHumanoDisponivel`: dentro e fora do intervalo, feriado e virada de dia no fuso do tenant.
+
+### Decisões em aberto
+
+| #       | Decisão                                                                                         | Recomendação                                                                                   |
+| ------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| D-C11-1 | Números dos limites (tabela acima).                                                             | Usar os propostos e calibrar no simulador; o total em KB é o que protege o teto de IA.         |
+| D-C11-2 | Flag própria (`atendimento.conhecimento`) ou a de IA (`atendimento.ia`)?                        | Usar `atendimento.ia`: sem IA, a base não tem uso; uma flag a menos.                           |
+| D-C11-3 | Catálogo dentro do contexto (uma leitura só) ou separado por `listarCatalogo`?                  | Separado: é do CRM, e o C11 não pode ler tabela de outro módulo. O orquestrador chama os dois. |
+| D-C11-4 | Onde ficam os textos de boas-vindas, fora do horário e encerramento (S1-C09, do Dev B, `0085`). | No C11 (Dev A guarda, Dev B lê): um lugar só para tudo que o dono escreve para o bot.          |
+| D-C11-5 | Fuso: o do tenant (já existe para o C6) ou um fuso próprio do horário de atendimento?           | O do tenant; o "fuso da empresa" do S1-G05 é o mesmo.                                          |
+
+---
+
+## C12 — Tempo real da conversa
+
+**Dono:** Dev A (`src/modules/nucleo/atendimento/inbox/**`). **Consumidor:** Dev B (chama `avisarConversa`, S1-A09; rascunho e transbordo no Bloco D) e o front do inbox (E01, E02, E10, D01, D03).
+
+**Problema:** o inbox precisa atualizar sem recarregar quando chega mensagem, muda o status de entrega, o bot redige ou a conversa transborda. Quem grava a mensagem é quase sempre o **worker** (`atendimento.worker.js`, processo separado do HTTP, sem `app.realtime`).
+
+**Referência no código:**
+
+- Transporte: `src/core/realtime/socket-server.js` (`registerRealtime`): Socket.io só WebSocket, adapter Redis (`@socket.io/redis-adapter`), namespace raiz fechado, `app.realtime = { io, isReady }`, eventos `realtime:ready` e `realtime:unavailable`.
+- Namespace do Kanban: `src/modules/nucleo/kanban-universal/controllers/realtime.controller.js` (`registrarSocketsKanban`): autenticação no `namespace.use` com o access token do handshake (`app.jwt.access.verify`) e códigos `AUTH_TOKEN_INVALID`, `FORBIDDEN`, `REALTIME_UNAVAILABLE`; sala por usuário `tenant:<t>:user:<u>`; expiração da sessão; `publicarKanban` emite **só ids** (`kanban:changed`) para as salas dos destinatários e tira da sala quem perdeu acesso (`kanban:access-revoked`); falha de entrega nunca vira falha de gravação.
+- Quadro comercial: `crm/services/quadro-eventos.service.js` (consumidor `quadro` do C1) e `despacharEventos` do Kanban emitem `quadro:changed` com `{ id, boardType, quadroRef, entidadeIds }`; a tela **relê pela API** com as permissões de quem pede.
+
+O C12 copia esse desenho: **aviso só com ids, a tela relê pela API**.
+
+### Interface
+
+```js
+// atendimento/inbox/tempo-real.publico.js — a única porta da pasta para o Dev B.
+
+/** @typedef {'mensagem'|'status'|'rascunho'|'transbordo'|'atribuicao'|'conversa'|'aviso'} TipoDeAviso */
+
+/**
+ * Chamar DEPOIS do commit. Nunca lança e nunca atrasa quem chama além de uma
+ * leitura curta: falha vira log só com ids. Funciona no HTTP e no worker.
+ * @param {string} tenantId
+ * @param {string} conversaId
+ * @param {TipoDeAviso} tipo
+ * @param {{ mensagemId?: string, rascunhoId?: string, codigo?: string,
+ *           responsavelAnteriorId?: string }} [extras]   // só ids e códigos fixos
+ * @returns {Promise<void>}
+ */
+avisarConversa(tenantId, conversaId, tipo, extras);
+```
+
+| Tipo         | Quem chama                            | Quando                                                                                 | `extras`                |
+| ------------ | ------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------- |
+| `mensagem`   | Dev B (entrada, envio), Dev A (inbox) | mensagem recebida ou enviada gravada                                                   | `mensagemId`            |
+| `status`     | Dev B (webhook de status, envio)      | status de entrega mudou (enviado, entregue, lido, falhou)                              | `mensagemId`            |
+| `rascunho`   | Dev B (Bloco D)                       | rascunho criado, aprovado, editado, descartado ou vencido                              | `rascunhoId`            |
+| `transbordo` | Dev B (Bloco D)                       | conversa passou a aguardar humano, ou voltou ao bot                                    | —                       |
+| `atribuicao` | Dev A (S1-E03)                        | responsável mudou                                                                      | `responsavelAnteriorId` |
+| `conversa`   | os dois                               | status (aberta, pausada, resolvida), modo do bot, pessoa vinculada, transcrição pronta | —                       |
+| `aviso`      | os dois                               | algo que o atendente precisa ver, com `codigo` fixo                                    | `codigo`                |
+
+Códigos de `aviso` na Sprint 1: `pessoa_arquivada` (S1-B11), `escrita_negada` (BOT recebeu 403 no CRM), `canal_com_erro` (S1-A07). Código novo entra por PR neste contrato.
+
+### Socket: namespace `/atendimento`
+
+- **Conexão:** como o Kanban: `auth.accessToken` no handshake, verificado com `app.jwt.access.verify`; módulo `atendimento` ativo e papel humano (MASTER, DONO, OPERADOR); o BOT nunca conecta (não tem login). Erros no `connect_error`: `AUTH_TOKEN_INVALID`, `FORBIDDEN`, `REALTIME_UNAVAILABLE`. Sessão expira junto com o token (`atendimento:session-expired`).
+- **Salas** (entradas na conexão, conforme o papel):
+  - `tenant:<t>:user:<u>` — todo usuário;
+  - `tenant:<t>:atendimento:gestao` — DONO e MASTER;
+  - `tenant:<t>:atendimento:operadores` — OPERADOR.
+- **Evento servidor → cliente:** `atendimento:conversa` com
+
+```js
+{ id: string,            // uuid do aviso (o front descarta repetido)
+  tipo: TipoDeAviso,
+  conversaId: string,
+  mensagemId?: string, rascunhoId?: string, codigo?: string,
+  em: string }           // ISO, hora do aviso
+```
+
+Nada de texto, nome, telefone ou prévia da mensagem. O front invalida as queries da conversa e da lista (`query-keys.js`) e relê pela API do inbox, que aplica a visibilidade de novo.
+
+- Também: `atendimento:acesso-revogado` com `{ conversaId }` para quem deixou de ver a conversa (transferência de um OPERADOR para outro), e os eventos do core `realtime:ready` / `realtime:unavailable` (o front relê tudo ao voltar).
+- Sem evento cliente → servidor na Sprint 1 (não há "entrar na conversa"): todo aviso vai às salas de quem pode ver a conversa, e a lista inteira se atualiza.
+
+### Quem recebe (regra do EQP-06)
+
+Lida na hora do aviso, a partir de `conversas.usuario_atribuido_id`:
+
+| Conversa                 | Recebe                                                                  |
+| ------------------------ | ----------------------------------------------------------------------- |
+| Atribuída ao usuário U   | sala `gestao` + sala de U                                               |
+| Sem dono                 | sala `gestao` + sala `operadores`                                       |
+| `atribuicao` de A para B | como acima para B; A (se OPERADOR) recebe `atendimento:acesso-revogado` |
+
+É a regra definitiva do S1-E05: OPERADOR vê as suas e as sem dono; DONO (e MASTER, gestão) vê tudo. O C12 já nasce com ela; o S1-E05 aplica a mesma regra às rotas e à mídia (`arquivos.service.js#autorizarArquivo`, hoje com a regra provisória do B5). A regra fica numa função pura única (`inbox/visibilidade.js`) usada pelo socket, pelas rotas e pela mídia.
+
+### Entrega entre processos
+
+- O worker não tem o servidor de socket. `avisarConversa` lê o responsável da conversa (`getTenantClient`) e **publica** o aviso num canal Redis (`<SOCKET_REDIS_PREFIX>:atendimento:avisos`, via `ioredis`, já dependência). Cada instância HTTP assina o canal e emite **só para os seus sockets** (`namespace.local.to(salas).emit`), para o adapter não multiplicar o aviso.
+- O mesmo caminho vale quando quem chama já está no HTTP: um caminho só.
+- Entrega **no máximo uma vez**, sem fila: aviso perdido (Redis caiu, instância reiniciando) se corrige na releitura que o front faz em `realtime:ready`, ao focar a aba e ao abrir a conversa. Isso é aceitável porque o aviso não carrega dado: a verdade está na API.
+- Sem socket conectado na instância, ela não consulta nada (como o despacho do Kanban).
+- Avisos `status` da mesma conversa em sequência podem ser agrupados no HTTP em janela de até 300 ms (um aviso por conversa e tipo).
+
+### Erros
+
+`avisarConversa` não lança: tenant ou conversa inexistente, Redis fora ou tipo desconhecido viram log `[atendimento] aviso não entregue: conversa <id> (tenant <id>): <código>`. Tipo desconhecido também falha nos testes (lista fechada em `constants`).
+
+### Tenant e RLS
+
+- O tenant vem do token na conexão e do parâmetro em `avisarConversa`; as salas levam o `tenantId`, então um aviso nunca alcança socket de outro tenant.
+- A leitura do responsável usa `getTenantClient(tenantId)`. Nenhuma tabela nova (o C12 não grava nada).
+
+### Fica de fora
+
+- Indicador "fulano está digitando" entre atendentes, presença online, "visto por".
+- Notificação push fora do navegador e e-mail (o S1-E10 usa o próprio aviso para som, contador e notificação do navegador).
+- Histórico ou reentrega de avisos (outbox): ver D-C12-1.
+- Visibilidade por pipeline da pessoa ligada (D4) na conversa: o EQP-06 não pede.
+
+### Testes de aceite
+
+1. Mensagem gravada pelo worker chega ao socket do DONO e do OPERADOR responsável; não chega a outro OPERADOR.
+2. Conversa sem dono chega a todos os OPERADORes e à gestão.
+3. Transferência de A para B: B passa a receber; A recebe `acesso-revogado` e para de receber.
+4. Tenant A nunca recebe aviso do tenant B.
+5. O payload só tem os campos da lista (teste compara as chaves).
+6. Duas instâncias HTTP: cada aviso chega uma vez a cada socket.
+7. Redis fora: `avisarConversa` resolve sem lançar e a gravação de quem chamou não é desfeita.
+
+### Decisões em aberto
+
+| #       | Decisão                                                                                                     | Recomendação                                                                                                                                    |
+| ------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-C12-1 | Entrega: pub/sub do Redis (no máximo uma vez, proposto) ou outbox em tabela com cursor, como o quadro (C1)? | Pub/sub: aviso sem dado, front relê ao reconectar; outbox custa tabela, limpeza e polling por um ganho pequeno. Rever se o piloto perder aviso. |
+| D-C12-2 | A assinatura do plano tem três parâmetros; os `extras` (`mensagemId`, `codigo`...) entram como 4º opcional? | Sim, opcional; sem ele o front relê a conversa inteira.                                                                                         |
+| D-C12-3 | MASTER conta como gestão no inbox (vê tudo) quando entra num tenant?                                        | Sim, igual ao resto do CRM (glossário: "Gestão: DONO e MASTER").                                                                                |
+| D-C12-4 | Mudança de papel durante a sessão: as salas só mudam na reconexão.                                          | Aceitar: o access token é curto; a API relê com o papel atual de qualquer forma.                                                                |
+| D-C12-5 | Flag do inbox (`atendimento.inbox`) para aceitar conexão no namespace?                                      | Sim, nova flag do S1-E01; sem ela, `FORBIDDEN` na conexão.                                                                                      |
+| D-C12-6 | Rascunho do bot (Bloco D) é visível ao OPERADOR que não é o responsável, em conversa sem dono?              | Sim: segue a regra da conversa (sem dono, todo OPERADOR vê), e o primeiro a aprovar assume.                                                     |
+
+---
+
 ## Assinatura
 
 | Contrato                 | Dev A | Dev B | Data |
@@ -306,6 +1274,12 @@ podeUsarIA(tenantId) // -> { permitido: boolean, motivo?: 'teto_mensal' }
 | C6 Uso de IA             | ☐     | ☐     |      |
 | C7 Opt-out               | ☐     | ☐     |      |
 | C8 Webhook               | ☐     | ☐     |      |
+| C3 v2 API pública do CRM | ☐     | ☐     |      |
+| C6 v2 Uso de IA          | ☐     | ☐     |      |
+| C9 Adaptador de canal    | ☐     | ☐     |      |
+| C10 Templates            | ☐     | ☐     |      |
+| C11 Base de conhecimento | ☐     | ☐     |      |
+| C12 Tempo real           | ☐     | ☐     |      |
 
 Estado em 30/11/2026: os 8 contratos estão implementados no back e testados (ver os blocos **Implementação**); nenhum foi assinado. Pendências para assinar: C5 com o B2 real, C7 com a confirmação do opt-out (Sprint 1) e C8 com a Meta real.
 
