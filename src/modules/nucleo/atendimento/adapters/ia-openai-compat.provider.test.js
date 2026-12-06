@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { IA_PROVEDOR } from '../constants.js';
-import { chamarIA, ErroDaIA } from './ia-openai-compat.provider.js';
+import { chamarIA, ErroDaIA, transcreverAudio } from './ia-openai-compat.provider.js';
 
 const BASE = 'https://ia.teste.invalid/v1';
 const CHAVE = 'chave-secreta-de-teste';
@@ -206,5 +206,72 @@ describe('chamarIA (provedor compatível com a OpenAI)', () => {
 
     expect(`${erro.message} ${erro.codigo} ${erro.stack}`).not.toContain(CHAVE);
     expect(`${erro.message} ${erro.codigo}`).not.toContain('texto-do-cliente');
+  });
+});
+
+describe('transcreverAudio (/audio/transcriptions)', () => {
+  const DURACAO = 12.5;
+  const BYTES_DO_AUDIO = new globalThis.TextEncoder().encode('audio');
+  const AUDIO = { buffer: new Uint8Array(BYTES_DO_AUDIO), mime: 'audio/ogg', nome: 'audio.ogg' };
+  const PEDIDO_DE_AUDIO = { baseUrl: BASE, apiKey: CHAVE, modelo: 'whisper-1', audio: AUDIO };
+
+  it('envia multipart com a chave e o verbose_json; lê o texto e a duração', async () => {
+    const falso = vi.fn(async () => resposta({ text: 'olá', duration: DURACAO }));
+
+    vi.stubGlobal('fetch', falso);
+
+    const resultado = await transcreverAudio({ ...PEDIDO_DE_AUDIO, idioma: 'pt' });
+
+    expect(resultado).toEqual({ texto: 'olá', duracaoSegundos: DURACAO });
+
+    const [url, opcoes] = falso.mock.calls[0];
+
+    expect(url).toBe(`${BASE}${IA_PROVEDOR.CAMINHO_TRANSCRICAO}`);
+    expect(opcoes.method).toBe('POST');
+    expect(opcoes.headers.authorization).toBe(`Bearer ${CHAVE}`);
+    expect(opcoes.body).toBeInstanceOf(globalThis.FormData);
+    expect(opcoes.body.get('model')).toBe('whisper-1');
+    expect(opcoes.body.get('response_format')).toBe('verbose_json');
+    expect(opcoes.body.get('language')).toBe('pt');
+    expect(opcoes.body.get('file').name).toBe('audio.ogg');
+  });
+
+  it('resposta sem duração: duracaoSegundos null', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => resposta({ text: 'olá' })),
+    );
+
+    expect(await transcreverAudio(PEDIDO_DE_AUDIO)).toEqual({
+      texto: 'olá',
+      duracaoSegundos: null,
+    });
+  });
+
+  it('429 e 5xx são transitórios; 4xx, não; sem texto, falha', async () => {
+    for (const [status, transitorio] of [
+      [HTTP_STATUS.TOO_MANY_REQUESTS, true],
+      [BAD_GATEWAY, true],
+      [HTTP_STATUS.BAD_REQUEST, false],
+    ]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => resposta({}, status)),
+      );
+
+      expect(await falhaDe(transcreverAudio(PEDIDO_DE_AUDIO))).toMatchObject({
+        codigo: `http_${status}`,
+        transitorio,
+      });
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => resposta({ duration: 1 })),
+    );
+
+    expect(await falhaDe(transcreverAudio(PEDIDO_DE_AUDIO))).toMatchObject({
+      codigo: 'resposta_sem_texto',
+    });
   });
 });

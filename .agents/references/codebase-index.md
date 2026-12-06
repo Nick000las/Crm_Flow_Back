@@ -89,6 +89,7 @@
 
 - `src/modules/nucleo/crm/controllers/assistente.controller.js` — Controller HTTP para configuração de ações permitidas ao Assistente (BOT) no CRM.
 - `src/modules/nucleo/crm/controllers/atividades.controller.js` — CONTROLLER: atividades e histórico do lead (M6).
+- `src/modules/nucleo/crm/controllers/catalogo.controller.js` — CONTROLLER: Configurações → catálogo de produtos e serviços (CAT-01). HTTP fino. Atrás da flag `crm.catalogo`. Leitura para qualquer papel;…
 - `src/modules/nucleo/crm/controllers/cnpj.controller.js` — CONTROLLER: enriquecimento por CNPJ (M11b).
 - `src/modules/nucleo/crm/controllers/configuracoes.controller.js` — CONTROLLER: área Configurações → Campos (M2). HTTP fino. Sem feature flag: é a única tela de configuração de campos (a antiga foi removida)…
 - `src/modules/nucleo/crm/controllers/distribuicao.controller.js` — CONTROLLER: Configurações → distribuição automática (M12).
@@ -120,6 +121,7 @@
 - `src/modules/nucleo/crm/services/assistente.service.js` — Reconciliação e ativação do usuário técnico BOT e permissões do Assistente no CRM.
 - `src/modules/nucleo/crm/services/atividades.service.js` — SERVICE: atividades do lead (M6) — ligação, reunião, tarefa...
 - `src/modules/nucleo/crm/services/campos-reconcile.service.js` — Todos os passos de campos em sequência — usado pelo resolver quando encontra um tenant ainda sem os campos do sistema.
+- `src/modules/nucleo/crm/services/catalogo.service.js` — SERVICE: catálogo de produtos e serviços (CAT-01, docs/produto/crm-catalogo.md). A flag `crm.catalogo` e o papel são conferidos no controll…
 - `src/modules/nucleo/crm/services/cnpj-enriquecimento.service.js` — SERVICE: job do enriquecimento automático por CNPJ (M11b), rodado pelo worker (`src/workers/crm.worker.js`, fila `crm-cnpj`, com rate limit…
 - `src/modules/nucleo/crm/services/cnpj.service.js` — SERVICE: enriquecimento por CNPJ (M11b, docs/produto/crm-qualidade-e-produtividade.md).
 - `src/modules/nucleo/crm/services/configuracoes-campos.service.js` — SERVICE: área Configurações → Campos (docs/produto/crm-pessoas-e-campos.md, M2), sobre `crm_field`. Toda regra de capacidade (`canHide`/`ca…
@@ -180,6 +182,7 @@
 - `src/modules/nucleo/crm/adapters/crm-acao-permissoes.repository.js` — ADAPTER: `crm_acao_permissao` (C2; tabela da 0052). O que o dono liberou (ou desligou) por ação para um papel — hoje só o BOT. Sem lin…
 - `src/modules/nucleo/crm/adapters/crm-activities.repository.js` — ADAPTER: `crm_activity` (M6). Toda operação exige o lead fora da lixeira (lead na lixeira = não existe, M5): sem linha, o service responde…
 - `src/modules/nucleo/crm/adapters/crm-api-publica.repository.js` — ADAPTER: as leituras próprias da API pública do CRM (C3). Toda escrita passa pelos services de sempre; aqui só se acha a pessoa e a si…
+- `src/modules/nucleo/crm/adapters/crm-catalogo.repository.js` — ADAPTER: `modulo_crm.catalogo_item` (migration 0056). Toda leitura e escrita passa por `getTenantClient` (RLS) e ainda filtra `tenant_id`.…
 - `src/modules/nucleo/crm/adapters/crm-cnpj.repository.js` — ADAPTER: enriquecimento por CNPJ (M11b, migration 0025).
 - `src/modules/nucleo/crm/adapters/crm-distribuicao.repository.js` — ADAPTER: configuração da distribuição automática (M12, migration 0026): `crm_distribuicao_config`, `crm_assignment_rule` e os grupos de usu…
 - `src/modules/nucleo/crm/adapters/crm-duplicates.repository.js` — ADAPTER: regras de duplicidade (`crm_duplicate_rule`) e busca de candidatos pelas colunas `dedup_*` de `leads` (migration 0020).
@@ -222,6 +225,7 @@
 - `src/modules/nucleo/crm/schemas/api-publica.schema.js` — Schemas Zod da API pública interna do CRM.
 - `src/modules/nucleo/crm/schemas/assistente.schema.js` — Schemas Zod de configuração de permissões de ação do Assistente no CRM.
 - `src/modules/nucleo/crm/schemas/atividades.schema.js` — Valida a estrutura de entrada de atividades, na área de CRM, antes da execução dos casos de uso.
+- `src/modules/nucleo/crm/schemas/catalogo.schema.js` — Valida a estrutura de entrada do catálogo de produtos e serviços, na área de CRM, antes da execução dos casos de uso.
 - `src/modules/nucleo/crm/schemas/cnpj.schema.js` — Valida a estrutura de entrada de cnpj, na área de CRM, antes da execução dos casos de uso.
 - `src/modules/nucleo/crm/schemas/configuracoes.schema.js` — Valida a estrutura de entrada de configuracoes, na área de CRM, antes da execução dos casos de uso.
 - `src/modules/nucleo/crm/schemas/distribuicao.schema.js` — Valida a estrutura de entrada de distribuicao, na área de CRM, antes da execução dos casos de uso.
@@ -253,6 +257,7 @@
 - `src/modules/nucleo/crm/constants/api-publica.js` — API pública do CRM para o atendimento (C3 e C7, docs/bot/contratos.md). Os textos e valores aqui são os do contrato: o atendimento dep…
 - `src/modules/nucleo/crm/constants/arquivo.js` — Fila de manutenção do CRM (jobs agendados, não disparados por usuário). A purga roda uma vez por dia, de madrugada no horário de Brasília.
 - `src/modules/nucleo/crm/constants/campos.js` — Edição em massa (M10, `PATCH /crm/leads/bulk`): o mesmo teto da página da busca — o front marca os leads dentro de uma página.
+- `src/modules/nucleo/crm/constants/catalogo.js` — Limites do catálogo de produtos e serviços (CAT-01, migration 0056).
 - `src/modules/nucleo/crm/constants/cnpj.js` — Configuração de tenant que nunca salvou: ligado, modo manual (só a lupa), sem sobrescrever. O mapeamento padrão é por `systemKey` — o servi…
 - `src/modules/nucleo/crm/constants/distribuicao.js` — Tenant que nunca salvou: desligado (o criador vira o responsável, como antes).
 - `src/modules/nucleo/crm/constants/duplicidade.js` — Ação do import pra linha duplicada (mesmos valores de `ESTRATEGIAS_DUPLICATA`).
@@ -342,7 +347,7 @@
 - `src/modules/nucleo/atendimento/__fixtures__/index.js` — Payloads do webhook do WhatsApp no formato oficial da Meta (`whatsapp_business_account`), com números e ids fictícios, para os testes.…
 - `src/modules/nucleo/atendimento/adapters/anonimizacao.repository.js` — Repositório de anonimização de conversas e mensagens no módulo de atendimento.
 - `src/modules/nucleo/atendimento/adapters/canais-cadastro.repository.js` — Repositório multi-tenant de cadastro de canais (`modulo_atendimento.canais`), omitindo o token cifrado nas leituras.
-- `src/modules/nucleo/atendimento/adapters/canais.repository.js` — ADAPTER: leitura dos canais (`modulo_atendimento.canais`) pelo webhook e pelo job de mídia.
+- `src/modules/nucleo/atendimento/adapters/canais.repository.js` — ADAPTER: leitura dos canais (`modulo_atendimento.canais`) pelo webhook, pelo job de mídia e pelo adaptador de canal (C9).
 - `src/modules/nucleo/atendimento/adapters/entrada.repository.js` — Repositório de persistência de conversas e mensagens de entrada do atendimento.
 - `src/modules/nucleo/atendimento/adapters/filas.repository.js` — Adapter das filas BullMQ do módulo de atendimento.
 - `src/modules/nucleo/atendimento/adapters/graph-api.provider.js` — Cliente HTTP da Graph API do WhatsApp Business para mídia e envio.
@@ -350,10 +355,41 @@
 - `src/modules/nucleo/atendimento/adapters/midia.repository.js` — Repositório de vínculo e estado de download de mídias no atendimento.
 - `src/modules/nucleo/atendimento/adapters/retencao.repository.js` — Repositório de retenção e expiração de conversas e mídias do atendimento.
 - `src/modules/nucleo/atendimento/adapters/uso-ia.repository.js` — Repositório de medição, limites e alertas de uso de IA por tenant.
+- `src/modules/nucleo/atendimento/bot/registro.js` — Rotas da pasta bot do atendimento (Sprint 1). Ligado por `atendimento/index.js`.
+- `src/modules/nucleo/atendimento/canais/adaptadores.js` — Registro dos adaptadores de canal por `canais.tipo` (C9): quem envia pede o adaptador aqui e não conhece o provedor.
+- `src/modules/nucleo/atendimento/canais/arquivo-de-saida.js` — Leitura do arquivo do C5 que o adaptador de canal envia como mídia (bytes, MIME e tamanho), com os erros já no formato do C9.
+- `src/modules/nucleo/atendimento/canais/constants.js` — Constantes do adaptador de canal (C9): códigos de erro, tipos de mensagem de saída e limites e códigos da Cloud API do WhatsApp oficial.
+- `src/modules/nucleo/atendimento/canais/erro-do-canal.js` — Erro único dos adaptadores de canal (C9): lista fechada de códigos, cada um com a sua classe (`transitorio`, `definitivo`, `incerto`).
+- `src/modules/nucleo/atendimento/canais/mensagem-de-saida.js` — Formato da mensagem de saída do C9 e a validação pura dela (sem rede nem banco), comum a todos os adaptadores de canal.
+- `src/modules/nucleo/atendimento/canais/registro.js` — Rotas da pasta canais do atendimento (Sprint 1). Ligado por `atendimento/index.js`.
+- `src/modules/nucleo/atendimento/canais/whatsapp.canal.js` — Adaptador de canal do WhatsApp oficial (Cloud API da Meta, C9): capacidades, limites, validação, envio, "lida" e "digitando", com os erros…
+- `src/modules/nucleo/atendimento/configuracao/adapters/bot.repository.js` — ADAPTER: chaves do bot (`config_bot` e `config_bot_canal`, migration 0062) e leitura dos canais para a tela.
+- `src/modules/nucleo/atendimento/configuracao/controllers/bot.controller.js` — Controller HTTP da chave do bot (CFG-02): ligar e desligar, geral e por canal.
+- `src/modules/nucleo/atendimento/configuracao/registro.js` — Registro das rotas de configuração do atendimento, chamado pelo `index.js` do módulo.
+- `src/modules/nucleo/atendimento/configuracao/schemas/bot.schema.js` — Schemas Zod da chave do bot (CFG-02): corpo de ligar e desligar e id do canal na rota.
+- `src/modules/nucleo/atendimento/configuracao/services/bot.service.js` — Regra da chave do bot (CFG-02): ligado geral e por canal, lido do banco a cada chamada.
+- `src/modules/nucleo/atendimento/conhecimento/adapters/conhecimento.repository.js` — Leitura da base de conhecimento do bot (FAQ, dados fixos e empresa) para o contexto C11.
+- `src/modules/nucleo/atendimento/conhecimento/constants.js` — Limites do contexto do negócio (C11) e números fixos do horário de atendimento.
+- `src/modules/nucleo/atendimento/conhecimento/contexto.publico.js` — Única porta da pasta `conhecimento/` para o orquestrador, o simulador e as telas de edição.
+- `src/modules/nucleo/atendimento/conhecimento/contexto.service.js` — Monta o contexto do negócio (C11) numa leitura só, com cache de 300 s e invalidação.
+- `src/modules/nucleo/atendimento/conhecimento/horario.js` — Função pura do S1-G05: há humano no horário de atendimento, no fuso da empresa?
+- `src/modules/nucleo/atendimento/conhecimento/limites.validacao.js` — Limites do contexto do negócio (C11) e validação na gravação: 400 com o campo.
+- `src/modules/nucleo/atendimento/conhecimento/registro.js` — Rotas da pasta conhecimento do atendimento (Sprint 1). Ligado por `atendimento/index.js`.
 - `src/modules/nucleo/atendimento/constants.js` — Constantes de domínio, flags, canais, filas e limites do módulo de atendimento.
 - `src/modules/nucleo/atendimento/controllers/canais.controller.js` — Controller HTTP para cadastro e gestão de canais de atendimento.
 - `src/modules/nucleo/atendimento/controllers/uso-ia.controller.js` — Controller HTTP para consulta e configuração de uso e limites de IA.
 - `src/modules/nucleo/atendimento/controllers/webhook.controller.js` — Controller HTTP para verificação e recebimento de webhooks do WhatsApp.
+- `src/modules/nucleo/atendimento/envio/registro.js` — Rotas da pasta envio do atendimento (Sprint 1). Ligado por `atendimento/index.js`.
+- `src/modules/nucleo/atendimento/inbox/adapters/avisos.adapter.js` — Transporte dos avisos da conversa (C12) entre processos: pub/sub do Redis com `REDIS_URL`; sem ela (testes, um processo só), um barramento…
+- `src/modules/nucleo/atendimento/inbox/adapters/tempo-real.repository.js` — Leituras do tempo real da conversa (C12): o responsável da conversa na hora do aviso e o papel de quem conecta no socket. Só lê, pela RLS d…
+- `src/modules/nucleo/atendimento/inbox/constants.js` — Constantes do tempo real da conversa (C12): tipos de aviso, códigos, eventos do socket, salas, canal Redis e limites da entrega.
+- `src/modules/nucleo/atendimento/inbox/controllers/tempo-real.controller.js` — Namespace `/atendimento` do socket (C12): autentica pelo access token do handshake, põe cada socket nas salas do usuário e do papel, e entr…
+- `src/modules/nucleo/atendimento/inbox/registro.js` — Rotas da pasta inbox do atendimento (Sprint 1). Ligado por `atendimento/index.js`.
+- `src/modules/nucleo/atendimento/inbox/schemas/tempo-real.schema.js` — Valida a identidade do socket `/atendimento`, a entrada de `avisarConversa` e o envelope que viaja pelo Redis entre o processo que grava e…
+- `src/modules/nucleo/atendimento/inbox/services/avisos.service.js` — Avisos da conversa (C12): `avisarConversa` monta o aviso só com ids, lê o responsável e publica no Redis; do outro lado, cada instância HTT…
+- `src/modules/nucleo/atendimento/inbox/services/conexao.service.js` — Autoriza a conexão no socket `/atendimento` (C12): usuário ativo do tenant, papel de pessoa (MASTER, DONO, OPERADOR), módulo `atendimento`…
+- `src/modules/nucleo/atendimento/inbox/tempo-real.publico.js` — A única porta do tempo real da conversa (C12) para quem está fora do inbox: o `avisarConversa`, os tipos e códigos aceitos e o encerramento…
+- `src/modules/nucleo/atendimento/inbox/visibilidade.js` — Regra única de quem vê uma conversa (EQP-06): gestão vê tudo; o OPERADOR vê as suas e as sem dono. Funções puras, usadas pelo socket (C12)…
 - `src/modules/nucleo/atendimento/index.js` — Definição e registro público do módulo de atendimento (rotas, webhooks, reconcile e anonimização).
 - `src/modules/nucleo/atendimento/schemas/canais.schema.js` — Schemas Zod para validação do cadastro de canais de atendimento.
 - `src/modules/nucleo/atendimento/schemas/uso-ia.schema.js` — Schemas Zod para consulta e limites de uso de IA.
@@ -369,6 +405,8 @@
 - `src/modules/nucleo/atendimento/services/uso-ia.calculo.js` — Cálculos puros de custo, consumo e bloqueio de uso de IA.
 - `src/modules/nucleo/atendimento/services/uso-ia.service.js` — Serviço de consulta, limites e alertas de consumo de IA por tenant.
 - `src/modules/nucleo/atendimento/services/webhook.service.js` — Validação de assinatura, parsing e enfileiramento de eventos do webhook do WhatsApp.
+- `src/modules/nucleo/atendimento/templates/registro.js` — Rotas da pasta templates do atendimento (Sprint 1). Ligado por `atendimento/index.js`.
+- `src/modules/nucleo/atendimento/transbordo/registro.js` — Rotas da pasta transbordo do atendimento (Sprint 1). Ligado por `atendimento/index.js`.
 - `src/modules/nucleo/pagamento-inchat/index.js` — STUB — implementar checkout conversacional Pix/cartão/boleto in-chat.
 - `src/modules/verticais/estetica-capilar/index.js` — STUB — primeiro módulo vertical candidato (ticket alto, sem concorrente maduro).
 - `src/modules/verticais/tatuagem/index.js` — STUB — preço deve ser calibrado ao ticket do nicho, NÃO usar o preço padrão do combo.

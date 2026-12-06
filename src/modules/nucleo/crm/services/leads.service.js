@@ -771,7 +771,7 @@ function comContatoNormalizado(input) {
       throw erroDeValidacao(
         'telefone',
         'Informe um telefone válido',
-        'Informe um telefone com DDD (10 ou 11 dígitos)',
+        'Informe um telefone com DDD ou com + e o código do país',
       );
     }
 

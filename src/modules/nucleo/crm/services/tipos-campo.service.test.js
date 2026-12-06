@@ -49,6 +49,26 @@ describe('normalização (forma gravada)', () => {
     expect(normalizarValorDoTipo(TIPOS_CAMPO.TELEFONE, '(11) 3333-4444')).toBe('1133334444');
   });
 
+  it.each([
+    ['(11) 98765-4321', '11987654321'], // BR com 9
+    ['(11) 8765-4321', '1187654321'], // BR sem 9 (antigo)
+    ['(11) 3333-4444', '1133334444'], // fixo
+    ['+55 11 98765-4321', '11987654321'],
+    ['5511987654321', '11987654321'],
+    ['+1 (415) 555-0123', '+14155550123'], // EUA
+    ['+351 912 345 678', '+351912345678'], // Portugal
+    ['+54 9 11 5555-1234', '+5491155551234'], // Argentina, 9 depois do DDI
+    ['14155550123', '14155550123'], // sem '+': 11 dígitos, DDD 14 (regra BR)
+    ['+1234567', null], // menos de 8 dígitos
+    ['+1234567890123456', null], // mais de 15 dígitos
+    ['+0123456789', null], // DDI não começa com 0
+    ['+55 123', null], // +55 segue a regra brasileira
+    ['+', null],
+    ['9999', null],
+  ])('normalizarTelefone %j → %j', (entrada, esperado) => {
+    expect(normalizarTelefone(entrada)).toBe(esperado);
+  });
+
   it('e-mail minúsculo e sem espaço; url sem espaço; texto como veio', () => {
     expect(normalizarValorDoTipo(TIPOS_CAMPO.EMAIL, ' Ana@X.com ')).toBe('ana@x.com');
     expect(normalizarValorDoTipo(TIPOS_CAMPO.URL, ' https://x.com ')).toBe('https://x.com');

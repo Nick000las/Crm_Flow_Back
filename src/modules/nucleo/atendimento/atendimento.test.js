@@ -24,7 +24,7 @@ vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: mocks.buscarUs
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const BOT_ID = '00000000-0000-4000-8000-0000000000b0';
-const TRES_FLAGS = 3;
+const QUATRO_FLAGS = 4;
 
 describe('módulo atendimento', () => {
   it('passa no assertModule', () => {
@@ -37,11 +37,16 @@ describe('módulo atendimento', () => {
     expect(MODULES).toContain(atendimentoModule);
   });
 
-  it('declara as três flags, todas com o prefixo do módulo', () => {
-    expect(atendimentoModule.featureFlags).toHaveLength(TRES_FLAGS);
+  it('declara as quatro flags, todas com o prefixo do módulo', () => {
+    expect(atendimentoModule.featureFlags).toHaveLength(QUATRO_FLAGS);
 
     expect(atendimentoModule.featureFlags).toEqual(
-      expect.arrayContaining(['atendimento.canal_whatsapp', 'atendimento.midia', 'atendimento.ia']),
+      expect.arrayContaining([
+        'atendimento.canal_whatsapp',
+        'atendimento.midia',
+        'atendimento.ia',
+        'atendimento.inbox',
+      ]),
     );
 
     expect(Object.values(ATENDIMENTO_FEATURES)).toEqual(atendimentoModule.featureFlags);

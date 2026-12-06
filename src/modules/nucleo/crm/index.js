@@ -5,6 +5,7 @@
 import { CRM_FEATURES, MODULO_CRM } from './constants.js';
 import { registrarRotasAssistente } from './controllers/assistente.controller.js';
 import { registrarRotasAtividades } from './controllers/atividades.controller.js';
+import { registrarRotasCatalogo } from './controllers/catalogo.controller.js';
 import { registrarRotasCnpj } from './controllers/cnpj.controller.js';
 import { registrarRotasConfiguracoes } from './controllers/configuracoes.controller.js';
 import { registrarRotasDistribuicao } from './controllers/distribuicao.controller.js';
@@ -84,6 +85,7 @@ export const crmModule = {
     registrarRotasFormularios(app);
     registrarRotasForecast(app);
     registrarRotasAssistente(app);
+    registrarRotasCatalogo(app);
     await registrarRotasImportExport(app);
   },
 };

@@ -1,0 +1,22 @@
+/**
+ * @file Única porta da pasta `conhecimento/` para o orquestrador, o simulador e as telas de edição.
+ */
+export { DIAS_DA_SEMANA, LIMITES_DO_CONTEXTO } from './constants.js';
+export {
+  chaveDoContexto,
+  invalidarContextoDoNegocio,
+  obterContextoDoNegocio,
+  PERSONA_PADRAO,
+  TTL_DO_CONTEXTO_SEGUNDOS,
+} from './contexto.service.js';
+export { haHumanoDisponivel } from './horario.js';
+export {
+  validarDadoFixo,
+  validarInstrucoes,
+  validarItemDaFaq,
+  validarNomeDoAssistente,
+  validarQuantidadeDaFaq,
+  validarQuantidadeDeDadosFixos,
+  validarQuantidadeDeFeriados,
+  validarTamanhoDoContexto,
+} from './limites.validacao.js';

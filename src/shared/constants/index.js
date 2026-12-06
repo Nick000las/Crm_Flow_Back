@@ -60,6 +60,12 @@ export const PAGINATION = Object.freeze({
   MAX_ITEMS_PER_PAGE: 100,
 });
 
+/** Telefone internacional E.164: dígitos depois do `+` (DDI incluído). */
+export const E164_PHONE = Object.freeze({
+  MIN_DIGITS: 8,
+  MAX_DIGITS: 15,
+});
+
 export const BRAZIL_PHONE = Object.freeze({
   AREA_CODE_LENGTH: 2,
   LANDLINE_LENGTH: 10,

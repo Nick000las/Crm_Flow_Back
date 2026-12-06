@@ -6,7 +6,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { IA_PROVEDOR } from '../constants.js';
 
 /**
- * ADAPTER: provedor de IA compatível com a API da OpenAI (`/chat/completions`):
+ * ADAPTER: provedor de IA compatível com a API da OpenAI (`/chat/completions` e `/audio/transcriptions`):
  * OpenAI em produção, Groq nos testes. `fetch` nativo com timeout, como o
  * provedor de CNPJ do CRM.
  *
@@ -23,6 +23,7 @@ import { IA_PROVEDOR } from '../constants.js';
  *   texto: string, tokensEntrada: number, tokensSaida: number, tokensCache: number,
  *   usageAusente: boolean,
  * }} RespostaDaIA
+ * @typedef {{ texto: string, duracaoSegundos: number | null }} TranscricaoDaIA
  */
 
 export class ErroDaIA extends Error {
@@ -114,5 +115,77 @@ export async function chamarIA({
     tokensSaida: contagem(usage?.completion_tokens),
     tokensCache: contagem(usage?.prompt_tokens_details?.cached_tokens),
     usageAusente: !usage || typeof usage !== 'object',
+  };
+}
+
+/**
+ * Transcreve um áudio (`POST /audio/transcriptions`, multipart,
+ * `response_format=verbose_json`). A duração (`duration`, em segundos) vem da
+ * resposta; sem ela, `duracaoSegundos` é `null` e quem chama decide. O áudio e
+ * o texto nunca são logados.
+ *
+ * @param {{
+ *   baseUrl: string, apiKey: string, modelo: string,
+ *   audio: { buffer: Uint8Array, mime: string, nome: string },
+ *   idioma?: string, timeoutMs?: number,
+ * }} pedido
+ * @returns {Promise<TranscricaoDaIA>}
+ */
+export async function transcreverAudio({
+  baseUrl,
+  apiKey,
+  modelo,
+  audio,
+  idioma,
+  timeoutMs = IA_PROVEDOR.TIMEOUT_MS,
+}) {
+  const formulario = new globalThis.FormData();
+
+  formulario.append('model', modelo);
+  formulario.append('response_format', 'verbose_json');
+
+  if (idioma) {
+    formulario.append('language', idioma);
+  }
+
+  formulario.append('file', new globalThis.Blob([audio.buffer], { type: audio.mime }), audio.nome);
+
+  let resposta;
+
+  try {
+    resposta = await globalThis.fetch(
+      `${baseUrl.replace(/\/+$/, '')}${IA_PROVEDOR.CAMINHO_TRANSCRICAO}`,
+      {
+        method: 'POST',
+        headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` },
+        body: formulario,
+        signal: globalThis.AbortSignal.timeout(timeoutMs),
+      },
+    );
+  } catch (erro) {
+    throw new ErroDaIA(/** @type {Error} */ (erro)?.name ?? 'rede', true, erro);
+  }
+
+  if (!resposta.ok) {
+    throw new ErroDaIA(`http_${resposta.status}`, statusTransitorio(resposta.status));
+  }
+
+  let json;
+
+  try {
+    json = await resposta.json();
+  } catch (erro) {
+    throw new ErroDaIA('json_invalido', true, erro);
+  }
+
+  if (typeof json?.text !== 'string') {
+    throw new ErroDaIA('resposta_sem_texto', true);
+  }
+
+  const { duration } = json;
+
+  return {
+    texto: json.text,
+    duracaoSegundos: typeof duration === 'number' && Number.isFinite(duration) ? duration : null,
   };
 }

@@ -24,32 +24,78 @@ function arredondar(valor, casas) {
 
 /**
  * Custo da chamada em centavos de real, com `CASAS_DO_CUSTO` casas (fração de
- * centavo). `tokensEntrada` já inclui os de cache (a OpenAI informa
- * `prompt_tokens` e `prompt_tokens_details.cached_tokens`): os de cache saem
- * pelo preço de cache e o resto da entrada pelo preço de entrada. Modelo fora
- * da tabela devolve `null` (quem chama recusa).
+ * centavo).
  *
- * @param {{ modelo: string, tokensEntrada: number, tokensSaida: number, tokensCache?: number }} uso
+ * - `tokens` (padrão): `tokensEntrada` já inclui os de cache (a OpenAI informa
+ *   `prompt_tokens` e `prompt_tokens_details.cached_tokens`): os de cache saem
+ *   pelo preço de cache e o resto da entrada pelo preço de entrada.
+ * - `minutos`: `quantidade` de minutos de áudio vezes o preço por minuto.
+ *
+ * Modelo fora da tabela, ou de outra unidade que a pedida, devolve `null`
+ * (quem chama recusa).
+ *
+ * @param {{
+ *   modelo: string, unidade?: string, quantidade?: number,
+ *   tokensEntrada?: number, tokensSaida?: number, tokensCache?: number,
+ * }} uso
  * @returns {number | null}
  */
-export function custoEmCentavos({ modelo, tokensEntrada, tokensSaida, tokensCache = 0 }) {
+export function custoEmCentavos({
+  modelo,
+  unidade = USO_IA.UNIDADES.TOKENS,
+  quantidade = 0,
+  tokensEntrada = 0,
+  tokensSaida = 0,
+  tokensCache = 0,
+}) {
   const preco = precoDoModelo(modelo);
 
-  if (!preco) {
+  if (!preco || preco.unidade !== unidade) {
     return null;
   }
 
-  const emCache = Math.min(tokensCache, tokensEntrada);
   const dolares =
-    ((tokensEntrada - emCache) * preco.entrada +
-      emCache * preco.entradaEmCache +
-      tokensSaida * preco.saida) /
-    PRECOS_IA.TOKENS_POR_UNIDADE_DE_PRECO;
+    unidade === USO_IA.UNIDADES.MINUTOS
+      ? quantidade * preco.porMinuto
+      : custoDeTokensEmDolares(preco, { tokensEntrada, tokensSaida, tokensCache });
 
   return arredondar(
     dolares * PRECOS_IA.CAMBIO_REAIS_POR_DOLAR * PRECOS_IA.CENTAVOS_POR_REAL,
     USO_IA.CASAS_DO_CUSTO,
   );
+}
+
+/**
+ * @param {{ entrada: number, entradaEmCache: number, saida: number }} preco
+ * @param {{ tokensEntrada: number, tokensSaida: number, tokensCache: number }} tokens
+ */
+function custoDeTokensEmDolares(preco, { tokensEntrada, tokensSaida, tokensCache }) {
+  const emCache = Math.min(tokensCache, tokensEntrada);
+
+  return (
+    ((tokensEntrada - emCache) * preco.entrada +
+      emCache * preco.entradaEmCache +
+      tokensSaida * preco.saida) /
+    PRECOS_IA.TOKENS_POR_UNIDADE_DE_PRECO
+  );
+}
+
+/**
+ * Segundos de áudio em minutos, com `CASAS_DA_QUANTIDADE` casas. Duração
+ * ausente ou inválida vira o mínimo de 1 segundo (nunca estima pelo arquivo).
+ *
+ * @param {unknown} segundos
+ * @returns {{ minutos: number, duracaoAusente: boolean }}
+ */
+export function segundosEmMinutos(segundos) {
+  const valida = typeof segundos === 'number' && Number.isFinite(segundos) && segundos > 0;
+  const base = valida ? segundos : USO_IA.DURACAO_MINIMA_SEGUNDOS;
+  const minutos = arredondar(base / USO_IA.SEGUNDOS_POR_MINUTO, USO_IA.CASAS_DA_QUANTIDADE);
+
+  return {
+    minutos: Math.max(minutos, 1 / USO_IA.BASE_DECIMAL ** USO_IA.CASAS_DA_QUANTIDADE),
+    duracaoAusente: !valida,
+  };
 }
 
 /**

@@ -32,14 +32,15 @@ import {
   mesDoInstante,
   motivoDoBloqueio,
   percentualDoTeto,
+  precoDoModelo,
   validarMes,
 } from './uso-ia.calculo.js';
 
 /**
  * SERVICE: medição do uso de IA por empresa (C6, docs/bot/contratos.md).
  *
- * - `registrarUsoIA`: uma linha por chamada ao provedor, com o custo já
- *   calculado (`ia.service.js`). Ao cruzar 80% e 100% do teto do mês, avisa o
+ * - `registrarUsoIA`: uma linha por chamada ao provedor (em tokens ou minutos,
+ *   C6 v2), com o custo já calculado (`ia.service.js`). Ao cruzar 80% e 100% do teto do mês, avisa o
  *   DONO uma vez por mês e nível.
  * - `obterUsoMensal`: total e uso por modelo do mês, no fuso da empresa.
  * - `podeUsarIA`: módulo e flag ligados, teto definido e não atingido.
@@ -49,8 +50,8 @@ import {
  *
  * @typedef {{
  *   mes: string, totalCentavos: number, tetoCentavos: number | null, percentual: number | null,
- *   porModelo: { modelo: string, chamadas: number, tokensEntrada: number, tokensSaida: number,
- *     tokensCache: number, totalCentavos: number }[],
+ *   porModelo: { modelo: string, unidade: string, quantidade: number, chamadas: number,
+ *     tokensEntrada: number, tokensSaida: number, tokensCache: number, totalCentavos: number }[],
  * }} UsoMensal
  * @typedef {{ permitido: boolean, motivo?: string }} PermissaoDaIA
  */
@@ -91,13 +92,72 @@ function validarContagens(campos, inteirosNaoNegativos) {
 }
 
 /**
+ * Unidade e quantidade coerentes (C6 v2). `tokens`: a quantidade é entrada +
+ * saída (derivada; se vier e diferir, 400). `minutos`: quantidade > 0 com até
+ * 4 casas e nenhum token. A unidade tem de ser a do modelo, se ele está na
+ * tabela de preços.
+ *
+ * @param {{
+ *   modelo: string, unidade: unknown, quantidade: unknown, tokensEntrada: number,
+ *   tokensSaida: number, tokensCache: number,
+ * }} uso
+ * @returns {number}  a quantidade a gravar
+ */
+function validarUnidade({ modelo, unidade, quantidade, tokensEntrada, tokensSaida, tokensCache }) {
+  const { TOKENS, MINUTOS } = USO_IA.UNIDADES;
+
+  if (unidade !== TOKENS && unidade !== MINUTOS) {
+    throw erroDeValidacao('unidade', `Unidade inválida: use ${TOKENS} ou ${MINUTOS}.`);
+  }
+
+  const preco = precoDoModelo(modelo);
+
+  if (preco && preco.unidade !== unidade) {
+    throw erroDeValidacao('unidade', 'A unidade não é a do modelo na tabela de preços.');
+  }
+
+  if (unidade === TOKENS) {
+    const derivada = tokensEntrada + tokensSaida;
+
+    if (quantidade !== undefined && quantidade !== derivada) {
+      throw erroDeValidacao('quantidade', 'Em tokens, a quantidade é entrada + saída.');
+    }
+
+    return derivada;
+  }
+
+  for (const [nome, valor] of Object.entries({ tokensEntrada, tokensSaida, tokensCache })) {
+    if (valor !== 0) {
+      throw erroDeValidacao(nome, `Em ${MINUTOS}, ${nome} deve ser 0 ou ausente.`);
+    }
+  }
+
+  const escala = USO_IA.BASE_DECIMAL ** USO_IA.CASAS_DA_QUANTIDADE;
+  const valida =
+    typeof quantidade === 'number' &&
+    Number.isFinite(quantidade) &&
+    quantidade > 0 &&
+    Math.abs(quantidade * escala - Math.round(quantidade * escala)) < USO_IA.TOLERANCIA_DAS_CASAS;
+
+  if (!valida) {
+    throw erroDeValidacao(
+      'quantidade',
+      `Quantidade inválida: use minutos maiores que 0, com até ${USO_IA.CASAS_DA_QUANTIDADE} casas.`,
+    );
+  }
+
+  return quantidade;
+}
+
+/**
  * Grava o uso de uma chamada de IA e, se cruzou 80% ou 100% do teto do mês,
  * avisa o DONO (uma vez por mês e nível). O custo vem calculado (`custoEstimadoCentavos`,
  * em centavos de real, fração permitida).
  *
  * @param {{
  *   tenantId: string, modulo?: string, conversaId?: string | null, modelo: string,
- *   tokensEntrada: number, tokensSaida: number, tokensCache?: number,
+ *   unidade?: 'tokens' | 'minutos', quantidade?: number,
+ *   tokensEntrada?: number, tokensSaida?: number, tokensCache?: number,
  *   custoEstimadoCentavos: number, em?: Date,
  * }} uso
  * @returns {Promise<{ id: string }>}
@@ -108,8 +168,10 @@ export async function registrarUsoIA(uso) {
     modulo = USO_IA.MODULO_PADRAO,
     conversaId = null,
     modelo,
-    tokensEntrada,
-    tokensSaida,
+    unidade = USO_IA.UNIDADES.TOKENS,
+    quantidade,
+    tokensEntrada = 0,
+    tokensSaida = 0,
     tokensCache = 0,
     custoEstimadoCentavos,
     em = new Date(),
@@ -137,6 +199,15 @@ export async function registrarUsoIA(uso) {
     'tokensCache',
   ]);
 
+  const quantidadeGravada = validarUnidade({
+    modelo,
+    unidade,
+    quantidade,
+    tokensEntrada,
+    tokensSaida,
+    tokensCache,
+  });
+
   if (
     typeof custoEstimadoCentavos !== 'number' ||
     !Number.isFinite(custoEstimadoCentavos) ||
@@ -156,6 +227,8 @@ export async function registrarUsoIA(uso) {
     modulo,
     conversaId,
     modelo,
+    unidade,
+    quantidade: quantidadeGravada,
     tokensEntrada,
     tokensSaida,
     tokensCache,

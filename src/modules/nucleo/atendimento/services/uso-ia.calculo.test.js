@@ -10,6 +10,7 @@ import {
   motivoDoBloqueio,
   percentualDoTeto,
   precoDoModelo,
+  segundosEmMinutos,
   validarMes,
 } from './uso-ia.calculo.js';
 
@@ -34,10 +35,22 @@ const NOVENTA_E_NOVE_E_NOVENTA_E_NOVE = 99.99;
 const MES_COMO_NUMERO = 202_611;
 const FUSO_SP = 'America/Sao_Paulo';
 const FUSO_MANAUS = 'America/Manaus';
+const PRECO_POR_MINUTO = 0.006;
+const CUSTO_DE_1_MINUTO = 3.6;
+const CUSTO_DE_MEIO_MINUTO = 1.8;
+const CUSTO_DE_UM_SEGUNDO = 0.06;
+const MEIO_MINUTO = 0.5;
+const PRECISAO = 2;
+const SEGUNDOS_DE_UM_MINUTO = 60;
+const SEGUNDOS_DE_UM_MINUTO_E_MEIO = 90;
+const UM_MINUTO_E_MEIO = 1.5;
+const UM_SEGUNDO_EM_MINUTOS = 0.0167;
+const TETO_DE_10_CENTAVOS = 10;
+const TOKENS_DE_5_CENTAVOS = 55_556;
 
 describe('tabela de preços', () => {
   it('é versionada, com data e câmbio, e tem gpt-4o-mini e os modelos gratuitos da Groq', () => {
-    expect(PRECOS_IA.VERSAO).toBe('2026-11-29');
+    expect(PRECOS_IA.VERSAO).toBe('2026-12-06');
     expect(PRECOS_IA.CONFERIDO_EM).toBe('2026-11-29');
     expect(PRECOS_IA.CAMBIO_REAIS_POR_DOLAR).toBe(CAMBIO);
 
@@ -47,9 +60,15 @@ describe('tabela de preços', () => {
       'openai/gpt-oss-120b',
       'llama-3.3-70b-versatile',
       'llama-3.1-8b-instant',
+      'whisper-1',
+      'whisper-large-v3-turbo',
     ]);
 
+    expect(precoDoModelo('whisper-1')).toEqual({ unidade: 'minutos', porMinuto: PRECO_POR_MINUTO });
+    expect(precoDoModelo('whisper-large-v3-turbo')).toEqual({ unidade: 'minutos', porMinuto: 0 });
+
     expect(precoDoModelo('gpt-4o-mini')).toEqual({
+      unidade: 'tokens',
       entrada: PRECO_ENTRADA,
       entradaEmCache: PRECO_CACHE,
       saida: PRECO_SAIDA,
@@ -112,14 +131,40 @@ describe('custoEmCentavos', () => {
     );
   });
 
-  it.each(Object.keys(PRECOS_IA.MODELOS).filter((modelo) => modelo !== 'gpt-4o-mini'))(
-    'Groq gratuita (%s): custo 0, mesmo contando tokens',
-    (modelo) => {
-      expect(
-        custoEmCentavos({ modelo, tokensEntrada: MILHAO, tokensSaida: MILHAO, tokensCache: MIL }),
-      ).toBe(0);
-    },
-  );
+  it.each(
+    Object.keys(PRECOS_IA.MODELOS).filter(
+      (modelo) => PRECOS_IA.MODELOS[modelo].unidade === 'tokens' && modelo !== 'gpt-4o-mini',
+    ),
+  )('Groq gratuita (%s): custo 0, mesmo contando tokens', (modelo) => {
+    expect(
+      custoEmCentavos({ modelo, tokensEntrada: MILHAO, tokensSaida: MILHAO, tokensCache: MIL }),
+    ).toBe(0);
+  });
+
+  it('minutos: whisper-1 a US$ 0,006/min e R$ 6 = 3,6 centavos por minuto', () => {
+    const custo = (/** @type {number} */ quantidade) =>
+      custoEmCentavos({ modelo: 'whisper-1', unidade: 'minutos', quantidade });
+
+    expect(custo(1)).toBe(CUSTO_DE_1_MINUTO);
+    expect(custo(MEIO_MINUTO)).toBe(CUSTO_DE_MEIO_MINUTO);
+    expect(custo(UM_SEGUNDO_EM_MINUTOS)).toBeCloseTo(CUSTO_DE_UM_SEGUNDO, PRECISAO);
+  });
+
+  it('minutos na Groq gratuita (whisper-large-v3-turbo): custo 0, os minutos são contados', () => {
+    expect(
+      custoEmCentavos({ modelo: 'whisper-large-v3-turbo', unidade: 'minutos', quantidade: MIL }),
+    ).toBe(0);
+  });
+
+  it('unidade diferente da do modelo: null (nos dois sentidos)', () => {
+    expect(
+      custoEmCentavos({ modelo: 'whisper-1', tokensEntrada: MIL, tokensSaida: MIL }),
+    ).toBeNull();
+
+    expect(
+      custoEmCentavos({ modelo: 'gpt-4o-mini', unidade: 'minutos', quantidade: 1 }),
+    ).toBeNull();
+  });
 
   it('modelo fora da tabela: null (quem chama recusa)', () => {
     expect(custoEmCentavos({ modelo: 'gpt-5', tokensEntrada: MIL, tokensSaida: MIL })).toBeNull();
@@ -201,5 +246,56 @@ describe('mês no fuso da empresa', () => {
         expect.objectContaining({ statusCode: HTTP_STATUS.BAD_REQUEST }),
       );
     }
+  });
+});
+
+describe('segundosEmMinutos', () => {
+  it('converte segundos em minutos, com 4 casas', () => {
+    expect(segundosEmMinutos(SEGUNDOS_DE_UM_MINUTO)).toEqual({ minutos: 1, duracaoAusente: false });
+
+    expect(segundosEmMinutos(SEGUNDOS_DE_UM_MINUTO_E_MEIO)).toEqual({
+      minutos: UM_MINUTO_E_MEIO,
+      duracaoAusente: false,
+    });
+
+    expect(segundosEmMinutos(1)).toEqual({ minutos: UM_SEGUNDO_EM_MINUTOS, duracaoAusente: false });
+  });
+
+  it.each([undefined, null, 0, -1, Number.NaN, '12'])(
+    'duração %s: mínimo de 1 segundo e marca a ausência',
+    (duracao) => {
+      expect(segundosEmMinutos(duracao)).toEqual({
+        minutos: UM_SEGUNDO_EM_MINUTOS,
+        duracaoAusente: true,
+      });
+    },
+  );
+});
+
+describe('teto único: tokens e minutos somam em centavos', () => {
+  it('5 centavos de tokens + 5,4 de minutos chegam ao teto de 10 (cada um sozinho, não)', () => {
+    const emTokens = /** @type {number} */ (
+      custoEmCentavos({
+        modelo: 'gpt-4o-mini',
+        tokensEntrada: TOKENS_DE_5_CENTAVOS,
+        tokensSaida: 0,
+      })
+    );
+
+    const emMinutos = /** @type {number} */ (
+      custoEmCentavos({ modelo: 'whisper-1', unidade: 'minutos', quantidade: 1 + MEIO_MINUTO })
+    );
+
+    expect(chegouAoTeto(emTokens, TETO_DE_10_CENTAVOS)).toBe(false);
+    expect(chegouAoTeto(emMinutos, TETO_DE_10_CENTAVOS)).toBe(false);
+    expect(chegouAoTeto(emTokens + emMinutos, TETO_DE_10_CENTAVOS)).toBe(true);
+
+    expect(
+      motivoDoBloqueio({
+        iaLigada: true,
+        tetoCentavos: TETO_DE_10_CENTAVOS,
+        total: emTokens + emMinutos,
+      }),
+    ).toBe(MOTIVOS_DO_BLOQUEIO_DA_IA.TETO_MENSAL);
   });
 });
