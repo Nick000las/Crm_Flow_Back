@@ -4,6 +4,9 @@
  */
 import { DelayedError, UnrecoverableError } from 'bullmq';
 
+import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
+import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
+
 import {
   falharEnvioPendente,
   lerEnvioDaFila,
@@ -24,6 +27,11 @@ import { processarEnvio } from './envio.service.js';
  * - O job leva só `{ tenantId, mensagemId }` e lê o estado gravado antes de
  *   tudo. `external_id` ou `enviado` → termina sem chamar nada; `falhou` →
  *   termina; `enviando` → regra do incerto; só `pendente` segue.
+ * - Ordem na conversa (S1-A04): se há saída mais antiga da mesma conversa
+ *   `pendente` ou `enviando`, o job é adiado 1 s (sem gastar tentativa) e
+ *   confere de novo. Anterior `enviado` ou `falhou` libera a seguinte;
+ *   `enviando` preso solta no máximo em 2 min (prazo do incerto) e `pendente`
+ *   perdida (job sumiu) deixa de segurar depois de 30 min.
  * - O limite por número é reservado antes da posse: sem vaga, o job é
  *   adiado (`DelayedError`, não gasta tentativa) e a mensagem continua
  *   `pendente`.
@@ -139,14 +147,14 @@ async function adiar(job, token, esperaMs) {
  *
  * @param {JobDeEnvio} job
  * @param {string | undefined} token
- * @param {number} restanteDoPrazoMs
+ * @param {import('../adapters/envio.repository.js').EnvioDaFila} envio
  * @returns {Promise<RelatorioDoEnvio>}
  */
-async function resolverIncerto(job, token, restanteDoPrazoMs) {
+async function resolverIncerto(job, token, envio) {
   const { tenantId, mensagemId } = job.data;
 
-  if (restanteDoPrazoMs > 0) {
-    return adiar(job, token, restanteDoPrazoMs);
+  if (envio.restanteDoPrazoMs > 0) {
+    return adiar(job, token, envio.restanteDoPrazoMs);
   }
 
   const marcou = await marcarResultadoIncerto(tenantId, mensagemId, {
@@ -158,6 +166,8 @@ async function resolverIncerto(job, token, restanteDoPrazoMs) {
     // O webhook achou a mensagem pela `referencia` (ou outro passo a resolveu).
     return { resultado: 'resolvido' };
   }
+
+  await avisarSemFalhar(tenantId, envio.conversaId, TIPOS_DE_AVISO.STATUS, { mensagemId });
 
   console.warn(
     `${PREFIXO_DO_LOG} mensagem ${mensagemId} (tenant ${tenantId}): ${CODIGOS_DA_FILA.RESULTADO_INCERTO}`,
@@ -188,10 +198,14 @@ async function repetirTransitorio(job, limite, canalId, resultado) {
     throw new ErroTransitorioDoEnvio(codigo, resultado.tentarAposMs);
   }
 
-  await falharEnvioPendente(tenantId, mensagemId, {
+  const falhou = await falharEnvioPendente(tenantId, mensagemId, {
     erroCodigo: codigo,
     erroExterno: CODIGOS_DA_FILA.TENTATIVAS_ESGOTADAS,
   });
+
+  if (falhou) {
+    await avisarSemFalhar(tenantId, resultado.conversaId, TIPOS_DE_AVISO.STATUS, { mensagemId });
+  }
 
   console.warn(
     `${PREFIXO_DO_LOG} mensagem ${mensagemId} (tenant ${tenantId}): ${codigo} ${CODIGOS_DA_FILA.TENTATIVAS_ESGOTADAS}`,
@@ -209,7 +223,12 @@ async function repetirTransitorio(job, limite, canalId, resultado) {
 export function criarProcessadorDoEnvio({ limite }) {
   return async function processarJobDeEnvio(job, token) {
     const { tenantId, mensagemId } = job.data;
-    const envio = await lerEnvioDaFila(tenantId, mensagemId, PRAZO_DO_INCERTO_MS);
+    const envio = await lerEnvioDaFila(
+      tenantId,
+      mensagemId,
+      PRAZO_DO_INCERTO_MS,
+      FILA_DE_ENVIO.IDADE_MAXIMA_DA_ANTERIOR_MS,
+    );
 
     if (!envio) {
       return { resultado: 'ausente' };
@@ -220,11 +239,17 @@ export function criarProcessadorDoEnvio({ limite }) {
     }
 
     if (envio.envioEstado === ESTADOS_DO_ENVIO.ENVIANDO) {
-      return resolverIncerto(job, token, envio.restanteDoPrazoMs);
+      return resolverIncerto(job, token, envio);
     }
 
     if (envio.envioEstado !== ESTADOS_DO_ENVIO.PENDENTE) {
       return { resultado: 'falhou' };
+    }
+
+    // Ordem na conversa (S1-A04): a anterior ainda em andamento segura esta. Antes do limite, para
+    // não gastar vaga do número; o adiamento não gasta tentativa.
+    if (envio.anteriorAberta) {
+      return adiar(job, token, FILA_DE_ENVIO.ESPERA_DA_ANTERIOR_MS);
     }
 
     const espera = await limite.reservar(envio.canalId);

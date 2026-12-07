@@ -22,6 +22,7 @@ import { ESTADOS_DO_ENVIO } from '../constants.js';
  * @property {string} modoIa  `conversas.modo_ia`: shadow | autopilot | desativado
  * @property {string | null} responsavelId  `conversas.usuario_atribuido_id`
  * @property {Date | null} janelaExpiraEm  `conversas.janela_24h_expira_em` (última recebida + 24 h)
+ * @property {string | null} pessoaId  `conversas.lead_id`: a pessoa do CRM (S1-B05, opt-out de marketing)
  *
  * @typedef {object} ArquivoDeSaida
  * @property {string} modulo
@@ -51,6 +52,7 @@ import { ESTADOS_DO_ENVIO } from '../constants.js';
  *
  * @typedef {object} EstadoDoEnvio
  * @property {string | null} envioEstado
+ * @property {string} conversaId
  * @property {string} statusEntrega
  * @property {string | null} externalId
  * @property {string | null} erroCodigo
@@ -74,7 +76,8 @@ export function buscarConversaParaEnvio(tenantId, conversaId) {
           v.status,
           v.modo_ia AS "modoIa",
           v.usuario_atribuido_id::text AS "responsavelId",
-          v.janela_24h_expira_em AS "janelaExpiraEm"
+          v.janela_24h_expira_em AS "janelaExpiraEm",
+          v.lead_id::text AS "pessoaId"
         FROM
           modulo_atendimento.conversas v
           JOIN modulo_atendimento.canais k ON k.tenant_id = v.tenant_id
@@ -358,6 +361,7 @@ export function lerEstadoDoEnvio(tenantId, mensagemId) {
       await tx.$queryRaw`
         SELECT
           envio_estado AS "envioEstado",
+          conversa_id::text AS "conversaId",
           status_entrega AS "statusEntrega",
           external_id AS "externalId",
           erro_codigo AS "erroCodigo"
@@ -377,9 +381,11 @@ export function lerEstadoDoEnvio(tenantId, mensagemId) {
 /**
  * @typedef {object} EnvioDaFila
  * @property {string | null} envioEstado
+ * @property {string} conversaId  o aviso do C12 da mudança de estado
  * @property {string | null} externalId
  * @property {string} canalId  o "número" do limite de taxa
  * @property {number} restanteDoPrazoMs  do `incerto`, contado da posse pelo relógio do banco
+ * @property {boolean} anteriorAberta  há mensagem de saída mais antiga da conversa ainda em andamento (S1-A04)
  */
 
 /**
@@ -388,12 +394,18 @@ export function lerEstadoDoEnvio(tenantId, mensagemId) {
  * é medido pelo relógio do banco (o mesmo que gravou `envio_iniciado_em`).
  * `null` se a mensagem de saída não existir (ou foi apagada).
  *
+ * `anteriorAberta` (ordem na conversa, S1-A04): existe saída mais antiga da mesma conversa
+ * `pendente` (criada há menos de `idadeMaximaDaAnteriorMs`, senão o job dela se perdeu) ou
+ * `enviando` (posse há menos que o prazo do incerto, senão o job dela já vai marcá-la). A mais
+ * antiga é a de menor `(created_at, id)`.
+ *
  * @param {string} tenantId
  * @param {string} mensagemId
  * @param {number} prazoDoIncertoMs
+ * @param {number} idadeMaximaDaAnteriorMs
  * @returns {Promise<EnvioDaFila | null>}
  */
-export function lerEnvioDaFila(tenantId, mensagemId, prazoDoIncertoMs) {
+export function lerEnvioDaFila(tenantId, mensagemId, prazoDoIncertoMs, idadeMaximaDaAnteriorMs) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = /** @type {EnvioDaFila[]} */ (
       await tx.$queryRaw`
@@ -401,6 +413,7 @@ export function lerEnvioDaFila(tenantId, mensagemId, prazoDoIncertoMs) {
           envio_estado AS "envioEstado",
           external_id AS "externalId",
           canal_id::text AS "canalId",
+          conversa_id::text AS "conversaId",
           GREATEST(
             0,
             CEIL(
@@ -410,13 +423,35 @@ export function lerEnvioDaFila(tenantId, mensagemId, prazoDoIncertoMs) {
                   (CURRENT_TIMESTAMP - COALESCE(envio_iniciado_em, CURRENT_TIMESTAMP))
               )::float8 * 1000
             )
-          )::float8 AS "restanteDoPrazoMs"
+          )::float8 AS "restanteDoPrazoMs",
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.mensagens a
+            WHERE
+              a.tenant_id = m.tenant_id
+              AND a.conversa_id = m.conversa_id
+              AND a.direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
+              AND (a.created_at, a.id) < (m.created_at, m.id)
+              AND a.external_id IS NULL
+              AND (
+                (
+                  a.envio_estado = ${ESTADOS_DO_ENVIO.PENDENTE}
+                  AND a.created_at > CURRENT_TIMESTAMP - make_interval(secs => ${idadeMaximaDaAnteriorMs}::float8 / 1000)
+                )
+                OR (
+                  a.envio_estado = ${ESTADOS_DO_ENVIO.ENVIANDO}
+                  AND COALESCE(a.envio_iniciado_em, CURRENT_TIMESTAMP) > CURRENT_TIMESTAMP - make_interval(secs => ${prazoDoIncertoMs}::float8 / 1000)
+                )
+              )
+          ) AS "anteriorAberta"
         FROM
-          modulo_atendimento.mensagens
+          modulo_atendimento.mensagens m
         WHERE
-          tenant_id = ${tenantId}::uuid
-          AND id = ${mensagemId}::uuid
-          AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
+          m.tenant_id = ${tenantId}::uuid
+          AND m.id = ${mensagemId}::uuid
+          AND m.direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
       `
     );
 

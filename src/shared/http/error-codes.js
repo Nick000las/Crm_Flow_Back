@@ -43,6 +43,8 @@ export const ERROR_CODES = Object.freeze({
   RESOURCE_CONFLICT: 'RESOURCE_CONFLICT',
   // Atendimento (S1-A08): texto livre fora da janela de 24 h da Meta; só template.
   JANELA_FECHADA: 'JANELA_FECHADA',
+  // Atendimento (S1-B05, T4): template de marketing para quem está em opt-out (ou sem pessoa).
+  MARKETING_RECUSADO: 'MARKETING_RECUSADO',
   // CRM (M7): lead parecido já existe. WARNING = pode salvar confirmando
   // (`ignorarDuplicados: true`); BLOCKED = não pode.
   DUPLICATE_WARNING: 'DUPLICATE_WARNING',

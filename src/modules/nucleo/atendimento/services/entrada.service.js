@@ -36,7 +36,12 @@ import {
   TIPOS_COM_MIDIA,
   TIPOS_DA_MENSAGEM,
   TIPOS_DA_META,
+  TIPOS_DE_ENVIO,
 } from '../constants.js';
+import { CONFIRMACAO_DO_OPT_OUT } from '../envio/constants.js';
+import { enviarMensagem } from '../envio/services/envio.service.js';
+import { TIPOS_DE_AVISO } from '../inbox/tempo-real.publico.js';
+import { avisarSemFalhar } from './avisar-conversa.service.js';
 
 /**
  * Processamento do que chega pelo webhook do WhatsApp (C8, B6), no worker. A
@@ -403,9 +408,9 @@ async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
  * primeira vez de qualquer forma. A confirmação ao cliente fica para S1-B05.
  *
  * @param {Contexto} contexto
- * @param {{ contatoId: string, alvos: string[], saidaAgora: boolean, mensagemId: string }} pedido
+ * @param {{ contatoId: string, conversaId: string, alvos: string[], saidaAgora: boolean, mensagemId: string }} pedido
  */
-async function registrarSaidas(contexto, { contatoId, alvos, saidaAgora, mensagemId }) {
+async function registrarSaidas(contexto, { contatoId, conversaId, alvos, saidaAgora, mensagemId }) {
   const { tenantId } = contexto;
 
   if (alvos.length === 0) {
@@ -436,6 +441,8 @@ async function registrarSaidas(contexto, { contatoId, alvos, saidaAgora, mensage
     return;
   }
 
+  let registrouAgora = false;
+
   for (const pessoaId of alvos) {
     try {
       const { permitido, motivo } = await api.podeReceberMarketing(tenantId, pessoaId);
@@ -447,12 +454,49 @@ async function registrarSaidas(contexto, { contatoId, alvos, saidaAgora, mensage
 
       await api.registrarOptOut(ator, pessoaId, { origem: ORIGEM_DO_OPT_OUT });
 
+      registrouAgora = true;
+
       console.info(
         `${PREFIXO_DO_LOG} opt-out registrado: pessoa ${pessoaId}, mensagem ${mensagemId} (tenant ${tenantId})`,
       );
     } catch (erro) {
       tratarErroDoEfeito(erro, 'opt-out não registrado', contexto, mensagemId);
     }
+  }
+
+  if (registrouAgora) {
+    await confirmarOptOut(contexto, { conversaId, mensagemId });
+  }
+}
+
+/**
+ * Confirmação do opt-out ao cliente (S1-B05, PRO-12, C7): texto curto pelo envio normal (grava
+ * `pendente`, fila, janela de 24 h, adaptador). Só é chamada quando o opt-out foi registrado AGORA:
+ * a entrega repetida e a pessoa que já estava em opt-out não chegam aqui, então o webhook que
+ * repete nunca manda a confirmação duas vezes (a "chave" é o próprio opt-out novo, que o CRM
+ * devolve como `opt_out` na repetição). Efeito: se o processo cair entre o opt-out e a gravação,
+ * a confirmação se perde, nunca duplica. Falha (janela fechada, conversa sumida, banco) só vai ao
+ * log, por código: o opt-out já vale e o job não deve repetir por causa da confirmação.
+ *
+ * @param {Contexto} contexto
+ * @param {{ conversaId: string, mensagemId: string }} pedido
+ */
+async function confirmarOptOut({ tenantId }, { conversaId, mensagemId }) {
+  try {
+    await enviarMensagem({
+      tenantId,
+      conversaId,
+      mensagem: { tipo: 'texto', texto: CONFIRMACAO_DO_OPT_OUT },
+      // `sistema` não cabe no CHECK de `tipo_envio` (0070, sem migration): `automacao`, sem autor.
+      tipoEnvio: TIPOS_DE_ENVIO.AUTOMACAO,
+      usuarioId: null,
+    });
+  } catch (erro) {
+    const codigo = erro instanceof AppError ? codigoDoErro(erro) : 'erro_inesperado';
+
+    console.warn(
+      `${PREFIXO_DO_LOG} confirmação do opt-out não enviada: mensagem ${mensagemId} (tenant ${tenantId}): ${codigo}`,
+    );
   }
 }
 
@@ -497,6 +541,12 @@ async function receberMensagem(contexto, mensagem) {
   const { tenantId, canalId } = contexto;
   const gravada = await gravarMensagemDeEntrada(tenantId, { canalId, ...mensagem });
 
+  if (gravada.inserida) {
+    await avisarSemFalhar(tenantId, gravada.conversa.id, TIPOS_DE_AVISO.MENSAGEM, {
+      mensagemId: gravada.mensagemId,
+    });
+  }
+
   if (mensagem.midia) {
     await pedirMidia(contexto, gravada, mensagem.midia);
   }
@@ -511,6 +561,7 @@ async function receberMensagem(contexto, mensagem) {
 
   await registrarSaidas(contexto, {
     contatoId: gravada.contato.id,
+    conversaId: gravada.conversa.id,
     alvos: pessoaId ? [pessoaId] : candidatos,
     saidaAgora: gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo),
     mensagemId: gravada.mensagemId,
@@ -605,7 +656,7 @@ export async function processarEntrada(value, { agora = new Date() } = {}) {
       });
     }
 
-    const { mensagemId, mudou } = await atualizarStatusDeEntrega(canal.tenantId, {
+    const { mensagemId, conversaId, mudou } = await atualizarStatusDeEntrega(canal.tenantId, {
       canalId: canal.id,
       ...mudanca,
     });
@@ -616,6 +667,8 @@ export async function processarEntrada(value, { agora = new Date() } = {}) {
       );
     } else if (mudou) {
       relatorio.statusAtualizados += 1;
+
+      await avisarSemFalhar(canal.tenantId, conversaId, TIPOS_DE_AVISO.STATUS, { mensagemId });
     }
   }
 

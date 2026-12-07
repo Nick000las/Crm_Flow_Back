@@ -307,13 +307,14 @@ export function ligarPessoaAoContato(tenantId, { contatoId, conversaId, pessoaId
  * @param {any} tx
  * @param {string} tenantId
  * @param {{ canalId: string, externalId: string, referencia: string | null }} chaves
- * @returns {Promise<{ id: string, statusEntrega: string, semExternalId: boolean } | null>}
+ * @returns {Promise<{ id: string, conversaId: string, statusEntrega: string, semExternalId: boolean } | null>}
  */
 async function lerSaidaDoStatus(tx, tenantId, { canalId, externalId, referencia }) {
-  const [peloId] = /** @type {{ id: string, statusEntrega: string }[]} */ (
+  const [peloId] = /** @type {{ id: string, conversaId: string, statusEntrega: string }[]} */ (
     await tx.$queryRaw`
       SELECT
         id::text,
+        conversa_id::text AS "conversaId",
         status_entrega AS "statusEntrega"
       FROM
         modulo_atendimento.mensagens
@@ -334,23 +335,25 @@ async function lerSaidaDoStatus(tx, tenantId, { canalId, externalId, referencia 
     return null;
   }
 
-  const [pelaReferencia] = /** @type {{ id: string, statusEntrega: string }[]} */ (
-    await tx.$queryRaw`
-      SELECT
-        id::text,
-        status_entrega AS "statusEntrega"
-      FROM
-        modulo_atendimento.mensagens
-      WHERE
-        tenant_id = ${tenantId}::uuid
-        AND canal_id = ${canalId}::uuid
-        AND id = ${referencia}::uuid
-        AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
-        AND external_id IS NULL
-        AND envio_estado IN (${ESTADOS_DO_ENVIO.PENDENTE}, ${ESTADOS_DO_ENVIO.ENVIANDO})
-      FOR UPDATE
-    `
-  );
+  const [pelaReferencia] =
+    /** @type {{ id: string, conversaId: string, statusEntrega: string }[]} */ (
+      await tx.$queryRaw`
+        SELECT
+          id::text,
+          conversa_id::text AS "conversaId",
+          status_entrega AS "statusEntrega"
+        FROM
+          modulo_atendimento.mensagens
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND canal_id = ${canalId}::uuid
+          AND id = ${referencia}::uuid
+          AND direcao = ${DIRECOES_DA_MENSAGEM.SAIDA}
+          AND external_id IS NULL
+          AND envio_estado IN (${ESTADOS_DO_ENVIO.PENDENTE}, ${ESTADOS_DO_ENVIO.ENVIANDO})
+        FOR UPDATE
+      `
+    );
 
   return pelaReferencia ? { ...pelaReferencia, semExternalId: true } : null;
 }
@@ -367,7 +370,7 @@ async function lerSaidaDoStatus(tx, tenantId, { canalId, externalId, referencia 
  *   canalId: string, externalId: string, status: string, anteriores: readonly string[],
  *   erroCodigo: string | null, erroExterno?: string | null, referencia?: string | null,
  * }} mudanca
- * @returns {Promise<{ mensagemId: string | null, mudou: boolean }>}
+ * @returns {Promise<{ mensagemId: string | null, conversaId: string | null, mudou: boolean }>}
  */
 export function atualizarStatusDeEntrega(tenantId, mudanca) {
   const { canalId, externalId, status, anteriores, erroCodigo } = mudanca;
@@ -378,7 +381,7 @@ export function atualizarStatusDeEntrega(tenantId, mudanca) {
     const alvo = await lerSaidaDoStatus(tx, tenantId, { canalId, externalId, referencia });
 
     if (!alvo) {
-      return { mensagemId: null, mudou: false };
+      return { mensagemId: null, conversaId: null, mudou: false };
     }
 
     if (alvo.semExternalId) {
@@ -394,7 +397,7 @@ export function atualizarStatusDeEntrega(tenantId, mudanca) {
     }
 
     if (!anteriores.includes(alvo.statusEntrega)) {
-      return { mensagemId: alvo.id, mudou: alvo.semExternalId };
+      return { mensagemId: alvo.id, conversaId: alvo.conversaId, mudou: alvo.semExternalId };
     }
 
     await tx.$executeRaw`
@@ -408,6 +411,6 @@ export function atualizarStatusDeEntrega(tenantId, mudanca) {
         AND id = ${alvo.id}::uuid
     `;
 
-    return { mensagemId: alvo.id, mudou: true };
+    return { mensagemId: alvo.id, conversaId: alvo.conversaId, mudou: true };
   });
 }

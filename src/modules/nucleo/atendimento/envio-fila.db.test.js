@@ -210,7 +210,14 @@ rodar('Fila de envio (S1-A03): teste 2 no banco (CRM_DB_TESTS=1)', { timeout: TI
     )[0].id;
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Ordem na conversa (S1-A04): mensagem aberta de teste anterior seguraria as seguintes.
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.mensagens
+      SET envio_estado = 'falhou'
+      WHERE tenant_id = ${tenantA}::uuid AND envio_estado IN ('pendente', 'enviando')
+    `;
+
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'info').mockImplementation(() => {});
     adaptador.enviar = vi.fn(async () => ({ externalId: idDaMeta() }));
