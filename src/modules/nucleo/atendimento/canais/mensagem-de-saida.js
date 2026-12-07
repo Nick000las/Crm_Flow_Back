@@ -2,7 +2,12 @@
  * @file Formato da mensagem de saída do C9 e a validação pura dela (sem rede nem banco), comum a
  * todos os adaptadores de canal.
  */
-import { CAPACIDADE_DO_TIPO, TIPOS_DE_MIDIA_DE_SAIDA, TIPOS_DE_SAIDA } from './constants.js';
+import {
+  CAPACIDADE_DO_TIPO,
+  SUBTIPOS_DE_BOTAO_DE_TEMPLATE,
+  TIPOS_DE_MIDIA_DE_SAIDA,
+  TIPOS_DE_SAIDA,
+} from './constants.js';
 import { erroDoCanal } from './erro-do-canal.js';
 
 /**
@@ -24,7 +29,7 @@ import { erroDoCanal } from './erro-do-canal.js';
  *         cabecalho?: { tipo: 'texto', valor: string }
  *           | { tipo: 'midia', midia: 'imagem' | 'video' | 'documento', arquivoId: string },
  *         corpo?: string[],
- *         botoes?: { indice: number, valor: string }[],
+ *         botoes?: { indice: number, valor: string, subType?: 'url' | 'quick_reply' }[],
  *       } }
  * ) & { respondendoA?: string }} MensagemDeSaida
  *
@@ -324,6 +329,13 @@ function validarBotoesDoTemplate(botoes, limites) {
     }
 
     exigirTexto(botao.valor, limites.textoMax, `${campo}.valor`);
+
+    if (
+      botao.subType !== undefined &&
+      !Object.values(SUBTIPOS_DE_BOTAO_DE_TEMPLATE).includes(botao.subType)
+    ) {
+      throw invalida(`${campo}.subType`);
+    }
   });
 
   exigirIdsUnicos(

@@ -8,8 +8,8 @@ import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { buscarSituacaoDaPessoa } from '../adapters/crm-api-publica.repository.js';
 import { ACOES_CRM, CAMADA, CRM_FEATURES } from '../constants.js';
-import { exigir } from './acoes.service.js';
-import { gravarCamposPeloBot } from './api-publica.service.js';
+import { exigir, podeExecutar } from './acoes.service.js';
+import { gravarCamposPeloBot, listarCamposColetaveis } from './api-publica.service.js';
 import { triarCamposDoBot } from './campos-pelo-bot.service.js';
 import { obterSchemaCampos } from './field-schema.service.js';
 import { atualizarLeadExistente } from './leads.service.js';
@@ -40,7 +40,7 @@ vi.mock('../adapters/crm-field-permissions.repository.js', () => ({
 }));
 
 vi.mock('../adapters/leads.repository.js', () => ({ buscarLeadPorId: vi.fn() }));
-vi.mock('./acoes.service.js', () => ({ exigir: vi.fn() }));
+vi.mock('./acoes.service.js', () => ({ exigir: vi.fn(), podeExecutar: vi.fn() }));
 
 vi.mock('./field-schema.service.js', async (original) => ({
   ...(await original()),
@@ -391,5 +391,52 @@ describe('triarCamposDoBot', () => {
     });
 
     expect(triagem.recusados).toEqual([]);
+  });
+});
+
+describe('listarCamposColetaveis (CFG-05, S1-G03)', () => {
+  it('só devolve o que a extração gravaria: sem só-leitura, sem oculto, sem fora da extração', async () => {
+    podeExecutar.mockResolvedValue(true);
+
+    const { campos, podeGravar } = await listarCamposColetaveis(ator);
+
+    // `telefone` é só leitura, `cpf` e `segmento` ocultos, `tags` fora da extração.
+    expect(campos.map(({ chave }) => chave).sort()).toEqual(
+      ['email', 'empresa', 'nome', 'orcamento'].sort(),
+    );
+
+    expect(campos.find(({ chave }) => chave === 'orcamento')).toEqual({
+      chave: 'orcamento',
+      rotulo: 'Orçamento',
+      tipo: 'numero',
+      sensivel: false,
+      opcoes: null,
+    });
+
+    expect(podeGravar).toBe(true);
+
+    // A mesma regra de `gravarCamposPeloBot`: tudo que foi listado passa na triagem.
+    const triagem = triarCamposDoBot(
+      schemaDoPapel(SCHEMA, ROLES.BOT),
+      Object.fromEntries(
+        campos.map(({ chave }) => [chave, chave === 'orcamento' ? ORCAMENTO : 'a@b.com']),
+      ),
+    );
+
+    expect(triagem.pendencias).toEqual([]);
+    expect(triagem.recusados).toEqual([]);
+  });
+
+  it('sem a flag crm.assistente: lista vazia', async () => {
+    featureAtiva.mockResolvedValue(false);
+    podeExecutar.mockResolvedValue(false);
+
+    expect(await listarCamposColetaveis(ator)).toEqual({ campos: [], podeGravar: false });
+  });
+
+  it('só o ator BOT', async () => {
+    await expect(
+      listarCamposColetaveis({ ...ator, papel: ROLES.DONO, origem: 'usuario' }),
+    ).rejects.toMatchObject({ statusCode: HTTP_STATUS.FORBIDDEN });
   });
 });

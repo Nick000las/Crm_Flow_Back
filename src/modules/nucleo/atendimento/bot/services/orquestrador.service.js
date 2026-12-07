@@ -48,7 +48,23 @@ import {
   MOTIVOS_PARA_IGNORAR,
 } from '../constants.js';
 import { interpretarDecisao, montarMensagensParaIA } from '../decisao.js';
-import { guardarRascunho, pedirTransbordo } from './ganchos-do-bloco-d.service.js';
+import { lerIntencao } from '../entrada-do-cliente.js';
+import { MOTIVO_BOT_PAUSADO_POR_LOOP, PLANO_B } from '../protecao/constants.js';
+import * as protecao from '../protecao/prompt.js';
+import { aplicarRegrasDeSaida, ehPrimeiraResposta } from '../regras/regras-de-resposta.js';
+import { camposMarcadosPeloDono } from '../vendas/campos-marcados.js';
+import { MOTIVO_PRECO_FORA_DO_CATALOGO } from '../vendas/constants.js';
+import { comPedidoDeVendas, conferirVendas } from '../vendas/pedido.js';
+import { aplicarVendas, lerCamposDaExtracao } from '../vendas/services/vendas.service.js';
+import { botPausadoNaConversa, conferirLoop } from './anti-loop.service.js';
+import {
+  guardarRascunho,
+  obsoletarRascunhos,
+  pedirTransbordo,
+  transbordoAntesDaIA,
+} from './ganchos-do-bloco-d.service.js';
+import { registrarIntencao } from './intencao.service.js';
+import { avisarClienteSemIA, pedeAvisoSemIA } from './plano-b.service.js';
 
 /**
  * Regras (produto e S1-C01):
@@ -58,8 +74,10 @@ import { guardarRascunho, pedirTransbordo } from './ganchos-do-bloco-d.service.j
  *   (`rodadas_bot`, 0077), então reprocessar o mesmo job não manda duas respostas.
  * - O bot só age com a flag `atendimento.ia`, o bot ligado (geral e canal, S1-G01), a conversa
  *   não resolvida, com o bot (não pausada em `desativado`, sem humano na conversa e sem
- *   transbordo pendente) e a janela de 24 h aberta. Mensagem sem texto ou já seguida por
- *   outra do cliente não abre rodada (a seguinte responde com o histórico todo).
+ *   transbordo pendente) e a janela de 24 h aberta. Mensagem sem texto (figurinha, reação...)
+ *   ou já seguida por outra com texto não abre rodada (a seguinte responde com o histórico
+ *   todo). O job é atrasado para juntar as mensagens picadas (S1-C02).
+ * - A intenção que o modelo devolve vai para a conversa (S1-C03).
  * - A decisão vem do modelo em JSON validado. Resposta inválida, IA barrada (`semIA`) ou com
  *   falha definitiva: transbordo, nunca texto quebrado ao cliente. Falha transitória solta a
  *   rodada e relança (o BullMQ repete); na última tentativa, transborda.
@@ -80,6 +98,8 @@ import { guardarRascunho, pedirTransbordo } from './ganchos-do-bloco-d.service.j
  * @property {PessoaDaRodada} [pessoa]  a pessoa que o dublê do CRM devolve
  * @property {ItemDoCatalogoDaRodada[]} [catalogo]  o catálogo que o dublê do CRM devolve
  * @property {'shadow' | 'autopilot'} [modoIa]  padrão `autopilot`
+ * @property {import('../vendas/extracao.js').CampoDaExtracao[]} [camposDaExtracao]  os campos
+ *   que o dublê do CRM libera ao BOT (S1-C04)
  *
  * @typedef {object} ResultadoDaRodada
  * @property {'ignorada' | 'concluida' | 'enviando' | 'falhou'} resultado
@@ -254,6 +274,7 @@ function portasReais() {
     falharEnvio: falharEnvioDaRodada,
     lerPessoa: lerPessoaPeloCrm,
     lerCatalogo: lerCatalogoPeloCrm,
+    lerCampos: lerCamposDaExtracao,
     enviar: async ({ tenantId, conversaId, texto }) => {
       const { mensagemId } = await enviarMensagem({
         tenantId,
@@ -267,6 +288,11 @@ function portasReais() {
     },
     transbordar: pedirTransbordo,
     guardarRascunho,
+    pausado: botPausadoNaConversa,
+    conferirLoop,
+    avisarSemIA: avisarClienteSemIA,
+    obsoletarRascunhos,
+    transbordoAntesDaIA,
   };
 }
 
@@ -309,7 +335,10 @@ function portasDeTeste(simulacao, agora) {
               janelaExpiraEm: janela,
             },
             ultimaSaidaManual: false,
-            ultimaDecisao: null,
+            // Saída no histórico simulado = o bot já falou (aviso de assistente só na primeira).
+            ultimaDecisao: historico.some((m) => m.direcao === 'saida')
+              ? DECISOES_DO_BOT.RESPONDER
+              : null,
             haEntradaMaisNova: false,
           }
         : null,
@@ -323,6 +352,8 @@ function portasDeTeste(simulacao, agora) {
     falharEnvio: async () => true,
     lerPessoa: async () => simulacao.pessoa ?? null,
     lerCatalogo: async () => simulacao.catalogo ?? [],
+    // Sem o dublê, valem os campos marcados no contexto (S1-G03).
+    lerCampos: async () => simulacao.camposDaExtracao ?? null,
     enviar: async ({ texto }) => {
       capturado.envio = { tipo: 'texto', texto };
 
@@ -330,6 +361,13 @@ function portasDeTeste(simulacao, agora) {
     },
     transbordar: nada,
     guardarRascunho: nada,
+    pausado: async () => false,
+    conferirLoop: async () => null,
+    avisarSemIA: async (pedido) => {
+      capturado.envio = pedeAvisoSemIA(pedido) ? { tipo: 'texto', texto: PLANO_B.MENSAGEM } : null;
+    },
+    obsoletarRascunhos: nada,
+    transbordoAntesDaIA,
   };
 
   return { portas, capturado };
@@ -352,12 +390,21 @@ function portasDeTeste(simulacao, agora) {
  *   Promise<boolean>} falharEnvio
  * @property {(tenantId: string, leadId: string | null) => Promise<PessoaDaRodada>} lerPessoa
  * @property {(tenantId: string) => Promise<ItemDoCatalogoDaRodada[]>} lerCatalogo
+ * @property {(tenantId: string) =>
+ *   Promise<import('../vendas/extracao.js').CampoDaExtracao[] | null>} lerCampos
  * @property {(pedido: { tenantId: string, conversaId: string, texto: string }) =>
  *   Promise<{ mensagemId: string | null }>} enviar
- * @property {(pedido: { tenantId: string, conversaId: string, rodadaId: string, motivo: string })
+ * @property {(pedido: { tenantId: string, conversaId: string, rodadaId: string, motivo: string,
+ *   termo?: string | null })
  *   => Promise<void>} transbordar
  * @property {(pedido: { tenantId: string, conversaId: string, rodadaId: string }) =>
  *   Promise<void>} guardarRascunho
+ * @property {(tenantId: string, conversaId: string) => Promise<boolean>} pausado  anti-loop (S1-C11)
+ * @property {(pedido: { tenantId: string, conversaId: string, mensagemId: string,
+ *   texto: string | null }) => Promise<string | null>} conferirLoop  anti-loop (S1-C11)
+ * @property {(pedido: any) => Promise<unknown>} avisarSemIA  plano B (S1-C12)
+ * @property {(tenantId: string, situacao: SituacaoDaRodada) => Promise<void>} obsoletarRascunhos
+ * @property {(tenantId: string, texto: string | null) => Promise<any>} transbordoAntesDaIA
  */
 
 /**
@@ -384,21 +431,47 @@ function ehTransitorio(erro) {
  * @param {{ tenantId: string, situacao: SituacaoDaRodada, agora: Date }} pedido
  */
 async function consultarIA(portas, { tenantId, situacao, agora }) {
-  const { conversa } = situacao;
+  const { conversa, mensagem } = situacao;
+  const loop = await portas.conferirLoop({
+    tenantId,
+    conversaId: conversa.id,
+    mensagemId: mensagem.id,
+    texto: mensagem.texto,
+  });
+
+  if (loop) {
+    const nulos = { contextoVersao: null, modelo: null, custoCentavos: null, resposta: null };
+
+    return { ...nulos, decisao: DECISOES_DO_BOT.TRANSBORDAR, motivo: loop };
+  }
+
   const contexto = await obterContextoDoNegocio(tenantId);
-  const [historico, pessoa, catalogo] = await Promise.all([
+  const [historico, pessoa, catalogo, liberados] = await Promise.all([
     portas.lerHistorico(tenantId, conversa.id),
     portas.lerPessoa(tenantId, conversa.leadId),
     portas.lerCatalogo(tenantId),
+    portas.lerCampos(tenantId),
   ]);
+  // Extração (C04) só do que o dono marcou na configuração (G03).
+  const campos = camposMarcadosPeloDono(liberados, contexto.campos);
 
-  const mensagens = montarMensagensParaIA({
-    contexto,
-    humano: haHumanoNoHorario(contexto.horario, agora),
-    pessoa,
-    catalogo,
-    historico,
-  });
+  // O pedido final (base, regras do C07, entrada do C02/C03 e vendas do C04/C10) passa todo
+  // pela blindagem do C11: pessoa mascarada, cliente delimitado e regras de segurança no fim.
+  const permitidos = protecao.documentosDaBase(contexto);
+  const pessoaMascarada = protecao.mascararPessoa(pessoa);
+  const mensagens = protecao.blindarMensagens(
+    comPedidoDeVendas(
+      montarMensagensParaIA({
+        contexto,
+        humano: haHumanoNoHorario(contexto.horario, agora),
+        pessoa: pessoaMascarada,
+        catalogo,
+        historico,
+      }),
+      { campos, pessoa: pessoaMascarada },
+    ),
+    { permitidos },
+  );
 
   const base = { contextoVersao: contexto.versao, modelo: null, custoCentavos: null };
 
@@ -425,7 +498,37 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
     };
   }
 
-  return { ...comUso, ...validada, motivo: MOTIVOS_DA_RODADA.DECISAO_DO_MODELO };
+  const intencao = lerIntencao(resposta.texto);
+  // Preço (C10) confere o texto do modelo, antes do aviso de assistente virtual (C07); preço
+  // fora do catálogo transborda sem mensagem ao cliente e dispensa as regras de saída.
+  const conferida = conferirVendas(validada, {
+    texto: resposta.texto,
+    contexto,
+    catalogo,
+    historico,
+    campos,
+    pessoa,
+  });
+  const primeiraResposta = ehPrimeiraResposta(situacao, historico);
+  const comRegras =
+    conferida.motivo === MOTIVO_PRECO_FORA_DO_CATALOGO
+      ? {
+          decisao: conferida.decisao,
+          resposta: null,
+          motivo: conferida.motivo,
+          avisarCliente: false,
+        }
+      : aplicarRegrasDeSaida(validada, { contexto, catalogo, primeiraResposta });
+
+  // Mascaramento (C11) por último: vale para o texto final (aviso do C07 incluído).
+  const mascarada = protecao.mascararResposta(comRegras.resposta, permitidos);
+
+  const vendas = {
+    ...conferida.vendas,
+    dados: protecao.semValoresMascarados(conferida.vendas.dados),
+  };
+
+  return { ...comUso, ...comRegras, resposta: mascarada, vendas, intencao };
 }
 
 /**
@@ -517,6 +620,8 @@ export async function responderMensagem(pedido, opcoes = {}) {
     return ignorar(MOTIVOS_PARA_IGNORAR.MENSAGEM_AUSENTE, ids);
   }
 
+  await portas.obsoletarRascunhos(tenantId, situacao);
+
   const motivo = motivoParaIgnorar(situacao, agora);
 
   if (motivo) {
@@ -533,6 +638,10 @@ export async function responderMensagem(pedido, opcoes = {}) {
     return ignorar(MOTIVOS_PARA_IGNORAR.BOT_DESLIGADO, ids);
   }
 
+  if (await portas.pausado(tenantId, conversa.id)) {
+    return ignorar(MOTIVO_BOT_PAUSADO_POR_LOOP, ids);
+  }
+
   const posse = await portas.tomarRodada(tenantId, { conversaId: conversa.id, mensagemId });
 
   if (!posse) {
@@ -543,7 +652,9 @@ export async function responderMensagem(pedido, opcoes = {}) {
   let decidida;
 
   try {
-    decidida = await consultarIA(portas, { tenantId, situacao, agora });
+    decidida =
+      (await portas.transbordoAntesDaIA(tenantId, situacao.mensagem.texto)) ??
+      (await consultarIA(portas, { tenantId, situacao, agora }));
   } catch (erro) {
     if (ehTransitorio(erro) && !tentativaFinal) {
       await portas.liberarRodada(tenantId, rodada);
@@ -568,8 +679,12 @@ export async function responderMensagem(pedido, opcoes = {}) {
   const resposta = decidida.resposta ?? null;
   const transbordar = decidida.decisao === DECISOES_DO_BOT.TRANSBORDAR;
   const sombra = conversa.modoIa === MODOS_DA_IA.SHADOW;
+  // Transbordo com aviso fixo ao cliente (S1-C07): só no autopilot sai antes do humano.
+  const avisaAoTransbordar = transbordar && !sombra && decidida.avisarCliente === true;
   const entrega = transbordar
-    ? ENTREGAS_DA_RODADA.NENHUMA
+    ? avisaAoTransbordar
+      ? ENTREGAS_DA_RODADA.ENVIO
+      : ENTREGAS_DA_RODADA.NENHUMA
     : sombra
       ? ENTREGAS_DA_RODADA.RASCUNHO
       : ENTREGAS_DA_RODADA.ENVIO;
@@ -593,27 +708,54 @@ export async function responderMensagem(pedido, opcoes = {}) {
     return ignorar(MOTIVOS_PARA_IGNORAR.RODADA_JA_FEITA, ids);
   }
 
+  if (!portas.teste) {
+    await registrarIntencao(tenantId, { conversaId: conversa.id, intencao: decidida.intencao });
+  }
+
+  const vendas = await aplicarVendas({
+    teste: portas.teste,
+    tenantId,
+    conversaId: conversa.id,
+    leadId: conversa.leadId,
+    rodadaId: rodada.rodadaId,
+    vendas: decidida.vendas,
+    agora,
+  });
   const base = {
     rodadaId: rodada.rodadaId,
     decisao: decidida.decisao,
     entrega,
-    ...(portas.teste ? { resposta } : {}),
+    ...(portas.teste ? { resposta, vendas } : {}),
   };
   const comTeste = (resultado) =>
     portas.teste ? { ...resultado, envioSimulado: capturado?.envio ?? null } : resultado;
 
   if (transbordar) {
+    const { motivo: motivoDaRodada } = decidida;
+    const { janelaExpiraEm, modoIa } = conversa;
+
+    await portas.avisarSemIA({
+      tenantId,
+      conversaId: conversa.id,
+      ...rodada,
+      motivo: motivoDaRodada,
+      modoIa,
+      janelaExpiraEm,
+      agora,
+    });
+
     await portas.transbordar({
       tenantId,
       conversaId: conversa.id,
       rodadaId: rodada.rodadaId,
       motivo: decidida.motivo,
+      termo: decidida.termo ?? null,
     });
 
-    return comTeste({ resultado: 'concluida', motivo: decidida.motivo, ...base });
-  }
-
-  if (!vaiEnviar) {
+    if (!vaiEnviar) {
+      return comTeste({ resultado: 'concluida', motivo: decidida.motivo, ...base });
+    }
+  } else if (!vaiEnviar) {
     await portas.guardarRascunho({ tenantId, conversaId: conversa.id, rodadaId: rodada.rodadaId });
 
     return comTeste({ resultado: 'concluida', motivo: decidida.motivo, ...base });

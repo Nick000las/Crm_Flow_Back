@@ -39,13 +39,17 @@ const categoria = z.enum(Object.values(CATEGORIAS_DO_TEMPLATE), {
 
 const corpo = texto('Informe o texto da mensagem').min(1, 'Informe o texto da mensagem');
 
+/** Com `campo` (S1-F03), `posicao` e `exemplo` podem faltar: o texto traz `{{campo}}`. */
 const variavel = z
   .object({
-    posicao: z.number().int().min(1),
-    exemplo: texto().max(LIMITES_DO_TEMPLATE.EXEMPLO_MAX),
+    posicao: z.number().int().min(1).optional(),
+    exemplo: texto().max(LIMITES_DO_TEMPLATE.EXEMPLO_MAX).optional(),
     campo: texto().max(LIMITES_DO_TEMPLATE.CAMPO_MAX).nullish(),
   })
-  .strict();
+  .strict()
+  .refine((dados) => dados.campo || (dados.posicao && dados.exemplo !== undefined), {
+    message: 'Informe a posição e o exemplo, ou o campo',
+  });
 
 const botao = z
   .object({

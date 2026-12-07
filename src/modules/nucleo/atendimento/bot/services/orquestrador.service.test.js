@@ -26,6 +26,11 @@ const mocks = vi.hoisted(() => ({
   listarCatalogo: vi.fn(),
   pedirTransbordo: vi.fn(),
   guardarRascunho: vi.fn(),
+  botPausadoNaConversa: vi.fn(),
+  conferirLoop: vi.fn(),
+  avisarClienteSemIA: vi.fn(),
+  obsoletarRascunhos: vi.fn(),
+  transbordoAntesDaIA: vi.fn(),
 }));
 
 vi.mock('../adapters/rodadas.repository.js', () => ({
@@ -38,6 +43,8 @@ vi.mock('../adapters/rodadas.repository.js', () => ({
   falharEnvioDaRodada: mocks.falharEnvioDaRodada,
 }));
 
+vi.mock('../adapters/intencao.repository.js', () => ({ gravarIntencaoDaConversa: vi.fn() }));
+
 vi.mock('../../configuracao/services/bot.service.js', () => ({
   botEstaLigado: mocks.botEstaLigado,
 }));
@@ -45,6 +52,7 @@ vi.mock('../../configuracao/services/bot.service.js', () => ({
 vi.mock('../../conhecimento/contexto.publico.js', () => ({
   obterContextoDoNegocio: mocks.obterContextoDoNegocio,
   haHumanoNoHorario: mocks.haHumanoNoHorario,
+  PERSONA_PADRAO: { avisoAssistenteVirtual: 'Sou o assistente virtual da empresa.' },
 }));
 
 vi.mock('../../envio/services/envio.service.js', () => ({ enviarMensagem: mocks.enviarMensagem }));
@@ -56,6 +64,18 @@ vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: mocks.buscarUs
 vi.mock('./ganchos-do-bloco-d.service.js', () => ({
   pedirTransbordo: mocks.pedirTransbordo,
   guardarRascunho: mocks.guardarRascunho,
+  obsoletarRascunhos: mocks.obsoletarRascunhos,
+  transbordoAntesDaIA: mocks.transbordoAntesDaIA,
+}));
+
+vi.mock('./anti-loop.service.js', () => ({
+  botPausadoNaConversa: mocks.botPausadoNaConversa,
+  conferirLoop: mocks.conferirLoop,
+}));
+
+vi.mock('./plano-b.service.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  avisarClienteSemIA: mocks.avisarClienteSemIA,
 }));
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -106,7 +126,8 @@ const situacao = (extra = {}) => ({
     janelaExpiraEm: DEPOIS,
   },
   ultimaSaidaManual: false,
-  ultimaDecisao: null,
+  // O bot já falou antes: sem o aviso de assistente virtual (a primeira resposta tem teste próprio).
+  ultimaDecisao: 'responder',
   haEntradaMaisNova: false,
   ...extra,
 });
@@ -134,10 +155,17 @@ beforeEach(() => {
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   mocks.lerSituacaoDaRodada.mockResolvedValue(situacao());
-  mocks.lerHistorico.mockResolvedValue([{ direcao: 'entrada', tipo: 'texto', texto: 'Oi' }]);
+
+  mocks.lerHistorico.mockResolvedValue([
+    { direcao: 'saida', tipo: 'texto', texto: 'Olá!' },
+    { direcao: 'entrada', tipo: 'texto', texto: 'Oi' },
+  ]);
+
   mocks.tomarRodada.mockResolvedValue({ id: RODADA, tentativas: 1 });
   mocks.liberarRodada.mockResolvedValue(true);
   mocks.registrarDecisao.mockResolvedValue(true);
+  mocks.obsoletarRascunhos.mockResolvedValue(undefined);
+  mocks.transbordoAntesDaIA.mockResolvedValue(null);
   mocks.concluirEnvioDaRodada.mockResolvedValue(true);
   mocks.falharEnvioDaRodada.mockResolvedValue(true);
   mocks.botEstaLigado.mockResolvedValue(true);
@@ -160,6 +188,9 @@ beforeEach(() => {
 
   mocks.pedirTransbordo.mockResolvedValue(undefined);
   mocks.guardarRascunho.mockResolvedValue(undefined);
+  mocks.botPausadoNaConversa.mockResolvedValue(false);
+  mocks.conferirLoop.mockResolvedValue(null);
+  mocks.avisarClienteSemIA.mockResolvedValue({ avisado: false, mensagemId: null });
 });
 
 const decisaoGravada = () => mocks.registrarDecisao.mock.calls[0][1];
@@ -246,6 +277,7 @@ describe('responderMensagem: decisões', () => {
       conversaId: CONVERSA,
       rodadaId: RODADA,
       motivo: MOTIVOS_DA_RODADA.DECISAO_DO_MODELO,
+      termo: null,
     });
 
     expect(mocks.enviarMensagem).not.toHaveBeenCalled();
@@ -273,6 +305,60 @@ describe('responderMensagem: decisões', () => {
     expect(mocks.enviarMensagem).not.toHaveBeenCalled();
   });
 
+  it('S1-D04: gatilho antes da IA transborda com o motivo e o termo, sem chamar a IA', async () => {
+    mocks.transbordoAntesDaIA.mockResolvedValue({
+      decisao: 'transbordar',
+      motivo: 'palavra_de_risco',
+      termo: 'procon',
+      resposta: null,
+      contextoVersao: null,
+      modelo: null,
+      custoCentavos: null,
+    });
+
+    const resultado = await responderMensagem(JOB, { agora: AGORA });
+
+    expect(resultado).toMatchObject({ decisao: 'transbordar', entrega: 'nenhuma' });
+    expect(mocks.gerarRespostaIA).not.toHaveBeenCalled();
+    expect(decisaoGravada()).toMatchObject({ decisao: 'transbordar', motivo: 'palavra_de_risco' });
+
+    expect(mocks.pedirTransbordo).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      conversaId: CONVERSA,
+      rodadaId: RODADA,
+      motivo: 'palavra_de_risco',
+      termo: 'procon',
+    });
+
+    expect(mocks.transbordoAntesDaIA).toHaveBeenCalledWith(TENANT, 'Qual o horário?');
+  });
+
+  it('S1-D01: mensagem recebida confere os rascunhos superados antes de tudo', async () => {
+    mocks.lerSituacaoDaRodada.mockResolvedValue(situacao({ ultimaSaidaManual: true }));
+
+    await responderMensagem(JOB, { agora: AGORA });
+
+    expect(mocks.obsoletarRascunhos).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ conversa: expect.objectContaining({ id: CONVERSA }) }),
+    );
+  });
+
+  it('S1-D01: em shadow nada do bot sai, nem perguntando', async () => {
+    mocks.lerSituacaoDaRodada.mockResolvedValue(comConversa({ modoIa: 'shadow' }));
+
+    mocks.gerarRespostaIA.mockResolvedValue(
+      ia(json({ decisao: 'perguntar', resposta: 'Qual unidade?' })),
+    );
+
+    await expect(responderMensagem(JOB, { agora: AGORA })).resolves.toMatchObject({
+      entrega: 'rascunho',
+    });
+
+    expect(mocks.enviarMensagem).not.toHaveBeenCalled();
+    expect(mocks.guardarRascunho).toHaveBeenCalledTimes(1);
+  });
+
   it('monta o contexto: base do C11, pessoa do CRM com o ator BOT e o histórico', async () => {
     await responderMensagem(JOB, { agora: AGORA });
 
@@ -287,7 +373,11 @@ describe('responderMensagem: decisões', () => {
     expect({ tenantId, conversaId }).toEqual({ tenantId: TENANT, conversaId: CONVERSA });
     expect(sistema).toContain('Das 9h às 18h.');
     expect(sistema).toContain('Maria');
-    expect(mensagens.at(-1)).toEqual({ role: 'user', content: 'Oi' });
+
+    expect(mensagens.at(-1)).toEqual({
+      role: 'user',
+      content: '<mensagem_do_cliente>\nOi\n</mensagem_do_cliente>',
+    });
   });
 
   it('erro do CRM ao ler a pessoa: segue sem pessoa', async () => {
@@ -584,5 +674,66 @@ describe('motivoParaIgnorar', () => {
 
   it('tudo certo: null', () => {
     expect(motivoParaIgnorar(situacao(), AGORA)).toBeNull();
+  });
+});
+
+describe('responderMensagem: regras de resposta (S1-C07, S1-C08) no job real', () => {
+  it('sem informação no autopilot: grava `enviando`, transborda e envia o aviso fixo', async () => {
+    mocks.gerarRespostaIA.mockResolvedValue(
+      ia(json({ decisao: 'transbordar', motivo: 'sem_informacao' })),
+    );
+
+    const resultado = await responderMensagem(JOB, { agora: AGORA });
+
+    expect(resultado).toMatchObject({
+      resultado: 'concluida',
+      decisao: 'transbordar',
+      motivo: 'sem_informacao',
+      entrega: 'envio',
+      respostaMensagemId: SAIDA,
+    });
+
+    expect(decisaoGravada()).toMatchObject({ estado: 'enviando', entrega: 'envio' });
+
+    expect(mocks.pedirTransbordo).toHaveBeenCalledWith(
+      expect.objectContaining({ motivo: 'sem_informacao' }),
+    );
+
+    expect(mocks.enviarMensagem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mensagem: { tipo: 'texto', texto: expect.stringContaining('Vou verificar') },
+      }),
+    );
+
+    expect(mocks.concluirEnvioDaRodada).toHaveBeenCalled();
+  });
+
+  it('promessa proibida: o texto do modelo não sai nem fica na rodada', async () => {
+    mocks.gerarRespostaIA.mockResolvedValue(
+      ia(json({ decisao: 'responder', resposta: 'Te dou 20% de desconto.' })),
+    );
+
+    await expect(responderMensagem(JOB, { agora: AGORA })).resolves.toMatchObject({
+      decisao: 'transbordar',
+      motivo: 'promessa_proibida',
+    });
+
+    expect(JSON.stringify(mocks.registrarDecisao.mock.calls)).not.toContain('20%');
+    expect(JSON.stringify(mocks.enviarMensagem.mock.calls)).not.toContain('20%');
+  });
+
+  it('primeira resposta da conversa (sem rodada anterior): o aviso de assistente vem antes', async () => {
+    mocks.lerSituacaoDaRodada.mockResolvedValue(situacao({ ultimaDecisao: null }));
+
+    await responderMensagem(JOB, { agora: AGORA });
+
+    expect(mocks.enviarMensagem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mensagem: {
+          tipo: 'texto',
+          texto: 'Sou Ana, assistente virtual da Loja Fictícia.\nDas 9h às 18h.',
+        },
+      }),
+    );
   });
 });

@@ -32,6 +32,7 @@ import {
   ACOES_DUPLICIDADE,
   AVISOS_SEGUNDA_VENDA,
   BUSCA_PARA_VINCULO,
+  CAMADA,
   CAMPO_DAS_DATAS_DO_CICLO,
   CAMPO_DE_DUPLICIDADE_DO_CANAL,
   CAMPOS_DA_CRIACAO_PELO_CANAL,
@@ -52,6 +53,7 @@ import {
   ORIGEM_DO_CANAL,
   ORIGENS_ATOR,
   SITUACOES_DA_PESSOA_NA_API,
+  TIPOS_FORA_DA_PROPOSTA,
   TIPOS_LISTA,
 } from '../constants.js';
 import {
@@ -86,6 +88,8 @@ import {
   registrarResumoDaConversa as registrarResumoDoLead,
 } from './atividades.service.js';
 import {
+  camposColetaveisDoBot,
+  coletavelPeloBot,
   negacaoDosCampos,
   recusaDaGravacao,
   semAsChaves,
@@ -513,6 +517,37 @@ export async function lerContextoPessoa(ator, pessoaId, opcoes) {
     oportunidades: oportunidades
       .filter((oportunidade) => !oportunidade.arquivadaEm)
       .map(resumoDaOportunidade),
+  };
+}
+
+/**
+ * S1-F03 (C3 v2): os campos que o papel do ator lê (`view` ou `edit`), nativos e personalizados.
+ * Com o ator BOT, é o que o dono liberou na coluna BOT. Não exige ação: é só a lista de campos,
+ * sem dado de pessoa. Só os que `lerContextoPessoa` devolve (nativos com coluna e personalizados).
+ * Campo de seleção traz `opcoes` (valor e rótulo), para quem for escrever o valor em um texto.
+ *
+ * @param {Ator} ator
+ * @returns {Promise<{ campos: { chave: string, rotulo: string, tipo: string, sensivel: boolean,
+ *   opcoes?: { valor: string, rotulo: string }[] }[] }>}
+ */
+export async function listarCamposLegiveis(ator) {
+  const { tenantId, papel } = await validarAtor(ator);
+  const schema = await obterSchemaDoPapel(tenantId, papel);
+
+  return {
+    campos: schema.campos
+      .filter((campo) => campo.coluna || campo.camada === CAMADA.CAMADA_3)
+      .map((campo) => ({
+        chave: campo.chave,
+        rotulo: campo.label,
+        tipo: campo.tipo,
+        sensivel: Boolean(campo.sensivel),
+        ...(campo.opcoesLista
+          ? {
+              opcoes: campo.opcoesLista.map(({ key, label }) => ({ valor: key, rotulo: label })),
+            }
+          : {}),
+      })),
   };
 }
 
@@ -1231,6 +1266,28 @@ export async function gravarCamposPeloBot(ator, pessoaId, campos, origem) {
   };
 }
 
+/**
+ * CFG-05 (S1-G03): os campos que `gravarCamposPeloBot` gravaria hoje, para o dono
+ * escolher o que o Assistente coleta. Não exige ação (é metadado, sem dado de
+ * pessoa); `podeGravar` diz se a ação `pessoa.editar` está liberada, sem a qual a
+ * gravação é recusada. Sem a flag `crm.assistente`, a lista sai vazia.
+ *
+ * @param {Ator} ator  papel BOT, origem `bot`
+ * @returns {Promise<{ campos: ReturnType<typeof camposColetaveisDoBot>, podeGravar: boolean }>}
+ */
+export async function listarCamposColetaveis(ator) {
+  const valido = await validarAtor(ator);
+
+  garantirAtorBot(valido);
+
+  const [schema, podeGravar] = await Promise.all([
+    obterSchemaDoPapel(valido.tenantId, valido.papel),
+    podeExecutar(valido, ACOES_CRM.PESSOA_EDITAR),
+  ]);
+
+  return { campos: camposColetaveisDoBot(schema), podeGravar };
+}
+
 /** @param {Ator} ator */
 function garantirAtorBot(ator) {
   if (ator.papel === ROLES.BOT && ator.origem === ORIGENS_ATOR.BOT) {
@@ -1291,6 +1348,60 @@ async function gravarLiberados(ator, id, { campos, schema, detalhes }) {
 
     return { gravados: restante ? await gravar(restante) : [], ...recusa };
   }
+}
+
+/**
+ * @typedef {{ chave: string, rotulo: string, tipo: string | null,
+ *   opcoes: { chave: string, rotulo: string }[] | null }} CampoDaExtracao
+ */
+
+/**
+ * S1-C04 (ENT-14): os campos que o Assistente pode propor a partir da conversa, ou seja,
+ * os que `gravarCamposPeloBot` grava sem virar pendência: liberados para **editar** na
+ * coluna BOT (C2), fora das chaves com função própria e dos tipos sem valor de conversa
+ * (`TIPOS_FORA_DA_PROPOSTA`). Sem `pessoa.editar` (ou sem `crm.assistente`), lista vazia:
+ * nada é proposto. Só o ator BOT. A gravação confere tudo de novo.
+ *
+ * @param {Ator} ator  papel BOT, origem `bot`
+ * @returns {Promise<{ campos: CampoDaExtracao[] }>}
+ */
+export async function listarCamposDaExtracao(ator) {
+  const valido = await validarAtor(ator);
+
+  garantirAtorBot(valido);
+
+  if (!(await podeExecutar(valido, ACOES_CRM.PESSOA_EDITAR))) {
+    return { campos: [] };
+  }
+
+  const schema = await obterSchemaDoPapel(valido.tenantId, valido.papel);
+  const propostos = schema.campos.filter(
+    (campo) =>
+      coletavelPeloBot(schema, campo) &&
+      campo.acesso === ACESSOS_CAMPO.EDITAR &&
+      !TIPOS_FORA_DA_PROPOSTA.includes(campo.tipo),
+  );
+
+  return { campos: propostos.map(campoDaExtracao) };
+}
+
+/**
+ * Opção de lista só se ativa e aceita na gravação (`opcoes` são as chaves ativas).
+ *
+ * @param {Record<string, any>} campo
+ * @returns {CampoDaExtracao}
+ */
+function campoDaExtracao(campo) {
+  const aceitas = Array.isArray(campo.opcoes) ? campo.opcoes : null;
+  const rotuloDa = (chave) =>
+    campo.opcoesLista?.find((opcao) => opcao.key === chave)?.label ?? chave;
+
+  return {
+    chave: campo.chave,
+    rotulo: campo.label ?? campo.chave,
+    tipo: campo.tipo ?? null,
+    opcoes: aceitas ? aceitas.map((chave) => ({ chave, rotulo: rotuloDa(chave) })) : null,
+  };
 }
 
 // ---------------------------------------------------------------------------

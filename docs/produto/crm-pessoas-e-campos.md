@@ -275,3 +275,7 @@ O contrato de entrada e saída de cada rota mora nos controllers (`controllers/*
 **Services centrais:** `field-schema.service.js` (resolver único e cache), `configuracoes-campos.service.js`, `field-definitions.service.js`, `tipos-campo.service.js` (validar, normalizar, converter, texto de busca), `primeiro-nome.service.js`, `regras*.service.js`, `listas.service.js`, `layout.service.js`, `permissoes.service.js` (schema do papel). As constantes ficam em `constants/campos.js`, `listas.js`, `layout.js`, `regras.js` e `permissoes.js`.
 
 **Jobs e deploy:** sem job próprio. `pnpm crm:reconcile` semeia os campos do sistema e as listas de cada empresa e precisa rodar no deploy.
+
+### Campos legíveis na API pública (S1-F03, C3 v2)
+
+`listarCamposLegiveis(ator)` devolve `{ campos: [{ chave, rotulo, tipo, sensivel, opcoes? }] }`: os campos que o papel do ator lê (com o ator BOT, os liberados na coluna BOT), só os que `lerContextoPessoa` também devolve. Não exige ação (não há dado de pessoa). Usada pelo editor e pelo envio de templates do atendimento e pelo inbox (telefone oculto ao papel).

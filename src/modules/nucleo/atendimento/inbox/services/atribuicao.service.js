@@ -190,6 +190,10 @@ export async function historicoDaConversa(leitor, conversaId) {
       autor: pessoa(evento.autorId, evento.autorNome),
       de: pessoa(evento.deUsuarioId, evento.deNome),
       para: pessoa(evento.paraUsuarioId, evento.paraNome),
+      // S1-D04: só no `tipo = 'transbordo'`.
+      transbordo: evento.gatilho
+        ? { gatilho: evento.gatilho, motivo: evento.motivo ?? null, termo: evento.termo ?? null }
+        : null,
     })),
   };
 }

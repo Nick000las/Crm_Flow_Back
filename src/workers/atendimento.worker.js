@@ -33,6 +33,8 @@ import {
 } from '#modules/nucleo/atendimento/services/retencao.service.js';
 import { transcreverMensagem } from '#modules/nucleo/atendimento/services/transcricao.service.js';
 import { encerrarFilasDoAtendimento } from '#modules/nucleo/atendimento/services/webhook.service.js';
+import { JOB_DO_STATUS_DE_TEMPLATE } from '#modules/nucleo/atendimento/templates/constants.js';
+import { tratarStatusDeTemplate } from '#modules/nucleo/atendimento/templates/templates.publico.js';
 import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/constants.js';
 
 /**
@@ -131,7 +133,10 @@ async function main() {
 
   const entrada = new Worker(
     FILA_DE_ENTRADA.NOME,
-    (job) => processarEntrada(job.data.value, { agora: new Date() }),
+    (job) =>
+      job.name === JOB_DO_STATUS_DE_TEMPLATE
+        ? tratarStatusDeTemplate(job.data)
+        : processarEntrada(job.data.value, { agora: new Date() }),
     { connection: conexao(), concurrency: FILA_DE_ENTRADA.CONCORRENCIA },
   );
 

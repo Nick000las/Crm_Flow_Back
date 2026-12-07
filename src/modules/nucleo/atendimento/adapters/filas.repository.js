@@ -10,6 +10,7 @@ import { criarConexaoRedis } from '#core/queue/connection.js';
 import { FILA_DO_BOT } from '../bot/constants.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '../constants.js';
 import { FILA_DE_ENVIO } from '../envio/constants.js';
+import { JOB_DO_STATUS_DE_TEMPLATE } from '../templates/constants.js';
 import { FILA_DE_TRANSCRICAO } from '../transcricao/constants.js';
 
 /**
@@ -79,6 +80,29 @@ export async function enfileirarEntradas(values) {
       values.map((value) => ({
         name: FILA_DE_ENTRADA.JOB,
         data: { value },
+        opts: {
+          attempts: FILA_DE_ENTRADA.TENTATIVAS,
+          backoff: { type: 'exponential', delay: FILA_DE_ENTRADA.ESPERA_INICIAL_MS },
+          removeOnComplete: { count: FILA_DE_ENTRADA.MANTER_CONCLUIDOS },
+          removeOnFail: { count: FILA_DE_ENTRADA.MANTER_FALHOS },
+        },
+      })),
+    ),
+    FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,
+  );
+}
+
+/**
+ * Status de template (S1-F02): job próprio na mesma fila de entrada. Aplicar é idempotente.
+ *
+ * @param {object[]} itens  ver `statusDeTemplates`
+ */
+export async function enfileirarStatusDeTemplates(itens) {
+  await comLimite(
+    obterFila(FILA_DE_ENTRADA.NOME).addBulk(
+      itens.map((data) => ({
+        name: JOB_DO_STATUS_DE_TEMPLATE,
+        data,
         opts: {
           attempts: FILA_DE_ENTRADA.TENTATIVAS,
           backoff: { type: 'exponential', delay: FILA_DE_ENTRADA.ESPERA_INICIAL_MS },
@@ -163,7 +187,8 @@ export async function enfileirarTranscricao({ tenantId, mensagemId }) {
 /**
  * Rodada do bot de uma mensagem recebida (S1-C01). `jobId` = `bot_<tenant>_<mensagem>`: a
  * mesma mensagem não entra duas vezes enquanto o job existe; e, se entrar, a rodada no banco
- * (`rodadas_bot`, chave na mensagem) impede a segunda resposta.
+ * (`rodadas_bot`, chave na mensagem) impede a segunda resposta. O job espera
+ * `ESPERA_PARA_AGRUPAR_MS` para juntar as mensagens picadas (S1-C02).
  *
  * @param {{ tenantId: string, mensagemId: string }} dados
  */
@@ -174,6 +199,7 @@ export async function enfileirarRodadaDoBot({ tenantId, mensagemId }) {
       { tenantId, mensagemId },
       {
         jobId: `${FILA_DO_BOT.PREFIXO_DO_JOB}${tenantId}_${mensagemId}`,
+        delay: FILA_DO_BOT.ESPERA_PARA_AGRUPAR_MS,
         attempts: FILA_DO_BOT.TENTATIVAS,
         backoff: { type: 'exponential', delay: FILA_DO_BOT.ESPERA_INICIAL_MS },
         removeOnComplete: { count: FILA_DO_BOT.MANTER_CONCLUIDOS },

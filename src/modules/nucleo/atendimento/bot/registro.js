@@ -1,4 +1,13 @@
 /** @file Rotas da pasta bot do atendimento (Sprint 1). Ligado por `atendimento/index.js`. */
-/** @param {import('fastify').FastifyInstance} app */
-// eslint-disable-next-line no-unused-vars -- rotas ainda vazias (Sprint 1)
-export function registrarBot(app) {}
+import { registrarRotasDoRascunho } from './controllers/rascunhos.controller.js';
+import { registrarRotasDoSimulador } from './controllers/simulador.controller.js';
+
+/**
+ * Rotas do bot: o rascunho do modo sombra no inbox (S1-D01) e o simulador (S1-G06).
+ *
+ * @param {import('fastify').FastifyInstance} app
+ */
+export function registrarBot(app) {
+  registrarRotasDoRascunho(app);
+  registrarRotasDoSimulador(app);
+}

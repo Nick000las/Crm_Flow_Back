@@ -1,7 +1,8 @@
 /**
  * @file Única porta da pasta `conhecimento/` para o orquestrador, o simulador e as telas de edição.
  */
-export { DIAS_DA_SEMANA, LIMITES_DO_CONTEXTO } from './constants.js';
+export { camposQueOBotColeta, lerCamposLiberadosAoBot } from './campos-do-crm.js';
+export { DIAS_DA_SEMANA, LIMITES_DO_CONTEXTO, MOTIVOS_SEM_CAMPOS } from './constants.js';
 export {
   chaveDoContexto,
   invalidarContextoDoNegocio,

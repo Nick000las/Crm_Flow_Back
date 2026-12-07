@@ -10,6 +10,8 @@ import {
   MARCADOR_SEM_TEXTO,
   PAPEIS_DA_IA,
 } from './constants.js';
+import { ORIENTACAO_DE_ENTRADA } from './entrada-do-cliente.js';
+import { blocoDasRegras } from './regras/regras-de-resposta.js';
 
 /**
  * As regras de resposta finas (tom, recusa, promessas, anti-loop: S1-C07, C08, C11) entram
@@ -20,7 +22,7 @@ import {
  * @typedef {{ campos: Record<string, unknown>, situacao?: string | null } | null} PessoaDaRodada
  * @typedef {{ nome: string, descricao: string | null,
  *   preco: { centavos: number, aPartirDe: boolean } | null }} ItemDoCatalogoDaRodada
- * @typedef {{ decisao: string, resposta: string | null }} DecisaoValidada
+ * @typedef {{ decisao: string, resposta: string | null, motivoDoModelo?: string }} DecisaoValidada
  */
 
 const CENTAVOS_POR_REAL = 100;
@@ -168,8 +170,10 @@ export function montarMensagensParaIA({ contexto, humano, pessoa, catalogo, hist
     ...blocoDoNegocio(contexto, humano),
     ...blocoDaPessoa(pessoa),
     ...blocoDoCatalogo(catalogo),
+    ...blocoDasRegras({ contexto, pessoa }),
     '',
     FORMATO_DA_RESPOSTA,
+    ...ORIENTACAO_DE_ENTRADA,
   ].join('\n');
 
   return [
@@ -197,7 +201,7 @@ const respostaDoModeloSchema = z
  *
  * @param {string} texto
  */
-function semCerca(texto) {
+export function semCerca(texto) {
   const cercado = /^```(?:json)?\s*([\s\S]*?)\s*```$/iu.exec(texto.trim());
 
   return cercado ? cercado[1] : texto.trim();
@@ -241,5 +245,10 @@ export function interpretarDecisao(texto) {
     return null;
   }
 
-  return { decisao, resposta };
+  const { motivo } = lido.data;
+
+  // `motivo` opcional do modelo (ex.: `sem_informacao`, S1-C07); quem lê confere a lista.
+  return typeof motivo === 'string' && motivo
+    ? { decisao, resposta, motivoDoModelo: motivo }
+    : { decisao, resposta };
 }

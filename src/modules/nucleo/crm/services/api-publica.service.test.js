@@ -32,6 +32,7 @@ import {
   identificarOuCriarPessoa,
   identificarPessoa,
   lerContextoPessoa,
+  listarCamposLegiveis,
   listarCatalogo,
   moverOportunidade,
   podeReceberMarketing,
@@ -1067,5 +1068,38 @@ describe('resumirOportunidadesAbertas (S1-E08)', () => {
     await expect(resumirOportunidadesAbertas(EQUIPE, ['x'])).rejects.toMatchObject({
       statusCode: HTTP_STATUS.BAD_REQUEST,
     });
+  });
+});
+
+describe('listarCamposLegiveis (S1-F03)', () => {
+  it('os campos do papel do ator, sem os que lerContextoPessoa não devolve', async () => {
+    obterSchemaDoPapel.mockResolvedValue({
+      campos: [
+        { chave: 'nome', label: 'Nome', tipo: 'texto', coluna: 'nome' },
+        { chave: 'sem_coluna', label: 'Fora', tipo: 'texto' },
+        {
+          chave: 'status',
+          label: 'Status',
+          tipo: 'selecao',
+          coluna: 'status',
+          opcoesLista: [{ key: 'a', label: 'Ativo', color: 'x', ativo: true }],
+        },
+      ],
+    });
+
+    expect(await listarCamposLegiveis(ator)).toEqual({
+      campos: [
+        { chave: 'nome', rotulo: 'Nome', tipo: 'texto', sensivel: false },
+        {
+          chave: 'status',
+          rotulo: 'Status',
+          tipo: 'selecao',
+          sensivel: false,
+          opcoes: [{ valor: 'a', rotulo: 'Ativo' }],
+        },
+      ],
+    });
+
+    expect(obterSchemaDoPapel).toHaveBeenCalledWith(TENANT, ROLES.BOT);
   });
 });

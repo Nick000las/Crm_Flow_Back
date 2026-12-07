@@ -203,6 +203,49 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       `wamid.OUT.${randomUUID()}`,
     );
 
+    // Bot (onda 6): rodada com o texto redigido, rascunho editado e transbordo com termo.
+    const [entrada] = await consultar(
+      `SELECT id::text FROM modulo_atendimento.mensagens
+       WHERE conversa_id = $1::uuid AND direcao = 'entrada' ORDER BY created_at LIMIT 1`,
+      conversa.id,
+    );
+    const [rodadaDoBot] = await consultar(
+      `INSERT INTO modulo_atendimento.rodadas_bot
+         (tenant_id, conversa_id, mensagem_id, estado, modo_ia, decisao, motivo, entrega, resposta)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, 'concluida', 'shadow', 'responder',
+               'decisao_do_modelo', 'rascunho', $4)
+       RETURNING id::text`,
+      tenantId,
+      conversa.id,
+      entrada.id,
+      `Rascunho para ${nome}`,
+    );
+
+    await consultar(
+      `INSERT INTO modulo_atendimento.rascunhos_bot
+         (tenant_id, conversa_id, rodada_id, estado, texto_editado, decidido_em)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, 'editado', $4, CURRENT_TIMESTAMP)`,
+      tenantId,
+      conversa.id,
+      rodadaDoBot.id,
+      `Editado para ${nome}`,
+    );
+
+    await consultar(
+      `INSERT INTO modulo_atendimento.transbordos (tenant_id, conversa_id, gatilho, motivo, termo)
+       VALUES ($1::uuid, $2::uuid, 'palavra_de_risco', 'palavra_de_risco', 'advogado')`,
+      tenantId,
+      conversa.id,
+    );
+
+    await consultar(
+      `UPDATE modulo_atendimento.conversas
+       SET aguardando_humano_desde = CURRENT_TIMESTAMP, transbordo_gatilho = 'palavra_de_risco',
+           transbordo_motivo = 'palavra_de_risco', transbordo_termo = 'advogado'
+       WHERE id = $1::uuid`,
+      conversa.id,
+    );
+
     await consultar(
       `INSERT INTO modulo_atendimento.uso_ia
          (tenant_id, modulo, conversa_id, modelo, tokens_entrada, tokens_saida, custo_centavos, versao_precos)
@@ -386,6 +429,42 @@ rodar('Anonimização do titular em todos os módulos (C4) no banco', { timeout:
       expect(provedor.objetos.has(`${tenantId}/${MODULO_ATENDIMENTO}/${ana.arquivoId}`)).toBe(
         false,
       );
+
+      // Bot (onda 6): texto da rodada, texto editado do rascunho e termo do transbordo saem;
+      // estado, decisão, gatilho e motivo ficam.
+      const [rodadaDoBot] = await consultar(
+        `SELECT resposta, decisao FROM modulo_atendimento.rodadas_bot WHERE conversa_id = $1::uuid`,
+        ana.conversaId,
+      );
+      const [rascunho] = await consultar(
+        `SELECT texto_editado, estado FROM modulo_atendimento.rascunhos_bot
+         WHERE conversa_id = $1::uuid`,
+        ana.conversaId,
+      );
+      const [transbordo] = await consultar(
+        `SELECT termo, gatilho, motivo FROM modulo_atendimento.transbordos
+         WHERE conversa_id = $1::uuid`,
+        ana.conversaId,
+      );
+      const [daConversa] = await consultar(
+        `SELECT transbordo_termo, transbordo_gatilho FROM modulo_atendimento.conversas
+         WHERE id = $1::uuid`,
+        ana.conversaId,
+      );
+
+      expect(rodadaDoBot).toEqual({ resposta: null, decisao: 'responder' });
+      expect(rascunho).toEqual({ texto_editado: null, estado: 'editado' });
+
+      expect(transbordo).toEqual({
+        termo: null,
+        gatilho: 'palavra_de_risco',
+        motivo: 'palavra_de_risco',
+      });
+
+      expect(daConversa).toEqual({
+        transbordo_termo: null,
+        transbordo_gatilho: 'palavra_de_risco',
+      });
 
       const [contato] = await consultar(
         `SELECT identificador_externo, nome_perfil, chave_telefone, lead_id::text

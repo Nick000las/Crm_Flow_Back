@@ -4,7 +4,7 @@
  * coerência entre cada contagem e o tamanho da lista do mesmo filtro, e a RLS entre tenants.
  *
  * GRAVA no banco de `DATABASE_URL` (tenants SMOKE, apagados no fim): só roda com
- * `CRM_DB_TESTS=1`. Exige as migrations 0070 a 0074. A API do CRM é dublada.
+ * `CRM_DB_TESTS=1`. Exige as migrations 0070 a 0074, 0080 e 0082. A API do CRM é dublada.
  */
 import { randomInt, randomUUID } from 'node:crypto';
 
@@ -37,6 +37,8 @@ const DESATIVADO = 'desativado';
  * Esperado por leitor. Conversas do tenant A: c1 (op1, autopiloto, aberta), c2 (op1, sombra, aberta),
  * c3 (sem dono, sombra, pausada), c4 (sem dono, autopiloto, aberta), c5 (op2, sombra, resolvida),
  * c6 (sem dono, desativado, resolvida), c7 (op2, desativado, aberta). Tenant B: uma sem dono, autopiloto, aberta.
+ * Aguardam humano (S1-D04, `aguardando_humano_desde`): c2, c3, c5 (resolvida, não conta) e c7.
+ * Nenhuma tem rascunho pendente (`aguardandoAprovacao` = 0; o recorte é provado em `rascunhos.db.test.js`).
  */
 const ESPERADO_DA_DONA_MINHAS = 0;
 const ESPERADO_DA_DONA_SEM_DONO = 2;
@@ -48,6 +50,7 @@ const ESPERADO_DA_DONA = Object.freeze({
   semDono: ESPERADO_DA_DONA_SEM_DONO,
   comBot: ESPERADO_DA_DONA_COM_BOT,
   aguardandoHumano: ESPERADO_DA_DONA_AGUARDANDO_HUMANO,
+  aguardandoAprovacao: 0,
   encerradas: ESPERADO_DA_DONA_ENCERRADAS,
 });
 
@@ -61,6 +64,7 @@ const ESPERADO_DO_OPERADOR_1 = Object.freeze({
   semDono: ESPERADO_DO_OPERADOR_1_SEM_DONO,
   comBot: ESPERADO_DO_OPERADOR_1_COM_BOT,
   aguardandoHumano: ESPERADO_DO_OPERADOR_1_AGUARDANDO_HUMANO,
+  aguardandoAprovacao: 0,
   encerradas: ESPERADO_DO_OPERADOR_1_ENCERRADAS,
 });
 
@@ -74,6 +78,7 @@ const ESPERADO_DO_OPERADOR_2 = Object.freeze({
   semDono: ESPERADO_DO_OPERADOR_2_SEM_DONO,
   comBot: ESPERADO_DO_OPERADOR_2_COM_BOT,
   aguardandoHumano: ESPERADO_DO_OPERADOR_2_AGUARDANDO_HUMANO,
+  aguardandoAprovacao: 0,
   encerradas: ESPERADO_DO_OPERADOR_2_ENCERRADAS,
 });
 
@@ -87,6 +92,7 @@ const ESPERADO_DO_TENANT_B = Object.freeze({
   semDono: ESPERADO_DO_TENANT_B_SEM_DONO,
   comBot: ESPERADO_DO_TENANT_B_COM_BOT,
   aguardandoHumano: ESPERADO_DO_TENANT_B_AGUARDANDO_HUMANO,
+  aguardandoAprovacao: 0,
   encerradas: ESPERADO_DO_TENANT_B_ENCERRADAS,
 });
 
@@ -109,9 +115,13 @@ rodar(
     /**
      * @param {string} tenantId
      * @param {string} canalId
-     * @param {{ chave: string, responsavel?: string | null, status?: string, modo?: string }} dados
+     * @param {{ chave: string, responsavel?: string | null, status?: string, modo?: string, aguardando?: boolean }} dados
      */
-    async function criarConversa(tenantId, canalId, { chave, responsavel = null, status, modo }) {
+    async function criarConversa(
+      tenantId,
+      canalId,
+      { chave, responsavel = null, status, modo, aguardando = false },
+    ) {
       const [contato] = await prisma.$queryRaw`
       INSERT INTO modulo_atendimento.contatos_canal (tenant_id, canal_id, identificador_externo, nome_perfil)
       VALUES (${tenantId}::uuid, ${canalId}::uuid, ${`55119${randomInt(LIMITE_ALEATORIO)}`}, ${chave})
@@ -124,6 +134,15 @@ rodar(
               ${status ?? 'aberta'}, ${modo ?? SOMBRA}, now())
       RETURNING id::text
     `;
+
+      if (aguardando) {
+        await prisma.$executeRaw`
+        UPDATE modulo_atendimento.conversas
+        SET aguardando_humano_desde = now(), transbordo_gatilho = 'regra',
+            transbordo_motivo = 'decisao_do_modelo'
+        WHERE tenant_id = ${tenantId}::uuid AND id = ${conversa.id}::uuid
+      `;
+      }
 
       return conversa.id;
     }
@@ -182,12 +201,14 @@ rodar(
         chave: 'c2',
         responsavel: operador1,
         modo: SOMBRA,
+        aguardando: true,
       });
 
       conversas.c3 = await criarConversa(tenantA, canalA, {
         chave: 'c3',
         status: 'pausada',
         modo: SOMBRA,
+        aguardando: true,
       });
 
       conversas.c4 = await criarConversa(tenantA, canalA, { chave: 'c4', modo: AUTOPILOTO });
@@ -197,6 +218,7 @@ rodar(
         responsavel: operador2,
         status: 'resolvida',
         modo: SOMBRA,
+        aguardando: true,
       });
 
       conversas.c6 = await criarConversa(tenantA, canalA, {
@@ -209,6 +231,7 @@ rodar(
         chave: 'c7',
         responsavel: operador2,
         modo: DESATIVADO,
+        aguardando: true,
       });
 
       await criarConversa(tenantB, canalB, { chave: 'b', modo: AUTOPILOTO });

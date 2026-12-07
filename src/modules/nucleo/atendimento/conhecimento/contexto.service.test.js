@@ -6,6 +6,7 @@ import { featureAtiva } from '#core/tenant/feature-flags.js';
 
 import { lerBaseDeConhecimento } from './adapters/conhecimento.repository.js';
 import { lerHorarioGravado } from './adapters/horario.repository.js';
+import { camposQueOBotColeta } from './campos-do-crm.js';
 import {
   chaveDoContexto,
   invalidarContextoDoNegocio,
@@ -16,6 +17,7 @@ import {
 vi.mock('./adapters/conhecimento.repository.js', () => ({ lerBaseDeConhecimento: vi.fn() }));
 vi.mock('./adapters/horario.repository.js', () => ({ lerHorarioGravado: vi.fn() }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: vi.fn() }));
+vi.mock('./campos-do-crm.js', () => ({ camposQueOBotColeta: vi.fn() }));
 
 vi.mock('#core/cache/cache.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -39,6 +41,7 @@ beforeEach(async () => {
   await encerrarCache();
   vi.clearAllMocks();
   vi.mocked(featureAtiva).mockResolvedValue(true);
+  vi.mocked(camposQueOBotColeta).mockResolvedValue([]);
   vi.mocked(lerBaseDeConhecimento).mockResolvedValue(baseCom('Aceita pix?'));
 
   vi.mocked(lerHorarioGravado).mockResolvedValue({
@@ -261,6 +264,42 @@ describe('horário no contexto (S1-G05)', () => {
       intervalos: [{ dia: 1, inicio: '08:00', fim: '12:00' }],
       feriados: [],
       atualizadoEm: '2026-12-02T10:00:00.000000',
+    });
+
+    expect((await obterContextoDoNegocio(TENANT_A)).versao).not.toBe(antes);
+  });
+});
+
+describe('campos a coletar no contexto (CFG-05)', () => {
+  const marcados = [{ chave: 'empresa', obrigatorio: true }];
+  const coletado = { chave: 'empresa', rotulo: 'Empresa', tipo: 'texto', obrigatorio: true };
+
+  it('o recorte pelo CRM vale a cada leitura, mesmo com o resto em cache', async () => {
+    vi.mocked(lerBaseDeConhecimento).mockResolvedValue({
+      ...baseCom('Aceita pix?'),
+      camposMarcados: marcados,
+    });
+
+    vi.mocked(camposQueOBotColeta).mockResolvedValueOnce([coletado]);
+
+    const antes = await obterContextoDoNegocio(TENANT_A);
+    const depois = await obterContextoDoNegocio(TENANT_A);
+
+    expect(antes.campos).toEqual([coletado]);
+    expect(depois.campos).toEqual([]);
+    expect(antes).not.toHaveProperty('camposMarcados');
+    expect(camposQueOBotColeta).toHaveBeenLastCalledWith(TENANT_A, marcados);
+    expect(lerBaseDeConhecimento).toHaveBeenCalledTimes(1);
+  });
+
+  it('mudar a obrigatoriedade muda a versão', async () => {
+    const antes = (await obterContextoDoNegocio(TENANT_A)).versao;
+
+    await invalidarContextoDoNegocio(TENANT_A);
+
+    vi.mocked(lerBaseDeConhecimento).mockResolvedValue({
+      ...baseCom('Aceita pix?'),
+      camposMarcados: marcados,
     });
 
     expect((await obterContextoDoNegocio(TENANT_A)).versao).not.toBe(antes);

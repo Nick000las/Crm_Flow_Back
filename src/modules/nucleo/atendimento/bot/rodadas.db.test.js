@@ -155,6 +155,19 @@ rodar('Rodadas do bot (S1-C01) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
       DELETE FROM modulo_atendimento.rodadas_bot WHERE tenant_id = ${tenantA}::uuid
     `;
 
+    // Nem a pausa do anti-loop do S1-C11 (0086): os testes repetem a mesma pergunta.
+    await prisma.$executeRaw`
+      DELETE FROM modulo_atendimento.pausas_bot WHERE tenant_id = ${tenantA}::uuid
+    `;
+
+    // Nem o transbordo pendente do S1-D04 (0082), que agora fica na conversa.
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.conversas
+      SET aguardando_humano_desde = NULL, transbordo_gatilho = NULL, transbordo_motivo = NULL,
+          transbordo_termo = NULL
+      WHERE tenant_id = ${tenantA}::uuid
+    `;
+
     dubles.gerarRespostaIA = vi.fn(async () => ({
       semIA: false,
       texto: '{"decisao":"responder","resposta":"Das 9h às 18h."}',
@@ -282,7 +295,8 @@ rodar('Rodadas do bot (S1-C01) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
   });
 
   it('o mesmo job em sequência e em paralelo: um envio só, rodada concluída com a saída', async () => {
-    const mensagemId = await receber();
+    // Texto novo: a pergunta repetida dos outros testes dispararia o anti-loop (S1-C11).
+    const mensagemId = await receber('Vocês abrem no sábado?');
     const job = () => responderMensagem({ tenantId: tenantA, mensagemId });
 
     await Promise.all(Array.from({ length: EXECUCOES_PARALELAS }, job));

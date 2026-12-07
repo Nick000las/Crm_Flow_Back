@@ -49,6 +49,20 @@ function conversaDoInbox(tamanhoDoResumo) {
       v.usuario_atribuido_id::text AS "responsavelId",
       u.nome AS "responsavelNome",
       v.janela_24h_expira_em AS "janelaExpiraEm",
+      v.aguardando_humano_desde AS "aguardandoHumanoDesde",
+      v.transbordo_gatilho AS "transbordoGatilho",
+      v.transbordo_motivo AS "transbordoMotivo",
+      v.transbordo_termo AS "transbordoTermo",
+      (
+        SELECT
+          rp.id::text
+        FROM
+          modulo_atendimento.rascunhos_bot rp
+        WHERE
+          rp.tenant_id = v.tenant_id
+          AND rp.conversa_id = v.id
+          AND rp.estado = 'pendente'
+      ) AS "rascunhoPendenteId",
       v.created_at AS "criadaEm",
       COALESCE(v.ultima_mensagem_em, v.created_at) AS "atividadeEm",
       to_char(COALESCE(v.ultima_mensagem_em, v.created_at), ${FORMATO_DO_CURSOR}) AS "cursorEm",
@@ -117,19 +131,38 @@ function condicaoDoResponsavel({ todos, usuarioId, semDono }) {
 const condicaoDoStatus = (status) =>
   status?.length ? Prisma.sql`v.status = ANY(${status}::text[])` : Prisma.sql`TRUE`;
 
+/** Há rascunho do bot pendente na conversa `v` (S1-D01). */
+const COM_RASCUNHO_PENDENTE = Prisma.sql`
+  EXISTS (
+    SELECT
+      1
+    FROM
+      modulo_atendimento.rascunhos_bot rp
+    WHERE
+      rp.tenant_id = v.tenant_id
+      AND rp.conversa_id = v.id
+      AND rp.estado = 'pendente'
+  )
+`;
+
 /**
- * Recorte pelo bot (INB-03). `com_bot` é o autopiloto; `aguardando_humano` é o resto. Ambos
- * excluem a resolvida. Sem recorte: nenhuma condição.
+ * Recorte pelo bot (INB-03). `com_bot` é o autopiloto sem transbordo pendente;
+ * `aguardando_humano` é a conversa transbordada (S1-D04); `aguardando_aprovacao`, a com rascunho
+ * pendente (S1-D01). Todos excluem a resolvida. Sem recorte: nenhuma condição.
  *
  * @param {string | null | undefined} recorte  `RECORTES_DA_LISTA`
  */
 function condicaoDoRecorteDoBot(recorte) {
   if (recorte === RECORTES_DA_LISTA.COM_BOT) {
-    return Prisma.sql`(v.modo_ia = ${MODOS_DA_IA.AUTOPILOT} AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA})`;
+    return Prisma.sql`(v.modo_ia = ${MODOS_DA_IA.AUTOPILOT} AND v.aguardando_humano_desde IS NULL AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA})`;
   }
 
   if (recorte === RECORTES_DA_LISTA.AGUARDANDO_HUMANO) {
-    return Prisma.sql`(v.modo_ia <> ${MODOS_DA_IA.AUTOPILOT} AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA})`;
+    return Prisma.sql`(v.aguardando_humano_desde IS NOT NULL AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA})`;
+  }
+
+  if (recorte === RECORTES_DA_LISTA.AGUARDANDO_APROVACAO) {
+    return Prisma.sql`(${COM_RASCUNHO_PENDENTE} AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA})`;
   }
 
   return Prisma.sql`TRUE`;
@@ -173,14 +206,14 @@ export function listarConversasDoInbox(tenantId, consulta) {
 }
 
 /**
- * As cinco contagens dos filtros (INB-03) numa consulta só: cada uma é um `FILTER` sobre o mesmo
- * conjunto de conversas, já recortado por quem vê (`recorte`, EQP-06). `minhas` e `semDono` e as
- * duas do bot excluem a resolvida; `encerradas` é só a resolvida. As duas do bot são disjuntas e
- * juntas cobrem as não resolvidas (mesma definição de `condicaoDoRecorteDoBot`).
+ * As contagens dos filtros (INB-03, S1-D03) numa consulta só: cada uma é um `FILTER` sobre o mesmo
+ * conjunto de conversas, já recortado por quem vê (`recorte`, EQP-06). `minhas`, `semDono` e as
+ * do bot excluem a resolvida; `encerradas` é só a resolvida. `comBot` e `aguardandoHumano` são
+ * disjuntas (mesma definição de `condicaoDoRecorteDoBot`).
  *
  * @param {string} tenantId
  * @param {{ recorte: RecorteDeResponsavel, usuarioId: string }} consulta  `usuarioId` é quem pede
- * @returns {Promise<{ minhas: number, semDono: number, comBot: number, aguardandoHumano: number, encerradas: number }>}
+ * @returns {Promise<{ minhas: number, semDono: number, comBot: number, aguardandoHumano: number, aguardandoAprovacao: number, encerradas: number }>}
  */
 export async function contarConversasDoInbox(tenantId, { recorte, usuarioId }) {
   const [linha] = await getTenantClient(
@@ -200,13 +233,19 @@ export async function contarConversasDoInbox(tenantId, { recorte, usuarioId }) {
         COUNT(*) FILTER (
           WHERE
             v.modo_ia = ${MODOS_DA_IA.AUTOPILOT}
+            AND v.aguardando_humano_desde IS NULL
             AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
         )::int AS "comBot",
         COUNT(*) FILTER (
           WHERE
-            v.modo_ia <> ${MODOS_DA_IA.AUTOPILOT}
+            v.aguardando_humano_desde IS NOT NULL
             AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
         )::int AS "aguardandoHumano",
+        COUNT(*) FILTER (
+          WHERE
+            ${COM_RASCUNHO_PENDENTE}
+            AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
+        )::int AS "aguardandoAprovacao",
         COUNT(*) FILTER (
           WHERE
             v.status = ${STATUS_DA_CONVERSA.RESOLVIDA}

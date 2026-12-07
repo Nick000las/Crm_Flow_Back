@@ -34,16 +34,14 @@ import {
 import { decidirDoErroDaMeta } from '../erro-da-meta.js';
 import { componentesDaMeta, montarPayloadDaMeta } from '../payload-da-meta.js';
 import { validarParaEnvio } from '../validacao.js';
+import { resolverVariaveis, temVariavelNomeada } from '../variaveis.js';
+import { listarCamposDoTemplate } from './campos.service.js';
 
 /**
  * SERVICE: regras de negócio dos templates. O token e a chamada à Meta ficam no adaptador de
  * canal (`criarTemplate`); aqui só entram códigos, nunca texto da Meta. Nada vai para log.
  *
- * Ponto de chamada do webhook (S1-F02, onda 6): `message_template_status_update` chega pelo
- * webhook do C8 e o job chama `tratarStatusDeTemplate` (a criar em `templates/`), que acha o
- * template por `(tenant_id, meta_template_id)` (índice da 0096), compara com
- * `evento_meta_em` e usa `atualizarTemplate` deste repositório. Estados aceitos: os de
- * `ESTADOS_DO_TEMPLATE`; `PENDING` volta a `em_aprovacao`.
+ * O status que a Meta manda depois chega pelo webhook e é aplicado por `status.service.js`.
  */
 
 const MENSAGEM_NAO_ENCONTRADO = 'Template não encontrado';
@@ -155,6 +153,40 @@ export async function lerTemplate(tenantId, templateId) {
 }
 
 /**
+ * Variáveis do CRM (S1-F03): converte `{{campo}}` nas posições da Meta e recusa (400) campo que o
+ * BOT não lê. Pedido sem variável de campo passa como veio, sem consultar o CRM.
+ *
+ * @template {Record<string, any>} T
+ * @param {string} tenantId
+ * @param {T} pedido
+ * @param {{ corpo?: string, variaveis?: any[] }} [atual]
+ * @returns {Promise<T>}
+ */
+async function comVariaveisDoCrm(tenantId, pedido, atual = {}) {
+  if (pedido.corpo === undefined && pedido.variaveis === undefined) {
+    return pedido;
+  }
+
+  const corpo = pedido.corpo ?? atual.corpo ?? '';
+  const variaveis = pedido.variaveis ?? atual.variaveis ?? [];
+  const usaCampo =
+    temVariavelNomeada(corpo) || variaveis.some((variavel) => variavel.campo !== undefined);
+
+  if (!usaCampo && variaveis.every((variavel) => variavel.posicao)) {
+    return pedido;
+  }
+
+  const campos = await listarCamposDoTemplate(tenantId);
+  const resolvido = resolverVariaveis({ corpo, variaveis, campos });
+
+  if (resolvido.problemas.length > 0) {
+    throw erroDeProblemas(resolvido.problemas, 'Revise as variáveis do texto.');
+  }
+
+  return { ...pedido, corpo: resolvido.corpo, variaveis: resolvido.variaveis };
+}
+
+/**
  * Nasce `rascunho`. O canal é do tenant (RLS) ou 404.
  *
  * @param {string} tenantId
@@ -166,7 +198,10 @@ export async function criarRascunho(tenantId, usuarioId, dados) {
     throw erroNaoEncontrado('Canal não encontrado');
   }
 
-  const template = await gravarSemRepetirNome(() => inserirTemplate(tenantId, usuarioId, dados));
+  const resolvidos = await comVariaveisDoCrm(tenantId, dados);
+  const template = await gravarSemRepetirNome(() =>
+    inserirTemplate(tenantId, usuarioId, resolvidos),
+  );
 
   return paraResposta(template);
 }
@@ -194,11 +229,12 @@ export async function editarRascunho(tenantId, templateId, mudancas) {
     throw erroDeValidacao('nome', 'Template já enviado à Meta: nome e idioma não mudam.');
   }
 
+  const resolvidas = await comVariaveisDoCrm(tenantId, mudancas, atual);
   const atualizado = await gravarSemRepetirNome(() =>
     atualizarTemplate(
       tenantId,
       templateId,
-      { ...mudancas, estado: ESTADOS_DO_TEMPLATE.RASCUNHO, motivoRejeicao: null },
+      { ...resolvidas, estado: ESTADOS_DO_TEMPLATE.RASCUNHO, motivoRejeicao: null },
       ESTADOS_EDITAVEIS,
     ),
   );
@@ -230,8 +266,14 @@ export async function excluirRascunhoDoTenant(tenantId, templateId) {
   return { id: templateId };
 }
 
-/** @param {import('../validacao.js').Problema[]} problemas */
-function erroDeProblemas(problemas) {
+/**
+ * @param {import('../validacao.js').Problema[]} problemas
+ * @param {string} [mensagemGeral]
+ */
+function erroDeProblemas(
+  problemas,
+  mensagemGeral = 'O template não está pronto para a Meta. Corrija os campos indicados.',
+) {
   /** @type {Record<string, string[]>} */
   const fields = {};
 
@@ -242,7 +284,7 @@ function erroDeProblemas(problemas) {
   return new AppError({
     statusCode: HTTP_STATUS.BAD_REQUEST,
     code: ERROR_CODES.VALIDATION_ERROR,
-    message: 'O template não está pronto para a Meta. Corrija os campos indicados.',
+    message: mensagemGeral,
     fields,
   });
 }
@@ -341,6 +383,14 @@ export async function enviarParaAprovacao(tenantId, templateId) {
 
   const problemas = validarParaEnvio(atual);
 
+  if (atual.variaveis.some((variavel) => variavel.campo)) {
+    const campos = await listarCamposDoTemplate(tenantId);
+
+    problemas.push(
+      ...resolverVariaveis({ corpo: atual.corpo, variaveis: atual.variaveis, campos }).problemas,
+    );
+  }
+
   if (problemas.length > 0) {
     throw erroDeProblemas(problemas);
   }
@@ -378,7 +428,11 @@ export async function enviarParaAprovacao(tenantId, templateId) {
       metaTemplateId: atual.metaTemplateId,
       template: atual.metaTemplateId ? componentesDaMeta(atual) : montarPayloadDaMeta(atual),
     });
-    const gravado = await atualizarTemplate(tenantId, templateId, mudancasDoSucesso(resposta));
+    // Só sobre a reserva: se o webhook de status (S1-F02) chegou antes, o estado dele fica.
+    const gravado =
+      (await atualizarTemplate(tenantId, templateId, mudancasDoSucesso(resposta), [
+        ESTADOS_DO_TEMPLATE.EM_APROVACAO,
+      ])) ?? (await buscarTemplate(tenantId, templateId));
 
     return paraResposta(/** @type {NonNullable<typeof gravado>} */ (gravado));
   } catch (erro) {

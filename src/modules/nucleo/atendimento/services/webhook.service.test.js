@@ -3,15 +3,24 @@ import { Buffer } from 'node:buffer';
 import { describe, expect, it, vi } from 'vitest';
 
 import { assinar, carregarFixture } from '../__fixtures__/index.js';
-import { assinaturaValida, desafioDaVerificacao, valuesDasMensagens } from './webhook.service.js';
+import {
+  assinaturaValida,
+  desafioDaVerificacao,
+  receberNotificacao,
+  valuesDasMensagens,
+} from './webhook.service.js';
 
-vi.mock('../adapters/filas.repository.js', () => ({
+const filas = vi.hoisted(() => ({
   enfileirarEntradas: vi.fn(),
+  enfileirarStatusDeTemplates: vi.fn(),
   encerrarFilas: vi.fn(),
 }));
 
+vi.mock('../adapters/filas.repository.js', () => filas);
+
 const SEGREDO = 'segredo-do-app';
 const TOKEN = 'token-de-verificacao';
+const HORA_DO_EVENTO = 1_765_000_000;
 
 describe('assinatura X-Hub-Signature-256', () => {
   const corpo = Buffer.from('{"object":"whatsapp_business_account"}');
@@ -99,5 +108,33 @@ describe('values da notificação', () => {
     expect(valuesDasMensagens(notificacao)).toEqual([value]);
     expect(valuesDasMensagens({})).toEqual([]);
     expect(valuesDasMensagens(null)).toEqual([]);
+  });
+});
+
+describe('status de template (S1-F02)', () => {
+  it('vira job próprio com a WABA e a hora; o id grande não perde precisão', async () => {
+    const corpo = Buffer.from(
+      '{"object":"whatsapp_business_account","entry":[{"id":"555","time":1765000000,' +
+        '"changes":[{"field":"message_template_status_update","value":' +
+        '{"event":"APPROVED","message_template_id":12345678901234567}}]}]}',
+    );
+
+    const resultado = await receberNotificacao({
+      corpo,
+      assinatura: assinar(corpo, SEGREDO),
+      segredo: SEGREDO,
+    });
+
+    expect(resultado).toEqual({ enfileirados: 1 });
+    expect(filas.enfileirarEntradas).toHaveBeenCalledWith([]);
+
+    expect(filas.enfileirarStatusDeTemplates).toHaveBeenCalledWith([
+      {
+        wabaId: '555',
+        eventoEm: HORA_DO_EVENTO,
+        recebidoEm: expect.any(Number),
+        value: { event: 'APPROVED', message_template_id: '12345678901234567' },
+      },
+    ]);
   });
 });

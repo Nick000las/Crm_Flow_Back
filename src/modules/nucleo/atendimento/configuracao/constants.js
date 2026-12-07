@@ -28,3 +28,9 @@ export const PERSONA_DO_ASSISTENTE_PADRAO = Object.freeze({
   nomeAssistente: 'Assistente',
   tom: TONS_DO_ASSISTENTE.NEUTRO,
 });
+
+/**
+ * CFG-05 (S1-G03): quantos campos o bot coleta. É o máximo que uma chamada de gravação do CRM
+ * aceita (uma rodada do bot).
+ */
+export const LIMITES_DOS_CAMPOS = Object.freeze({ MAXIMO: 50 });

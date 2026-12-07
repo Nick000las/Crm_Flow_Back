@@ -33,6 +33,7 @@ import {
   CODIGOS_DO_CANAL,
   FAIXAS_DA_META,
   LIMITES_DO_WHATSAPP,
+  SUBTIPOS_DE_BOTAO_DE_TEMPLATE,
   TIPOS_DE_MIDIA_DE_SAIDA,
   TIPOS_DE_SAIDA,
 } from './constants.js';
@@ -275,12 +276,18 @@ function componentesDoTemplate({ componentes }, midias) {
   }
 
   for (const botao of botoes ?? []) {
-    // O C9 não diz o subtipo do botão: vai como URL dinâmica (ver relatório do S1-A01).
+    // O `subType` vem do C10; sem ele, é link dinâmico. Resposta rápida leva `payload`.
+    const subTipo = botao.subType ?? SUBTIPOS_DE_BOTAO_DE_TEMPLATE.URL;
+
     lista.push({
       type: 'button',
-      sub_type: 'url',
+      sub_type: subTipo,
       index: String(botao.indice),
-      parameters: [{ type: 'text', text: botao.valor }],
+      parameters: [
+        subTipo === SUBTIPOS_DE_BOTAO_DE_TEMPLATE.RESPOSTA_RAPIDA
+          ? { type: 'payload', payload: botao.valor }
+          : { type: 'text', text: botao.valor },
+      ],
     });
   }
 
