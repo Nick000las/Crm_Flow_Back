@@ -8,6 +8,8 @@ import { Queue } from 'bullmq';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '../constants.js';
+import { FILA_DE_ENVIO } from '../envio/constants.js';
+import { FILA_DE_TRANSCRICAO } from '../transcricao/constants.js';
 
 /**
  * ADAPTER: produtores das filas do atendimento. O consumidor é
@@ -15,6 +17,8 @@ import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '../constants.js';
  *
  * - `atendimento-entrada`: o servidor HTTP põe aqui o que o webhook recebe.
  * - `atendimento-midia`: o worker de entrada põe aqui a mídia a baixar.
+ * - `atendimento-envio`: o serviço de envio põe aqui cada mensagem de saída
+ *   já gravada `pendente` (S1-A03).
  *
  * Criadas sob demanda, como as do CRM: sem `REDIS_URL` o servidor sobe
  * normal e só o enfileirar falha (o webhook responde 503 e a Meta reenvia).
@@ -102,6 +106,55 @@ export async function enfileirarMidia(dados) {
       removeOnComplete: { count: FILA_DE_MIDIA.MANTER_CONCLUIDOS },
       removeOnFail: { count: FILA_DE_MIDIA.MANTER_FALHOS },
     }),
+    FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,
+  );
+}
+
+/**
+ * Envio de uma mensagem de saída já gravada (S1-A03, regra 1 do C9). O job
+ * leva só `{ tenantId, mensagemId }`; `jobId` = `envio_<mensagemId>`: a mesma
+ * mensagem não entra duas vezes enquanto o job existe. A espera entre as
+ * tentativas é calculada pelo worker (`backoff` do tipo `envio`).
+ *
+ * @param {{ tenantId: string, mensagemId: string }} dados
+ */
+export async function enfileirarEnvio({ tenantId, mensagemId }) {
+  await comLimite(
+    obterFila(FILA_DE_ENVIO.NOME).add(
+      FILA_DE_ENVIO.JOB,
+      { tenantId, mensagemId },
+      {
+        jobId: `${FILA_DE_ENVIO.PREFIXO_DO_JOB}${mensagemId}`,
+        attempts: FILA_DE_ENVIO.TENTATIVAS,
+        backoff: { type: FILA_DE_ENVIO.TIPO_DA_ESPERA },
+        removeOnComplete: { count: FILA_DE_ENVIO.MANTER_CONCLUIDOS },
+        removeOnFail: { count: FILA_DE_ENVIO.MANTER_FALHOS },
+      },
+    ),
+    FILA_DE_ENVIO.TIMEOUT_ENFILEIRAR_MS,
+  );
+}
+
+/**
+ * Transcrição do áudio de uma mensagem. `jobId` = tenant_mensagem: a mesma
+ * mensagem não entra duas vezes enquanto o job existe; se já tem texto, o
+ * job não refaz.
+ *
+ * @param {{ tenantId: string, mensagemId: string }} dados
+ */
+export async function enfileirarTranscricao({ tenantId, mensagemId }) {
+  await comLimite(
+    obterFila(FILA_DE_TRANSCRICAO.NOME).add(
+      FILA_DE_TRANSCRICAO.JOB,
+      { tenantId, mensagemId },
+      {
+        jobId: `${tenantId}_${mensagemId}`,
+        attempts: FILA_DE_TRANSCRICAO.TENTATIVAS,
+        backoff: { type: 'exponential', delay: FILA_DE_TRANSCRICAO.ESPERA_INICIAL_MS },
+        removeOnComplete: { count: FILA_DE_TRANSCRICAO.MANTER_CONCLUIDOS },
+        removeOnFail: { count: FILA_DE_TRANSCRICAO.MANTER_FALHOS },
+      },
+    ),
     FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,
   );
 }

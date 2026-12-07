@@ -12,7 +12,7 @@ import { ErroDoCanal, erroDoCanal } from '../../canais/erro-do-canal.js';
 import { validarMensagem } from '../../canais/mensagem-de-saida.js';
 import { STATUS_DE_ENTREGA, TIPOS_DE_ENVIO } from '../../constants.js';
 import { ESTADOS_DO_ENVIO, TIPO_INTERATIVO } from '../constants.js';
-import { enviarMensagem, processarEnvio, registrarMensagemDeSaida } from './envio.service.js';
+import { processarEnvio, registrarMensagemDeSaida } from './envio.service.js';
 
 const mocks = vi.hoisted(() => ({
   obterAdaptador: vi.fn(),
@@ -24,12 +24,19 @@ const mocks = vi.hoisted(() => ({
   devolverParaPendente: vi.fn(),
   marcarEnvioComoFalho: vi.fn(),
   lerEstadoDoEnvio: vi.fn(),
+  buscarUltimaRecebida: vi.fn(),
+}));
+
+vi.mock('../../canais/canal-com-erro.js', () => ({
+  marcarCanalComErro: vi.fn(),
+  desconectaOCanal: (codigo) => ['token_invalido', 'conta_restrita'].includes(codigo),
 }));
 
 vi.mock('../../canais/adaptadores.js', () => ({ obterAdaptador: mocks.obterAdaptador }));
 
 vi.mock('../adapters/envio.repository.js', () => ({
   buscarConversaParaEnvio: mocks.buscarConversaParaEnvio,
+  buscarUltimaRecebida: mocks.buscarUltimaRecebida,
   buscarArquivoDeSaida: mocks.buscarArquivoDeSaida,
   inserirMensagemDeSaida: mocks.inserirMensagemDeSaida,
   tomarPosseDoEnvio: mocks.tomarPosseDoEnvio,
@@ -38,6 +45,20 @@ vi.mock('../adapters/envio.repository.js', () => ({
   marcarEnvioComoFalho: mocks.marcarEnvioComoFalho,
   lerEstadoDoEnvio: mocks.lerEstadoDoEnvio,
 }));
+
+const HORA_MS = 3_600_000;
+
+/**
+ * Grava e processa na hora (o que o job da fila faz), sem a fila: o envio
+ * pela fila (`enviarMensagem`) está em `fila-de-envio.service.test.js`.
+ *
+ * @param {Parameters<typeof registrarMensagemDeSaida>[0]} p
+ */
+async function enviarDireto(p) {
+  const { mensagemId } = await registrarMensagemDeSaida(p);
+
+  return processarEnvio({ tenantId: p.tenantId, mensagemId });
+}
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const CONVERSA = '00000000-0000-4000-8000-0000000000c2';
@@ -128,6 +149,7 @@ beforeEach(() => {
     canalTipo: TIPO_FALSO,
     status: 'aberta',
     responsavelId: null,
+    janelaExpiraEm: new Date(Date.now() + HORA_MS),
   });
 
   mocks.inserirMensagemDeSaida.mockResolvedValue({ id: MENSAGEM, criadaEm: new Date() });
@@ -140,6 +162,7 @@ beforeEach(() => {
     mensagem: mocks.inserirMensagemDeSaida.mock.calls.at(-1)?.[1].conteudoSaida ?? TEXTO,
   }));
 
+  mocks.buscarUltimaRecebida.mockResolvedValue(null);
   mocks.concluirEnvio.mockResolvedValue(true);
   mocks.devolverParaPendente.mockResolvedValue(true);
   mocks.marcarEnvioComoFalho.mockResolvedValue(true);
@@ -157,6 +180,43 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('ao responder: lida e "digitando…" antes de sair (S1-A06)', () => {
+  const ID_RECEBIDA = 'wamid.FICTICIO.ENTRADA.0001';
+
+  beforeEach(() => {
+    adaptador.enviar.mockResolvedValue({ externalId: ID_DA_META });
+    adaptador.indicarDigitando.mockResolvedValue(undefined);
+    mocks.buscarUltimaRecebida.mockResolvedValue(ID_RECEBIDA);
+
+    mocks.lerEstadoDoEnvio.mockResolvedValue(
+      estado(ESTADOS_DO_ENVIO.ENVIADO, { externalId: ID_DA_META }),
+    );
+  });
+
+  it('o "digitando" sai antes do envio, com o id da última recebida', async () => {
+    await enviarDireto(pedido());
+
+    const digitou = adaptador.indicarDigitando.mock.invocationCallOrder[0];
+    const enviou = adaptador.enviar.mock.invocationCallOrder[0];
+
+    expect(adaptador.indicarDigitando).toHaveBeenCalledWith(
+      expect.objectContaining({ canalId: CANAL, para: PARA, externalId: ID_RECEBIDA }),
+    );
+
+    expect(digitou).toBeLessThan(enviou);
+    expect(mocks.concluirEnvio).toHaveBeenCalledWith(TENANT, MENSAGEM, ID_DA_META);
+  });
+
+  it('falha no "digitando" não impede a mensagem de sair', async () => {
+    adaptador.indicarDigitando.mockRejectedValue(new Error('Meta fora'));
+
+    const resultado = await enviarDireto(pedido());
+
+    expect(adaptador.enviar).toHaveBeenCalledTimes(1);
+    expect(resultado.envioEstado).toBe(ESTADOS_DO_ENVIO.ENVIADO);
+  });
+});
+
 describe('a mensagem sai e recebe o external_id', () => {
   beforeEach(() => {
     adaptador.enviar.mockResolvedValue({ externalId: ID_DA_META });
@@ -167,7 +227,7 @@ describe('a mensagem sai e recebe o external_id', () => {
   });
 
   it('grava pendente ANTES de chamar o adaptador e conclui com o id da Meta', async () => {
-    const resultado = await enviarMensagem(pedido());
+    const resultado = await enviarDireto(pedido());
 
     expect(mocks.inserirMensagemDeSaida).toHaveBeenCalledWith(TENANT, {
       conversaId: CONVERSA,
@@ -198,7 +258,7 @@ describe('a mensagem sai e recebe o external_id', () => {
   });
 
   it('o adaptador recebe canal e destinatário da conversa gravada e a referencia = id da linha', async () => {
-    await enviarMensagem(pedido({ tenantId: TENANT }));
+    await enviarDireto(pedido({ tenantId: TENANT }));
 
     expect(adaptador.enviar).toHaveBeenCalledWith({
       tenantId: TENANT,
@@ -210,7 +270,7 @@ describe('a mensagem sai e recebe o external_id', () => {
   });
 
   it('valida duas vezes: antes de gravar (serviço) e no envio (adaptador)', async () => {
-    await enviarMensagem(pedido());
+    await enviarDireto(pedido());
 
     expect(adaptador.validar).toHaveBeenCalledTimes(1);
 
@@ -230,7 +290,7 @@ describe('a mensagem sai e recebe o external_id', () => {
       canalId: 'de-fora',
     };
 
-    await enviarMensagem(pedido({ mensagem: botoes }));
+    await enviarDireto(pedido({ mensagem: botoes }));
 
     const gravada = mocks.inserirMensagemDeSaida.mock.calls[0][1];
 
@@ -242,7 +302,7 @@ describe('a mensagem sai e recebe o external_id', () => {
   it('mídia: confere o arquivo no tenant e grava tipo, legenda e arquivo_id', async () => {
     const midia = { tipo: 'midia', midia: 'imagem', arquivoId: ARQUIVO, legenda: 'Foto' };
 
-    await enviarMensagem(pedido({ mensagem: midia }));
+    await enviarDireto(pedido({ mensagem: midia }));
 
     expect(mocks.buscarArquivoDeSaida).toHaveBeenCalledWith(TENANT, ARQUIVO);
 
@@ -254,7 +314,7 @@ describe('a mensagem sai e recebe o external_id', () => {
   });
 
   it('o bot (sem leitor) envia como ia, sem usuário', async () => {
-    await enviarMensagem(
+    await enviarDireto(
       pedido({ leitor: undefined, usuarioId: undefined, tipoEnvio: TIPOS_DE_ENVIO.IA }),
     );
 
@@ -284,7 +344,7 @@ describe('recusa antes de gravar (nada vai à Meta)', () => {
     ],
     ['tipo desconhecido', { tipo: 'figurinha' }, 'tipo'],
   ])('%s → 400 com o campo', async (_nome, mensagem, campo) => {
-    const erro = await erroDe(() => enviarMensagem(pedido({ mensagem })));
+    const erro = await erroDe(() => enviarDireto(pedido({ mensagem })));
 
     expect(erro).toBeInstanceOf(AppError);
     expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
@@ -301,7 +361,7 @@ describe('recusa antes de gravar (nada vai à Meta)', () => {
       rotuloDoBotao: 'Ver',
       secoes: [{ itens: [{ id: 'a', titulo: 'A' }] }],
     };
-    const erro = await erroDe(() => enviarMensagem(pedido({ mensagem: lista })));
+    const erro = await erroDe(() => enviarDireto(pedido({ mensagem: lista })));
 
     expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(erro.fields.tipo).toEqual(['nao_suportado']);
@@ -332,7 +392,7 @@ describe('recusa antes de gravar (nada vai à Meta)', () => {
     mocks.buscarArquivoDeSaida.mockResolvedValue(arquivo);
 
     const midia = { tipo: 'midia', midia: 'imagem', arquivoId: ARQUIVO };
-    const erro = await erroDe(() => enviarMensagem(pedido({ mensagem: midia })));
+    const erro = await erroDe(() => enviarDireto(pedido({ mensagem: midia })));
 
     expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(Object.values(erro.fields)[0]).toEqual(['midia_invalida']);
@@ -342,14 +402,14 @@ describe('recusa antes de gravar (nada vai à Meta)', () => {
   it('conversa inexistente (ou de outro tenant, pela RLS) → 404', async () => {
     mocks.buscarConversaParaEnvio.mockResolvedValue(null);
 
-    const erro = await erroDe(() => enviarMensagem(pedido()));
+    const erro = await erroDe(() => enviarDireto(pedido()));
 
     expect(erro.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
     nadaGravado();
   });
 
   it('id de conversa fora do formato → 404 sem ir ao banco', async () => {
-    const erro = await erroDe(() => enviarMensagem(pedido({ conversaId: 'abc' })));
+    const erro = await erroDe(() => enviarDireto(pedido({ conversaId: 'abc' })));
 
     expect(erro.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
     expect(mocks.buscarConversaParaEnvio).not.toHaveBeenCalled();
@@ -364,7 +424,7 @@ describe('recusa antes de gravar (nada vai à Meta)', () => {
       responsavelId: OUTRO_OPERADOR,
     });
 
-    const erro = await erroDe(() => enviarMensagem(pedido()));
+    const erro = await erroDe(() => enviarDireto(pedido()));
 
     expect(erro.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
     nadaGravado();
@@ -379,11 +439,74 @@ describe('recusa antes de gravar (nada vai à Meta)', () => {
       responsavelId: null,
     });
 
-    const erro = await erroDe(() => enviarMensagem(pedido()));
+    const erro = await erroDe(() => enviarDireto(pedido()));
 
     expect(erro.statusCode).toBe(HTTP_STATUS.SERVICE_UNAVAILABLE);
     expect(logs()).toContain('canal_nao_suportado');
     nadaGravado();
+  });
+});
+
+describe('janela de 24 h (S1-A08)', () => {
+  const comJanela = (janelaExpiraEm) =>
+    mocks.buscarConversaParaEnvio.mockResolvedValue({
+      id: CONVERSA,
+      canalId: CANAL,
+      canalTipo: TIPO_FALSO,
+      status: 'aberta',
+      responsavelId: null,
+      janelaExpiraEm,
+    });
+
+  const LIVRES = [
+    ['texto', TEXTO],
+    ['botões', { tipo: 'botoes', texto: 'x', botoes: [{ id: 'b1', titulo: 'Sim' }] }],
+    ['mídia', { tipo: 'midia', midia: 'imagem', arquivoId: ARQUIVO }],
+  ];
+
+  it.each([
+    ['vencida', new Date(Date.now() - HORA_MS)],
+    ['nunca aberta', null],
+  ])(
+    'texto livre com a janela %s → 422 JANELA_FECHADA, nada gravado nem enviado',
+    async (_n, expira) => {
+      comJanela(expira);
+
+      for (const [, mensagem] of LIVRES) {
+        const erro = await erroDe(() => enviarDireto(pedido({ mensagem })));
+
+        expect(erro).toBeInstanceOf(AppError);
+        expect(erro.statusCode).toBe(HTTP_STATUS.UNPROCESSABLE_ENTITY);
+        expect(erro.code).toBe('JANELA_FECHADA');
+        expect(erro.details.codigo).toBe('fora_da_janela');
+      }
+
+      expect(mocks.inserirMensagemDeSaida).not.toHaveBeenCalled();
+      expect(adaptador.enviar).not.toHaveBeenCalled();
+    },
+  );
+
+  it('janela aberta → grava normalmente', async () => {
+    comJanela(new Date(Date.now() + HORA_MS));
+
+    await expect(registrarMensagemDeSaida(pedido())).resolves.toEqual({ mensagemId: MENSAGEM });
+  });
+
+  it('template passa com a janela fechada (exceção do C10)', async () => {
+    comJanela(null);
+
+    const modelo = { tipo: 'template', nome: 'aviso', idioma: 'pt_BR' };
+
+    const erro = await erroDe(() => registrarMensagemDeSaida(pedido({ mensagem: modelo })));
+
+    expect(erro.code).not.toBe('JANELA_FECHADA');
+  });
+
+  it('canal sem janela de 24 h não confere', async () => {
+    adaptador = criarAdaptadorFalso({ ...CAPACIDADES_DO_WHATSAPP, janela24h: false });
+    comJanela(null);
+
+    await expect(registrarMensagemDeSaida(pedido())).resolves.toEqual({ mensagemId: MENSAGEM });
   });
 });
 
@@ -400,7 +523,7 @@ describe('erros do canal no envio, pela classe do C9', () => {
       }),
     );
 
-    const resultado = await enviarMensagem(pedido());
+    const resultado = await enviarDireto(pedido());
 
     expect(mocks.marcarEnvioComoFalho).toHaveBeenCalledWith(TENANT, MENSAGEM, {
       erroCodigo: 'fora_da_janela',
@@ -417,7 +540,7 @@ describe('erros do canal no envio, pela classe do C9', () => {
       erroDoCanal('canal_inativo', { codigoExterno: 'estado_inativo' }),
     );
 
-    await enviarMensagem(pedido());
+    await enviarDireto(pedido());
 
     expect(mocks.marcarEnvioComoFalho).toHaveBeenCalledWith(TENANT, MENSAGEM, {
       erroCodigo: 'canal_inativo',
@@ -430,18 +553,23 @@ describe('erros do canal no envio, pela classe do C9', () => {
       new ErroDoCanal({ codigo: 'limite_taxa', tentarAposMs: ESPERA_MS }),
     );
 
-    const resultado = await enviarMensagem(pedido());
+    const resultado = await enviarDireto(pedido());
 
     expect(mocks.devolverParaPendente).toHaveBeenCalledWith(TENANT, MENSAGEM);
     expect(mocks.marcarEnvioComoFalho).not.toHaveBeenCalled();
-    expect(resultado).toMatchObject({ envioEstado: 'pendente', tentarAposMs: ESPERA_MS });
+
+    expect(resultado).toMatchObject({
+      envioEstado: 'pendente',
+      tentarAposMs: ESPERA_MS,
+      codigoTransitorio: 'limite_taxa',
+    });
   });
 
   it('incerto → fica enviando: nem falha, nem volta, nem conclui', async () => {
     adaptador.enviar.mockRejectedValue(erroDoCanal('indisponivel', { codigoExterno: 'http_503' }));
     mocks.lerEstadoDoEnvio.mockResolvedValue(estado(ESTADOS_DO_ENVIO.ENVIANDO));
 
-    const resultado = await enviarMensagem(pedido());
+    const resultado = await enviarDireto(pedido());
 
     expect(mocks.marcarEnvioComoFalho).not.toHaveBeenCalled();
     expect(mocks.devolverParaPendente).not.toHaveBeenCalled();
@@ -469,7 +597,7 @@ describe('erros do canal no envio, pela classe do C9', () => {
   it('erro que não é do canal relança e deixa a mensagem enviando', async () => {
     adaptador.enviar.mockRejectedValue(new Error('bug'));
 
-    await expect(enviarMensagem(pedido())).rejects.toThrow('bug');
+    await expect(enviarDireto(pedido())).rejects.toThrow('bug');
     expect(mocks.marcarEnvioComoFalho).not.toHaveBeenCalled();
     expect(mocks.devolverParaPendente).not.toHaveBeenCalled();
   });
@@ -477,7 +605,7 @@ describe('erros do canal no envio, pela classe do C9', () => {
   it('o log leva tenant, mensagem e código; nunca o destinatário nem o texto', async () => {
     adaptador.enviar.mockRejectedValue(erroDoCanal('destinatario_invalido'));
 
-    await enviarMensagem(pedido({ mensagem: { tipo: 'texto', texto: TEXTO_SECRETO } }));
+    await enviarDireto(pedido({ mensagem: { tipo: 'texto', texto: TEXTO_SECRETO } }));
 
     expect(logs()).toContain(MENSAGEM);
     expect(logs()).toContain('destinatario_invalido');

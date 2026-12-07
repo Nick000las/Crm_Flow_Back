@@ -41,6 +41,8 @@ export const ERROR_CODES = Object.freeze({
   // Serviço de terceiro (ex. consulta de CNPJ, M11b) fora do ar ou lento.
   EXTERNAL_SERVICE_UNAVAILABLE: 'EXTERNAL_SERVICE_UNAVAILABLE',
   RESOURCE_CONFLICT: 'RESOURCE_CONFLICT',
+  // Atendimento (S1-A08): texto livre fora da janela de 24 h da Meta; só template.
+  JANELA_FECHADA: 'JANELA_FECHADA',
   // CRM (M7): lead parecido já existe. WARNING = pode salvar confirmando
   // (`ignorarDuplicados: true`); BLOCKED = não pode.
   DUPLICATE_WARNING: 'DUPLICATE_WARNING',

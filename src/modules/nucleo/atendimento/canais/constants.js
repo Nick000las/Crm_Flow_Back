@@ -199,3 +199,12 @@ export const FAIXAS_DA_META = Object.freeze([
   // 200–299: permissões da API.
   Object.freeze({ de: 200, ate: 299, codigo: 'token_invalido' }),
 ]);
+
+/** Códigos do C9 que significam canal desconectado (OPS-06): o canal vai para `erro`. */
+export const CODIGOS_QUE_DESCONECTAM = Object.freeze(['token_invalido', 'conta_restrita']);
+
+/** Notificação do sino quando o canal vai para `erro`. */
+export const NOTIFICACAO_CANAL_COM_ERRO = Object.freeze({
+  TIPO: 'canal_com_erro',
+  TITULO: 'Canal desconectado',
+});

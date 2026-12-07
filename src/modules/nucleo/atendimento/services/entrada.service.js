@@ -13,9 +13,11 @@ import { buscarCanalPorNumero } from '../adapters/canais.repository.js';
 import {
   atualizarStatusDeEntrega,
   gravarMensagemDeEntrada,
+  lerSaidasDoContato,
   ligarPessoaAoContato,
 } from '../adapters/entrada.repository.js';
 import { enfileirarMidia } from '../adapters/filas.repository.js';
+import { desconectaOCanal, marcarCanalComErro } from '../canais/canal-com-erro.js';
 import { codigoDoCanal } from '../canais/whatsapp.canal.js';
 import {
   ANTERIORES_DO_STATUS,
@@ -328,27 +330,29 @@ function tratarErroDoEfeito(erro, oQue, { tenantId }, mensagemId) {
  * (`identificarOuCriarPessoa`, S1-B01): acha ou cria com origem `whatsapp`, e
  * liga ao contato e à conversa. O `waId` não traz `+`: vai como `'+' + waId`
  * (E.164; `+55` é Brasil). O nome é o do perfil da Meta, se houver.
- * Contato com pessoa e conversa sem: completa a conversa. Sem bot, sem a API
- * do CRM ou duplicidade sem escolha: segue sem ligar.
+ * Contato com pessoa e conversa sem: completa a conversa. Duplicidade sem
+ * escolha (`avisar`): não liga, mas devolve os candidatos (S1-B04, D-C3-7).
+ * Sem bot ou sem a API do CRM: segue sem ligar.
  *
  * @param {Contexto} contexto
  * @param {import('../adapters/entrada.repository.js').MensagemGravada} gravada
  * @param {string} waId
  * @param {string | null} [nomePerfil]
- * @returns {Promise<string | null>} a pessoa do contato, se há
+ * @returns {Promise<{ pessoaId: string | null, candidatos: string[] }>}
  */
 async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
   const { tenantId } = contexto;
   const { mensagemId, contato, conversa } = gravada;
   const ligar = (pessoaId) =>
     ligarPessoaAoContato(tenantId, { contatoId: contato.id, conversaId: conversa.id, pessoaId });
+  const semPessoa = { pessoaId: null, candidatos: [] };
 
   if (contato.leadId) {
     if (!conversa.leadId) {
       await ligar(contato.leadId);
     }
 
-    return contato.leadId;
+    return { pessoaId: contato.leadId, candidatos: [] };
   }
 
   const ator = await contexto.atorBot();
@@ -359,71 +363,96 @@ async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
       `${PREFIXO_DO_LOG} pessoa não ligada (sem bot ou sem CRM): mensagem ${mensagemId} (tenant ${tenantId})`,
     );
 
-    return null;
+    return semPessoa;
   }
 
   try {
-    const { pessoaId } = /** @type {{ pessoaId: string | null }} */ (
-      await identificar(ator, {
-        canal: CANAL_DA_ENTRADA,
-        telefone: `+${waId}`,
-        ...(nomePerfil ? { nome: nomePerfil } : {}),
-      })
-    );
+    const { pessoaId, duplicidade } =
+      /** @type {{ pessoaId: string | null, duplicidade?: { candidatos?: string[] } }} */ (
+        await identificar(ator, {
+          canal: CANAL_DA_ENTRADA,
+          telefone: `+${waId}`,
+          ...(nomePerfil ? { nome: nomePerfil } : {}),
+        })
+      );
 
     if (!pessoaId) {
-      return null;
+      return { pessoaId: null, candidatos: duplicidade?.candidatos ?? [] };
     }
 
     await ligar(pessoaId);
 
-    return pessoaId;
+    return { pessoaId, candidatos: [] };
   } catch (erro) {
     tratarErroDoEfeito(erro, 'pessoa não ligada', contexto, mensagemId);
 
-    return null;
+    return semPessoa;
   }
 }
 
 /**
- * Palavra de saída de contato com pessoa: opt-out de marketing no CRM (C7).
- * Repetir é seguro: o CRM mantém a data da primeira vez. A confirmação ao
- * cliente fica para a Sprint 1.
+ * Opt-out de marketing (C7) para as pessoas do contato, quando há palavra de
+ * saída: a desta mensagem ou uma anterior do contato que ainda não foi
+ * aplicada (S1-B04). Assim nenhum "PARAR" se perde: se o bot estava desligado
+ * ou a pessoa ainda não existia, o texto fica gravado e é aplicado na próxima
+ * mensagem em que houver pessoa e bot. Alvos: a pessoa ligada, ou, sem escolha
+ * (`avisar`), todos os candidatos (D-C3-7).
+ *
+ * Quem já está em opt-out (ou anonimizada) não recebe nova gravação, então a
+ * mensagem repetida e as seguintes não mexem no CRM. O CRM mantém a data da
+ * primeira vez de qualquer forma. A confirmação ao cliente fica para S1-B05.
  *
  * @param {Contexto} contexto
- * @param {string | null} pessoaId
- * @param {string} mensagemId
+ * @param {{ contatoId: string, alvos: string[], saidaAgora: boolean, mensagemId: string }} pedido
  */
-async function registrarSaida(contexto, pessoaId, mensagemId) {
+async function registrarSaidas(contexto, { contatoId, alvos, saidaAgora, mensagemId }) {
   const { tenantId } = contexto;
 
-  if (!pessoaId) {
-    console.info(
-      `${PREFIXO_DO_LOG} palavra de saída sem pessoa ligada: mensagem ${mensagemId} (tenant ${tenantId})`,
-    );
+  if (alvos.length === 0) {
+    if (saidaAgora) {
+      console.info(
+        `${PREFIXO_DO_LOG} palavra de saída sem pessoa ligada: mensagem ${mensagemId} (tenant ${tenantId}), aplicada quando houver pessoa`,
+      );
+    }
 
     return;
   }
 
   const ator = await contexto.atorBot();
-  const registrar = apiDoCrm()?.registrarOptOut;
+  const api = apiDoCrm();
 
-  if (!ator || typeof registrar !== 'function') {
+  if (!ator || typeof api?.registrarOptOut !== 'function') {
     console.warn(
-      `${PREFIXO_DO_LOG} opt-out não registrado (sem bot ou sem CRM): mensagem ${mensagemId} (tenant ${tenantId})`,
+      `${PREFIXO_DO_LOG} opt-out pendente (sem bot ou sem CRM): mensagem ${mensagemId} (tenant ${tenantId})`,
     );
 
     return;
   }
 
-  try {
-    await registrar(ator, pessoaId, { origem: ORIGEM_DO_OPT_OUT });
+  const saidas =
+    saidaAgora || (await lerSaidasDoContato(tenantId, contatoId)).some(ehPalavraDeSaida);
 
-    console.info(
-      `${PREFIXO_DO_LOG} opt-out registrado: pessoa ${pessoaId}, mensagem ${mensagemId} (tenant ${tenantId})`,
-    );
-  } catch (erro) {
-    tratarErroDoEfeito(erro, 'opt-out não registrado', contexto, mensagemId);
+  if (!saidas) {
+    return;
+  }
+
+  for (const pessoaId of alvos) {
+    try {
+      const { permitido, motivo } = await api.podeReceberMarketing(tenantId, pessoaId);
+
+      // Motivos do CRM (contrato C3): já em opt-out, ou anonimizada (nada a registrar).
+      if (!permitido && (motivo === 'opt_out' || motivo === 'anonimizada')) {
+        continue;
+      }
+
+      await api.registrarOptOut(ator, pessoaId, { origem: ORIGEM_DO_OPT_OUT });
+
+      console.info(
+        `${PREFIXO_DO_LOG} opt-out registrado: pessoa ${pessoaId}, mensagem ${mensagemId} (tenant ${tenantId})`,
+      );
+    } catch (erro) {
+      tratarErroDoEfeito(erro, 'opt-out não registrado', contexto, mensagemId);
+    }
   }
 }
 
@@ -472,11 +501,20 @@ async function receberMensagem(contexto, mensagem) {
     await pedirMidia(contexto, gravada, mensagem.midia);
   }
 
-  const pessoaId = await garantirPessoa(contexto, gravada, mensagem.waId, mensagem.nomePerfil);
+  // A pessoa vem antes do opt-out: "PARAR" de contato novo cria a pessoa e grava (S1-B04).
+  const { pessoaId, candidatos } = await garantirPessoa(
+    contexto,
+    gravada,
+    mensagem.waId,
+    mensagem.nomePerfil,
+  );
 
-  if (gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo)) {
-    await registrarSaida(contexto, pessoaId, gravada.mensagemId);
-  }
+  await registrarSaidas(contexto, {
+    contatoId: gravada.contato.id,
+    alvos: pessoaId ? [pessoaId] : candidatos,
+    saidaAgora: gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo),
+    mensagemId: gravada.mensagemId,
+  });
 
   return gravada.inserida;
 }
@@ -556,6 +594,15 @@ export async function processarEntrada(value, { agora = new Date() } = {}) {
       });
 
       continue;
+    }
+
+    // Falha de token ou de conta no status: o canal inteiro está fora (OPS-06).
+    if (mudanca.erroCodigo && desconectaOCanal(mudanca.erroCodigo)) {
+      await marcarCanalComErro({
+        tenantId: canal.tenantId,
+        canalId: canal.id,
+        codigo: mudanca.erroCodigo,
+      });
     }
 
     const { mensagemId, mudou } = await atualizarStatusDeEntrega(canal.tenantId, {

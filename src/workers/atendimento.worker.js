@@ -1,5 +1,5 @@
 /**
- * @file Worker BullMQ do módulo de atendimento (entrada, mídia e retenção).
+ * @file Worker BullMQ do módulo de atendimento (entrada, mídia, envio, transcrição e retenção).
  */
 import { clearInterval, setInterval } from 'node:timers';
 
@@ -16,6 +16,12 @@ import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '#modules/nucleo/atendimento/constants.js';
+import { FILA_DE_ENVIO } from '#modules/nucleo/atendimento/envio/constants.js';
+import {
+  criarProcessadorDoEnvio,
+  esperaDoEnvio,
+  limiteDeTaxaNoRedis,
+} from '#modules/nucleo/atendimento/envio/services/fila-de-envio.service.js';
 import { encerrarAvisos } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { processarEntrada } from '#modules/nucleo/atendimento/services/entrada.service.js';
 import { baixarMidia } from '#modules/nucleo/atendimento/services/midia.service.js';
@@ -23,7 +29,9 @@ import {
   aplicarRetencao,
   INTERVALO_DA_RETENCAO_MS,
 } from '#modules/nucleo/atendimento/services/retencao.service.js';
+import { transcreverMensagem } from '#modules/nucleo/atendimento/services/transcricao.service.js';
 import { encerrarFilasDoAtendimento } from '#modules/nucleo/atendimento/services/webhook.service.js';
+import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/constants.js';
 
 /**
  * Entrypoint do worker do Atendimento: processo separado do HTTP
@@ -33,6 +41,12 @@ import { encerrarFilasDoAtendimento } from '#modules/nucleo/atendimento/services
  *   `changes[].value` da Meta por job. Idempotente pelo id da mensagem.
  * - `atendimento-midia`: download da mídia das mensagens recebidas, com
  *   `atendimento.midia` ligada.
+ * - `atendimento-envio`: envio das mensagens de saída já gravadas (S1-A03,
+ *   OPS-01), um job por mensagem (`jobId` = `envio_<mensagemId>`), com o
+ *   limite por número, a espera crescente do `transitorio` e o prazo do
+ *   `incerto`. Idempotente pela posse no banco (regra do C9).
+ * - `atendimento-transcricao`: texto dos áudios recebidos, depois que o
+ *   arquivo foi guardado (S1-C05); ator `sistema`, uso em minutos (C6 v2).
  * - A cada intervalo, tenta de novo apagar no provedor os arquivos com
  *   exclusão pendente (C5).
  * - Uma vez por dia (e ao subir), a retenção das conversas vencidas (S0-12).
@@ -154,6 +168,57 @@ async function main() {
     console.error('[atendimento-midia] erro de conexão:', codigoDoErro(erro)),
   );
 
+  // Uma conexão própria para o limite por número (a do Worker é bloqueante).
+  const redisDoLimite = conexao();
+
+  redisDoLimite.on('error', (erro) =>
+    console.error('[atendimento-envio] erro de conexão do limite:', codigoDoErro(erro)),
+  );
+
+  const envio = new Worker(
+    FILA_DE_ENVIO.NOME,
+    criarProcessadorDoEnvio({ limite: limiteDeTaxaNoRedis(redisDoLimite) }),
+    {
+      connection: conexao(),
+      concurrency: FILA_DE_ENVIO.CONCORRENCIA,
+      settings: { backoffStrategy: esperaDoEnvio },
+    },
+  );
+
+  envio.on('failed', (job, erro) =>
+    console.error(
+      `[atendimento-envio] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou (tentativa ${job?.attemptsMade}): ${codigoDoErro(erro)}`,
+    ),
+  );
+
+  envio.on('error', (erro) =>
+    console.error('[atendimento-envio] erro de conexão:', codigoDoErro(erro)),
+  );
+
+  const transcricao = new Worker(
+    FILA_DE_TRANSCRICAO.NOME,
+    (job) => transcreverMensagem(job.data, { tentativaFinal: ultimaTentativa(job) }),
+    { connection: conexao(), concurrency: FILA_DE_TRANSCRICAO.CONCORRENCIA },
+  );
+
+  transcricao.on('completed', (job, relatorio) => {
+    if (relatorio?.resultado !== 'ja_resolvida') {
+      console.info(
+        `[atendimento-transcricao] mensagem ${job.data.mensagemId}: ${relatorio?.resultado}${relatorio?.motivo ? ` (${relatorio.motivo})` : ''}`,
+      );
+    }
+  });
+
+  transcricao.on('failed', (job, erro) =>
+    console.error(
+      `[atendimento-transcricao] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou: ${codigoDoErro(erro)}`,
+    ),
+  );
+
+  transcricao.on('error', (erro) =>
+    console.error('[atendimento-transcricao] erro de conexão:', codigoDoErro(erro)),
+  );
+
   const exclusoes = setInterval(() => void reprocessarExclusoes(), EXCLUSAO_PENDENTE.INTERVALO_MS);
 
   void reprocessarExclusoes();
@@ -165,7 +230,8 @@ async function main() {
   const encerrar = async () => {
     clearInterval(exclusoes);
     clearInterval(retencao);
-    await Promise.all([entrada.close(), midia.close()]);
+    await Promise.all([entrada.close(), midia.close(), envio.close(), transcricao.close()]);
+    redisDoLimite.disconnect();
     // O produtor da fila de mídia (usado pelo processamento da entrada).
     await encerrarFilasDoAtendimento();
     // A conexão que publica os avisos da conversa (C12), se algum foi enviado.
@@ -177,7 +243,7 @@ async function main() {
   process.once('SIGTERM', () => void encerrar());
 
   console.info(
-    `[atendimento] worker no ar: filas "${FILA_DE_ENTRADA.NOME}" e "${FILA_DE_MIDIA.NOME}", reprocesso de exclusões de arquivo e retenção de conversas`,
+    `[atendimento] worker no ar: filas "${FILA_DE_ENTRADA.NOME}", "${FILA_DE_MIDIA.NOME}", "${FILA_DE_ENVIO.NOME}" e "${FILA_DE_TRANSCRICAO.NOME}", reprocesso de exclusões de arquivo e retenção de conversas`,
   );
 }
 

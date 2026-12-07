@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROLES } from '#shared/constants/index.js';
 
 import { cifrarTokenDoCanal } from '../../services/canal-token.service.js';
-import { enviarMensagem } from './envio.service.js';
+import { processarEnvio, registrarMensagemDeSaida } from './envio.service.js';
 
 const mocks = vi.hoisted(() => ({
   buscarCanalParaEnvio: vi.fn(),
@@ -26,6 +26,11 @@ const mocks = vi.hoisted(() => ({
   devolverParaPendente: vi.fn(),
   marcarEnvioComoFalho: vi.fn(),
   lerEstadoDoEnvio: vi.fn(),
+}));
+
+vi.mock('../../canais/canal-com-erro.js', () => ({
+  marcarCanalComErro: vi.fn(),
+  desconectaOCanal: (codigo) => ['token_invalido', 'conta_restrita'].includes(codigo),
 }));
 
 vi.mock('../../adapters/canais.repository.js', () => ({
@@ -60,7 +65,20 @@ vi.mock('../adapters/envio.repository.js', () => ({
   lerEstadoDoEnvio: mocks.lerEstadoDoEnvio,
 }));
 
+/**
+ * Grava e processa na hora (o que o job da fila faz), sem a fila: o envio
+ * pela fila (`enviarMensagem`) está em `fila-de-envio.service.test.js`.
+ *
+ * @param {Parameters<typeof registrarMensagemDeSaida>[0]} p
+ */
+async function enviarDireto(p) {
+  const { mensagemId } = await registrarMensagemDeSaida(p);
+
+  return processarEnvio({ tenantId: p.tenantId, mensagemId });
+}
+
 const BYTES_DA_CHAVE = 32;
+const HORA_MS = 3_600_000;
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const CANAL = '00000000-0000-4000-8000-0000000000c1';
 const CONVERSA = '00000000-0000-4000-8000-0000000000c2';
@@ -120,6 +138,7 @@ beforeEach(() => {
     canalTipo: 'whatsapp',
     status: 'aberta',
     responsavelId: null,
+    janelaExpiraEm: new Date(Date.now() + HORA_MS),
   });
 
   mocks.buscarArquivoDeSaida.mockResolvedValue({
@@ -156,7 +175,7 @@ afterEach(() => {
 
 describe('envio pelo WhatsApp oficial (adaptador real)', () => {
   it('texto: corpo da Cloud API com a referencia e o external_id guardado', async () => {
-    const resultado = await enviarMensagem(pedido({ tipo: 'texto', texto: 'Olá!' }));
+    const resultado = await enviarDireto(pedido({ tipo: 'texto', texto: 'Olá!' }));
 
     expect(corpoEnviado()).toEqual({
       messaging_product: 'whatsapp',
@@ -172,7 +191,7 @@ describe('envio pelo WhatsApp oficial (adaptador real)', () => {
   });
 
   it('botões (ENT-06): interactive button com os ids e títulos', async () => {
-    await enviarMensagem(
+    await enviarDireto(
       pedido({
         tipo: 'botoes',
         texto: 'Confirma o horário?',
@@ -199,7 +218,7 @@ describe('envio pelo WhatsApp oficial (adaptador real)', () => {
   });
 
   it('lista (ENT-06): interactive list com seções e itens', async () => {
-    await enviarMensagem(
+    await enviarDireto(
       pedido({
         tipo: 'lista',
         texto: 'Escolha',
@@ -221,7 +240,7 @@ describe('envio pelo WhatsApp oficial (adaptador real)', () => {
   });
 
   it('mídia: lida do armazenamento (C5), subida à Meta e enviada por id', async () => {
-    await enviarMensagem(
+    await enviarDireto(
       pedido({ tipo: 'midia', midia: 'imagem', arquivoId: ARQUIVO, legenda: 'Catálogo' }),
     );
 
@@ -243,7 +262,7 @@ describe('envio pelo WhatsApp oficial (adaptador real)', () => {
       }),
     );
 
-    await enviarMensagem(pedido({ tipo: 'texto', texto: 'Oi' }));
+    await enviarDireto(pedido({ tipo: 'texto', texto: 'Oi' }));
 
     expect(mocks.marcarEnvioComoFalho).toHaveBeenCalledWith(TENANT, MENSAGEM, {
       erroCodigo: 'destinatario_invalido',
@@ -260,7 +279,7 @@ describe('envio pelo WhatsApp oficial (adaptador real)', () => {
       tokenCifrado: cifrarTokenDoCanal(TOKEN),
     }));
 
-    await enviarMensagem(pedido({ tipo: 'texto', texto: 'Oi' }));
+    await enviarDireto(pedido({ tipo: 'texto', texto: 'Oi' }));
 
     expect(mocks.enviarMensagemPelaGraph).not.toHaveBeenCalled();
 

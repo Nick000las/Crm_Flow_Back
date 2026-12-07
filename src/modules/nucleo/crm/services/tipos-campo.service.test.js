@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { TIPOS_CAMPO } from '../constants.js';
 import {
+  chaveTelefone,
+  comNonoDigitoCelular,
   converterCelula,
   LIMITE_TEXTO_LONGO,
   normalizarTelefone,
@@ -67,6 +69,26 @@ describe('normalização (forma gravada)', () => {
     ['9999', null],
   ])('normalizarTelefone %j → %j', (entrada, esperado) => {
     expect(normalizarTelefone(entrada)).toBe(esperado);
+  });
+
+  it.each([
+    ['11999990000', '11999990000'], // celular já com 9
+    ['1191000000', '11991000000'], // celular sem 9 (assinante começa em 9)
+    ['1186543210', '11986543210'], // assinante começa em 8
+    ['1161000000', '11961000000'], // assinante começa em 6 (limite inferior)
+    ['1151000000', '1151000000'], // assinante começa em 5: fixo, fica como veio
+    ['1133334444', '1133334444'], // fixo
+    ['+14155550123', '+14155550123'], // estrangeiro: sem a regra do 9
+    ['+5491155551234', '+5491155551234'], // argentino: o 9 do DDI não é mexido
+    ['14155550123', '14155550123'], // 11 dígitos: não mexe
+  ])('comNonoDigitoCelular %j → %j', (entrada, esperado) => {
+    expect(comNonoDigitoCelular(entrada)).toBe(esperado);
+  });
+
+  it('o 9 acrescentado não muda a chave de duplicidade', () => {
+    expect(chaveTelefone(comNonoDigitoCelular('1191000000'))).toBe('1191000000');
+
+    expect(chaveTelefone(comNonoDigitoCelular('1191000000'))).toBe(chaveTelefone('1191000000'));
   });
 
   it('e-mail minúsculo e sem espaço; url sem espaço; texto como veio', () => {

@@ -292,6 +292,39 @@ const TAMANHOS_COM_DDI = new Set([
 ]);
 const INDICE_NONO_DIGITO = BRAZIL_PHONE.AREA_CODE_LENGTH;
 const NONO_DIGITO = '9';
+// Assinante de celular começa de 6 a 9; fixo, de 2 a 5.
+const PRIMEIRO_DIGITO_CELULAR = 6;
+const ULTIMO_DIGITO_CELULAR = 9;
+
+/**
+ * Criação pelo canal (S1-B02): celular brasileiro que chega com 10 dígitos
+ * (sem o 9 depois do DDD, como o WhatsApp ainda manda para números antigos) é
+ * gravado com o 9 (11 dígitos), quando o primeiro dígito do assinante é de 6 a
+ * 9. Fixo (2 a 5), estrangeiro (`+`) e forma de 11 dígitos ficam como estão.
+ * A chave (`chaveTelefone`) não muda com isso: busca e criação continuam
+ * achando a mesma pessoa.
+ *
+ * @param {string} normalizado  saída de `normalizarTelefone`
+ * @returns {string}
+ */
+export function comNonoDigitoCelular(normalizado) {
+  if (normalizado.startsWith(PREFIXO_E164) || normalizado.length !== BRAZIL_PHONE.LANDLINE_LENGTH) {
+    return normalizado;
+  }
+
+  const primeiroDigitoDoAssinante = Number(normalizado[INDICE_NONO_DIGITO]);
+
+  if (
+    primeiroDigitoDoAssinante < PRIMEIRO_DIGITO_CELULAR ||
+    primeiroDigitoDoAssinante > ULTIMO_DIGITO_CELULAR
+  ) {
+    return normalizado;
+  }
+
+  return (
+    normalizado.slice(0, INDICE_NONO_DIGITO) + NONO_DIGITO + normalizado.slice(INDICE_NONO_DIGITO)
+  );
+}
 
 /** @param {unknown} valor */
 export function chaveEmail(valor) {

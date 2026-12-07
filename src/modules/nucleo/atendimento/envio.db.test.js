@@ -51,6 +51,24 @@ vi.mock('./canais/adaptadores.js', async () => {
   };
 });
 
+// A fila (Redis) não entra aqui: `enviarMensagem` só é usada no caso que recusa antes de gravar.
+vi.mock('./adapters/filas.repository.js', async (original) => ({
+  ...(await original()),
+  enfileirarEnvio: vi.fn(),
+}));
+
+/**
+ * Grava e processa na hora, como o job da fila faz (a fila está em
+ * `envio-fila.db.test.js`).
+ *
+ * @param {Parameters<typeof registrarMensagemDeSaida>[0]} p
+ */
+async function enviarDireto(p) {
+  const { mensagemId } = await registrarMensagemDeSaida(p);
+
+  return processarEnvio({ tenantId: p.tenantId, mensagemId });
+}
+
 const rodar =
   process.env.CRM_DB_TESTS === '1' && process.env.DATABASE_URL ? describe : describe.skip;
 
@@ -174,8 +192,9 @@ rodar('Envio de mensagens (S1-A02) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOU
 
     conversaA = (
       await prisma.$queryRaw`
-        INSERT INTO modulo_atendimento.conversas (tenant_id, canal_id, contato_id)
-        VALUES (${tenantA}::uuid, ${canalA}::uuid, ${contato}::uuid)
+        INSERT INTO modulo_atendimento.conversas
+          (tenant_id, canal_id, contato_id, janela_24h_expira_em)
+        VALUES (${tenantA}::uuid, ${canalA}::uuid, ${contato}::uuid, now() + interval '24 hours')
         RETURNING id::text
       `
     )[0].id;
@@ -218,7 +237,7 @@ rodar('Envio de mensagens (S1-A02) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOU
   });
 
   it('2. envia: external_id e enviado na mesma gravação; a referencia é o id da linha', async () => {
-    const resultado = await enviarMensagem(pedido({ tipo: 'texto', texto: 'Olá' }));
+    const resultado = await enviarDireto(pedido({ tipo: 'texto', texto: 'Olá' }));
     const gravada = await linha(tenantA, resultado.mensagemId);
 
     expect(adaptador.enviar).toHaveBeenCalledWith(
@@ -236,7 +255,7 @@ rodar('Envio de mensagens (S1-A02) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOU
   });
 
   it('3. o status do webhook chega pelo external_id e não regride', async () => {
-    const { mensagemId, externalId } = await enviarMensagem(pedido({ tipo: 'texto', texto: 'Oi' }));
+    const { mensagemId, externalId } = await enviarDireto(pedido({ tipo: 'texto', texto: 'Oi' }));
 
     await processarEntrada(valueDoStatus('status-read', { id: externalId }));
     await processarEntrada(valueDoStatus('status-delivered', { id: externalId }));
@@ -268,7 +287,7 @@ rodar('Envio de mensagens (S1-A02) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOU
   });
 
   it('5. falha pelo webhook: código do C9 em erro_codigo e o da Meta em erro_externo', async () => {
-    const { mensagemId, externalId } = await enviarMensagem(pedido({ tipo: 'texto', texto: 'Oi' }));
+    const { mensagemId, externalId } = await enviarDireto(pedido({ tipo: 'texto', texto: 'Oi' }));
 
     await processarEntrada(
       valueDoStatus('status-sent', {
@@ -290,7 +309,7 @@ rodar('Envio de mensagens (S1-A02) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOU
       throw erroDoCanal('fora_da_janela', { codigoExterno: 'meta:131047' });
     });
 
-    const { mensagemId } = await enviarMensagem(pedido({ tipo: 'texto', texto: 'Oi' }));
+    const { mensagemId } = await enviarDireto(pedido({ tipo: 'texto', texto: 'Oi' }));
 
     expect(await linha(tenantA, mensagemId)).toMatchObject({
       envio_estado: ESTADOS_DO_ENVIO.FALHOU,
@@ -332,6 +351,43 @@ rodar('Envio de mensagens (S1-A02) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOU
 
     expect(depois[0].total).toBe(antes[0].total);
     expect(adaptador.enviar).not.toHaveBeenCalled();
+  });
+
+  it('10. janela de 24 h vencida (S1-A08): 422 JANELA_FECHADA e nada gravado', async () => {
+    const contar = async () =>
+      (
+        await prisma.$queryRaw`
+          SELECT count(*)::int AS total FROM modulo_atendimento.mensagens
+          WHERE tenant_id = ${tenantA}::uuid
+        `
+      )[0].total;
+
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.conversas
+      SET janela_24h_expira_em = now() - interval '1 minute'
+      WHERE id = ${conversaA}::uuid
+    `;
+
+    const antes = await contar();
+
+    try {
+      await expect(
+        registrarMensagemDeSaida(pedido({ tipo: 'texto', texto: 'Oi' })),
+      ).rejects.toMatchObject({
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code: 'JANELA_FECHADA',
+        details: { codigo: 'fora_da_janela' },
+      });
+
+      expect(await contar()).toBe(antes);
+      expect(adaptador.enviar).not.toHaveBeenCalled();
+    } finally {
+      await prisma.$executeRaw`
+        UPDATE modulo_atendimento.conversas
+        SET janela_24h_expira_em = now() + interval '24 hours'
+        WHERE id = ${conversaA}::uuid
+      `;
+    }
   });
 
   it('9. o CHECK recusa estado de envio em mensagem recebida', async () => {

@@ -169,4 +169,17 @@ describe('IA_* (uso de IA do atendimento, B7)', () => {
       'http://localhost:11434/v1',
     );
   });
+
+  it('barra a Groq em produção (SEG-13) e libera em teste e desenvolvimento', () => {
+    const groq = { IA_BASE_URL: 'https://api.groq.com/openai/v1' };
+    const producao = { ...base, NODE_ENV: 'production', REDIS_URL: 'redis://localhost:6379' };
+
+    expect(() => loadEnv({ ...producao, ...groq })).toThrow(/Groq não é permitida em produção/);
+
+    expect(loadEnv({ ...producao, IA_BASE_URL: 'https://api.openai.com/v1' }).IA_BASE_URL).toBe(
+      'https://api.openai.com/v1',
+    );
+
+    expect(loadEnv({ ...base, ...groq }).IA_BASE_URL).toBe(groq.IA_BASE_URL);
+  });
 });

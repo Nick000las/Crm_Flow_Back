@@ -74,7 +74,7 @@ describe('POST /atendimento/conversas/:conversaId/mensagens', () => {
     const resposta = await enviar(TEXTO, { 'x-papel': papel });
 
     expect(resposta.statusCode).toBe(HTTP_STATUS.CREATED);
-    expect(resposta.json().data).toEqual(RESULTADO);
+    expect(resposta.json().data).toEqual({ ...RESULTADO, erroMotivo: null });
 
     expect(enviarMensagem).toHaveBeenCalledWith({
       tenantId: TENANT,

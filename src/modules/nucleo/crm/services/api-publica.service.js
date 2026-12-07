@@ -71,7 +71,7 @@ import {
   mudarStatusDaOportunidade,
 } from './oportunidades.service.js';
 import { garantirEscritaPermitida, obterSchemaDoPapel } from './permissoes.service.js';
-import { chaveTelefone, normalizarTelefone } from './tipos-campo.service.js';
+import { chaveTelefone, comNonoDigitoCelular, normalizarTelefone } from './tipos-campo.service.js';
 import {
   garantirOportunidadeVisivel,
   garantirPessoaVisivel,
@@ -162,8 +162,8 @@ async function garantirCrmAtivo(tenantId) {
 }
 
 /**
- * Telefone na forma canônica (só dígitos, sem o 55) e a chave de comparação
- * (sem o 9º dígito), a mesma de `dedup_telefone`.
+ * Telefone na forma canônica (só dígitos, sem o 55; celular BR com o 9, S1-B02)
+ * e a chave de comparação (sem o 9º dígito), a mesma de `dedup_telefone`.
  *
  * @param {string} telefone
  */
@@ -179,7 +179,10 @@ function telefoneDaEntrada(telefone) {
     });
   }
 
-  return { normalizado, chave: /** @type {string} */ (chaveTelefone(normalizado)) };
+  return {
+    normalizado: comNonoDigitoCelular(normalizado),
+    chave: /** @type {string} */ (chaveTelefone(normalizado)),
+  };
 }
 
 // ---------------------------------------------------------------------------

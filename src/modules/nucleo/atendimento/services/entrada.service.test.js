@@ -32,6 +32,13 @@ const mocks = vi.hoisted(() => ({
   obterApiPublica: vi.fn(),
   identificarOuCriarPessoa: vi.fn(),
   registrarOptOut: vi.fn(),
+  podeReceberMarketing: vi.fn(),
+  lerSaidasDoContato: vi.fn(),
+}));
+
+vi.mock('../canais/canal-com-erro.js', () => ({
+  marcarCanalComErro: vi.fn(),
+  desconectaOCanal: (codigo) => ['token_invalido', 'conta_restrita'].includes(codigo),
 }));
 
 vi.mock('../adapters/canais.repository.js', () => ({
@@ -42,6 +49,7 @@ vi.mock('../adapters/entrada.repository.js', () => ({
   gravarMensagemDeEntrada: mocks.gravarMensagemDeEntrada,
   ligarPessoaAoContato: mocks.ligarPessoaAoContato,
   atualizarStatusDeEntrega: mocks.atualizarStatusDeEntrega,
+  lerSaidasDoContato: mocks.lerSaidasDoContato,
 }));
 
 vi.mock('../adapters/filas.repository.js', () => ({ enfileirarMidia: mocks.enfileirarMidia }));
@@ -343,10 +351,13 @@ describe('processarEntrada', () => {
     mocks.obterApiPublica.mockReturnValue({
       identificarOuCriarPessoa: mocks.identificarOuCriarPessoa,
       registrarOptOut: mocks.registrarOptOut,
+      podeReceberMarketing: mocks.podeReceberMarketing,
     });
 
     mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: PESSOA });
     mocks.registrarOptOut.mockResolvedValue({ ok: true });
+    mocks.podeReceberMarketing.mockResolvedValue({ permitido: true });
+    mocks.lerSaidasDoContato.mockResolvedValue([]);
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada());
     mocks.ligarPessoaAoContato.mockResolvedValue(undefined);
     mocks.enfileirarMidia.mockResolvedValue(undefined);
@@ -582,6 +593,120 @@ describe('processarEntrada', () => {
     mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: null });
     await processarEntrada(valueDeTexto('SAIR'), { agora: AGORA });
     expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+  });
+
+  describe('S1-B04: "PARAR" sem pessoa, com duplicidade e sem bot', () => {
+    const PESSOA_B = '00000000-0000-4000-8000-0000000000e2';
+    const PESSOA_C = '00000000-0000-4000-8000-0000000000e3';
+
+    it('contato novo manda PARAR: a pessoa é criada/achada antes, e o opt-out é gravado nela', async () => {
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.identificarOuCriarPessoa).toHaveBeenCalledWith(ATOR_BOT, {
+        canal: 'whatsapp',
+        telefone: `+${WA_ID}`,
+        nome: 'Cliente Fictício',
+      });
+
+      expect(mocks.identificarOuCriarPessoa.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.registrarOptOut.mock.invocationCallOrder[0],
+      );
+
+      expect(mocks.registrarOptOut).toHaveBeenCalledTimes(1);
+      expect(mocks.registrarOptOut).toHaveBeenCalledWith(ATOR_BOT, PESSOA, { origem: 'whatsapp' });
+    });
+
+    it('duplicidade avisar (vários candidatos, nenhum escolhido): opt-out em todos, sem ligar', async () => {
+      mocks.identificarOuCriarPessoa.mockResolvedValue({
+        pessoaId: null,
+        criada: false,
+        duplicidade: { acao: 'avisar', candidatos: [PESSOA, PESSOA_B, PESSOA_C] },
+      });
+
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.registrarOptOut.mock.calls.map(([, id]) => id)).toEqual([
+        PESSOA,
+        PESSOA_B,
+        PESSOA_C,
+      ]);
+
+      expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
+    });
+
+    it('duplicidade avisar com texto que não é saída: nenhum opt-out', async () => {
+      mocks.identificarOuCriarPessoa.mockResolvedValue({
+        pessoaId: null,
+        criada: false,
+        duplicidade: { acao: 'avisar', candidatos: [PESSOA, PESSOA_B] },
+      });
+
+      await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+      expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+    });
+
+    it('sem bot: o PARAR fica gravado e vira opt-out quando o bot volta e a pessoa existe', async () => {
+      mocks.buscarUsuarioBot.mockResolvedValueOnce(null);
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.gravarMensagemDeEntrada).toHaveBeenCalledTimes(1);
+      expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+
+      // Próxima mensagem do contato, já com pessoa e bot: o PARAR anterior é aplicado.
+      mocks.gravarMensagemDeEntrada.mockImplementation(gravada(comPessoa(PESSOA)));
+      mocks.lerSaidasDoContato.mockResolvedValue(['PARAR']);
+      await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+      expect(mocks.lerSaidasDoContato).toHaveBeenCalledWith(TENANT, CONTATO);
+      expect(mocks.registrarOptOut).toHaveBeenCalledWith(ATOR_BOT, PESSOA, { origem: 'whatsapp' });
+    });
+
+    it('PARAR anterior não aplicado, depois de ligar a pessoa: aplica no mesmo passo', async () => {
+      mocks.lerSaidasDoContato.mockResolvedValue(['parar']);
+
+      await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+      expect(mocks.registrarOptOut).toHaveBeenCalledWith(ATOR_BOT, PESSOA, { origem: 'whatsapp' });
+    });
+
+    it('sem palavra de saída no histórico: não consulta o CRM por opt-out', async () => {
+      mocks.gravarMensagemDeEntrada.mockImplementation(gravada(comPessoa(PESSOA)));
+
+      await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+      expect(mocks.podeReceberMarketing).not.toHaveBeenCalled();
+      expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+    });
+
+    it('repetida de PARAR já em opt-out: o CRM não recebe nova gravação', async () => {
+      mocks.gravarMensagemDeEntrada.mockImplementation(
+        gravada({ inserida: false, ...comPessoa(PESSOA) }),
+      );
+
+      mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'opt_out' });
+
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.podeReceberMarketing).toHaveBeenCalledWith(TENANT, PESSOA);
+      expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+    });
+
+    it('pessoa arquivada recebe o opt-out (o titular pode parar)', async () => {
+      mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'arquivada' });
+
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.registrarOptOut).toHaveBeenCalledWith(ATOR_BOT, PESSOA, { origem: 'whatsapp' });
+    });
+
+    it('pessoa anonimizada não recebe opt-out', async () => {
+      mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'anonimizada' });
+
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+    });
   });
 
   it('AppError do opt-out: só log, o job segue', async () => {

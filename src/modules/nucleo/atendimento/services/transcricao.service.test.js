@@ -1,0 +1,171 @@
+import { UnrecoverableError } from 'bullmq';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { LIMITE_DO_AUDIO, MOTIVOS_DA_TRANSCRICAO } from '../transcricao/constants.js';
+import { transcreverMensagem } from './transcricao.service.js';
+
+const mocks = vi.hoisted(() => ({
+  buscarMensagemParaTranscrever: vi.fn(),
+  gravarTranscricao: vi.fn(),
+  marcarTranscricaoNaoFeita: vi.fn(),
+  lerArquivoDeSaida: vi.fn(),
+  transcreverAudioIA: vi.fn(),
+}));
+
+vi.mock('../adapters/transcricao.repository.js', () => ({
+  buscarMensagemParaTranscrever: mocks.buscarMensagemParaTranscrever,
+  gravarTranscricao: mocks.gravarTranscricao,
+  marcarTranscricaoNaoFeita: mocks.marcarTranscricaoNaoFeita,
+}));
+
+vi.mock('../canais/arquivo-de-saida.js', () => ({ lerArquivoDeSaida: mocks.lerArquivoDeSaida }));
+vi.mock('./ia.service.js', () => ({ transcreverAudioIA: mocks.transcreverAudioIA }));
+
+const TENANT = '00000000-0000-4000-8000-000000000001';
+const MENSAGEM = '00000000-0000-4000-8000-0000000000a1';
+const CONVERSA = '00000000-0000-4000-8000-0000000000b1';
+const ARQUIVO = '00000000-0000-4000-8000-0000000000f1';
+const JOB = { tenantId: TENANT, mensagemId: MENSAGEM };
+const TRES_BYTES = 3;
+const BYTES = new Uint8Array(TRES_BYTES);
+
+const PRONTA = {
+  tipo: 'audio',
+  direcao: 'entrada',
+  conversaId: CONVERSA,
+  arquivoId: ARQUIVO,
+  transcricao: null,
+  erroCodigo: null,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  mocks.buscarMensagemParaTranscrever.mockResolvedValue(PRONTA);
+
+  mocks.lerArquivoDeSaida.mockResolvedValue({
+    mime: 'audio/ogg',
+    tamanho: BYTES.length,
+    conteudo: BYTES,
+  });
+
+  mocks.transcreverAudioIA.mockResolvedValue({ semIA: false, texto: ' olá, tudo bem? ' });
+  mocks.gravarTranscricao.mockResolvedValue(true);
+});
+
+describe('transcreverMensagem', () => {
+  it('lê o arquivo pelo C5, transcreve e grava o texto', async () => {
+    await expect(transcreverMensagem(JOB)).resolves.toEqual({ resultado: 'transcrita' });
+
+    expect(mocks.lerArquivoDeSaida).toHaveBeenCalledWith({ tenantId: TENANT, arquivoId: ARQUIVO });
+
+    expect(mocks.transcreverAudioIA).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      conversaId: CONVERSA,
+      mensagemId: MENSAGEM,
+      audio: { buffer: BYTES, mime: 'audio/ogg', nome: `${MENSAGEM}.ogg` },
+    });
+
+    expect(mocks.gravarTranscricao).toHaveBeenCalledWith(TENANT, MENSAGEM, 'olá, tudo bem?');
+  });
+
+  it.each([
+    ['sem mensagem', null, 'mensagem_ausente'],
+    ['já com texto', { ...PRONTA, transcricao: 'pronto' }, 'ja_resolvida'],
+    ['sem arquivo', { ...PRONTA, arquivoId: null }, 'ja_resolvida'],
+    ['com motivo marcado', { ...PRONTA, erroCodigo: 'transcricao_falhou' }, 'ja_resolvida'],
+    ['não é áudio', { ...PRONTA, tipo: 'imagem' }, 'ja_resolvida'],
+    ['é de saída', { ...PRONTA, direcao: 'saida' }, 'ja_resolvida'],
+  ])('não refaz nem chama o provedor: %s', async (_nome, mensagem, resultado) => {
+    mocks.buscarMensagemParaTranscrever.mockResolvedValue(mensagem);
+
+    await expect(transcreverMensagem(JOB)).resolves.toEqual({ resultado });
+
+    expect(mocks.lerArquivoDeSaida).not.toHaveBeenCalled();
+    expect(mocks.transcreverAudioIA).not.toHaveBeenCalled();
+  });
+
+  it('acima do limite: não transcreve e marca o motivo', async () => {
+    mocks.lerArquivoDeSaida.mockResolvedValue({
+      mime: 'audio/ogg',
+      tamanho: LIMITE_DO_AUDIO.BYTES + 1,
+      conteudo: BYTES,
+    });
+
+    await expect(transcreverMensagem(JOB)).resolves.toEqual({ resultado: 'acima_do_limite' });
+
+    expect(mocks.transcreverAudioIA).not.toHaveBeenCalled();
+
+    expect(mocks.marcarTranscricaoNaoFeita).toHaveBeenCalledWith(
+      TENANT,
+      MENSAGEM,
+      MOTIVOS_DA_TRANSCRICAO.ACIMA_DO_LIMITE,
+    );
+  });
+
+  it('teto atingido: não falha, não grava e não marca', async () => {
+    mocks.transcreverAudioIA.mockResolvedValue({ semIA: true, motivo: 'teto_mensal' });
+
+    await expect(transcreverMensagem(JOB)).resolves.toEqual({
+      resultado: 'sem_ia',
+      motivo: 'teto_mensal',
+    });
+
+    expect(mocks.gravarTranscricao).not.toHaveBeenCalled();
+    expect(mocks.marcarTranscricaoNaoFeita).not.toHaveBeenCalled();
+  });
+
+  it('áudio sem fala: conclui sem gravar texto vazio', async () => {
+    mocks.transcreverAudioIA.mockResolvedValue({ semIA: false, texto: '  ' });
+
+    await expect(transcreverMensagem(JOB)).resolves.toEqual({ resultado: 'transcrita' });
+
+    expect(mocks.gravarTranscricao).not.toHaveBeenCalled();
+  });
+
+  it('falha transitória do provedor relança, sem marcar, até a última tentativa', async () => {
+    const erro = Object.assign(new Error('IA: http_503'), {
+      codigo: 'http_503',
+      transitorio: true,
+    });
+
+    mocks.transcreverAudioIA.mockRejectedValue(erro);
+
+    await expect(transcreverMensagem(JOB)).rejects.toBe(erro);
+    expect(mocks.marcarTranscricaoNaoFeita).not.toHaveBeenCalled();
+
+    await expect(transcreverMensagem(JOB, { tentativaFinal: true })).rejects.toBe(erro);
+
+    expect(mocks.marcarTranscricaoNaoFeita).toHaveBeenCalledWith(
+      TENANT,
+      MENSAGEM,
+      MOTIVOS_DA_TRANSCRICAO.FALHOU,
+    );
+  });
+
+  it('falha definitiva do provedor não repete e marca o motivo', async () => {
+    mocks.transcreverAudioIA.mockRejectedValue(
+      Object.assign(new Error('IA: http_400'), { codigo: 'http_400', transitorio: false }),
+    );
+
+    await expect(transcreverMensagem(JOB)).rejects.toBeInstanceOf(UnrecoverableError);
+
+    expect(mocks.marcarTranscricaoNaoFeita).toHaveBeenCalledWith(
+      TENANT,
+      MENSAGEM,
+      MOTIVOS_DA_TRANSCRICAO.FALHOU,
+    );
+  });
+
+  it('arquivo que o C5 não entrega (definitivo) não repete', async () => {
+    mocks.lerArquivoDeSaida.mockRejectedValue(
+      Object.assign(new Error('Canal: midia_invalida'), {
+        codigo: 'midia_invalida',
+        classe: 'definitivo',
+      }),
+    );
+
+    await expect(transcreverMensagem(JOB)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(mocks.transcreverAudioIA).not.toHaveBeenCalled();
+  });
+});

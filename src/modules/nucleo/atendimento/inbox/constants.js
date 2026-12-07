@@ -1,6 +1,6 @@
 /**
- * @file Constantes do tempo real da conversa (C12): tipos de aviso, códigos, eventos do socket,
- * salas, canal Redis e limites da entrega.
+ * @file Constantes do inbox: tempo real da conversa (C12: tipos de aviso, códigos, eventos do socket,
+ * salas, canal Redis, limites da entrega) e leitura da lista e das mensagens (S1-E01).
  */
 import { ROLES } from '#shared/constants/index.js';
 
@@ -104,4 +104,51 @@ export const FALHAS_DO_AVISO = Object.freeze({
   CONVERSA_INEXISTENTE: 'conversa_inexistente',
   LEITURA_FALHOU: 'leitura_falhou',
   PUBLICACAO_FALHOU: 'publicacao_falhou',
+});
+
+/*
+ * Leitura do inbox (S1-E01, INB-01 e INB-02): lista de conversas e mensagens.
+ */
+
+/** Recorte da lista pelo responsável. A visibilidade (EQP-06) vale por cima dele. */
+export const ESCOPOS_DA_LISTA = Object.freeze({
+  /** Tudo o que o leitor vê: a gestão, todas; o OPERADOR, as suas e as sem dono. */
+  TODAS: 'todas',
+  MINHAS: 'minhas',
+  SEM_DONO: 'sem_dono',
+});
+
+/** Paginação por cursor da lista de conversas e das mensagens da conversa. */
+export const PAGINACAO_DO_INBOX = Object.freeze({
+  CONVERSAS_PADRAO: 20,
+  CONVERSAS_MAXIMO: 50,
+  MENSAGENS_PADRAO: 30,
+  MENSAGENS_MAXIMO: 100,
+  /**
+   * Marca do cursor: um cursor da lista de conversas não vale nas mensagens.
+   * Os valores entram no cursor opaco que o front devolve.
+   */
+  ORDEM_DAS_CONVERSAS: 'conversas',
+  ORDEM_DAS_MENSAGENS: 'mensagens',
+});
+
+/** Tamanho do resumo da última mensagem na lista (caracteres). */
+export const RESUMO_DA_ULTIMA_MENSAGEM = 120;
+
+/**
+ * Quantos ids de pessoa cabem numa chamada a `buscarPessoasParaVinculo` (C3 v2,
+ * `BUSCA_PARA_VINCULO.IDS_MAXIMO` do CRM). A página maior vai em lotes.
+ */
+export const PESSOAS_POR_CONSULTA_AO_CRM = 20;
+
+/** Quem escreveu a mensagem, como o inbox mostra. */
+export const AUTORES_DA_MENSAGEM = Object.freeze({
+  /** Mensagem de entrada. */
+  CLIENTE: 'cliente',
+  /** Saída feita por uma pessoa da equipe (`usuario_id`). */
+  ATENDENTE: 'atendente',
+  /** Saída da IA (`tipo_envio = 'ia'`). */
+  BOT: 'bot',
+  /** Saída sem pessoa nem IA (automação, template disparado pelo sistema). */
+  SISTEMA: 'sistema',
 });
