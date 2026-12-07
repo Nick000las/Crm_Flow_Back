@@ -25,8 +25,8 @@ import { MENSAGENS_DO_ENVIO, MENSAGENS_DO_UPLOAD, MIDIAS_DO_UPLOAD } from '../co
  *   (`mime` ou `tamanho`), antes de gravar. Assinatura e extensão são conferidas pelo C5.
  * - Grava no módulo `atendimento`. Arquivo que o C5 deixou `indisponivel` (cota, provedor) não é
  *   devolvido: 503.
- * - O C5 não guarda a conversa de origem. A conferência "o arquivo é desta conversa" fica com o
- *   S1-E05.
+ * - O C5 não guarda a conversa de origem. O envio (S1-E05) recusa o arquivo que já está em
+ *   mensagem de conversa que a pessoa não vê (`podeUsarArquivoNoEnvio`).
  *
  * @param {{
  *   tenantId: string,

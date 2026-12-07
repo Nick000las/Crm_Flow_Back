@@ -7,6 +7,7 @@ import { Queue } from 'bullmq';
 
 import { criarConexaoRedis } from '#core/queue/connection.js';
 
+import { FILA_DO_BOT } from '../bot/constants.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '../constants.js';
 import { FILA_DE_ENVIO } from '../envio/constants.js';
 import { FILA_DE_TRANSCRICAO } from '../transcricao/constants.js';
@@ -156,6 +157,30 @@ export async function enfileirarTranscricao({ tenantId, mensagemId }) {
       },
     ),
     FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,
+  );
+}
+
+/**
+ * Rodada do bot de uma mensagem recebida (S1-C01). `jobId` = `bot_<tenant>_<mensagem>`: a
+ * mesma mensagem não entra duas vezes enquanto o job existe; e, se entrar, a rodada no banco
+ * (`rodadas_bot`, chave na mensagem) impede a segunda resposta.
+ *
+ * @param {{ tenantId: string, mensagemId: string }} dados
+ */
+export async function enfileirarRodadaDoBot({ tenantId, mensagemId }) {
+  await comLimite(
+    obterFila(FILA_DO_BOT.NOME).add(
+      FILA_DO_BOT.JOB,
+      { tenantId, mensagemId },
+      {
+        jobId: `${FILA_DO_BOT.PREFIXO_DO_JOB}${tenantId}_${mensagemId}`,
+        attempts: FILA_DO_BOT.TENTATIVAS,
+        backoff: { type: 'exponential', delay: FILA_DO_BOT.ESPERA_INICIAL_MS },
+        removeOnComplete: { count: FILA_DO_BOT.MANTER_CONCLUIDOS },
+        removeOnFail: { count: FILA_DO_BOT.MANTER_FALHOS },
+      },
+    ),
+    FILA_DO_BOT.TIMEOUT_ENFILEIRAR_MS,
   );
 }
 

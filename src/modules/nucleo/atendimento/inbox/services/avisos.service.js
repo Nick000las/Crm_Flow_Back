@@ -17,7 +17,7 @@ import {
   TIPOS_DE_AVISO,
 } from '../constants.js';
 import { entradaDoAvisoSchema, envelopeDoAvisoSchema } from '../schemas/tempo-real.schema.js';
-import { publicoDaConversa, quemPerdeuAcesso } from '../visibilidade.js';
+import { operadoresPerderamAcesso, publicoDaConversa, quemPerdeuAcesso } from '../visibilidade.js';
 
 /**
  * @typedef {import('zod').infer<typeof import('../schemas/tempo-real.schema.js').avisoSchema>} Aviso
@@ -195,11 +195,14 @@ export function lerEnvelope(mensagem) {
 }
 
 /**
- * Para onde vai o envelope: salas que recebem o aviso e, na transferência, a
- * sala de quem perdeu o acesso (exceto quem é gestão, que continua vendo).
+ * Para onde vai o envelope: salas que recebem o aviso e, na atribuição, as salas de quem perdeu
+ * o acesso (`atendimento:acesso-revogado`), sempre menos a gestão, que continua vendo:
+ *
+ * - de A para B: a sala de A;
+ * - da fila (sem dono) para B: a sala dos operadores, menos a de B.
  *
  * @param {EnvelopeDoAviso} envelope
- * @returns {{ salas: string[], revogar: { sala: string, exceto: string } | null }}
+ * @returns {{ salas: string[], revogar: { sala: string, exceto: string[] } | null }}
  */
 export function planejarEntrega(envelope) {
   const { tenantId } = envelope;
@@ -214,20 +217,37 @@ export function planejarEntrega(envelope) {
     salas.push(salaDosOperadores(tenantId));
   }
 
-  const perdeu =
-    envelope.aviso.tipo === TIPOS_DE_AVISO.ATRIBUICAO
-      ? quemPerdeuAcesso({
-          responsavelAnteriorId: envelope.responsavelAnteriorId,
-          responsavelId: envelope.responsavelId,
-        })
-      : null;
+  return { salas, revogar: planejarRevogacao(envelope) };
+}
 
-  return {
-    salas,
-    revogar: perdeu
-      ? { sala: salaDoUsuario(tenantId, perdeu), exceto: salaDaGestao(tenantId) }
-      : null,
-  };
+/**
+ * @param {EnvelopeDoAviso} envelope
+ * @returns {{ sala: string, exceto: string[] } | null}
+ */
+function planejarRevogacao(envelope) {
+  if (envelope.aviso.tipo !== TIPOS_DE_AVISO.ATRIBUICAO) {
+    return null;
+  }
+
+  const { tenantId, responsavelId } = envelope;
+  const mudanca = { responsavelAnteriorId: envelope.responsavelAnteriorId, responsavelId };
+  const perdeu = quemPerdeuAcesso(mudanca);
+
+  if (perdeu) {
+    return { sala: salaDoUsuario(tenantId, perdeu), exceto: [salaDaGestao(tenantId)] };
+  }
+
+  if (operadoresPerderamAcesso(mudanca)) {
+    return {
+      sala: salaDosOperadores(tenantId),
+      exceto: [
+        salaDaGestao(tenantId),
+        salaDoUsuario(tenantId, /** @type {string} */ (responsavelId)),
+      ],
+    };
+  }
+
+  return null;
 }
 
 /**

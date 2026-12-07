@@ -10,6 +10,9 @@ import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
 
 import { ATENDIMENTO_FEATURES } from '../constants.js';
 import { lerBaseDeConhecimento } from './adapters/conhecimento.repository.js';
+import { lerHorarioGravado } from './adapters/horario.repository.js';
+import { expandirFeriados } from './feriados.js';
+import { partesNoFuso } from './horario.js';
 
 /**
  * @typedef {import('./horario.js').HorarioDeAtendimento} HorarioDeAtendimento
@@ -53,22 +56,39 @@ export const chaveDoContexto = (tenantId) => `atendimento:contexto:${tenantId}`;
  * @param {string | null} atualizadoEm
  * @param {number} faq
  * @param {number} dadosFixos
+ * @param {string} [horario]  marca do horário e dos feriados (maior updated_at + contagens)
  */
-function calcularVersao(atualizadoEm, faq, dadosFixos) {
+function calcularVersao(atualizadoEm, faq, dadosFixos, horario = '') {
   return createHash('sha256')
-    .update(`${atualizadoEm ?? ''}|${faq}|${dadosFixos}`)
+    .update(`${atualizadoEm ?? ''}|${faq}|${dadosFixos}|${horario}`)
     .digest('hex')
     .slice(0, TAMANHO_DA_VERSAO);
 }
 
-/** @returns {Omit<ContextoDoNegocio, 'versao' | 'geradoEm' | 'empresa' | 'faq' | 'dadosFixos'>} */
-function partesComPadrao() {
-  // Pendência: persona (0098, S1-G04), instruções (S1-G02), horário e feriados (0099, S1-G05)
-  // e mensagens (0085, S1-C09) ainda não têm tabela; cada tarefa troca o padrão pela leitura
-  // dentro de `lerBaseDeConhecimento` e passa a chamar `invalidarContextoDoNegocio` ao gravar.
+/**
+ * Persona do banco (nome e tom, S1-G04) sobre o padrão do C11: usarEmoji e o aviso ficam no padrão.
+ *
+ * @param {{ nomeAssistente: string, tom: string } | null} gravada
+ * @returns {ContextoDoNegocio['persona']}
+ */
+function personaDoContexto(gravada) {
+  return gravada ? { ...PERSONA_PADRAO, ...gravada } : { ...PERSONA_PADRAO };
+}
+
+/**
+ * @param {ContextoDoNegocio['persona']} persona
+ * @returns {Omit<
+ *   ContextoDoNegocio,
+ *   'versao' | 'geradoEm' | 'empresa' | 'faq' | 'dadosFixos' | 'instrucoes'
+ * >}
+ */
+function partesComPadrao(persona) {
+  // Pendência: mensagens (0085, S1-C09) ainda não têm tabela; a tarefa troca o padrão pela
+  // leitura dentro de `lerBaseDeConhecimento` e passa a chamar `invalidarContextoDoNegocio` ao
+  // gravar. Persona (0098, S1-G04), horário (0099, S1-G05) e instruções (0102, S1-G02) já vêm
+  // da leitura.
   return {
-    persona: { ...PERSONA_PADRAO },
-    instrucoes: '',
+    persona,
     horario: null,
     mensagens: { boasVindas: null, foraDoHorario: null, encerramento: null },
   };
@@ -82,7 +102,35 @@ function contextoVazio() {
     empresa: { nome: '', fuso: FUSO_HORARIO_PADRAO },
     faq: [],
     dadosFixos: [],
-    ...partesComPadrao(),
+    instrucoes: '',
+    ...partesComPadrao(personaDoContexto(null)),
+  };
+}
+
+/**
+ * Horário da empresa no fuso do tenant; `null` sem nenhum intervalo cadastrado. Os feriados
+ * de repetição anual já saem expandidos em datas (de ontem até daqui a 366 dias).
+ *
+ * @param {import('./adapters/horario.repository.js').HorarioGravado} gravado
+ * @param {string} fuso
+ * @param {Date} agora
+ * @returns {HorarioDeAtendimento | null}
+ */
+function montarHorario(gravado, fuso, agora) {
+  if (gravado.intervalos.length === 0) {
+    return null;
+  }
+
+  const porDia = new Map();
+
+  for (const { dia, inicio, fim } of gravado.intervalos) {
+    porDia.set(dia, [...(porDia.get(dia) ?? []), { inicio, fim }]);
+  }
+
+  return {
+    fuso,
+    semana: [...porDia.entries()].map(([dia, intervalos]) => ({ dia, intervalos })),
+    feriados: expandirFeriados(gravado.feriados, partesNoFuso(agora, fuso).data),
   };
 }
 
@@ -91,15 +139,28 @@ function contextoVazio() {
  * @returns {Promise<ContextoDoNegocio>}
  */
 async function montarContexto(tenantId) {
-  const base = await lerBaseDeConhecimento(tenantId);
+  const [base, horarioGravado] = await Promise.all([
+    lerBaseDeConhecimento(tenantId),
+    lerHorarioGravado(tenantId),
+  ]);
+  const empresa = base.empresa ?? { nome: '', fuso: FUSO_HORARIO_PADRAO };
+  const agora = new Date();
+  const marcaDoHorario = `${horarioGravado.atualizadoEm ?? ''}:${horarioGravado.intervalos.length}:${horarioGravado.feriados.length}`;
 
   return {
-    versao: calcularVersao(base.atualizadoEm, base.faq.length, base.dadosFixos.length),
-    geradoEm: new Date().toISOString(),
-    empresa: base.empresa ?? { nome: '', fuso: FUSO_HORARIO_PADRAO },
+    versao: calcularVersao(
+      base.atualizadoEm,
+      base.faq.length,
+      base.dadosFixos.length,
+      marcaDoHorario,
+    ),
+    geradoEm: agora.toISOString(),
+    empresa,
     faq: base.faq,
     dadosFixos: base.dadosFixos,
-    ...partesComPadrao(),
+    instrucoes: base.instrucoes,
+    ...partesComPadrao(personaDoContexto(base.persona)),
+    horario: montarHorario(horarioGravado, empresa.fuso, agora),
   };
 }
 

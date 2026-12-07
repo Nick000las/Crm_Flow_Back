@@ -10,6 +10,8 @@ import { uuidSchema } from '#shared/validators/index.js';
 
 import { buscarCanalParaEnvio } from '../adapters/canais.repository.js';
 import {
+  criarTemplatePelaGraph,
+  editarTemplatePelaGraph,
   enviarMensagemPelaGraph,
   ErroDaGraph,
   subirMidiaPelaGraph,
@@ -71,6 +73,7 @@ import { conferirArquivoDaMidia, validarMensagem } from './mensagem-de-saida.js'
  *   enviar: (pedido: { tenantId: string, canalId: string, para: string, mensagem: MensagemDeSaida, referencia: string }) => Promise<{ externalId: string }>,
  *   marcarComoLida: (pedido: { tenantId: string, canalId: string, externalId: string }) => Promise<void>,
  *   indicarDigitando: (pedido: { tenantId: string, canalId: string, para: string, externalId: string }) => Promise<void>,
+ *   criarTemplate?: (pedido: { tenantId: string, canalId: string, template: object, metaTemplateId?: string | null }) => Promise<{ metaTemplateId: string, status: string | null, categoria: string | null }>,
  * }} AdaptadorDeCanal
  */
 
@@ -370,7 +373,7 @@ export function montarCorpo({ para, mensagem, referencia, midias = new Map() }) 
  *
  * @param {string} tenantId
  * @param {string} canalId
- * @returns {Promise<{ phoneNumberId: string, token: string }>}
+ * @returns {Promise<{ phoneNumberId: string, wabaId: string | null, token: string }>}
  */
 async function abrirCanal(tenantId, canalId) {
   if (!uuidSchema.safeParse(tenantId).success || !uuidSchema.safeParse(canalId).success) {
@@ -399,7 +402,11 @@ async function abrirCanal(tenantId, canalId) {
     throw erroDoCanal('canal_inativo', { codigoExterno: 'flag_canal_whatsapp_desligada' });
   }
 
-  return { phoneNumberId: canal.phoneNumberId, token: decifrarToken(canal.tokenCifrado) };
+  return {
+    phoneNumberId: canal.phoneNumberId,
+    wabaId: canal.wabaId ?? null,
+    token: decifrarToken(canal.tokenCifrado),
+  };
 }
 
 /**
@@ -614,6 +621,74 @@ function indicarDigitando({ tenantId, canalId, externalId }) {
   });
 }
 
+/**
+ * Erro da Graph na criação de template: o do C9 (`erroDoCanalDaGraph`) mais o `error_subcode`
+ * da Meta no `codigoExterno` (`meta:100:2388023`), que é o que separa "nome repetido" de
+ * "formato inválido". Só códigos, nunca o texto da Meta.
+ *
+ * @param {unknown} erro
+ */
+function erroDoTemplateDaGraph(erro) {
+  const traduzido = erroDoCanalDaGraph(erro);
+  const subcodigo = erro instanceof ErroDaGraph ? erro.detalhes.subcodigoMeta : undefined;
+
+  if (subcodigo === undefined || !traduzido.codigoExterno?.startsWith(CLOUD_API.PREFIXO_META)) {
+    return traduzido;
+  }
+
+  return new ErroDoCanal({
+    codigo: traduzido.codigo,
+    codigoExterno: `${traduzido.codigoExterno}${CLOUD_API.SEPARADOR_DO_SUBCODIGO}${subcodigo}`,
+    tentarAposMs: traduzido.tentarAposMs,
+  });
+}
+
+/**
+ * Cria (ou, com `metaTemplateId`, reedita um rejeitado) o template na WABA do canal (S1-F01,
+ * C10): `POST /{waba_id}/message_templates`. `template` já é o payload da Meta, montado e validado
+ * por `templates/payload-da-meta.js`. O template é da WABA, não do número: canal sem `waba_id`
+ * não chama a Meta. Devolve o `id` da Meta, o estado (`PENDING`, `APPROVED`...) e a categoria que
+ * a Meta decidiu, porque é ela que vale para custo e opt-out.
+ *
+ * @param {{ tenantId: string, canalId: string, template: object, metaTemplateId?: string | null }} pedido
+ * @returns {Promise<{ metaTemplateId: string, status: string | null, categoria: string | null }>}
+ */
+async function criarTemplate({ tenantId, canalId, template, metaTemplateId = null }) {
+  const { wabaId, token } = await abrirCanal(tenantId, canalId);
+
+  if (!wabaId) {
+    throw erroDoCanal('canal_inativo', { codigoExterno: 'canal_sem_waba' });
+  }
+
+  let resposta;
+
+  try {
+    resposta = metaTemplateId
+      ? await editarTemplatePelaGraph({
+          graphUrl: graphUrl(),
+          templateId: metaTemplateId,
+          token,
+          corpo: template,
+        })
+      : await criarTemplatePelaGraph({ graphUrl: graphUrl(), wabaId, token, corpo: template });
+  } catch (erro) {
+    throw erroDoTemplateDaGraph(erro);
+  }
+
+  const id = metaTemplateId ?? resposta?.id;
+
+  // 2xx sem o id: a Meta pode ter criado; o service trata como incerto.
+  if (typeof id !== 'string' || id.length === 0) {
+    throw erroDoCanal('indisponivel', { codigoExterno: 'sem_id_do_template' });
+  }
+
+  return {
+    metaTemplateId: id,
+    status: typeof resposta?.status === 'string' ? resposta.status : null,
+    categoria: typeof resposta?.category === 'string' ? resposta.category : null,
+  };
+}
+
 /** @type {Readonly<AdaptadorDeCanal>} */
 export const adaptadorWhatsApp = Object.freeze({
   tipo: TIPOS_DE_CANAL.WHATSAPP,
@@ -623,4 +698,5 @@ export const adaptadorWhatsApp = Object.freeze({
   enviar,
   marcarComoLida,
   indicarDigitando,
+  criarTemplate,
 });

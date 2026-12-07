@@ -60,7 +60,25 @@ beforeEach(async () => {
 });
 
 describe('papel', () => {
-  it.each(['MASTER', 'DONO', 'OPERADOR'])('%s entra nas duas rotas', async (papel) => {
+  it('MASTER só lê (S1-E05): busca sim, vínculo 403 sem chamar o service', async () => {
+    const busca = await app.inject({
+      method: 'GET',
+      url: `${URL_BUSCA}?busca=Ana`,
+      headers: { 'x-papel': 'MASTER' },
+    });
+    const vinculo = await app.inject({
+      method: 'PUT',
+      url: URL_VINCULO,
+      headers: { 'x-papel': 'MASTER' },
+      payload: { pessoaId: PESSOA },
+    });
+
+    expect(busca.statusCode).toBe(HTTP_STATUS.OK);
+    expect(vinculo.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(vincularPessoaAConversa).not.toHaveBeenCalled();
+  });
+
+  it.each(['DONO', 'OPERADOR'])('%s entra nas duas rotas', async (papel) => {
     const busca = await app.inject({
       method: 'GET',
       url: `${URL_BUSCA}?busca=Ana`,

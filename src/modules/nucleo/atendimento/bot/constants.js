@@ -1,0 +1,112 @@
+/**
+ * @file Constantes do orquestrador da resposta do bot (S1-C01): fila, estados e decisões da
+ * rodada (espelham os CHECKs da migration 0077), motivos, limites do contexto e o formato da
+ * resposta que o modelo tem de devolver.
+ */
+
+/** Fila do bot: um job por mensagem recebida, depois da gravação (nunca dentro do webhook). */
+export const FILA_DO_BOT = Object.freeze({
+  NOME: 'atendimento-bot',
+  JOB: 'responder-mensagem',
+  /** `jobId` = `bot_<tenant>_<mensagem>` (o BullMQ não aceita `:`). */
+  PREFIXO_DO_JOB: 'bot_',
+  /** Só a falha transitória da IA (ou do banco) repete; a rodada no banco garante uma resposta. */
+  TENTATIVAS: 3,
+  ESPERA_INICIAL_MS: 3_000,
+  TIMEOUT_ENFILEIRAR_MS: 3_000,
+  MANTER_CONCLUIDOS: 1_000,
+  MANTER_FALHOS: 5_000,
+  CONCORRENCIA: 4,
+});
+
+/** `rodadas_bot.estado` (0077). */
+export const ESTADOS_DA_RODADA = Object.freeze({
+  PROCESSANDO: 'processando',
+  ENVIANDO: 'enviando',
+  CONCLUIDA: 'concluida',
+  FALHOU: 'falhou',
+});
+
+/** `rodadas_bot.decisao` (0077): o que o modelo decidiu (ou o transbordo de segurança). */
+export const DECISOES_DO_BOT = Object.freeze({
+  RESPONDER: 'responder',
+  PERGUNTAR: 'perguntar',
+  TRANSBORDAR: 'transbordar',
+});
+
+/** `rodadas_bot.entrega` (0077). */
+export const ENTREGAS_DA_RODADA = Object.freeze({
+  /** Autopilot: vai ao cliente pelo envio normal (`tipo_envio = 'ia'`). */
+  ENVIO: 'envio',
+  /** Modo `shadow`: fica para a aprovação humana (S1-D01). */
+  RASCUNHO: 'rascunho',
+  /** Transbordo: nada sai pelo bot nesta rodada. */
+  NENHUMA: 'nenhuma',
+});
+
+/**
+ * `rodadas_bot.motivo`: códigos fixos (nunca texto do modelo). Os de transbordo
+ * dizem por que a rodada não respondeu; `decisao_do_modelo` é a decisão normal.
+ */
+export const MOTIVOS_DA_RODADA = Object.freeze({
+  DECISAO_DO_MODELO: 'decisao_do_modelo',
+  RESPOSTA_INVALIDA: 'resposta_invalida',
+  SEM_IA: 'sem_ia',
+  IA_FALHOU: 'ia_falhou',
+  CONTEXTO_INDISPONIVEL: 'contexto_indisponivel',
+});
+
+/** Por que a mensagem não abriu rodada (só log e retorno; nada gravado). */
+export const MOTIVOS_PARA_IGNORAR = Object.freeze({
+  MENSAGEM_AUSENTE: 'mensagem_ausente',
+  NAO_E_ENTRADA: 'nao_e_entrada',
+  SEM_TEXTO: 'sem_texto',
+  CONVERSA_RESOLVIDA: 'conversa_resolvida',
+  IA_DESLIGADA: 'ia_desligada',
+  BOT_DESLIGADO: 'bot_desligado',
+  BOT_PAUSADO: 'bot_pausado',
+  CONVERSA_COM_HUMANO: 'conversa_com_humano',
+  JANELA_FECHADA: 'janela_fechada',
+  MENSAGEM_SUPERADA: 'mensagem_superada',
+  RODADA_JA_FEITA: 'rodada_ja_feita',
+});
+
+/** Limites da rodada. */
+export const LIMITES_DA_RODADA = Object.freeze({
+  /** Mensagens da conversa que vão ao modelo (as mais recentes). */
+  HISTORICO: 20,
+  /** Caracteres por mensagem do histórico (texto longo é cortado). */
+  CARACTERES_POR_MENSAGEM: 2_000,
+  /** Teto de tokens da resposta do modelo (JSON com uma mensagem curta). */
+  MAX_TOKENS: 600,
+  /** Texto do WhatsApp (`LIMITES_DO_WHATSAPP.textoMax`). */
+  RESPOSTA_MAX: 4_096,
+  /** Itens do catálogo no contexto. */
+  CATALOGO: 50,
+  /**
+   * Posse da rodada: passado este prazo sem gravar, outra execução retoma.
+   * Acima do timeout da IA (30 s) com folga para ler o contexto.
+   */
+  POSSE_SEGUNDOS: 120,
+});
+
+/** Texto que representa no histórico a mensagem sem texto (mídia sem legenda, figurinha...). */
+export const MARCADOR_SEM_TEXTO = Object.freeze({
+  imagem: '[imagem]',
+  audio: '[áudio]',
+  video: '[vídeo]',
+  documento: '[documento]',
+  template: '[mensagem de modelo]',
+  interativo: '[mensagem com opções]',
+  outro: '[mensagem não suportada]',
+});
+
+/** Papéis das mensagens enviadas ao modelo (API compatível com a OpenAI). */
+export const PAPEIS_DA_IA = Object.freeze({
+  SISTEMA: 'system',
+  USUARIO: 'user',
+  ASSISTENTE: 'assistant',
+});
+
+/** Nome do id da conversa no modo teste (não existe no banco). */
+export const CONVERSA_DE_TESTE = 'teste';

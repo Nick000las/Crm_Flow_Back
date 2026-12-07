@@ -81,6 +81,12 @@ export const PAPEIS_DE_GESTAO = Object.freeze([ROLES.DONO, ROLES.MASTER]);
 export const PAPEIS_DO_INBOX = Object.freeze([ROLES.MASTER, ROLES.DONO, ROLES.OPERADOR]);
 
 /**
+ * Quem age na conversa pelo inbox (grava algo: vínculo, envio, leitura, upload). O MASTER vê
+ * tudo, mas só lê (S1-E05, EQP-06): é a equipe da plataforma, não fala pela empresa.
+ */
+export const PAPEIS_QUE_AGEM_NO_INBOX = Object.freeze([ROLES.DONO, ROLES.OPERADOR]);
+
+/**
  * Entrega entre processos: pub/sub do Redis, no máximo uma vez (D-C12-1). O
  * canal é `<SOCKET_REDIS_PREFIX>:atendimento:avisos`; o prefixo padrão é o
  * mesmo de `#core/config/env.js`.
@@ -116,6 +122,30 @@ export const ESCOPOS_DA_LISTA = Object.freeze({
   TODAS: 'todas',
   MINHAS: 'minhas',
   SEM_DONO: 'sem_dono',
+});
+
+/**
+ * Recorte da lista pelo bot (INB-03), somado ao escopo e ao status. Não há coluna de "aguardando
+ * humano" (o transbordo do Bloco D ainda não existe): os dois recortes partem de `modo_ia`. Ambos
+ * excluem a conversa resolvida; juntos cobrem todas as não resolvidas.
+ *  - `com_bot`: `modo_ia = autopilot` (o bot responde sozinho);
+ *  - `aguardando_humano`: `modo_ia` diferente de `autopilot` (sombra ou desativado: a equipe responde).
+ */
+export const RECORTES_DA_LISTA = Object.freeze({
+  COM_BOT: 'com_bot',
+  AGUARDANDO_HUMANO: 'aguardando_humano',
+});
+
+/**
+ * Chaves de `GET /atendimento/conversas/contagens` (INB-03). Cada contagem segue o recorte de quem
+ * vê a conversa (EQP-06) e, exceto `encerradas`, só conta as não resolvidas.
+ */
+export const CHAVES_DAS_CONTAGENS = Object.freeze({
+  MINHAS: 'minhas',
+  SEM_DONO: 'semDono',
+  COM_BOT: 'comBot',
+  AGUARDANDO_HUMANO: 'aguardandoHumano',
+  ENCERRADAS: 'encerradas',
 });
 
 /** Paginação por cursor da lista de conversas e das mensagens da conversa. */

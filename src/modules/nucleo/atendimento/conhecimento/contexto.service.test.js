@@ -1,9 +1,11 @@
+/* eslint-disable no-magic-numbers -- datas e horas de fixture */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheDel, encerrarCache } from '#core/cache/cache.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 
 import { lerBaseDeConhecimento } from './adapters/conhecimento.repository.js';
+import { lerHorarioGravado } from './adapters/horario.repository.js';
 import {
   chaveDoContexto,
   invalidarContextoDoNegocio,
@@ -12,6 +14,7 @@ import {
 } from './contexto.service.js';
 
 vi.mock('./adapters/conhecimento.repository.js', () => ({ lerBaseDeConhecimento: vi.fn() }));
+vi.mock('./adapters/horario.repository.js', () => ({ lerHorarioGravado: vi.fn() }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: vi.fn() }));
 
 vi.mock('#core/cache/cache.js', async (importOriginal) => ({
@@ -28,6 +31,7 @@ const baseCom = (pergunta, atualizadoEm = '2026-12-01T10:00:00.000000') => ({
   empresa: { nome: 'Loja', fuso: 'America/Manaus' },
   faq: [{ id: 'f1', pergunta, resposta: 'Sim.' }],
   dadosFixos: [{ id: 'd1', rotulo: 'Endereço', valor: 'Rua A' }],
+  instrucoes: '',
   atualizadoEm,
 });
 
@@ -36,9 +40,31 @@ beforeEach(async () => {
   vi.clearAllMocks();
   vi.mocked(featureAtiva).mockResolvedValue(true);
   vi.mocked(lerBaseDeConhecimento).mockResolvedValue(baseCom('Aceita pix?'));
+
+  vi.mocked(lerHorarioGravado).mockResolvedValue({
+    intervalos: [],
+    feriados: [],
+    atualizadoEm: null,
+  });
 });
 
 describe('obterContextoDoNegocio', () => {
+  it('instruções do dono vão ao contexto e mudar o texto muda a versão', async () => {
+    const antes = await obterContextoDoNegocio(TENANT_A);
+
+    vi.mocked(lerBaseDeConhecimento).mockResolvedValue({
+      ...baseCom('Aceita pix?', '2026-12-03T10:00:00.000000'),
+      instrucoes: 'Seja direto e não prometa prazo.',
+    });
+
+    await invalidarContextoDoNegocio(TENANT_A);
+
+    const depois = await obterContextoDoNegocio(TENANT_A);
+
+    expect(depois.instrucoes).toBe('Seja direto e não prometa prazo.');
+    expect(depois.versao).not.toBe(antes.versao);
+  });
+
   it('monta o contexto no formato do contrato, com padrões para o que outras tarefas guardam', async () => {
     const contexto = await obterContextoDoNegocio(TENANT_A);
 
@@ -128,6 +154,43 @@ describe('obterContextoDoNegocio', () => {
     expect(contexto.persona).toEqual(PERSONA_PADRAO);
   });
 
+  it('persona gravada (S1-G04): nome e tom do banco entram no contexto, o resto segue o padrão', async () => {
+    vi.mocked(lerBaseDeConhecimento).mockResolvedValue({
+      ...baseCom('Aceita pix?'),
+      persona: { nomeAssistente: 'Luna', tom: 'descontraido' },
+    });
+
+    const contexto = await obterContextoDoNegocio(TENANT_A);
+
+    expect(contexto.persona).toEqual({
+      ...PERSONA_PADRAO,
+      nomeAssistente: 'Luna',
+      tom: 'descontraido',
+    });
+  });
+
+  it('trocar o nome muda a versão, para a auditoria ver a edição', async () => {
+    vi.mocked(lerBaseDeConhecimento).mockResolvedValueOnce({
+      ...baseCom('Aceita pix?'),
+      persona: { nomeAssistente: 'Luna', tom: 'neutro' },
+    });
+
+    vi.mocked(lerBaseDeConhecimento).mockResolvedValueOnce({
+      ...baseCom('Aceita pix?'),
+      atualizadoEm: '2026-12-02T10:00:00.000000',
+      persona: { nomeAssistente: 'Sol', tom: 'neutro' },
+    });
+
+    const antes = await obterContextoDoNegocio(TENANT_A);
+
+    await invalidarContextoDoNegocio(TENANT_A);
+
+    const depois = await obterContextoDoNegocio(TENANT_A);
+
+    expect(depois.persona.nomeAssistente).toBe('Sol');
+    expect(depois.versao).not.toBe(antes.versao);
+  });
+
   it('flag atendimento.ia desligada: contexto vazio sem tocar o banco', async () => {
     vi.mocked(featureAtiva).mockResolvedValue(false);
 
@@ -149,5 +212,57 @@ describe('invalidarContextoDoNegocio', () => {
     vi.mocked(cacheDel).mockRejectedValueOnce(new Error('redis fora'));
 
     await expect(invalidarContextoDoNegocio(TENANT_A)).resolves.toBeUndefined();
+  });
+});
+
+describe('horário no contexto (S1-G05)', () => {
+  it('sem intervalo cadastrado: horario null', async () => {
+    expect((await obterContextoDoNegocio(TENANT_A)).horario).toBeNull();
+  });
+
+  it('com intervalos: agrupa por dia, usa o fuso da empresa e expande o feriado anual', async () => {
+    const ano = new Date().getUTCFullYear();
+
+    vi.mocked(lerHorarioGravado).mockResolvedValue({
+      intervalos: [
+        { dia: 1, inicio: '08:00', fim: '12:00' },
+        { dia: 1, inicio: '14:00', fim: '18:00' },
+        { dia: 2, inicio: '08:00', fim: '12:00' },
+      ],
+      feriados: [{ id: 'x', data: `${ano - 3}-09-07`, nome: 'Independência', repetir: true }],
+      atualizadoEm: '2026-12-01T10:00:00.000000',
+    });
+
+    const { horario } = await obterContextoDoNegocio(TENANT_A);
+
+    expect(horario.fuso).toBe('America/Manaus');
+
+    expect(horario.semana).toEqual([
+      {
+        dia: 1,
+        intervalos: [
+          { inicio: '08:00', fim: '12:00' },
+          { inicio: '14:00', fim: '18:00' },
+        ],
+      },
+      { dia: 2, intervalos: [{ inicio: '08:00', fim: '12:00' }] },
+    ]);
+
+    expect(horario.feriados.length).toBeGreaterThan(0);
+    expect(horario.feriados.every(({ data }) => data.endsWith('-09-07'))).toBe(true);
+  });
+
+  it('gravar horário muda a versão', async () => {
+    const antes = (await obterContextoDoNegocio(TENANT_A)).versao;
+
+    await invalidarContextoDoNegocio(TENANT_A);
+
+    vi.mocked(lerHorarioGravado).mockResolvedValue({
+      intervalos: [{ dia: 1, inicio: '08:00', fim: '12:00' }],
+      feriados: [],
+      atualizadoEm: '2026-12-02T10:00:00.000000',
+    });
+
+    expect((await obterContextoDoNegocio(TENANT_A)).versao).not.toBe(antes);
   });
 });

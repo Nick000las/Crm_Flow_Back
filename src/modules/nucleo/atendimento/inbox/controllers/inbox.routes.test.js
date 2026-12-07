@@ -11,7 +11,12 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { PAGINACAO_DO_INBOX } from '../constants.js';
 import { registrarInbox } from '../registro.js';
-import { listarConversas, listarMensagens, obterConversa } from '../services/inbox.service.js';
+import {
+  contarConversas,
+  listarConversas,
+  listarMensagens,
+  obterConversa,
+} from '../services/inbox.service.js';
 
 const flag = vi.hoisted(() => ({ ligada: true, pedidas: [] }));
 
@@ -37,6 +42,7 @@ vi.mock('#core/tenant/feature-flags.js', async () => {
 });
 
 vi.mock('../services/inbox.service.js', () => ({
+  contarConversas: vi.fn(),
   listarConversas: vi.fn(),
   listarMensagens: vi.fn(),
   obterConversa: vi.fn(),
@@ -51,6 +57,19 @@ const TENANT = '00000000-0000-4000-8000-000000000001';
 const USUARIO = '00000000-0000-4000-8000-0000000000a1';
 const CONVERSA = '00000000-0000-4000-8000-0000000000c1';
 const LIMITE = 10;
+/** Contagens que o service devolve à rota (valores distintos para ver o mapa). */
+const CONTAGENS_DA_ROTA_MINHAS = 1;
+const CONTAGENS_DA_ROTA_SEM_DONO = 2;
+const CONTAGENS_DA_ROTA_COM_BOT = 3;
+const CONTAGENS_DA_ROTA_AGUARDANDO_HUMANO = 4;
+const CONTAGENS_DA_ROTA_ENCERRADAS = 5;
+const CONTAGENS_DA_ROTA = Object.freeze({
+  minhas: CONTAGENS_DA_ROTA_MINHAS,
+  semDono: CONTAGENS_DA_ROTA_SEM_DONO,
+  comBot: CONTAGENS_DA_ROTA_COM_BOT,
+  aguardandoHumano: CONTAGENS_DA_ROTA_AGUARDANDO_HUMANO,
+  encerradas: CONTAGENS_DA_ROTA_ENCERRADAS,
+});
 const URL_LISTA = '/atendimento/conversas';
 const URL_CONVERSA = `/atendimento/conversas/${CONVERSA}`;
 const URL_MENSAGENS = `${URL_CONVERSA}/mensagens`;
@@ -61,6 +80,15 @@ beforeEach(async () => {
   vi.clearAllMocks();
   flag.ligada = true;
   listarConversas.mockResolvedValue({ itens: [], proximoCursor: null });
+
+  contarConversas.mockResolvedValue({
+    minhas: 0,
+    semDono: 0,
+    comBot: 0,
+    aguardandoHumano: 0,
+    encerradas: 0,
+  });
+
   listarMensagens.mockResolvedValue({ itens: [], proximoCursor: null });
   obterConversa.mockResolvedValue({ id: CONVERSA });
 
@@ -157,6 +185,51 @@ describe('GET /atendimento/conversas', () => {
     expect(resposta.json()).toMatchObject({
       data: { itens: [{ id: CONVERSA }], proximoCursor: 'c2' },
     });
+  });
+});
+
+describe('GET /atendimento/conversas (INB-03: recorte do bot)', () => {
+  it('repassa o recorte com o escopo e o status', async () => {
+    await pedir(`${URL_LISTA}?escopo=sem_dono&recorte=aguardando_humano&status=aberta,pausada`);
+
+    expect(listarConversas).toHaveBeenCalledWith(expect.any(Object), {
+      escopo: 'sem_dono',
+      recorte: 'aguardando_humano',
+      status: ['aberta', 'pausada'],
+      limite: PAGINACAO_DO_INBOX.CONVERSAS_PADRAO,
+    });
+  });
+
+  it('recorte fora da lista: 400 sem consultar', async () => {
+    const resposta = await pedir(`${URL_LISTA}?recorte=arquivadas`);
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(listarConversas).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /atendimento/conversas/contagens (INB-03)', () => {
+  it('responde as cinco contagens, sem confundir com a conversa de id "contagens"', async () => {
+    contarConversas.mockResolvedValue(CONTAGENS_DA_ROTA);
+
+    const resposta = await pedir(`${URL_LISTA}/contagens`, 'DONO');
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
+
+    expect(resposta.json().data).toEqual(CONTAGENS_DA_ROTA);
+
+    expect(contarConversas).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      userId: USUARIO,
+      role: 'DONO',
+    });
+
+    expect(obterConversa).not.toHaveBeenCalled();
+  });
+
+  it('BOT leva 403 e nada é contado', async () => {
+    expect((await pedir(`${URL_LISTA}/contagens`, 'BOT')).statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(contarConversas).not.toHaveBeenCalled();
   });
 });
 

@@ -7,11 +7,14 @@ import { ROLES, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
   BUSCA_PARA_VINCULO,
+  CAMPOS_EXTRAIDOS_MAXIMO,
   CANAIS_DO_ATENDIMENTO,
   CHAVES_FORA_DA_EDICAO_PELA_API,
   LIMITES_CATALOGO,
   MENSAGENS_API_PUBLICA,
+  MENSAGENS_CAMPOS_DO_BOT,
   ORIGENS_ATOR,
+  RESUMO_DA_CONVERSA,
 } from '../constants.js';
 import { criarAtividadeBodySchema } from './atividades.schema.js';
 import { atualizarLeadBodySchema } from './leads.schema.js';
@@ -112,12 +115,29 @@ export const tagsSchema = z
   )
   .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe ao menos uma tag');
 
+/** S1-B09: o bot aplica tags existentes; desconhecida não é erro (vira `ignoradas`). */
+export const aplicarTagsSchema = z.object({ tags: tagsSchema }).strict();
+
 export const criarOportunidadeSchema = criarOportunidadeBodySchema
   .pick({ titulo: true, valor: true })
   .extend({
     pipelineId: uuid('Informe o pipeline'),
     statusKey: criarOportunidadeBodySchema.shape.status,
   })
+  .strict();
+
+const acaoDoBot = z
+  .string({ required_error: 'Informe a ação', invalid_type_error: 'Informe a ação como texto' })
+  .trim()
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a ação');
+
+/** `obterDestinoOportunidade` (S1-B07): a ação do bot. Ação sem destino devolve `null`. */
+export const obterDestinoSchema = z.object({ acao: acaoDoBot }).strict();
+
+/** `registrarOportunidadeDaAcao` (S1-B07): a ação e, opcionais, título e valor. */
+export const registrarOportunidadeDaAcaoSchema = criarOportunidadeBodySchema
+  .pick({ titulo: true, valor: true })
+  .extend({ acao: acaoDoBot })
   .strict();
 
 export const moverOportunidadeSchema = z
@@ -170,3 +190,56 @@ export const buscarParaVinculoSchema = z
   .refine((valor) => (valor.busca === undefined) !== (valor.ids === undefined), {
     message: 'Informe a busca ou os ids, um dos dois',
   });
+
+/**
+ * S1-B06 (CRM-02): os campos extraídos da conversa, `{ chave: valor }`, nativos
+ * e personalizados juntos (como `lerContextoPessoa` devolve). Aqui só a forma:
+ * a permissão e o tipo de cada campo são conferidos um a um no service.
+ */
+export const camposExtraidosSchema = z
+  .record(z.unknown(), {
+    required_error: MENSAGENS_CAMPOS_DO_BOT.CAMPOS_OBRIGATORIOS,
+    invalid_type_error: MENSAGENS_CAMPOS_DO_BOT.CAMPOS_EM_OBJETO,
+  })
+  .refine((campos) => Object.keys(campos).length >= TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, {
+    message: MENSAGENS_CAMPOS_DO_BOT.CAMPOS_OBRIGATORIOS,
+  })
+  .refine((campos) => Object.keys(campos).length <= CAMPOS_EXTRAIDOS_MAXIMO, {
+    message: `Informe até ${CAMPOS_EXTRAIDOS_MAXIMO} campos por vez`,
+  });
+
+/** De onde veio a extração: só para o histórico. */
+export const origemDaExtracaoSchema = z
+  .object({ conversaId: uuid('Id de conversa inválido').optional() })
+  .strict()
+  .default({});
+
+/**
+ * S1-B10: o resumo da conversa. `periodo` separa os resumos da mesma conversa
+ * (ex.: o encerramento de cada ciclo); sem ele, a conversa tem um resumo só.
+ */
+export const resumoDaConversaSchema = z
+  .object({
+    conversaId: uuid('Informe a conversa'),
+    resumo: z
+      .string({ required_error: 'Informe o resumo', invalid_type_error: 'Informe o resumo' })
+      .trim()
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o resumo')
+      .max(
+        RESUMO_DA_CONVERSA.RESUMO_MAXIMO,
+        `O resumo vai até ${RESUMO_DA_CONVERSA.RESUMO_MAXIMO} caracteres`,
+      ),
+    periodo: z
+      .string({ invalid_type_error: 'Informe o período como texto' })
+      .trim()
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o período')
+      .max(RESUMO_DA_CONVERSA.PERIODO_MAXIMO, 'Período longo demais')
+      .regex(/^[\w:.+-]+$/, 'Use só letras, números e : . + - _ no período')
+      .optional(),
+  })
+  .strict();
+
+/** S1-E08: as pessoas da página do inbox (até `IDS_MAXIMO`, o mesmo lote da busca para vínculo). */
+export const resumirOportunidadesSchema = z
+  .array(uuid('Id de pessoa inválido'))
+  .max(BUSCA_PARA_VINCULO.IDS_MAXIMO, `Informe até ${BUSCA_PARA_VINCULO.IDS_MAXIMO} ids`);

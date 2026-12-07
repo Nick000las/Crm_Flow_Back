@@ -16,11 +16,17 @@ const mocks = vi.hoisted(() => ({
   moduloAtivo: vi.fn(),
   featureAtiva: vi.fn(),
   buscarUsuarioBot: vi.fn(),
+  listarConversasDoArquivo: vi.fn(),
 }));
 
 vi.mock('#core/tenant/module-access.js', () => ({ moduloAtivo: mocks.moduloAtivo }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
 vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: mocks.buscarUsuarioBot }));
+
+vi.mock('./inbox/adapters/midia.repository.js', () => ({
+  listarConversasDoArquivo: mocks.listarConversasDoArquivo,
+  buscarMidiaDaMensagem: vi.fn(),
+}));
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const BOT_ID = '00000000-0000-4000-8000-0000000000b0';
@@ -123,53 +129,92 @@ describe('reconciliar do atendimento', () => {
   });
 });
 
-describe('autorizarArquivo do atendimento (regra provisória do B5)', () => {
+describe('autorizarArquivo do atendimento (EQP-06, S1-E05)', () => {
   const ARQUIVO = {
     arquivoId: '00000000-0000-4000-8000-0000000000f1',
     tenantId: TENANT,
     modulo: MODULO_ATENDIMENTO,
   };
-  const pessoa = {
-    tenantId: TENANT,
-    usuarioId: '00000000-0000-4000-8000-0000000000c1',
-    papel: 'OPERADOR',
-    origem: 'usuario',
-  };
+  const EU = '00000000-0000-4000-8000-0000000000c1';
+  const OUTRO = '00000000-0000-4000-8000-0000000000c2';
+  const CONVERSA = '00000000-0000-4000-8000-0000000000d1';
+  const pessoa = { tenantId: TENANT, usuarioId: EU, papel: 'OPERADOR', origem: 'usuario' };
+  const usadoEm = (responsavelId) => [{ conversaId: CONVERSA, responsavelId }];
 
-  it('está no módulo e libera pessoa do tenant, em qualquer papel humano', () => {
-    expect(atendimentoModule.autorizarArquivo).toBe(autorizarArquivo);
-
-    for (const papel of ['MASTER', 'DONO', 'OPERADOR']) {
-      expect(autorizarArquivo({ ...pessoa, papel }, ARQUIVO)).toBe(true);
-    }
+  beforeEach(() => {
+    mocks.listarConversasDoArquivo.mockReset();
+    mocks.listarConversasDoArquivo.mockResolvedValue(usadoEm(null));
   });
 
-  it('o BOT não lê mídia', () => {
+  it('está no módulo', () => {
+    expect(atendimentoModule.autorizarArquivo).toBe(autorizarArquivo);
+  });
+
+  it.each([
+    ['DONO', OUTRO, true],
+    ['MASTER', OUTRO, true],
+    ['OPERADOR', EU, true],
+    ['OPERADOR', null, true],
+    ['OPERADOR', OUTRO, false],
+  ])('%s, conversa do arquivo com responsável %s: %s', async (papel, responsavelId, esperado) => {
+    mocks.listarConversasDoArquivo.mockResolvedValue(usadoEm(responsavelId));
+
+    expect(await autorizarArquivo({ ...pessoa, papel }, ARQUIVO)).toBe(esperado);
+    expect(mocks.listarConversasDoArquivo).toHaveBeenCalledWith(TENANT, ARQUIVO.arquivoId);
+  });
+
+  it('arquivo em várias conversas: basta o leitor ver uma', async () => {
+    mocks.listarConversasDoArquivo.mockResolvedValue([...usadoEm(OUTRO), ...usadoEm(EU)]);
+
+    expect(await autorizarArquivo(pessoa, ARQUIVO)).toBe(true);
+  });
+
+  it.each([
+    ['DONO', true],
+    ['MASTER', true],
+    ['OPERADOR', false],
+  ])('arquivo fora de mensagem (upload não enviado), %s: %s', async (papel, esperado) => {
+    mocks.listarConversasDoArquivo.mockResolvedValue([]);
+
+    expect(await autorizarArquivo({ ...pessoa, papel }, ARQUIVO)).toBe(esperado);
+  });
+
+  it('o BOT não lê mídia (nem consulta a conversa)', async () => {
     expect(
-      autorizarArquivo({ ...pessoa, papel: 'BOT', origem: 'bot', usuarioId: BOT_ID }, ARQUIVO),
+      await autorizarArquivo(
+        { ...pessoa, papel: 'BOT', origem: 'bot', usuarioId: BOT_ID },
+        ARQUIVO,
+      ),
     ).toBe(false);
 
-    expect(autorizarArquivo({ ...pessoa, papel: 'BOT' }, ARQUIVO)).toBe(false);
+    expect(await autorizarArquivo({ ...pessoa, papel: 'BOT' }, ARQUIVO)).toBe(false);
+    expect(mocks.listarConversasDoArquivo).not.toHaveBeenCalled();
   });
 
-  it('o job do sistema lê a mídia do próprio tenant (envio pelo canal, C9)', () => {
+  it('o job do sistema lê a mídia do próprio tenant (envio pelo canal, C9)', async () => {
     const sistema = { tenantId: pessoa.tenantId, origem: 'sistema', papel: 'BOT' };
 
-    expect(autorizarArquivo(sistema, ARQUIVO)).toBe(true);
+    expect(await autorizarArquivo(sistema, ARQUIVO)).toBe(true);
 
     expect(
-      autorizarArquivo({ ...sistema, tenantId: '00000000-0000-4000-8000-000000000002' }, ARQUIVO),
+      await autorizarArquivo(
+        { ...sistema, tenantId: '00000000-0000-4000-8000-000000000002' },
+        ARQUIVO,
+      ),
     ).toBe(false);
 
-    expect(autorizarArquivo(sistema, { ...ARQUIVO, modulo: 'crm' })).toBe(false);
+    expect(await autorizarArquivo(sistema, { ...ARQUIVO, modulo: 'crm' })).toBe(false);
   });
 
-  it('nega outro tenant e arquivo de outro módulo', () => {
+  it('nega outro tenant e arquivo de outro módulo', async () => {
     expect(
-      autorizarArquivo({ ...pessoa, tenantId: '00000000-0000-4000-8000-000000000002' }, ARQUIVO),
+      await autorizarArquivo(
+        { ...pessoa, tenantId: '00000000-0000-4000-8000-000000000002' },
+        ARQUIVO,
+      ),
     ).toBe(false);
 
-    expect(autorizarArquivo(pessoa, { ...ARQUIVO, modulo: 'crm' })).toBe(false);
-    expect(autorizarArquivo(pessoa, undefined)).toBe(false);
+    expect(await autorizarArquivo(pessoa, { ...ARQUIVO, modulo: 'crm' })).toBe(false);
+    expect(await autorizarArquivo(pessoa, undefined)).toBe(false);
   });
 });

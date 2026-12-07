@@ -8,6 +8,7 @@ import { registrarRotasAtividades } from './controllers/atividades.controller.js
 import { registrarRotasCatalogo } from './controllers/catalogo.controller.js';
 import { registrarRotasCnpj } from './controllers/cnpj.controller.js';
 import { registrarRotasConfiguracoes } from './controllers/configuracoes.controller.js';
+import { registrarRotasDestinoOportunidade } from './controllers/destino-oportunidade.controller.js';
 import { registrarRotasDistribuicao } from './controllers/distribuicao.controller.js';
 import { registrarRotasDuplicidade } from './controllers/duplicidade.controller.js';
 import { registrarRotasDefinicoes } from './controllers/field-definitions.controller.js';
@@ -85,6 +86,7 @@ export const crmModule = {
     registrarRotasFormularios(app);
     registrarRotasForecast(app);
     registrarRotasAssistente(app);
+    registrarRotasDestinoOportunidade(app);
     registrarRotasCatalogo(app);
     await registrarRotasImportExport(app);
   },

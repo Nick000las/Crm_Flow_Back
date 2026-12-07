@@ -266,3 +266,28 @@ describe('avisarAntesDeEnviar (ao responder)', () => {
     await expect(pendente).resolves.toBeUndefined();
   });
 });
+
+describe('marcarConversaComoLida por papel (EQP-06, S1-E05)', () => {
+  it.each([
+    [ROLES.DONO, OUTRO_OPERADOR, true],
+    [ROLES.OPERADOR, OPERADOR, true],
+    [ROLES.OPERADOR, null, true],
+    [ROLES.OPERADOR, OUTRO_OPERADOR, false],
+    [ROLES.BOT, null, false],
+  ])('%s, conversa com responsável %s: vê = %s', async (papel, responsavelId, ve) => {
+    mocks.buscarConversaParaEnvio.mockResolvedValue(conversa({ responsavelId }));
+
+    const resultado = await marcarConversaComoLida({
+      tenantId: TENANT,
+      conversaId: CONVERSA,
+      ator: { usuarioId: OPERADOR, papel },
+    }).catch((e) => e);
+
+    if (ve) {
+      expect(resultado).toEqual({ marcada: true });
+    } else {
+      expect(resultado.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
+      expect(adaptador.marcarComoLida).not.toHaveBeenCalled();
+    }
+  });
+});

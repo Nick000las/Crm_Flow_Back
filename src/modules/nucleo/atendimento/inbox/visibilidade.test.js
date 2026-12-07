@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { ehGestao, podeVerConversa, publicoDaConversa, quemPerdeuAcesso } from './visibilidade.js';
+import {
+  ehGestao,
+  operadoresPerderamAcesso,
+  podeVerConversa,
+  publicoDaConversa,
+  quemPerdeuAcesso,
+} from './visibilidade.js';
 
 const a = randomUUID();
 const b = randomUUID();
@@ -47,5 +53,13 @@ describe('visibilidade da conversa (EQP-06)', () => {
     expect(quemPerdeuAcesso({ responsavelAnteriorId: a, responsavelId: a })).toBeNull();
     expect(quemPerdeuAcesso({ responsavelAnteriorId: a, responsavelId: null })).toBeNull();
     expect(quemPerdeuAcesso({ responsavelAnteriorId: undefined, responsavelId: b })).toBeNull();
+  });
+
+  it('da fila para B: os outros operadores perdem o acesso; de volta à fila ou de A para B, não', () => {
+    expect(operadoresPerderamAcesso({ responsavelAnteriorId: null, responsavelId: b })).toBe(true);
+    expect(operadoresPerderamAcesso({ responsavelId: b })).toBe(true);
+    expect(operadoresPerderamAcesso({ responsavelAnteriorId: a, responsavelId: b })).toBe(false);
+    expect(operadoresPerderamAcesso({ responsavelAnteriorId: a, responsavelId: null })).toBe(false);
+    expect(operadoresPerderamAcesso({ responsavelId: null })).toBe(false);
   });
 });

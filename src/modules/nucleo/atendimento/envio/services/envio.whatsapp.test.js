@@ -50,6 +50,11 @@ vi.mock('../../adapters/graph-api.provider.js', async (original) => ({
   subirMidiaPelaGraph: mocks.subirMidiaPelaGraph,
 }));
 
+vi.mock('#modules/nucleo/atendimento/inbox/adapters/midia.repository.js', () => ({
+  listarConversasDoArquivo: async () => [],
+  buscarMidiaDaMensagem: async () => null,
+}));
+
 vi.mock('../../canais/arquivo-de-saida.js', () => ({
   lerArquivoDeSaida: mocks.lerArquivoDeSaida,
 }));

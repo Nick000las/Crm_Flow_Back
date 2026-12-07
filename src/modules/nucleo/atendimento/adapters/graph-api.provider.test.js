@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  criarTemplatePelaGraph,
+  editarTemplatePelaGraph,
   enviarMensagemPelaGraph,
   ErroDaGraph,
   esperaDoRetryAfter,
@@ -20,6 +22,7 @@ const TAMANHO_DO_ARQUIVO = 3;
 const DOIS_SEGUNDOS_MS = 2_000;
 const CINCO_SEGUNDOS_MS = 5_000;
 const CODIGO_META = 131047;
+const CODIGO_PARAMETRO_META = 100;
 const SUBCODIGO_META = 2494010;
 const { Response } = globalThis;
 const fetchOriginal = globalThis.fetch;
@@ -225,5 +228,66 @@ describe('esperaDoRetryAfter', () => {
     expect(esperaDoRetryAfter('Sun, 06 Dec 2026 12:00:05 GMT', agora)).toBe(CINCO_SEGUNDOS_MS);
     expect(esperaDoRetryAfter('qualquer', agora)).toBeUndefined();
     expect(esperaDoRetryAfter(null, agora)).toBeUndefined();
+  });
+});
+
+describe('criarTemplatePelaGraph e editarTemplatePelaGraph (S1-F01)', () => {
+  it('cria com POST JSON em /{waba_id}/message_templates e o token só no cabeçalho', async () => {
+    const fetch = trocarFetch(async () =>
+      Response.json({ id: '777', status: 'PENDING' }, { status: OK }),
+    );
+
+    const corpo = await criarTemplatePelaGraph({
+      graphUrl: GRAPH,
+      wabaId: '1234',
+      token: TOKEN,
+      corpo: { name: 'pedido_ok' },
+    });
+
+    expect(corpo).toEqual({ id: '777', status: 'PENDING' });
+    expect(fetch.mock.calls[0][0]).toBe(`${GRAPH}/1234/message_templates`);
+    expect(fetch.mock.calls[0][1].method).toBe('POST');
+    expect(fetch.mock.calls[0][1].headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ name: 'pedido_ok' });
+  });
+
+  it('edita com POST em /{template_id}', async () => {
+    const fetch = trocarFetch(async () => Response.json({ success: true }, { status: OK }));
+
+    await editarTemplatePelaGraph({ graphUrl: GRAPH, templateId: '777', token: TOKEN, corpo: {} });
+
+    expect(fetch.mock.calls[0][0]).toBe(`${GRAPH}/777`);
+  });
+
+  it('erro da Meta sai como ErroDaGraph com o código e o subcódigo, sem o texto', async () => {
+    trocarFetch(async () =>
+      Response.json(
+        {
+          error: {
+            code: CODIGO_PARAMETRO_META,
+            error_subcode: SUBCODIGO_META,
+            message: 'texto da Meta',
+          },
+        },
+        { status: BAD_REQUEST },
+      ),
+    );
+
+    const erro = await criarTemplatePelaGraph({
+      graphUrl: GRAPH,
+      wabaId: '1234',
+      token: TOKEN,
+      corpo: {},
+    }).catch((e) => e);
+
+    expect(erro).toBeInstanceOf(ErroDaGraph);
+
+    expect(erro.detalhes).toMatchObject({
+      status: BAD_REQUEST,
+      codigoMeta: CODIGO_PARAMETRO_META,
+      subcodigoMeta: SUBCODIGO_META,
+    });
+
+    expect(JSON.stringify(erro)).not.toContain('texto da Meta');
   });
 });

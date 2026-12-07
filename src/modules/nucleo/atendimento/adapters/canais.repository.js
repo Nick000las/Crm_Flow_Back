@@ -58,12 +58,12 @@ export function buscarTokenCifradoDoCanal(tenantId, canalId) {
 
 /**
  * O que o adaptador de canal (C9) precisa para falar com a Meta: tipo,
- * estado, `phone_number_id` e o token ainda cifrado. Lido dentro do tenant
+ * estado, `phone_number_id`, `waba_id` (templates, C10) e o token ainda cifrado. Lido dentro do tenant
  * (RLS): canal de outro tenant ou inexistente devolve `null`.
  *
  * @param {string} tenantId
  * @param {string} canalId
- * @returns {Promise<{ id: string, tipo: string, estado: string, phoneNumberId: string, tokenCifrado: string | null } | null>}
+ * @returns {Promise<{ id: string, tipo: string, estado: string, phoneNumberId: string, wabaId: string | null, tokenCifrado: string | null } | null>}
  */
 export function buscarCanalParaEnvio(tenantId, canalId) {
   return getTenantClient(tenantId, async (tx) => {
@@ -73,6 +73,7 @@ export function buscarCanalParaEnvio(tenantId, canalId) {
         tipo,
         estado,
         phone_number_id AS "phoneNumberId",
+        waba_id AS "wabaId",
         token_cifrado AS "tokenCifrado"
       FROM
         modulo_atendimento.canais
@@ -82,7 +83,7 @@ export function buscarCanalParaEnvio(tenantId, canalId) {
     `;
 
     return (
-      /** @type {{ id: string, tipo: string, estado: string, phoneNumberId: string, tokenCifrado: string | null }[]} */ (
+      /** @type {{ id: string, tipo: string, estado: string, phoneNumberId: string, wabaId: string | null, tokenCifrado: string | null }[]} */ (
         linhas
       )[0] ?? null
     );

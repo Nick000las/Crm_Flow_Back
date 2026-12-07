@@ -45,6 +45,8 @@ export const ERROR_CODES = Object.freeze({
   JANELA_FECHADA: 'JANELA_FECHADA',
   // Atendimento (S1-B05, T4): template de marketing para quem está em opt-out (ou sem pessoa).
   MARKETING_RECUSADO: 'MARKETING_RECUSADO',
+  // Atendimento (S1-E05): a mídia da mensagem já saiu pela retenção (ou foi excluída); 410.
+  MIDIA_EXPIRADA: 'MIDIA_EXPIRADA',
   // CRM (M7): lead parecido já existe. WARNING = pode salvar confirmando
   // (`ignorarDuplicados: true`); BLOCKED = não pode.
   DUPLICATE_WARNING: 'DUPLICATE_WARNING',

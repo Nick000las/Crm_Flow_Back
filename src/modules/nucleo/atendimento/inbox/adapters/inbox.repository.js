@@ -1,13 +1,17 @@
 /**
- * @file ADAPTER: leituras do inbox (S1-E01) pela RLS do tenant: a lista de conversas com o
- * contato, o responsável e a última mensagem; o cabeçalho de uma conversa; e as mensagens da
- * conversa com a mídia (só metadados do C5) e a citação. Só lê. Quem pode ver o quê (EQP-06) é
- * decidido no service, que passa o recorte pronto.
+ * @file ADAPTER: leituras do inbox (S1-E01 e INB-03) pela RLS do tenant: a lista de conversas com o
+ * contato, o responsável e a última mensagem (com o recorte pelo bot); o cabeçalho de uma conversa;
+ * as mensagens da conversa com a mídia (só metadados do C5) e a citação; e as contagens dos filtros.
+ * Só lê. Quem pode ver o quê (EQP-06) é decidido no service, que passa o recorte pronto.
  * @layer repository
  */
 import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { PERSONA_DO_ASSISTENTE_PADRAO } from '#modules/nucleo/atendimento/configuracao/constants.js';
+import { MODOS_DA_IA, STATUS_DA_CONVERSA } from '#modules/nucleo/atendimento/constants.js';
+
+import { RECORTES_DA_LISTA } from '../constants.js';
 
 /**
  * Recorte pelo responsável, já decidido pelo service: `todos`, ou a união de "atribuídas a
@@ -17,6 +21,8 @@ import { getTenantClient } from '#core/db/tenantClient.js';
  *
  * @typedef {{ em: string, id: string }} Posicao  o cursor já lido
  */
+
+const NOME_PADRAO_DO_ASSISTENTE = PERSONA_DO_ASSISTENTE_PADRAO.nomeAssistente;
 
 /** Instante com microssegundos, sem fuso: o valor do cursor. */
 const FORMATO_DO_CURSOR = 'YYYY-MM-DD"T"HH24:MI:SS.US';
@@ -111,6 +117,24 @@ function condicaoDoResponsavel({ todos, usuarioId, semDono }) {
 const condicaoDoStatus = (status) =>
   status?.length ? Prisma.sql`v.status = ANY(${status}::text[])` : Prisma.sql`TRUE`;
 
+/**
+ * Recorte pelo bot (INB-03). `com_bot` é o autopiloto; `aguardando_humano` é o resto. Ambos
+ * excluem a resolvida. Sem recorte: nenhuma condição.
+ *
+ * @param {string | null | undefined} recorte  `RECORTES_DA_LISTA`
+ */
+function condicaoDoRecorteDoBot(recorte) {
+  if (recorte === RECORTES_DA_LISTA.COM_BOT) {
+    return Prisma.sql`(v.modo_ia = ${MODOS_DA_IA.AUTOPILOT} AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA})`;
+  }
+
+  if (recorte === RECORTES_DA_LISTA.AGUARDANDO_HUMANO) {
+    return Prisma.sql`(v.modo_ia <> ${MODOS_DA_IA.AUTOPILOT} AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA})`;
+  }
+
+  return Prisma.sql`TRUE`;
+}
+
 /** @param {Posicao | null} posicao */
 const condicaoDoCursorDaConversa = (posicao) =>
   posicao
@@ -123,11 +147,11 @@ const condicaoDoCursorDaConversa = (posicao) =>
  * quem chama pede uma a mais para saber se há próxima página.
  *
  * @param {string} tenantId
- * @param {{ recorte: RecorteDeResponsavel, status?: string[], posicao: Posicao | null, quantos: number, tamanhoDoResumo: number }} consulta
+ * @param {{ recorte: RecorteDeResponsavel, recorteDoBot?: string | null, status?: string[], posicao: Posicao | null, quantos: number, tamanhoDoResumo: number }} consulta
  * @returns {Promise<any[]>}
  */
 export function listarConversasDoInbox(tenantId, consulta) {
-  const { recorte, status, posicao, quantos, tamanhoDoResumo } = consulta;
+  const { recorte, recorteDoBot, status, posicao, quantos, tamanhoDoResumo } = consulta;
 
   return getTenantClient(
     tenantId,
@@ -136,6 +160,7 @@ export function listarConversasDoInbox(tenantId, consulta) {
       WHERE
         v.tenant_id = ${tenantId}::uuid
         AND ${condicaoDoResponsavel(recorte)}
+        AND ${condicaoDoRecorteDoBot(recorteDoBot)}
         AND ${condicaoDoStatus(status)}
         AND ${condicaoDoCursorDaConversa(posicao)}
       ORDER BY
@@ -145,6 +170,56 @@ export function listarConversasDoInbox(tenantId, consulta) {
         ${quantos}
     `,
   );
+}
+
+/**
+ * As cinco contagens dos filtros (INB-03) numa consulta só: cada uma é um `FILTER` sobre o mesmo
+ * conjunto de conversas, já recortado por quem vê (`recorte`, EQP-06). `minhas` e `semDono` e as
+ * duas do bot excluem a resolvida; `encerradas` é só a resolvida. As duas do bot são disjuntas e
+ * juntas cobrem as não resolvidas (mesma definição de `condicaoDoRecorteDoBot`).
+ *
+ * @param {string} tenantId
+ * @param {{ recorte: RecorteDeResponsavel, usuarioId: string }} consulta  `usuarioId` é quem pede
+ * @returns {Promise<{ minhas: number, semDono: number, comBot: number, aguardandoHumano: number, encerradas: number }>}
+ */
+export async function contarConversasDoInbox(tenantId, { recorte, usuarioId }) {
+  const [linha] = await getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        COUNT(*) FILTER (
+          WHERE
+            v.usuario_atribuido_id = ${usuarioId}::uuid
+            AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
+        )::int AS minhas,
+        COUNT(*) FILTER (
+          WHERE
+            v.usuario_atribuido_id IS NULL
+            AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
+        )::int AS "semDono",
+        COUNT(*) FILTER (
+          WHERE
+            v.modo_ia = ${MODOS_DA_IA.AUTOPILOT}
+            AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
+        )::int AS "comBot",
+        COUNT(*) FILTER (
+          WHERE
+            v.modo_ia <> ${MODOS_DA_IA.AUTOPILOT}
+            AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
+        )::int AS "aguardandoHumano",
+        COUNT(*) FILTER (
+          WHERE
+            v.status = ${STATUS_DA_CONVERSA.RESOLVIDA}
+        )::int AS encerradas
+      FROM
+        modulo_atendimento.conversas v
+      WHERE
+        v.tenant_id = ${tenantId}::uuid
+        AND ${condicaoDoResponsavel(recorte)}
+    `,
+  );
+
+  return linha;
 }
 
 /**
@@ -202,6 +277,7 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
         m.conteudo_saida ->> 'nome' AS "nomeDoTemplate",
         m.usuario_id::text AS "usuarioId",
         u.nome AS "usuarioNome",
+        COALESCE(p.nome_assistente, ${NOME_PADRAO_DO_ASSISTENTE}) AS "nomeDoAssistente",
         m.status_entrega AS "statusEntrega",
         m.envio_estado AS "envioEstado",
         m.erro_codigo AS "erroCodigo",
@@ -214,6 +290,7 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
         AND a.id = m.arquivo_id
         LEFT JOIN public.usuarios u ON u.tenant_id = m.tenant_id
         AND u.id = m.usuario_id
+        LEFT JOIN modulo_atendimento.persona p ON p.tenant_id = m.tenant_id
         LEFT JOIN modulo_atendimento.mensagens r ON r.tenant_id = m.tenant_id
         AND r.canal_id = m.canal_id
         AND r.external_id = m.conteudo_saida ->> 'respondendoA'

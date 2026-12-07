@@ -38,6 +38,12 @@ const mocks = vi.hoisted(() => ({
   lerSaidasDoContato: vi.fn(),
   enviarMensagem: vi.fn(),
   avisarConversa: vi.fn(),
+  pedirRespostaDoBot: vi.fn(),
+  listarConversasAbertasDaPessoa: vi.fn(),
+}));
+
+vi.mock('../bot/services/pedido.service.js', () => ({
+  pedirRespostaDoBot: mocks.pedirRespostaDoBot,
 }));
 
 vi.mock('../inbox/tempo-real.publico.js', async (importOriginal) => ({
@@ -59,6 +65,10 @@ vi.mock('../adapters/entrada.repository.js', () => ({
   ligarPessoaAoContato: mocks.ligarPessoaAoContato,
   atualizarStatusDeEntrega: mocks.atualizarStatusDeEntrega,
   lerSaidasDoContato: mocks.lerSaidasDoContato,
+}));
+
+vi.mock('../adapters/conversas-da-pessoa.repository.js', () => ({
+  listarConversasAbertasDaPessoa: mocks.listarConversasAbertasDaPessoa,
 }));
 
 vi.mock('../envio/services/envio.service.js', () => ({ enviarMensagem: mocks.enviarMensagem }));
@@ -380,6 +390,7 @@ describe('processarEntrada', () => {
     });
 
     mocks.avisarConversa.mockResolvedValue(undefined);
+    mocks.pedirRespostaDoBot.mockResolvedValue(true);
   });
 
   /** Nenhum log leva telefone, nome ou texto. */
@@ -467,6 +478,27 @@ describe('processarEntrada', () => {
     expect(mocks.enfileirarMidia).not.toHaveBeenCalled();
     expect(logs()).not.toContain(WA_ID);
     expect(logs()).not.toContain('Cliente');
+  });
+
+  it('S1-B11: pessoa arquivada na identificação liga a conversa e avisa o inbox', async () => {
+    mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: PESSOA, situacao: 'arquivada' });
+    mocks.listarConversasAbertasDaPessoa.mockResolvedValue([CONVERSA]);
+
+    await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+    expect(mocks.ligarPessoaAoContato).toHaveBeenCalled();
+
+    expect(mocks.avisarConversa).toHaveBeenCalledWith(TENANT, CONVERSA, 'aviso', {
+      codigo: 'pessoa_arquivada',
+    });
+  });
+
+  it('pessoa ativa: nenhum aviso de arquivada', async () => {
+    mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: PESSOA, situacao: 'ativa' });
+
+    await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+    expect(mocks.listarConversasAbertasDaPessoa).not.toHaveBeenCalled();
   });
 
   it('sem nome de perfil: cria só com o telefone', async () => {
@@ -935,6 +967,35 @@ describe('processarEntrada', () => {
       ).resolves.toMatchObject({ gravadas: 1 });
 
       expect(mocks.ligarPessoaAoContato).toHaveBeenCalled();
+    });
+  });
+
+  describe('S1-C01: pede a rodada do bot depois da gravação', () => {
+    it('mensagem nova pede a rodada com o tenant e a mensagem, depois de ligar a pessoa', async () => {
+      await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+      expect(mocks.pedirRespostaDoBot).toHaveBeenCalledWith({
+        tenantId: TENANT,
+        mensagemId: MENSAGEM,
+      });
+
+      expect(mocks.ligarPessoaAoContato.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.pedirRespostaDoBot.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('mensagem repetida não pede de novo', async () => {
+      mocks.gravarMensagemDeEntrada.mockImplementation(gravada({ inserida: false }));
+
+      await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+      expect(mocks.pedirRespostaDoBot).not.toHaveBeenCalled();
+    });
+
+    it('palavra de saída não pede rodada (já tem a confirmação)', async () => {
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.pedirRespostaDoBot).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,7 +1,7 @@
 /**
- * @file Testes das leituras do inbox (S1-E01) com repositórios dublados: recorte por papel e
- * escopo (EQP-06), cursor e página, 404 da conversa invisível, pessoa pelo CRM em lotes,
- * telefone, autor, mídia e status de entrega.
+ * @file Testes das leituras do inbox (S1-E01 e INB-03) com repositórios dublados: recorte por papel
+ * e escopo (EQP-06), recorte do bot, contagens dos filtros, cursor e página, 404 da conversa
+ * invisível, pessoa pelo CRM em lotes, telefone, autor, mídia e status de entrega.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +12,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { MOTIVOS_DO_ERRO } from '../../envio/constants.js';
 import {
   buscarConversaDoInbox,
+  contarConversasDoInbox,
   listarConversasDoInbox,
   listarMensagensDaConversa,
 } from '../adapters/inbox.repository.js';
@@ -19,6 +20,7 @@ import { buscarResponsavelDaConversa } from '../adapters/tempo-real.repository.j
 import { PAGINACAO_DO_INBOX, PESSOAS_POR_CONSULTA_AO_CRM } from '../constants.js';
 import { escreverCursor } from '../cursor.js';
 import {
+  contarConversas,
   listarConversas,
   listarMensagens,
   obterConversa,
@@ -28,6 +30,7 @@ import {
 
 vi.mock('../adapters/inbox.repository.js', () => ({
   buscarConversaDoInbox: vi.fn(),
+  contarConversasDoInbox: vi.fn(),
   listarConversasDoInbox: vi.fn(),
   listarMensagensDaConversa: vi.fn(),
 }));
@@ -48,7 +51,22 @@ const DATA = new Date('2026-12-06T10:15:30.123Z');
 const LIMITE = 2;
 const LOTE_A_MAIS = 5;
 const TRES = 3;
+/** Contagens que o repository devolve (valores distintos para ver o mapa). */
+const CONTAGENS_DE_TESTE_MINHAS = 2;
+const CONTAGENS_DE_TESTE_SEM_DONO = 3;
+const CONTAGENS_DE_TESTE_COM_BOT = 4;
+const CONTAGENS_DE_TESTE_AGUARDANDO_HUMANO = 5;
+const CONTAGENS_DE_TESTE_ENCERRADAS = 6;
+const CONTAGENS_DE_TESTE = Object.freeze({
+  minhas: CONTAGENS_DE_TESTE_MINHAS,
+  semDono: CONTAGENS_DE_TESTE_SEM_DONO,
+  comBot: CONTAGENS_DE_TESTE_COM_BOT,
+  aguardandoHumano: CONTAGENS_DE_TESTE_AGUARDANDO_HUMANO,
+  encerradas: CONTAGENS_DE_TESTE_ENCERRADAS,
+});
+const DUAS = 2;
 const DOIS_LOTES = 2;
+const VALOR = 1500;
 const TAMANHO_DO_SUFIXO = 12;
 
 const OPERADOR = { tenantId: TENANT, userId: EU, role: 'OPERADOR' };
@@ -104,6 +122,7 @@ function linhaDaMensagem(extra = {}) {
     nomeDoTemplate: null,
     usuarioId: EU,
     usuarioNome: 'Bia',
+    nomeDoAssistente: 'Assistente',
     statusEntrega: 'lido',
     envioEstado: 'enviado',
     erroCodigo: null,
@@ -118,12 +137,14 @@ function linhaDaMensagem(extra = {}) {
 const uuidDe = (sufixo) => `00000000-0000-4000-8000-${sufixo.padStart(TAMANHO_DO_SUFIXO, '0')}`;
 
 const buscarPessoasParaVinculo = vi.fn();
+const resumirOportunidadesAbertas = vi.fn();
 let api;
 
 beforeEach(() => {
   vi.clearAllMocks();
   buscarPessoasParaVinculo.mockResolvedValue({ itens: [] });
-  api = { buscarPessoasParaVinculo };
+  resumirOportunidadesAbertas.mockResolvedValue({});
+  api = { buscarPessoasParaVinculo, resumirOportunidadesAbertas };
   obterApiPublica.mockImplementation(() => api);
   listarConversasDoInbox.mockResolvedValue([]);
   listarMensagensDaConversa.mockResolvedValue([]);
@@ -165,6 +186,7 @@ describe('listarConversas', () => {
 
     expect(listarConversasDoInbox).toHaveBeenCalledWith(TENANT, {
       recorte: { todos: false, usuarioId: EU, semDono: true },
+      recorteDoBot: null,
       status: ['aberta'],
       posicao: null,
       quantos: LIMITE + 1,
@@ -173,6 +195,20 @@ describe('listarConversas', () => {
 
     expect(resultado.proximoCursor).toBeNull();
     expect(resultado.itens).toHaveLength(1);
+  });
+
+  it('recorte do bot (INB-03) vai à consulta junto com o escopo e o status', async () => {
+    listarConversasDoInbox.mockResolvedValue([]);
+
+    await listarConversas(DONO, { ...FILTRO, escopo: 'sem_dono', recorte: 'com_bot' });
+
+    expect(listarConversasDoInbox).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({
+        recorte: { todos: false, usuarioId: null, semDono: true },
+        recorteDoBot: 'com_bot',
+      }),
+    );
   });
 
   it('com sobra: devolve o limite e o cursor da última linha da página', async () => {
@@ -247,6 +283,7 @@ describe('listarConversas', () => {
       canal: { id: 'canal-1', nome: 'WhatsApp', tipo: 'whatsapp' },
       contato: { id: 'contato-1', nomePerfil: 'Ana', telefone: '+5511987654321' },
       pessoa: null,
+      oportunidade: null,
       responsavel: { id: EU, nome: 'Bia' },
       ultimaMensagem: {
         id: 'msg-1',
@@ -340,6 +377,68 @@ describe('listarConversas', () => {
     await expect(listarConversas(DONO, FILTRO)).rejects.toThrow('banco caiu');
   });
 
+  it('S1-E08: oportunidade aberta da pessoa vem do CRM, em lote; sem resumo, null', async () => {
+    const resumo = {
+      oportunidadeId: uuidDe('9'),
+      pipelineId: uuidDe('8'),
+      pipelineNome: 'Vendas',
+      etapaId: 'proposta',
+      etapaNome: 'Proposta',
+      valor: VALOR,
+      moeda: 'BRL',
+    };
+
+    resumirOportunidadesAbertas.mockResolvedValue({ [PESSOA]: resumo, [uuidDe('77')]: null });
+
+    listarConversasDoInbox.mockResolvedValue([
+      linhaDaConversa({ id: uuidDe('1'), pessoaId: PESSOA }),
+      linhaDaConversa({ id: uuidDe('2'), pessoaId: uuidDe('77') }),
+      linhaDaConversa({ id: uuidDe('3') }),
+    ]);
+
+    const { itens } = await listarConversas(OPERADOR, { ...FILTRO, limite: TRES });
+
+    expect(itens.map((item) => item.oportunidade)).toEqual([resumo, null, null]);
+    expect(resumirOportunidadesAbertas).toHaveBeenCalledTimes(1);
+
+    expect(resumirOportunidadesAbertas).toHaveBeenCalledWith(
+      { tenantId: TENANT, usuarioId: EU, papel: 'OPERADOR', origem: 'usuario' },
+      [PESSOA, uuidDe('77')],
+    );
+  });
+
+  it('S1-E08: lotes do limite do CRM; sem pessoa, sem chamada; CRM 403 vira null', async () => {
+    const quantas = PESSOAS_POR_CONSULTA_AO_CRM + LOTE_A_MAIS;
+
+    listarConversasDoInbox.mockResolvedValue(
+      Array.from({ length: quantas }, (_, i) =>
+        linhaDaConversa({ id: uuidDe(`1${i}`), pessoaId: uuidDe(`2${i}`) }),
+      ),
+    );
+
+    await listarConversas(DONO, { ...FILTRO, limite: quantas });
+
+    expect(resumirOportunidadesAbertas).toHaveBeenCalledTimes(DOIS_LOTES);
+
+    resumirOportunidadesAbertas.mockClear();
+    listarConversasDoInbox.mockResolvedValue([linhaDaConversa()]);
+    await listarConversas(DONO, FILTRO);
+
+    expect(resumirOportunidadesAbertas).not.toHaveBeenCalled();
+
+    listarConversasDoInbox.mockResolvedValue([linhaDaConversa({ pessoaId: PESSOA })]);
+
+    resumirOportunidadesAbertas.mockRejectedValue(
+      new AppError({ statusCode: HTTP_STATUS.FORBIDDEN, code: 'MODULE_NOT_ENABLED', message: 'x' }),
+    );
+
+    expect((await listarConversas(DONO, FILTRO)).itens[0].oportunidade).toBeNull();
+
+    resumirOportunidadesAbertas.mockRejectedValue(new Error('banco caiu'));
+
+    await expect(listarConversas(DONO, FILTRO)).rejects.toThrow('banco caiu');
+  });
+
   it('com campos legíveis do CRM (S1-F03): telefone oculto ao papel sai null', async () => {
     api.listarCamposLegiveis = vi.fn().mockResolvedValue({ campos: [{ chave: 'nome' }] });
     listarConversasDoInbox.mockResolvedValue([linhaDaConversa()]);
@@ -353,6 +452,32 @@ describe('listarConversas', () => {
     const [visivel] = (await listarConversas(OPERADOR, FILTRO)).itens;
 
     expect(visivel.contato.telefone).toBe('+5511987654321');
+  });
+});
+
+describe('contarConversas (INB-03)', () => {
+  it('uma consulta, no recorte de quem pede (gestão: todas), com as cinco chaves da API', async () => {
+    contarConversasDoInbox.mockResolvedValue(CONTAGENS_DE_TESTE);
+
+    await expect(contarConversas(DONO)).resolves.toEqual(CONTAGENS_DE_TESTE);
+
+    expect(contarConversasDoInbox).toHaveBeenCalledTimes(1);
+
+    expect(contarConversasDoInbox).toHaveBeenCalledWith(TENANT, {
+      recorte: { todos: true, usuarioId: null, semDono: false },
+      usuarioId: EU,
+    });
+  });
+
+  it('OPERADOR: as contagens saem no recorte dele (as suas e as sem dono)', async () => {
+    contarConversasDoInbox.mockResolvedValue(CONTAGENS_DE_TESTE);
+
+    await contarConversas(OPERADOR);
+
+    expect(contarConversasDoInbox).toHaveBeenCalledWith(TENANT, {
+      recorte: { todos: false, usuarioId: EU, semDono: true },
+      usuarioId: EU,
+    });
   });
 });
 
@@ -495,6 +620,18 @@ describe('listarMensagens', () => {
     expect(itens[1].statusEntrega).toBe('lido');
   });
 
+  it('autor do bot leva o nome do assistente na conversa (S1-G04); o do sistema não', async () => {
+    listarMensagensDaConversa.mockResolvedValue([
+      linhaDaMensagem({ tipoEnvio: 'ia', usuarioId: null, nomeDoAssistente: 'Luna' }),
+      linhaDaMensagem({ tipoEnvio: 'automacao', usuarioId: null }),
+    ]);
+
+    const { itens } = await listarMensagens(DONO, CONVERSA, { limite: DUAS });
+
+    expect(itens[0].autor).toEqual({ tipo: 'bot', usuarioId: null, nome: 'Luna' });
+    expect(itens[1].autor).toEqual({ tipo: 'sistema', usuarioId: null, nome: null });
+  });
+
   it('mídia: id do arquivo, MIME, nome e disponibilidade, nunca URL; template pelo nome', async () => {
     listarMensagensDaConversa.mockResolvedValue([
       linhaDaMensagem({
@@ -526,5 +663,33 @@ describe('listarMensagens', () => {
     expect(itens[1].midia).toMatchObject({ nome: null, disponivel: false });
     expect(itens[2].template).toEqual({ nome: 'boas_vindas' });
     expect(JSON.stringify(itens)).not.toMatch(/url/i);
+  });
+});
+
+describe('cabeçalho e mensagens por papel (EQP-06, S1-E05)', () => {
+  const BOT = { tenantId: TENANT, userId: EU, role: 'BOT' };
+
+  it.each([
+    [DONO, OUTRO, true],
+    [MASTER, OUTRO, true],
+    [OPERADOR, EU, true],
+    [OPERADOR, null, true],
+    [OPERADOR, OUTRO, false],
+    [BOT, null, false],
+  ])('%o, responsável %s: vê = %s', async (leitor, responsavelId, ve) => {
+    buscarConversaDoInbox.mockResolvedValue(linhaDaConversa({ responsavelId }));
+    buscarResponsavelDaConversa.mockResolvedValue({ responsavelId });
+
+    const cabecalho = obterConversa(leitor, CONVERSA);
+    const mensagens = listarMensagens(leitor, CONVERSA, { limite: LIMITE });
+
+    if (ve) {
+      await expect(cabecalho).resolves.toMatchObject({ id: CONVERSA });
+      await expect(mensagens).resolves.toMatchObject({ itens: [] });
+    } else {
+      await expect(cabecalho).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
+      await expect(mensagens).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
+      expect(listarMensagensDaConversa).not.toHaveBeenCalled();
+    }
   });
 });

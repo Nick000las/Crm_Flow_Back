@@ -200,19 +200,25 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     expect(Object.keys(api).sort()).toEqual(
       [
         'adicionarTags',
+        'aplicarTagsPeloBot',
         'atualizarCamposPessoa',
         'buscarPessoasParaVinculo',
         'criarOportunidade',
         'gerarLinkFormulario',
+        'gravarCamposPeloBot',
         'identificarOuCriarPessoa',
         'identificarPessoa',
         'lerContextoPessoa',
         'listarCatalogo',
         'moverOportunidade',
+        'obterDestinoOportunidade',
         'podeReceberMarketing',
         'registrarAtividade',
+        'registrarOportunidadeDaAcao',
         'registrarOptOut',
+        'registrarResumoDaConversa',
         'removerTags',
+        'resumirOportunidadesAbertas',
       ].sort(),
     );
   });
@@ -478,6 +484,44 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     await permitirAoBot();
   });
 
+  it('(S1-E08) resumirOportunidadesAbertas: lote numa chamada, a mais recente aberta; BOT recusado; outro tenant, null', async () => {
+    const equipe = { tenantId, usuarioId: donoId, papel: ROLES.DONO, origem: 'usuario' };
+    const [comVenda, semVenda] = [await pessoaDoDono('Lote Um'), await pessoaDoDono('Lote Dois')];
+
+    await prisma.$executeRaw`
+      DELETE FROM modulo_crm.crm_deal WHERE tenant_id = ${tenantId}::uuid AND lead_id = ${semVenda}::uuid
+    `;
+
+    const resumos = await api.resumirOportunidadesAbertas(equipe, [comVenda, semVenda]);
+
+    expect(resumos[semVenda]).toBeNull();
+
+    expect(resumos[comVenda]).toMatchObject({
+      pipelineNome: expect.any(String),
+      etapaId: expect.any(String),
+      etapaNome: expect.any(String),
+      moeda: 'BRL',
+    });
+
+    const [deal] = await prisma.$queryRaw`
+      SELECT id::text, status FROM modulo_crm.crm_deal
+      WHERE tenant_id = ${tenantId}::uuid AND lead_id = ${comVenda}::uuid
+    `;
+
+    expect(resumos[comVenda].oportunidadeId).toBe(deal.id);
+    expect(resumos[comVenda].etapaId).toBe(deal.status);
+
+    await expect(api.resumirOportunidadesAbertas(ator, [comVenda])).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+    });
+
+    const deOutroTenant = { ...equipe, tenantId: outroTenantId };
+
+    expect(await api.resumirOportunidadesAbertas(deOutroTenant, [comVenda])).toEqual({
+      [comVenda]: null,
+    });
+  });
+
   it('tags: só as existentes; desconhecida é 400 com a lista', async () => {
     await pessoaDoDono('Dona da tag', { tags: ['VIP'] });
 
@@ -497,6 +541,35 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
     expect(await api.adicionarTags(ator, pessoaDoWhatsapp, ['vip'])).toEqual({ tags: ['vip'] });
     expect(await api.removerTags(ator, pessoaDoWhatsapp, ['VIP'])).toEqual({ tags: [] });
+  });
+
+  it('S1-B09: o bot aplica tag existente (lida na pessoa), ignora a inexistente e não duplica', async () => {
+    await pessoaDoDono('Semente do parceiro', { tags: ['Parceiro'] });
+    await liberar([ACOES_CRM.TAG_ALTERAR]);
+
+    const primeira = await api.aplicarTagsPeloBot(ator, pessoaDoWhatsapp, {
+      tags: ['parceiro', 'Inventada'],
+    });
+
+    expect(primeira.ignoradas).toEqual(['Inventada']);
+    expect(primeira.aplicadas).toHaveLength(1);
+
+    const [chave] = primeira.aplicadas;
+    const depois = await buscarLeadPorId(tenantId, pessoaDoWhatsapp);
+
+    expect(depois.tags).toEqual([chave]);
+    // A tag aplicada aparece na pessoa pela leitura do bot (`tags` é campo que ele lê).
+    expect((await api.lerContextoPessoa(ator, pessoaDoWhatsapp)).campos.tags).toEqual([chave]);
+
+    // Repetir: nada muda e a pessoa não ganha a tag duas vezes nem é regravada.
+    const segunda = await api.aplicarTagsPeloBot(ator, pessoaDoWhatsapp, { tags: ['Parceiro'] });
+
+    expect(segunda).toEqual({ aplicadas: [chave], ignoradas: [] });
+
+    const repetida = await buscarLeadPorId(tenantId, pessoaDoWhatsapp);
+
+    expect(repetida.tags).toEqual([chave]);
+    expect(repetida.updated_at).toEqual(depois.updated_at);
   });
 
   it('(4) oportunidade: Perdido sem motivo é CAMPOS_OBRIGATORIOS; ganhar sem a ação é 403', async () => {

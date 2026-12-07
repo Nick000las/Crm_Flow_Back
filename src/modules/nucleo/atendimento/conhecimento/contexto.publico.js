@@ -9,7 +9,9 @@ export {
   PERSONA_PADRAO,
   TTL_DO_CONTEXTO_SEGUNDOS,
 } from './contexto.service.js';
-export { haHumanoDisponivel } from './horario.js';
+export { haHumanoDisponivel } from './disponibilidade.js';
+export { expandirFeriados } from './feriados.js';
+export { haHumanoDisponivel as haHumanoNoHorario } from './horario.js';
 export {
   validarDadoFixo,
   validarInstrucoes,

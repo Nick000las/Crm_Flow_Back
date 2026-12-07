@@ -95,7 +95,9 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
  *   `anonimizado:<contatoId>`: o mesmo número escrevendo de novo cria contato
  *   (e pessoa) novos;
  * - conversas `aberta` ou `pausada` viram `resolvida` (decisão do dono, B8):
- *   não ficam na fila do atendimento com um contato que não existe mais.
+ *   não ficam na fila do atendimento com um contato que não existe mais;
+ * - rodadas do bot (S1-C01): sem `resposta` (o texto redigido); a decisão e o
+ *   motivo ficam.
  *
  * Ficam conversas, tipos, direção, datas (a não ser o `updated_at` da
  * conversa resolvida agora), canal, quem atendeu, status de entrega e o uso
@@ -193,6 +195,24 @@ export function anonimizarDadosDoTitular(tenantId, pessoaId) {
             alvo_conversas
         )
         AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
+    `;
+
+    // Texto que o bot redigiu (S1-C01, 0077): sai junto com as mensagens; a rodada fica.
+    await tx.$executeRaw`
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.rodadas_bot r
+      SET
+        resposta = NULL
+      WHERE
+        r.tenant_id = ${tenantId}::uuid
+        AND r.conversa_id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
+        AND r.resposta IS NOT NULL
     `;
 
     const contatos = await tx.$executeRaw`

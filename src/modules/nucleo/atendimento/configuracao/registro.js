@@ -2,12 +2,19 @@
  * @file Registro das rotas de configuração do atendimento, chamado pelo `index.js` do módulo.
  */
 import { registrarRotasDoBot } from './controllers/bot.controller.js';
+import { registrarRotasDoHorario } from './controllers/horario.controller.js';
+import { registrarRotasDasInstrucoes } from './controllers/instrucoes.controller.js';
+import { registrarRotasDaPersona } from './controllers/persona.controller.js';
 
 /**
- * Registra as rotas de configuração do atendimento (CFG-02: chave do bot).
+ * Registra as rotas de configuração do atendimento: chave do bot (CFG-02), horário e feriados
+ * (S1-G05), tom e nome do assistente (S1-G04) e instruções (CFG-04, S1-G02).
  *
  * @param {import('fastify').FastifyInstance} app
  */
 export function registrarConfiguracao(app) {
   registrarRotasDoBot(app);
+  registrarRotasDoHorario(app);
+  registrarRotasDaPersona(app);
+  registrarRotasDasInstrucoes(app);
 }

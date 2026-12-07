@@ -183,6 +183,74 @@ export function criarAtividade(tenantId, leadId, dados) {
 }
 
 /**
+ * S1-B10: grava a atividade concluída que carrega `referencia` na última linha
+ * das notas, uma vez só. A conferência e a gravação ficam na mesma transação,
+ * sob trava por (tenant, pessoa, referência): duas chamadas juntas não
+ * duplicam. Já existindo, devolve a que existe (`criada: false`). Gravada, leva
+ * `ultima_interacao_em` à conclusão (nunca pra trás), como concluir na tela.
+ * `undefined` = pessoa na lixeira ou inexistente.
+ *
+ * @param {string} tenantId
+ * @param {string} leadId
+ * @param {{ tipo: string, titulo: string, notas: string, referencia: string, concluidaEm: Date, autorId?: string | null }} dados
+ *   `referencia` é a linha final das notas, já com a marca
+ * @returns {Promise<{ atividade: AtividadeLinha, criada: boolean } | undefined>}
+ */
+export function registrarConcluidaUmaVez(tenantId, leadId, dados) {
+  return getTenantClient(tenantId, async (tx) => {
+    if (!(await leadDisponivel(tx, tenantId, leadId))) {
+      return undefined;
+    }
+
+    await tx.$executeRaw`
+      SELECT
+        pg_advisory_xact_lock(hashtextextended (${`${tenantId}:${leadId}:${dados.referencia}`}, 0))
+    `;
+
+    const [existente] = await tx.$queryRaw`
+      SELECT
+        id
+      FROM
+        modulo_crm.crm_activity
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND lead_id = ${leadId}::uuid
+        AND tipo = ${dados.tipo}
+        AND right(notas, ${dados.referencia.length}::int) = ${dados.referencia}
+      ORDER BY
+        created_at
+      LIMIT
+        1
+    `;
+
+    if (existente) {
+      return { atividade: await lerAtividade(tx, tenantId, existente.id), criada: false };
+    }
+
+    const [{ id }] = await tx.$queryRaw`
+      INSERT INTO
+        modulo_crm.crm_activity (tenant_id, lead_id, tipo, titulo, notas, concluida_em, autor_id)
+      VALUES
+        (
+          ${tenantId}::uuid,
+          ${leadId}::uuid,
+          ${dados.tipo},
+          ${dados.titulo},
+          ${dados.notas},
+          ${dados.concluidaEm},
+          ${dados.autorId ?? null}::uuid
+        )
+      RETURNING
+        id
+    `;
+
+    await registrarInteracao(tx, tenantId, leadId, dados.concluidaEm);
+
+    return { atividade: await lerAtividade(tx, tenantId, id), criada: true };
+  });
+}
+
+/**
  * Edição parcial (chave omitida não muda; `null` limpa). Se a edição
  * conclui a atividade (estava em aberto e passou a ter `concluidaEm`), a
  * interação do lead é registrada. Reabrir não volta a data do lead.

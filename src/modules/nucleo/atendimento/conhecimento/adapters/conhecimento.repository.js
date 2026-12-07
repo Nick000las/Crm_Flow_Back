@@ -8,13 +8,18 @@ import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
  *
  * - FAQ e dados fixos saem numa só transação do tenant (RLS + filtro `tenant_id`).
  * - Nome e fuso da empresa estão em `tenants` (fora do RLS do módulo): cliente admin, por id.
- * - `atualizadoEm` é o maior `updated_at` das duas tabelas (inclui FAQ inativa: desativar
- *   também muda a versão); as contagens entram no cálculo da versão por quem chama.
+ * - `atualizadoEm` é o maior `updated_at`/`atualizado_em` entre FAQ, dados fixos, persona
+ *   (migration 0098, S1-G04) e `config_bot` (inclui FAQ inativa: desativar também muda a versão;
+ *   as instruções gravam em `config_bot`); as contagens entram no cálculo da versão por quem chama.
+ *   `config_bot.atualizado_em` é TIMESTAMPTZ e vira TIMESTAMP como as demais.
+ * - Instruções (0102) vêm de `config_bot`; sem linha, o texto é vazio.
  *
  * @typedef {{
  *   empresa: { nome: string, fuso: string } | null,
+ *   persona: { nomeAssistente: string, tom: string } | null,
  *   faq: { id: string, pergunta: string, resposta: string }[],
  *   dadosFixos: { id: string, rotulo: string, valor: string }[],
+ *   instrucoes: string,
  *   atualizadoEm: string | null,
  * }} BaseDeConhecimento
  */
@@ -34,7 +39,9 @@ async function buscarEmpresa(tenantId) {
 
 /**
  * @param {string} tenantId
- * @returns {Promise<Pick<BaseDeConhecimento, 'faq' | 'dadosFixos' | 'atualizadoEm'>>}
+ * @returns {Promise<
+ *   Pick<BaseDeConhecimento, 'persona' | 'faq' | 'dadosFixos' | 'instrucoes' | 'atualizadoEm'>
+ * >}
  */
 function lerBaseDoTenant(tenantId) {
   return getTenantClient(tenantId, async (tx) => {
@@ -67,6 +74,23 @@ function lerBaseDoTenant(tenantId) {
         created_at,
         id
     `;
+    const [persona] = await tx.$queryRaw`
+      SELECT
+        nome_assistente AS "nomeAssistente",
+        tom
+      FROM
+        modulo_atendimento.persona
+      WHERE
+        tenant_id = ${tenantId}::uuid
+    `;
+    const instrucoes = await tx.$queryRaw`
+      SELECT
+        instrucoes
+      FROM
+        modulo_atendimento.config_bot
+      WHERE
+        tenant_id = ${tenantId}::uuid
+    `;
     const marca = await tx.$queryRaw`
       SELECT
         to_char(MAX(atualizado), 'YYYY-MM-DD"T"HH24:MI:SS.US') AS atualizado_em
@@ -85,12 +109,28 @@ function lerBaseDoTenant(tenantId) {
             modulo_atendimento.dados_fixos
           WHERE
             tenant_id = ${tenantId}::uuid
+          UNION ALL
+          SELECT
+            atualizado_em
+          FROM
+            modulo_atendimento.persona
+          WHERE
+            tenant_id = ${tenantId}::uuid
+          UNION ALL
+          SELECT
+            atualizado_em::timestamp
+          FROM
+            modulo_atendimento.config_bot
+          WHERE
+            tenant_id = ${tenantId}::uuid
         ) fontes
     `;
 
     return {
+      persona: /** @type {BaseDeConhecimento['persona']} */ (persona ?? null),
       faq: /** @type {BaseDeConhecimento['faq']} */ (faq),
       dadosFixos: /** @type {BaseDeConhecimento['dadosFixos']} */ (dadosFixos),
+      instrucoes: /** @type {{ instrucoes: string }[]} */ (instrucoes)[0]?.instrucoes ?? '',
       atualizadoEm: /** @type {string | null} */ (marca[0]?.atualizado_em ?? null),
     };
   });

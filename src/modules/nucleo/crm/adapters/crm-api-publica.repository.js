@@ -87,10 +87,28 @@ export function buscarSituacaoDaPessoa(tenantId, leadId) {
  * @param {() => Promise<T>} executar
  * @returns {Promise<{ travado: true, valor: T } | { travado: false }>}
  */
-export async function comTravaDoTelefone(tenantId, chave, executar) {
-  const nome = `${TRAVA_DO_TELEFONE.PREFIXO}:${tenantId}:${chave}`;
+export function comTravaDoTelefone(tenantId, chave, executar) {
+  return comTravaNomeada(
+    tenantId,
+    `${TRAVA_DO_TELEFONE.PREFIXO}:${tenantId}:${chave}`,
+    TRAVA_DO_TELEFONE,
+    executar,
+  );
+}
 
-  for (let tentativa = 0; tentativa < TRAVA_DO_TELEFONE.TENTATIVAS; tentativa += 1) {
+/**
+ * A mecânica de `comTravaDoTelefone` com nome e tempos de quem chama (a segunda
+ * venda, S1-B07, usa a mesma). O nome já deve levar o `tenantId`.
+ *
+ * @template T
+ * @param {string} tenantId
+ * @param {string} nome
+ * @param {{ DURACAO_MS: number, INTERVALO_MS: number, TENTATIVAS: number }} tempos
+ * @param {() => Promise<T>} executar
+ * @returns {Promise<{ travado: true, valor: T } | { travado: false }>}
+ */
+export async function comTravaNomeada(tenantId, nome, tempos, executar) {
+  for (let tentativa = 0; tentativa < tempos.TENTATIVAS; tentativa += 1) {
     const resultado = await getTenantClient(
       tenantId,
       async (tx) => {
@@ -105,14 +123,14 @@ export async function comTravaDoTelefone(tenantId, chave, executar) {
 
         return { travado: true, valor: await executar() };
       },
-      { timeout: TRAVA_DO_TELEFONE.DURACAO_MS },
+      { timeout: tempos.DURACAO_MS },
     );
 
     if (resultado.travado) {
       return /** @type {{ travado: true, valor: T }} */ (resultado);
     }
 
-    await esperar(TRAVA_DO_TELEFONE.INTERVALO_MS);
+    await esperar(tempos.INTERVALO_MS);
   }
 
   return { travado: false };

@@ -10,6 +10,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { lerBaseDeConhecimento } from '../adapters/conhecimento.repository.js';
 import * as repo from '../adapters/edicao.repository.js';
+import { lerHorarioGravado } from '../adapters/horario.repository.js';
 import { LIMITES_DO_CONTEXTO } from '../constants.js';
 import { obterContextoDoNegocio } from '../contexto.service.js';
 import {
@@ -23,6 +24,7 @@ import {
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: vi.fn() }));
 vi.mock('../adapters/conhecimento.repository.js', () => ({ lerBaseDeConhecimento: vi.fn() }));
+vi.mock('../adapters/horario.repository.js', () => ({ lerHorarioGravado: vi.fn() }));
 vi.mock('../adapters/edicao.repository.js');
 
 const TENANT = '00000000-0000-4000-8000-00000000000a';
@@ -47,6 +49,12 @@ beforeEach(async () => {
   await encerrarCache();
   vi.clearAllMocks();
   vi.mocked(featureAtiva).mockResolvedValue(true);
+
+  vi.mocked(lerHorarioGravado).mockResolvedValue({
+    intervalos: [],
+    feriados: [],
+    atualizadoEm: null,
+  });
 
   banco = { faq: [], dadosFixos: [], atualizadoEm: null };
   proximoId = 0;
