@@ -65,6 +65,12 @@ export const CAPACIDADE_DO_TIPO = Object.freeze({
   [TIPOS_DE_SAIDA.TEMPLATE]: 'templates',
 });
 
+/** `sub_type` do botão de template que leva parâmetro no envio (telefone não leva). */
+export const SUBTIPOS_DE_BOTAO_DE_TEMPLATE = Object.freeze({
+  URL: 'url',
+  RESPOSTA_RAPIDA: 'quick_reply',
+});
+
 const MB = 1024 * 1024;
 
 /**

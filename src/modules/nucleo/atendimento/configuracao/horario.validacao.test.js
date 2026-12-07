@@ -65,6 +65,28 @@ describe('validarSemana', () => {
   });
 });
 
+describe('validarSemana: fim 00:00 (integração da onda 6)', () => {
+  it('sábado até 00:00 e domingo a partir de 00:00 não se sobrepõem', () => {
+    expect(() =>
+      validarSemana([dia(0, ['00:00', '06:00']), dia(6, ['18:00', '00:00'])]),
+    ).not.toThrow();
+  });
+
+  it('qualquer dia até 00:00 e o seguinte a partir de 00:00, em qualquer ordem', () => {
+    expect(() =>
+      validarSemana([dia(2, ['20:00', '00:00']), dia(3, ['00:00', '08:00'])]),
+    ).not.toThrow();
+
+    expect(() =>
+      validarSemana([dia(3, ['00:00', '08:00']), dia(2, ['20:00', '00:00'])]),
+    ).not.toThrow();
+  });
+
+  it('cauda real que invade o dia seguinte continua recusada', () => {
+    expect(() => validarSemana([dia(0, ['00:00', '06:00']), dia(6, ['18:00', '01:00'])])).toThrow();
+  });
+});
+
 describe('validarFeriados', () => {
   it('normaliza o nome', () => {
     expect(validarFeriados([{ data: '2026-12-25', nome: '  Natal ', repetir: true }])).toEqual([

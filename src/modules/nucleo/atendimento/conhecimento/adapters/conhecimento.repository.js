@@ -13,6 +13,8 @@ import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
  *   as instruções gravam em `config_bot`); as contagens entram no cálculo da versão por quem chama.
  *   `config_bot.atualizado_em` é TIMESTAMPTZ e vira TIMESTAMP como as demais.
  * - Instruções (0102) vêm de `config_bot`; sem linha, o texto é vazio.
+ * - Campos marcados para coleta (0100, CFG-05) vêm de `campos_coletados`, só chave e
+ *   obrigatoriedade: o recorte pelo que o CRM libera é de quem chama.
  *
  * @typedef {{
  *   empresa: { nome: string, fuso: string } | null,
@@ -20,6 +22,7 @@ import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
  *   faq: { id: string, pergunta: string, resposta: string }[],
  *   dadosFixos: { id: string, rotulo: string, valor: string }[],
  *   instrucoes: string,
+ *   camposMarcados: { chave: string, obrigatorio: boolean }[],
  *   atualizadoEm: string | null,
  * }} BaseDeConhecimento
  */
@@ -40,7 +43,8 @@ async function buscarEmpresa(tenantId) {
 /**
  * @param {string} tenantId
  * @returns {Promise<
- *   Pick<BaseDeConhecimento, 'persona' | 'faq' | 'dadosFixos' | 'instrucoes' | 'atualizadoEm'>
+ *   Pick<BaseDeConhecimento,
+ *     'persona' | 'faq' | 'dadosFixos' | 'instrucoes' | 'camposMarcados' | 'atualizadoEm'>
  * >}
  */
 function lerBaseDoTenant(tenantId) {
@@ -91,6 +95,17 @@ function lerBaseDoTenant(tenantId) {
       WHERE
         tenant_id = ${tenantId}::uuid
     `;
+    const camposMarcados = await tx.$queryRaw`
+      SELECT
+        chave,
+        obrigatorio
+      FROM
+        modulo_atendimento.campos_coletados
+      WHERE
+        tenant_id = ${tenantId}::uuid
+      ORDER BY
+        chave
+    `;
     const marca = await tx.$queryRaw`
       SELECT
         to_char(MAX(atualizado), 'YYYY-MM-DD"T"HH24:MI:SS.US') AS atualizado_em
@@ -131,6 +146,7 @@ function lerBaseDoTenant(tenantId) {
       faq: /** @type {BaseDeConhecimento['faq']} */ (faq),
       dadosFixos: /** @type {BaseDeConhecimento['dadosFixos']} */ (dadosFixos),
       instrucoes: /** @type {{ instrucoes: string }[]} */ (instrucoes)[0]?.instrucoes ?? '',
+      camposMarcados: /** @type {BaseDeConhecimento['camposMarcados']} */ (camposMarcados),
       atualizadoEm: /** @type {string | null} */ (marca[0]?.atualizado_em ?? null),
     };
   });

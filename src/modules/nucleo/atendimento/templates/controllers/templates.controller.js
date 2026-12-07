@@ -14,6 +14,7 @@ import {
   listarTemplatesQuerySchema,
   templateIdParamSchema,
 } from '../schemas/templates.schema.js';
+import { listarCamposDoTemplate } from '../services/campos.service.js';
 import {
   criarRascunho,
   editarRascunho,
@@ -28,6 +29,7 @@ import {
  * só com `atendimento.canal_whatsapp`, a mesma do cadastro de canais.
  *
  * - `GET /atendimento/templates` (`?canalId`, `?estado`): lista.
+ * - `GET /atendimento/templates/campos`: campos do CRM que podem virar variável (S1-F03).
  * - `GET /atendimento/templates/:id`: lê.
  * - `POST /atendimento/templates`: cria rascunho (201).
  * - `PUT /atendimento/templates/:id`: edita rascunho ou rejeitado.
@@ -50,6 +52,16 @@ export function registrarRotasDeTemplates(app) {
     const filtros = listarTemplatesQuerySchema.parse(req.query);
 
     return sendSuccess(reply, await listarTemplatesDoTenant(tenantId, filtros));
+  });
+
+  app.get(`${url}/campos`, opcoes, async (req, reply) => {
+    const { tenantId } = req.tenantContext;
+    const campos = await listarCamposDoTemplate(tenantId);
+
+    return sendSuccess(
+      reply,
+      campos.map(({ chave, rotulo, tipo }) => ({ chave, rotulo, tipo })),
+    );
   });
 
   app.get(`${url}/:id`, opcoes, async (req, reply) => {

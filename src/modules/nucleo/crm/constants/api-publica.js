@@ -126,6 +126,12 @@ export const CHAVES_FORA_DA_EXTRACAO = Object.freeze([
 /** Marca no histórico (`detalhes.origem`) da edição feita pela extração da conversa. */
 export const ORIGEM_DA_EXTRACAO = 'extracao_da_conversa';
 
+/**
+ * S1-C04 (ENT-14): tipos de campo que `listarCamposDaExtracao` não oferece ao bot, mesmo
+ * liberados: o valor é um id interno (usuário), que a conversa nunca traz.
+ */
+export const TIPOS_FORA_DA_PROPOSTA = Object.freeze(['usuario']);
+
 /** Quantos campos uma chamada de `gravarCamposPeloBot` aceita (uma rodada do bot). */
 export const CAMPOS_EXTRAIDOS_MAXIMO = 50;
 

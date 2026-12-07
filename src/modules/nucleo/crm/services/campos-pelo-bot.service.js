@@ -67,9 +67,40 @@ function valorDoCampo(campo, valor) {
  *
  * @param {{ chave: string, camada: number }} campo
  */
-const foraDaExtracao = (campo) =>
+export const foraDaExtracao = (campo) =>
   CHAVES_FORA_DA_EXTRACAO.includes(campo.chave) ||
   (campo.camada !== CAMADA.CAMADA_3 && !Object.hasOwn(SHAPE_DO_PATCH, campo.chave));
+
+/**
+ * A regra única de "o bot grava este campo sem virar pendência": editável pelo papel (fora de
+ * `restritos`) e dentro da extração. Base de `camposColetaveisDoBot` (G03) e de
+ * `listarCamposDaExtracao` (C04).
+ *
+ * @param {SchemaDoPapel} schema
+ * @param {{ chave: string, camada: number }} campo
+ */
+export const coletavelPeloBot = (schema, campo) =>
+  !schema.restritos?.has(campo.chave) && !foraDaExtracao(campo);
+
+/**
+ * CFG-05 (S1-G03): os campos que a extração gravaria para este papel, pela mesma
+ * regra de `triarCamposDoBot`: sem restrição (o BOT só vê ou não vê fica fora) e
+ * dentro da extração. Só metadado, nunca valor.
+ *
+ * @param {SchemaDoPapel} schema  o schema do papel BOT (`obterSchemaDoPapel`)
+ * @returns {{ chave: string, rotulo: string, tipo: string, sensivel: boolean, opcoes: string[] | null }[]}
+ */
+export function camposColetaveisDoBot(schema) {
+  return schema.campos
+    .filter((campo) => coletavelPeloBot(schema, campo))
+    .map((campo) => ({
+      chave: campo.chave,
+      rotulo: campo.label,
+      tipo: /** @type {string} */ (campo.tipo),
+      sensivel: Boolean(campo.sensivel),
+      opcoes: Array.isArray(campo.opcoes) && campo.opcoes.length > 0 ? [...campo.opcoes] : null,
+    }));
+}
 
 /**
  * Campo a campo, na ordem: permissão (lista de permitidos do BOT, C2), existência,

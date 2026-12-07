@@ -5,6 +5,8 @@
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
 
+import { TIPOS_EXTERNOS_DA_META } from '../constants.js';
+
 /**
  * ADAPTER: tudo por `getTenantClient` (RLS) e com `tenant_id` explícito. A posse da rodada é
  * o número `tentativas`: toda gravação confere o número, então a execução que perdeu a posse
@@ -24,7 +26,8 @@ import { getTenantClient } from '#core/db/tenantClient.js';
 /**
  * A mensagem recebida, a conversa e os sinais de "humano na conversa": a última saída da
  * empresa (manual ou da IA) foi de um humano? A última rodada decidida da conversa foi um
- * transbordo? Chegou mensagem do cliente depois desta?
+ * transbordo? Chegou mensagem do cliente com texto depois desta? (Figurinha, reação ou mídia
+ * sem legenda não abrem rodada, então não podem calar a pergunta anterior.)
  *
  * @param {string} tenantId
  * @param {string} mensagemId
@@ -87,6 +90,7 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
               AND e.conversa_id = v.id
               AND e.direcao = 'entrada'
               AND (e.created_at, e.id) > (m.created_at, m.id)
+              AND COALESCE(NULLIF(btrim(e.conteudo), ''), NULLIF(btrim(e.transcricao), '')) IS NOT NULL
           ) AS "haEntradaMaisNova"
         FROM
           modulo_atendimento.mensagens m
@@ -129,7 +133,7 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
 
 /**
  * As últimas mensagens da conversa, da mais antiga para a mais nova. Texto: o conteúdo ou, no
- * áudio, a transcrição.
+ * áudio, a transcrição. Reação fica de fora e figurinha sai com o tipo `figurinha` (ENT-12).
  *
  * @param {string} tenantId
  * @param {{ conversaId: string, limite: number }} pedido
@@ -147,7 +151,10 @@ export function lerHistorico(tenantId, { conversaId, limite }) {
           (
             SELECT
               m.direcao,
-              m.tipo,
+              CASE
+                WHEN m.tipo_externo = ${TIPOS_EXTERNOS_DA_META.FIGURINHA} THEN 'figurinha'
+                ELSE m.tipo
+              END AS tipo,
               COALESCE(NULLIF(btrim(m.conteudo), ''), NULLIF(btrim(m.transcricao), '')) AS texto,
               m.created_at,
               m.id
@@ -156,6 +163,7 @@ export function lerHistorico(tenantId, { conversaId, limite }) {
             WHERE
               m.tenant_id = ${tenantId}::uuid
               AND m.conversa_id = ${conversaId}::uuid
+              AND m.tipo_externo IS DISTINCT FROM ${TIPOS_EXTERNOS_DA_META.REACAO}
             ORDER BY
               m.created_at DESC,
               m.id DESC

@@ -1,4 +1,11 @@
 /** @file Rotas da pasta transbordo do atendimento (Sprint 1). Ligado por `atendimento/index.js`. */
-/** @param {import('fastify').FastifyInstance} app */
-// eslint-disable-next-line no-unused-vars -- rotas ainda vazias (Sprint 1)
-export function registrarTransbordo(app) {}
+import { registrarRotasDaConfigDoTransbordo } from './controllers/config.controller.js';
+
+/**
+ * Rotas do transbordo: a configuração dos gatilhos (S1-D04).
+ *
+ * @param {import('fastify').FastifyInstance} app
+ */
+export function registrarTransbordo(app) {
+  registrarRotasDaConfigDoTransbordo(app);
+}

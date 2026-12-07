@@ -67,7 +67,9 @@ const CAMPOS_POR_TIPO = Object.freeze({
           })
         : undefined,
       corpo: m.componentes.corpo ? [...m.componentes.corpo] : undefined,
-      botoes: m.componentes.botoes?.map(({ indice, valor }) => ({ indice, valor })),
+      botoes: m.componentes.botoes?.map(({ indice, valor, subType }) =>
+        semIndefinidos({ indice, valor, subType }),
+      ),
     }),
   }),
 });

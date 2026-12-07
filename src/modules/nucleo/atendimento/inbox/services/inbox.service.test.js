@@ -57,11 +57,13 @@ const CONTAGENS_DE_TESTE_SEM_DONO = 3;
 const CONTAGENS_DE_TESTE_COM_BOT = 4;
 const CONTAGENS_DE_TESTE_AGUARDANDO_HUMANO = 5;
 const CONTAGENS_DE_TESTE_ENCERRADAS = 6;
+const CONTAGENS_DE_TESTE_AGUARDANDO_APROVACAO = 7;
 const CONTAGENS_DE_TESTE = Object.freeze({
   minhas: CONTAGENS_DE_TESTE_MINHAS,
   semDono: CONTAGENS_DE_TESTE_SEM_DONO,
   comBot: CONTAGENS_DE_TESTE_COM_BOT,
   aguardandoHumano: CONTAGENS_DE_TESTE_AGUARDANDO_HUMANO,
+  aguardandoAprovacao: CONTAGENS_DE_TESTE_AGUARDANDO_APROVACAO,
   encerradas: CONTAGENS_DE_TESTE_ENCERRADAS,
 });
 const DUAS = 2;
@@ -295,6 +297,32 @@ describe('listarConversas', () => {
         em: DATA.toISOString(),
       },
       atividadeEm: DATA.toISOString(),
+      transbordo: null,
+      rascunhoPendenteId: null,
+    });
+  });
+
+  it('S1-D04 e S1-D01: transbordo pendente e rascunho pendente no item', async () => {
+    listarConversasDoInbox.mockResolvedValue([
+      linhaDaConversa({
+        aguardandoHumanoDesde: DATA,
+        transbordoGatilho: 'palavra_de_risco',
+        transbordoMotivo: 'palavra_de_risco',
+        transbordoTermo: 'procon',
+        rascunhoPendenteId: uuidDe('9'),
+      }),
+    ]);
+
+    const { itens } = await listarConversas(DONO, FILTRO);
+
+    expect(itens[0]).toMatchObject({
+      transbordo: {
+        desde: DATA.toISOString(),
+        gatilho: 'palavra_de_risco',
+        motivo: 'palavra_de_risco',
+        termo: 'procon',
+      },
+      rascunhoPendenteId: uuidDe('9'),
     });
   });
 

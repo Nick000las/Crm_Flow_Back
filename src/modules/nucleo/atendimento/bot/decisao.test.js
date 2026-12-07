@@ -144,3 +144,30 @@ describe('montarMensagensParaIA', () => {
     );
   });
 });
+
+describe('interpretarDecisao: motivo do modelo (S1-C07)', () => {
+  it('passa o `motivo` em texto como `motivoDoModelo`; outro tipo é ignorado', () => {
+    expect(
+      interpretarDecisao(JSON.stringify({ decisao: 'transbordar', motivo: 'sem_informacao' })),
+    ).toEqual({ decisao: 'transbordar', resposta: null, motivoDoModelo: 'sem_informacao' });
+
+    expect(interpretarDecisao(JSON.stringify({ decisao: 'transbordar', motivo: 1 }))).toEqual({
+      decisao: 'transbordar',
+      resposta: null,
+    });
+  });
+
+  it('o sistema traz as regras de resposta antes do formato', () => {
+    const [sistema] = montarMensagensParaIA({
+      contexto: CONTEXTO,
+      humano: { disponivel: true, proximaAbertura: null },
+      pessoa: null,
+      catalogo: [],
+      historico: [],
+    });
+
+    expect(sistema.content.indexOf('Regras de resposta:')).toBeLessThan(
+      sistema.content.indexOf('"decisao"'),
+    );
+  });
+});

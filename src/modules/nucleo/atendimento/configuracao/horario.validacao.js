@@ -80,7 +80,11 @@ export function validarSemana(semana) {
         trechos.push({ dia, de, ate });
       } else {
         trechos.push({ dia, de, ate: MINUTOS_DO_DIA });
-        trechos.push({ dia: (dia + 1) % DIAS_NA_SEMANA, de: 0, ate });
+
+        // Fim `00:00` termina na meia-noite: a cauda no dia seguinte é vazia e não conta.
+        if (ate > 0) {
+          trechos.push({ dia: (dia + 1) % DIAS_NA_SEMANA, de: 0, ate });
+        }
       }
     }
   }

@@ -277,6 +277,17 @@ function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone }) {
         }
       : null,
     atividadeEm: iso(linha.atividadeEm),
+    // S1-D04: a conversa aguarda humano desde quando e por quê (código fixo e termo configurado).
+    transbordo: linha.aguardandoHumanoDesde
+      ? {
+          desde: iso(linha.aguardandoHumanoDesde),
+          gatilho: linha.transbordoGatilho ?? null,
+          motivo: linha.transbordoMotivo ?? null,
+          termo: linha.transbordoTermo ?? null,
+        }
+      : null,
+    // S1-D01: o rascunho do bot pendente (o texto vem de `GET .../rascunho`).
+    rascunhoPendenteId: linha.rascunhoPendenteId ?? null,
   };
 }
 
@@ -363,7 +374,7 @@ export async function listarConversas(leitor, filtro) {
  * pede (EQP-06, `recorteDoLeitor` com o escopo `todas`). Uma consulta só.
  *
  * @param {Leitor} leitor
- * @returns {Promise<{ minhas: number, semDono: number, comBot: number, aguardandoHumano: number, encerradas: number }>}
+ * @returns {Promise<{ minhas: number, semDono: number, comBot: number, aguardandoHumano: number, aguardandoAprovacao: number, encerradas: number }>}
  */
 export async function contarConversas(leitor) {
   const contagens = await contarConversasDoInbox(leitor.tenantId, {
@@ -376,6 +387,7 @@ export async function contarConversas(leitor) {
     [CHAVES_DAS_CONTAGENS.SEM_DONO]: contagens.semDono,
     [CHAVES_DAS_CONTAGENS.COM_BOT]: contagens.comBot,
     [CHAVES_DAS_CONTAGENS.AGUARDANDO_HUMANO]: contagens.aguardandoHumano,
+    [CHAVES_DAS_CONTAGENS.AGUARDANDO_APROVACAO]: contagens.aguardandoAprovacao,
     [CHAVES_DAS_CONTAGENS.ENCERRADAS]: contagens.encerradas,
   };
 }

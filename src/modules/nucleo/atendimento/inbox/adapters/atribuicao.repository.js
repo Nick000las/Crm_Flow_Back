@@ -138,7 +138,9 @@ export function trocarDono(tenantId, troca) {
 }
 
 /**
- * O histórico da conversa, do mais antigo ao mais novo, com os nomes de quem está no tenant.
+ * O histórico da conversa, do mais antigo ao mais novo, com os nomes de quem está no tenant:
+ * atribuições e transferências (`conversa_eventos`, 0095) e transbordos (`transbordos`, 0082,
+ * S1-D04, `tipo = 'transbordo'` com gatilho, motivo e termo).
  *
  * @param {string} tenantId
  * @param {string} conversaId
@@ -146,7 +148,8 @@ export function trocarDono(tenantId, troca) {
  *   id: string, tipo: string, criadoEm: Date, nota: string | null,
  *   autorId: string | null, autorNome: string | null,
  *   deUsuarioId: string | null, deNome: string | null,
- *   paraUsuarioId: string | null, paraNome: string | null
+ *   paraUsuarioId: string | null, paraNome: string | null,
+ *   gatilho: string | null, motivo: string | null, termo: string | null
  * }>>}
  */
 export function listarHistoricoDaConversa(tenantId, conversaId) {
@@ -164,7 +167,10 @@ export function listarHistoricoDaConversa(tenantId, conversaId) {
           e.de_usuario_id::text AS "deUsuarioId",
           d.nome AS "deNome",
           e.para_usuario_id::text AS "paraUsuarioId",
-          p.nome AS "paraNome"
+          p.nome AS "paraNome",
+          NULL::VARCHAR AS gatilho,
+          NULL::VARCHAR AS motivo,
+          NULL::VARCHAR AS termo
         FROM
           modulo_atendimento.conversa_eventos e
           LEFT JOIN public.usuarios a ON a.tenant_id = e.tenant_id
@@ -176,9 +182,29 @@ export function listarHistoricoDaConversa(tenantId, conversaId) {
         WHERE
           e.tenant_id = ${tenantId}::uuid
           AND e.conversa_id = ${conversaId}::uuid
+        UNION ALL
+        SELECT
+          t.id::text AS id,
+          'transbordo' AS tipo,
+          t.created_at AS "criadoEm",
+          NULL AS nota,
+          NULL AS "autorId",
+          NULL AS "autorNome",
+          NULL AS "deUsuarioId",
+          NULL AS "deNome",
+          NULL AS "paraUsuarioId",
+          NULL AS "paraNome",
+          t.gatilho,
+          t.motivo,
+          t.termo
+        FROM
+          modulo_atendimento.transbordos t
+        WHERE
+          t.tenant_id = ${tenantId}::uuid
+          AND t.conversa_id = ${conversaId}::uuid
         ORDER BY
-          e.created_at,
-          e.id
+          "criadoEm",
+          id
         LIMIT
           ${HISTORICO_LIMITE}
       `,

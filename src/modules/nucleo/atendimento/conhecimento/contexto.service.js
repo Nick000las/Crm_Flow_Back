@@ -11,6 +11,7 @@ import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
 import { ATENDIMENTO_FEATURES } from '../constants.js';
 import { lerBaseDeConhecimento } from './adapters/conhecimento.repository.js';
 import { lerHorarioGravado } from './adapters/horario.repository.js';
+import { camposQueOBotColeta } from './campos-do-crm.js';
 import { expandirFeriados } from './feriados.js';
 import { partesNoFuso } from './horario.js';
 
@@ -27,6 +28,7 @@ import { partesNoFuso } from './horario.js';
  *     avisoAssistenteVirtual: string,
  *   },
  *   instrucoes: string,
+ *   campos: import('./campos-do-crm.js').CampoDoContexto[],
  *   faq: { id: string, pergunta: string, resposta: string }[],
  *   dadosFixos: { id: string, rotulo: string, valor: string }[],
  *   horario: HorarioDeAtendimento | null,
@@ -56,11 +58,11 @@ export const chaveDoContexto = (tenantId) => `atendimento:contexto:${tenantId}`;
  * @param {string | null} atualizadoEm
  * @param {number} faq
  * @param {number} dadosFixos
- * @param {string} [horario]  marca do horário e dos feriados (maior updated_at + contagens)
+ * @param {string} [extra]  marca do horário, dos feriados e dos campos a coletar
  */
-function calcularVersao(atualizadoEm, faq, dadosFixos, horario = '') {
+function calcularVersao(atualizadoEm, faq, dadosFixos, extra = '') {
   return createHash('sha256')
-    .update(`${atualizadoEm ?? ''}|${faq}|${dadosFixos}|${horario}`)
+    .update(`${atualizadoEm ?? ''}|${faq}|${dadosFixos}|${extra}`)
     .digest('hex')
     .slice(0, TAMANHO_DA_VERSAO);
 }
@@ -79,7 +81,7 @@ function personaDoContexto(gravada) {
  * @param {ContextoDoNegocio['persona']} persona
  * @returns {Omit<
  *   ContextoDoNegocio,
- *   'versao' | 'geradoEm' | 'empresa' | 'faq' | 'dadosFixos' | 'instrucoes'
+ *   'versao' | 'geradoEm' | 'empresa' | 'faq' | 'dadosFixos' | 'instrucoes' | 'campos'
  * >}
  */
 function partesComPadrao(persona) {
@@ -103,6 +105,7 @@ function contextoVazio() {
     faq: [],
     dadosFixos: [],
     instrucoes: '',
+    campos: [],
     ...partesComPadrao(personaDoContexto(null)),
   };
 }
@@ -135,8 +138,14 @@ function montarHorario(gravado, fuso, agora) {
 }
 
 /**
+ * No cache, `camposMarcados` é só o que o dono marcou: o recorte pelo CRM é a cada leitura.
+ *
+ * @typedef {Omit<ContextoDoNegocio, 'campos'> & {
+ *   camposMarcados?: import('./campos-do-crm.js').CampoConfigurado[],
+ * }} ContextoEmCache
+ *
  * @param {string} tenantId
- * @returns {Promise<ContextoDoNegocio>}
+ * @returns {Promise<ContextoEmCache>}
  */
 async function montarContexto(tenantId) {
   const [base, horarioGravado] = await Promise.all([
@@ -146,19 +155,22 @@ async function montarContexto(tenantId) {
   const empresa = base.empresa ?? { nome: '', fuso: FUSO_HORARIO_PADRAO };
   const agora = new Date();
   const marcaDoHorario = `${horarioGravado.atualizadoEm ?? ''}:${horarioGravado.intervalos.length}:${horarioGravado.feriados.length}`;
+  const camposMarcados = base.camposMarcados ?? [];
+  const marcaDosCampos = camposMarcados.map((c) => `${c.chave}:${c.obrigatorio}`).join(',');
 
   return {
     versao: calcularVersao(
       base.atualizadoEm,
       base.faq.length,
       base.dadosFixos.length,
-      marcaDoHorario,
+      `${marcaDoHorario}|${marcaDosCampos}`,
     ),
     geradoEm: agora.toISOString(),
     empresa,
     faq: base.faq,
     dadosFixos: base.dadosFixos,
     instrucoes: base.instrucoes,
+    camposMarcados,
     ...partesComPadrao(personaDoContexto(base.persona)),
     horario: montarHorario(horarioGravado, empresa.fuso, agora),
   };
@@ -168,7 +180,8 @@ async function montarContexto(tenantId) {
  * Contexto do negócio para o bot: FAQ ativa, dados fixos, persona, instruções, horário e
  * mensagens. Cache por tenant (300 s); Redis fora vira leitura do banco. Flag `atendimento.ia`
  * desligada: contexto vazio, sem tocar o banco. Só lança se o banco cair com o cache vazio.
- * A flag fica fora do cache do contexto para desligar valer na hora.
+ * A flag fica fora do cache do contexto para desligar valer na hora; pelo mesmo motivo, os
+ * campos a coletar (CFG-05) são conferidos no CRM a cada leitura: revogar vale sem esperar.
  *
  * @param {string} tenantId
  * @returns {Promise<ContextoDoNegocio>}
@@ -178,9 +191,13 @@ export async function obterContextoDoNegocio(tenantId) {
     return contextoVazio();
   }
 
-  return lerComCache(chaveDoContexto(tenantId), TTL_DO_CONTEXTO_SEGUNDOS, () =>
-    montarContexto(tenantId),
+  const { camposMarcados = [], ...contexto } = await lerComCache(
+    chaveDoContexto(tenantId),
+    TTL_DO_CONTEXTO_SEGUNDOS,
+    () => montarContexto(tenantId),
   );
+
+  return { ...contexto, campos: await camposQueOBotColeta(tenantId, camposMarcados) };
 }
 
 /**

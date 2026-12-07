@@ -25,7 +25,10 @@ import {
 const mocks = vi.hoisted(() => ({
   buscarCanal: vi.fn(),
   criarTemplate: vi.fn(),
+  listarCampos: vi.fn(),
 }));
+
+vi.mock('./campos.service.js', () => ({ listarCamposDoTemplate: mocks.listarCampos }));
 
 vi.mock('#modules/nucleo/atendimento/adapters/canais-cadastro.repository.js', () => ({
   buscarCanal: mocks.buscarCanal,
@@ -78,6 +81,7 @@ const canal = (extras = {}) => ({ id: CANAL, tipo: 'whatsapp', wabaId: '123456',
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.buscarCanal.mockResolvedValue(canal());
+  mocks.listarCampos.mockResolvedValue([{ chave: 'nome', rotulo: 'Nome', tipo: 'texto' }]);
   buscarTemplate.mockResolvedValue(template());
   reservarEnvio.mockResolvedValue(template({ estado: 'em_aprovacao' }));
   atualizarTemplate.mockImplementation(async (_t, _id, mudancas) => template(mudancas));
@@ -215,6 +219,7 @@ describe('enviarParaAprovacao', () => {
         metaTemplateId: ID_DA_META,
         motivoRejeicao: null,
       }),
+      ['em_aprovacao'],
     );
 
     expect(enviado.estado).toBe('em_aprovacao');
@@ -234,6 +239,7 @@ describe('enviarParaAprovacao', () => {
       TENANT,
       TEMPLATE,
       expect.objectContaining({ estado: 'aprovado', categoria: 'marketing' }),
+      ['em_aprovacao'],
     );
   });
 
@@ -342,5 +348,47 @@ describe('enviarParaAprovacao', () => {
       await expect(enviarParaAprovacao(TENANT, TEMPLATE)).rejects.toThrow('bug');
       expect(atualizarTemplate).toHaveBeenCalledWith(TENANT, TEMPLATE, { estado: 'rascunho' });
     });
+  });
+});
+
+describe('variáveis do CRM no cadastro (S1-F03)', () => {
+  it('{{nome}} é gravado como {{1}} ligado ao campo', async () => {
+    inserirTemplate.mockResolvedValue(template());
+
+    await criarRascunho(TENANT, USUARIO, {
+      canalId: CANAL,
+      corpo: 'Olá {{nome}}, tudo bem?',
+      variaveis: [],
+    });
+
+    expect(inserirTemplate).toHaveBeenCalledWith(TENANT, USUARIO, {
+      canalId: CANAL,
+      corpo: 'Olá {{1}}, tudo bem?',
+      variaveis: [{ posicao: 1, exemplo: 'Nome', campo: 'nome' }],
+    });
+  });
+
+  it('campo que o BOT não lê → 400 e nada é gravado', async () => {
+    const erro = await falha(
+      criarRascunho(TENANT, USUARIO, { canalId: CANAL, corpo: 'Seu {{cpf}} ok', variaveis: [] }),
+    );
+
+    expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(Object.keys(erro.fields)).toEqual(['variaveis']);
+    expect(inserirTemplate).not.toHaveBeenCalled();
+  });
+
+  it('campo que deixou de ser liberado impede o envio para aprovação', async () => {
+    mocks.listarCampos.mockResolvedValue([]);
+
+    buscarTemplate.mockResolvedValue(
+      template({ variaveis: [{ posicao: 1, exemplo: 'Maria', campo: 'nome' }] }),
+    );
+
+    expect((await falha(enviarParaAprovacao(TENANT, TEMPLATE))).statusCode).toBe(
+      HTTP_STATUS.BAD_REQUEST,
+    );
+
+    expect(mocks.criarTemplate).not.toHaveBeenCalled();
   });
 });

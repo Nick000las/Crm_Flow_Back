@@ -17,6 +17,12 @@ export const FILA_DO_BOT = Object.freeze({
   MANTER_CONCLUIDOS: 1_000,
   MANTER_FALHOS: 5_000,
   CONCORRENCIA: 4,
+  /**
+   * Espera antes de responder (S1-C02, ENT-03). O cliente escreve picado: cada mensagem tem o
+   * seu job atrasado e só a última com texto responde (`mensagem_superada` nas outras), com o
+   * histórico todo. Valor único para todos os tenants.
+   */
+  ESPERA_PARA_AGRUPAR_MS: 8_000,
 });
 
 /** `rodadas_bot.estado` (0077). */
@@ -98,7 +104,32 @@ export const MARCADOR_SEM_TEXTO = Object.freeze({
   documento: '[documento]',
   template: '[mensagem de modelo]',
   interativo: '[mensagem com opções]',
+  figurinha: '[figurinha]',
   outro: '[mensagem não suportada]',
+});
+
+/** `messages[].type` da Meta (`mensagens.tipo_externo`, 0072) que o bot trata à parte (ENT-12). */
+export const TIPOS_EXTERNOS_DA_META = Object.freeze({
+  FIGURINHA: 'sticker',
+  REACAO: 'reaction',
+});
+
+/**
+ * `conversas.intencao` (0078, ENT-08): lista fechada, espelha o CHECK. O que o modelo devolver
+ * fora dela vira `outro`.
+ */
+export const INTENCOES_DO_CLIENTE = Object.freeze({
+  SAUDACAO: 'saudacao',
+  DUVIDA: 'duvida',
+  ORCAMENTO: 'orcamento',
+  AGENDAMENTO: 'agendamento',
+  COMPRA: 'compra',
+  SUPORTE: 'suporte',
+  RECLAMACAO: 'reclamacao',
+  CANCELAMENTO: 'cancelamento',
+  FALAR_COM_PESSOA: 'falar_com_pessoa',
+  AGRADECIMENTO: 'agradecimento',
+  OUTRO: 'outro',
 });
 
 /** Papéis das mensagens enviadas ao modelo (API compatível com a OpenAI). */

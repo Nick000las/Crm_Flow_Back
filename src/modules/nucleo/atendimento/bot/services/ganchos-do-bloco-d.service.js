@@ -1,41 +1,79 @@
 /**
  * @file Pontos de chamada do orquestrador (S1-C01) para o Bloco D: transbordo (S1-D04) e
- * rascunho do modo sombra (S1-D01). Hoje só registram no log e avisam o inbox; o Bloco D troca
- * o corpo destas funções sem mudar quem chama.
+ * rascunho do modo sombra (S1-D01). Quem chama não muda; o corpo delega às pastas do Bloco D.
  * @layer service
  */
-import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
-import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
+import { DIRECOES_DA_MENSAGEM } from '#modules/nucleo/atendimento/constants.js';
+import {
+  detectarTransbordo,
+  registrarTransbordo,
+} from '#modules/nucleo/atendimento/transbordo/services/transbordo.service.js';
 
-const PREFIXO_DO_LOG = '[atendimento]';
+import { DECISOES_DO_BOT } from '../constants.js';
+import { guardarRascunhoDaRodada, obsoletarRascunhosSuperados } from './rascunhos.service.js';
 
 /**
- * A rodada decidiu transbordar (decisão do modelo, resposta inválida ou IA indisponível). A
- * decisão já está gravada em `rodadas_bot` e, a partir dela, o bot fica calado na conversa
- * até o Bloco D devolver ao bot (S1-D07). S1-D04 põe aqui o motivo na conversa, o resumo
- * (S1-D05) e a mensagem ao cliente (S1-D06). Nunca lança.
+ * A rodada decidiu transbordar (gatilho antes da IA, decisão do modelo, resposta inválida ou IA
+ * indisponível). A decisão já está gravada em `rodadas_bot`; aqui a conversa passa a aguardar
+ * humano com o motivo, o histórico ganha o evento e o inbox recebe o aviso `transbordo`. O resumo
+ * (S1-D05) e a mensagem ao cliente (S1-D06) entram depois. Nunca lança.
  *
- * @param {{ tenantId: string, conversaId: string, rodadaId: string, motivo: string }} pedido
+ * @param {{ tenantId: string, conversaId: string, rodadaId: string, motivo: string,
+ *   termo?: string | null }} pedido
  * @returns {Promise<void>}
  */
-export async function pedirTransbordo({ tenantId, conversaId, rodadaId, motivo }) {
-  console.info(
-    `${PREFIXO_DO_LOG} bot transbordou: rodada ${rodadaId}, conversa ${conversaId} (tenant ${tenantId}): ${motivo}`,
-  );
-
-  await avisarSemFalhar(tenantId, conversaId, TIPOS_DE_AVISO.TRANSBORDO);
+export async function pedirTransbordo({ tenantId, conversaId, rodadaId, motivo, termo = null }) {
+  await registrarTransbordo({ tenantId, conversaId, rodadaId, motivo, termo });
 }
 
 /**
- * Modo `shadow`: a resposta do bot ficou gravada na rodada (`rodadas_bot.resposta`) e não
- * saiu. S1-D01 cria aqui o rascunho pendente (aprovar, editar, assumir) e avisa o inbox com
- * `rascunhoId` (C12). Nunca lança.
+ * Modo `shadow`: a resposta do bot ficou gravada na rodada e não saiu; vira rascunho pendente
+ * (aprovar, editar, assumir) e o inbox recebe o aviso `rascunho` com o id. Nunca lança.
  *
  * @param {{ tenantId: string, conversaId: string, rodadaId: string }} pedido
  * @returns {Promise<void>}
  */
 export async function guardarRascunho({ tenantId, conversaId, rodadaId }) {
-  console.info(
-    `${PREFIXO_DO_LOG} bot redigiu (modo sombra): rodada ${rodadaId}, conversa ${conversaId} (tenant ${tenantId})`,
-  );
+  await guardarRascunhoDaRodada({ tenantId, conversaId, rodadaId });
+}
+
+/**
+ * Mensagem recebida: o rascunho pendente que ela superou fica obsoleto. Nunca lança.
+ *
+ * @param {string} tenantId
+ * @param {{ mensagem: { direcao: string }, conversa: { id: string } }} situacao
+ * @returns {Promise<void>}
+ */
+export async function obsoletarRascunhos(tenantId, situacao) {
+  if (situacao.mensagem.direcao !== DIRECOES_DA_MENSAGEM.ENTRADA) {
+    return;
+  }
+
+  await obsoletarRascunhosSuperados(tenantId, situacao.conversa.id);
+}
+
+/**
+ * Gatilhos de transbordo que não precisam da IA (S1-D04): palavra de risco, pedido de humano e
+ * assunto do dono. Com gatilho, a decisão da rodada já é `transbordar` com o motivo; sem, `null`
+ * (a rodada consulta a IA). Erro de leitura relança, como a IA (a rodada repete).
+ *
+ * @param {string} tenantId
+ * @param {string | null} texto
+ */
+export async function transbordoAntesDaIA(tenantId, texto) {
+  const gatilho = await detectarTransbordo(tenantId, texto);
+
+  if (!gatilho) {
+    return null;
+  }
+
+  return {
+    decisao: DECISOES_DO_BOT.TRANSBORDAR,
+    motivo: gatilho.motivo,
+    termo: gatilho.termo,
+    resposta: null,
+    contextoVersao: null,
+    modelo: null,
+    custoCentavos: null,
+  };
 }

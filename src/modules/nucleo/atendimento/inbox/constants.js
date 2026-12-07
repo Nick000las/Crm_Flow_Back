@@ -125,15 +125,15 @@ export const ESCOPOS_DA_LISTA = Object.freeze({
 });
 
 /**
- * Recorte da lista pelo bot (INB-03), somado ao escopo e ao status. Não há coluna de "aguardando
- * humano" (o transbordo do Bloco D ainda não existe): os dois recortes partem de `modo_ia`. Ambos
- * excluem a conversa resolvida; juntos cobrem todas as não resolvidas.
- *  - `com_bot`: `modo_ia = autopilot` (o bot responde sozinho);
- *  - `aguardando_humano`: `modo_ia` diferente de `autopilot` (sombra ou desativado: a equipe responde).
+ * Recorte da lista pelo bot (INB-03), somado ao escopo e ao status. Todos excluem a resolvida.
+ *  - `com_bot`: `modo_ia = autopilot` e sem transbordo pendente (o bot responde sozinho);
+ *  - `aguardando_humano`: a conversa transbordou (`aguardando_humano_desde`, S1-D04, 0082);
+ *  - `aguardando_aprovacao`: há rascunho do bot pendente (S1-D01, 0080; filtro do S1-D03).
  */
 export const RECORTES_DA_LISTA = Object.freeze({
   COM_BOT: 'com_bot',
   AGUARDANDO_HUMANO: 'aguardando_humano',
+  AGUARDANDO_APROVACAO: 'aguardando_aprovacao',
 });
 
 /**
@@ -145,6 +145,7 @@ export const CHAVES_DAS_CONTAGENS = Object.freeze({
   SEM_DONO: 'semDono',
   COM_BOT: 'comBot',
   AGUARDANDO_HUMANO: 'aguardandoHumano',
+  AGUARDANDO_APROVACAO: 'aguardandoAprovacao',
   ENCERRADAS: 'encerradas',
 });
 

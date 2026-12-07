@@ -44,3 +44,9 @@ export const TEMPO = Object.freeze({
   /** Iterações para convergir o offset do fuso (horário de verão). */
   AJUSTES_DO_OFFSET: 2,
 });
+
+/** CFG-05: por que não há campo para o bot coletar (a tela explica ao dono). */
+export const MOTIVOS_SEM_CAMPOS = Object.freeze({
+  CRM_INDISPONIVEL: 'crm_indisponivel',
+  ASSISTENTE_DESLIGADO: 'assistente_desligado',
+});

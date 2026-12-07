@@ -8,8 +8,13 @@ import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
-import { encerrarFilas, enfileirarEntradas } from '../adapters/filas.repository.js';
+import {
+  encerrarFilas,
+  enfileirarEntradas,
+  enfileirarStatusDeTemplates,
+} from '../adapters/filas.repository.js';
 import { WEBHOOK_WHATSAPP } from '../constants.js';
+import { CAMPO_DO_STATUS_DE_TEMPLATE } from '../templates/constants.js';
 
 /**
  * Webhook do WhatsApp (C8): a parte HTTP só confere quem chama e põe na fila.
@@ -106,6 +111,37 @@ export function valuesDasMensagens(notificacao) {
   );
 }
 
+/** O id do template passa de 2^53 como número: vira texto antes do `JSON.parse`. */
+const ID_DE_TEMPLATE_NUMERICO = /("message_template_id"\s*:\s*)(\d+)/g;
+
+/**
+ * Os status de template (S1-F02, C10) de uma notificação: `value` com a WABA (`entry[].id`) e a
+ * hora do evento (`entry[].time`).
+ *
+ * @param {any} notificacao
+ * @param {number} recebidoEm  usado só se a Meta não mandar `time`
+ * @returns {{ wabaId: unknown, eventoEm: unknown, recebidoEm: number, value: object }[]}
+ */
+export function statusDeTemplates(notificacao, recebidoEm) {
+  const entradas = Array.isArray(notificacao?.entry) ? notificacao.entry : [];
+
+  return entradas.flatMap((entrada) =>
+    (Array.isArray(entrada?.changes) ? entrada.changes : [])
+      .filter(
+        (mudanca) =>
+          mudanca?.field === CAMPO_DO_STATUS_DE_TEMPLATE &&
+          mudanca.value !== null &&
+          typeof mudanca.value === 'object',
+      )
+      .map((mudanca) => ({
+        wabaId: entrada.id,
+        eventoEm: entrada.time,
+        recebidoEm,
+        value: mudanca.value,
+      })),
+  );
+}
+
 /**
  * POST do webhook: confere a assinatura, lê o JSON e põe na fila um job por
  * `value`. Assinatura ausente ou inválida: 401, nada enfileirado. JSON
@@ -127,7 +163,9 @@ export async function receberNotificacao({ corpo, assinatura, segredo }) {
   let notificacao;
 
   try {
-    notificacao = JSON.parse(/** @type {Buffer} */ (corpo).toString('utf8'));
+    notificacao = JSON.parse(
+      /** @type {Buffer} */ (corpo).toString('utf8').replace(ID_DE_TEMPLATE_NUMERICO, '$1"$2"'),
+    );
   } catch {
     throw new AppError({
       statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -142,8 +180,14 @@ export async function receberNotificacao({ corpo, assinatura, segredo }) {
 
   const values = valuesDasMensagens(notificacao);
 
+  const templates = statusDeTemplates(notificacao, Date.now());
+
   try {
     await enfileirarEntradas(values);
+
+    if (templates.length > 0) {
+      await enfileirarStatusDeTemplates(templates);
+    }
   } catch {
     throw new AppError({
       statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
@@ -152,7 +196,7 @@ export async function receberNotificacao({ corpo, assinatura, segredo }) {
     });
   }
 
-  return { enfileirados: values.length };
+  return { enfileirados: values.length + templates.length };
 }
 
 /** Fecha os produtores das filas do atendimento (encerramento do servidor e do worker). */

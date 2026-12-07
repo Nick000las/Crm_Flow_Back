@@ -97,3 +97,87 @@ export const PAPEIS_DOS_TEMPLATES = Object.freeze([ROLES.DONO, ROLES.MASTER]);
 
 /** Há quanto tempo um envio `em_aprovacao` sem id da Meta é considerado travado (ms). */
 export const ENVIO_TRAVADO_APOS_MS = 120_000;
+
+// ---- Status pelo webhook (S1-F02) -------------------------------------------
+
+/** `entry[].changes[].field` do status de template (mesmo endpoint do C8). */
+export const CAMPO_DO_STATUS_DE_TEMPLATE = 'message_template_status_update';
+
+/** Nome do job próprio na fila de entrada (`atendimento-entrada`). */
+export const JOB_DO_STATUS_DE_TEMPLATE = 'whatsapp-template-status';
+
+/** `value.event` da Meta → nosso estado (C10). Evento fora da lista não muda nada. */
+export const ESTADO_DO_EVENTO_DA_META = Object.freeze({
+  APPROVED: ESTADOS_DO_TEMPLATE.APROVADO,
+  REJECTED: ESTADOS_DO_TEMPLATE.REJEITADO,
+  PENDING: ESTADOS_DO_TEMPLATE.EM_APROVACAO,
+  PAUSED: ESTADOS_DO_TEMPLATE.PAUSADO,
+  DISABLED: ESTADOS_DO_TEMPLATE.DESATIVADO,
+  REINSTATED: ESTADOS_DO_TEMPLATE.APROVADO,
+});
+
+/** `value.reason` (código da Meta) → motivo em português. */
+export const MOTIVO_DA_META = Object.freeze({
+  ABUSIVE_CONTENT: 'A Meta considerou o conteúdo abusivo.',
+  INCORRECT_CATEGORY: 'A categoria não combina com o texto. Revise a categoria e envie de novo.',
+  INVALID_FORMAT:
+    'O formato foi recusado. Revise o texto, as variáveis, os exemplos e os botões e envie de novo.',
+  SCAM: 'A Meta considerou o conteúdo uma possível fraude.',
+  TAG_CONTENT_MISMATCH: 'A categoria ou o idioma não combinam com o texto.',
+  PROMOTIONAL: 'O texto tem conteúdo promocional e não pode ser de utilidade.',
+});
+
+/** Motivo quando a Meta não dá um conhecido, por estado. */
+export const MOTIVO_PADRAO_DO_ESTADO = Object.freeze({
+  [ESTADOS_DO_TEMPLATE.REJEITADO]: 'A Meta recusou o template na análise.',
+  [ESTADOS_DO_TEMPLATE.PAUSADO]:
+    'A Meta pausou o template, em geral pela avaliação ruim de quem recebeu.',
+  [ESTADOS_DO_TEMPLATE.DESATIVADO]: 'A Meta desativou o template.',
+});
+
+/** Estados que viram aviso no sino da gestão (C10). */
+export const NOTIFICACAO_DO_TEMPLATE = Object.freeze({
+  TIPO: 'template_status',
+  TITULOS: Object.freeze({
+    [ESTADOS_DO_TEMPLATE.REJEITADO]: 'Template rejeitado pela Meta',
+    [ESTADOS_DO_TEMPLATE.PAUSADO]: 'Template pausado pela Meta',
+    [ESTADOS_DO_TEMPLATE.DESATIVADO]: 'Template desativado pela Meta',
+  }),
+});
+
+/** Evento anterior ao último envio, com esta folga de relógio, é do envio antigo: ignorado. */
+export const FOLGA_DE_RELOGIO_MS = 60_000;
+
+// ---- Variáveis do CRM (S1-F03) ----------------------------------------------
+
+/** Tipos de campo do CRM que viram texto em uma variável. Endereço, usuário e intervalo ficam fora. */
+export const TIPOS_DE_CAMPO_DA_VARIAVEL = Object.freeze([
+  'texto',
+  'texto_longo',
+  'numero',
+  'monetario',
+  'data',
+  'booleano',
+  'selecao',
+  'selecao_multipla',
+  'telefone',
+  'email',
+  'url',
+  'cpf',
+  'cnpj',
+  'cep',
+  'hora',
+]);
+
+/** Nosso limite do texto de uma variável no envio: o valor é cortado aqui. */
+export const VALOR_DA_VARIAVEL_MAX = 200;
+
+/** `details.motivo` do 409 de `prepararEnvioDeTemplate`. */
+export const MOTIVOS_DO_PREPARO = Object.freeze({
+  NAO_APROVADO: 'template_nao_aprovado',
+  CATEGORIA_NAO_SUPORTADA: 'categoria_nao_suportada',
+  CANAL_DIFERENTE: 'canal_diferente',
+  PESSOA_DIFERENTE: 'pessoa_diferente',
+  SEM_VALOR: 'variavel_sem_valor',
+  BOTAO_SEM_VALOR: 'botao_sem_valor',
+});

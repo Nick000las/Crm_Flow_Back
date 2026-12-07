@@ -97,7 +97,8 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
  * - conversas `aberta` ou `pausada` viram `resolvida` (decisão do dono, B8):
  *   não ficam na fila do atendimento com um contato que não existe mais;
  * - rodadas do bot (S1-C01): sem `resposta` (o texto redigido); a decisão e o
- *   motivo ficam.
+ *   motivo ficam. Rascunhos (S1-D01): sem `texto_editado`; o estado e quem
+ *   decidiu ficam.
  *
  * Ficam conversas, tipos, direção, datas (a não ser o `updated_at` da
  * conversa resolvida agora), canal, quem atendeu, status de entrega e o uso
@@ -213,6 +214,60 @@ export function anonimizarDadosDoTitular(tenantId, pessoaId) {
             alvo_conversas
         )
         AND r.resposta IS NOT NULL
+    `;
+
+    // Texto editado do rascunho do modo sombra (S1-D01, 0080): sai junto; o rascunho fica.
+    await tx.$executeRaw`
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.rascunhos_bot r
+      SET
+        texto_editado = NULL
+      WHERE
+        r.tenant_id = ${tenantId}::uuid
+        AND r.conversa_id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
+        AND r.texto_editado IS NOT NULL
+    `;
+
+    // Termo do transbordo (S1-D04, 0082): é o termo do dono, mas casou com o que o cliente
+    // escreveu e revela o assunto. Sai da conversa e do histórico; gatilho e motivo ficam.
+    await tx.$executeRaw`
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.conversas v
+      SET
+        transbordo_termo = NULL
+      WHERE
+        v.tenant_id = ${tenantId}::uuid
+        AND v.id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
+        AND v.transbordo_termo IS NOT NULL
+    `;
+
+    await tx.$executeRaw`
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.transbordos t
+      SET
+        termo = NULL
+      WHERE
+        t.tenant_id = ${tenantId}::uuid
+        AND t.conversa_id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
+        AND t.termo IS NOT NULL
     `;
 
     const contatos = await tx.$executeRaw`
