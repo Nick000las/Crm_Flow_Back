@@ -10,6 +10,12 @@ const mocks = vi.hoisted(() => ({
   marcarTranscricaoNaoFeita: vi.fn(),
   lerArquivoDeSaida: vi.fn(),
   transcreverAudioIA: vi.fn(),
+  avisarConversa: vi.fn(),
+}));
+
+vi.mock('../inbox/tempo-real.publico.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  avisarConversa: mocks.avisarConversa,
 }));
 
 vi.mock('../adapters/transcricao.repository.js', () => ({
@@ -27,6 +33,7 @@ const CONVERSA = '00000000-0000-4000-8000-0000000000b1';
 const ARQUIVO = '00000000-0000-4000-8000-0000000000f1';
 const JOB = { tenantId: TENANT, mensagemId: MENSAGEM };
 const TRES_BYTES = 3;
+const TRES_PRIMEIROS = 3;
 const BYTES = new Uint8Array(TRES_BYTES);
 
 const PRONTA = {
@@ -51,9 +58,43 @@ beforeEach(() => {
 
   mocks.transcreverAudioIA.mockResolvedValue({ semIA: false, texto: ' olá, tudo bem? ' });
   mocks.gravarTranscricao.mockResolvedValue(true);
+  mocks.avisarConversa.mockResolvedValue(undefined);
 });
 
 describe('transcreverMensagem', () => {
+  it('transcrição gravada avisa `conversa` (C12) com a conversa da mensagem', async () => {
+    await transcreverMensagem(JOB);
+
+    expect(mocks.avisarConversa).toHaveBeenCalledTimes(1);
+
+    expect(mocks.avisarConversa.mock.calls[0].slice(0, TRES_PRIMEIROS)).toEqual([
+      TENANT,
+      CONVERSA,
+      'conversa',
+    ]);
+  });
+
+  it('texto que não foi gravado (já havia) não avisa', async () => {
+    mocks.gravarTranscricao.mockResolvedValue(false);
+
+    await expect(transcreverMensagem(JOB)).resolves.toEqual({ resultado: 'ja_resolvida' });
+    expect(mocks.avisarConversa).not.toHaveBeenCalled();
+  });
+
+  it('áudio sem fala não grava nem avisa', async () => {
+    mocks.transcreverAudioIA.mockResolvedValue({ semIA: false, texto: '   ' });
+
+    await transcreverMensagem(JOB);
+
+    expect(mocks.avisarConversa).not.toHaveBeenCalled();
+  });
+
+  it('uma falha do aviso não derruba a transcrição', async () => {
+    mocks.avisarConversa.mockRejectedValue(new Error('redis fora'));
+
+    await expect(transcreverMensagem(JOB)).resolves.toEqual({ resultado: 'transcrita' });
+  });
+
   it('lê o arquivo pelo C5, transcreve e grava o texto', async () => {
     await expect(transcreverMensagem(JOB)).resolves.toEqual({ resultado: 'transcrita' });
 

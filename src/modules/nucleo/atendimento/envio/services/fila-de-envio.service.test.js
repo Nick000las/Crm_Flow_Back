@@ -28,6 +28,7 @@ import {
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const CONVERSA = '00000000-0000-4000-8000-0000000000c2';
+const OUTRA_CONVERSA = '00000000-0000-4000-8000-0000000000c3';
 const CANAL = '00000000-0000-4000-8000-0000000000c1';
 const OUTRO_CANAL = '00000000-0000-4000-8000-0000000000c9';
 const OPERADOR = '00000000-0000-4000-8000-0000000000b1';
@@ -81,6 +82,8 @@ const banco = vi.hoisted(() => {
       const id = `00000000-0000-4000-8000-${String(sequencia).padStart(DIGITOS_DO_ID, '0')}`;
 
       linhas.set(id, {
+        sequencia,
+        conversaId: dados.conversaId,
         canalId: dados.canalId,
         mensagem: dados.conteudoSaida,
         envioEstado: 'pendente',
@@ -102,6 +105,7 @@ const banco = vi.hoisted(() => {
 
       return {
         mensagemId: id,
+        conversaId: linha.conversaId,
         canalId: linha.canalId,
         canalTipo: 'canal_falso',
         para: '5511911112222',
@@ -149,6 +153,7 @@ const banco = vi.hoisted(() => {
       return linha
         ? {
             envioEstado: linha.envioEstado,
+            conversaId: linha.conversaId,
             statusEntrega: linha.statusEntrega,
             externalId: linha.externalId,
             erroCodigo: linha.erroCodigo,
@@ -166,9 +171,16 @@ const banco = vi.hoisted(() => {
 
       return {
         envioEstado: linha.envioEstado,
+        conversaId: linha.conversaId,
         externalId: linha.externalId,
         canalId: linha.canalId,
         restanteDoPrazoMs: Math.max(0, prazoDoIncertoMs - decorrido),
+        anteriorAberta: [...linhas.values()].some(
+          (outra) =>
+            outra.conversaId === linha.conversaId &&
+            outra.sequencia < linha.sequencia &&
+            ['pendente', 'enviando'].includes(outra.envioEstado),
+        ),
       };
     },
   };
@@ -178,6 +190,12 @@ const mocks = vi.hoisted(() => ({
   obterAdaptador: vi.fn(),
   buscarConversaParaEnvio: vi.fn(),
   enfileirarEnvio: vi.fn(),
+  avisarConversa: vi.fn(),
+}));
+
+vi.mock('#modules/nucleo/atendimento/inbox/tempo-real.publico.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  avisarConversa: mocks.avisarConversa,
 }));
 
 vi.mock('../../canais/adaptadores.js', () => ({ obterAdaptador: mocks.obterAdaptador }));
@@ -292,10 +310,10 @@ async function rodar(job) {
 }
 
 /** Grava uma mensagem `pendente` pelo serviço real. */
-async function gravar(mensagem = { tipo: 'texto', texto: 'Olá' }) {
+async function gravar(mensagem = { tipo: 'texto', texto: 'Olá' }, conversaId = CONVERSA) {
   const { mensagemId } = await registrarMensagemDeSaida({
     tenantId: TENANT,
-    conversaId: CONVERSA,
+    conversaId,
     mensagem,
     tipoEnvio: TIPOS_DE_ENVIO.MANUAL,
     usuarioId: OPERADOR,
@@ -329,17 +347,18 @@ beforeEach(() => {
 
   mocks.obterAdaptador.mockReturnValue(adaptador);
 
-  mocks.buscarConversaParaEnvio.mockResolvedValue({
-    id: CONVERSA,
+  mocks.buscarConversaParaEnvio.mockImplementation(async (_tenant, conversaId) => ({
+    id: conversaId,
     canalId: CANAL,
     canalTipo: TIPO_FALSO,
     status: 'aberta',
     responsavelId: null,
     // Janela de 24 h aberta (S1-A08): o texto livre passa.
     janelaExpiraEm: new Date(Date.now() + DIA_MS),
-  });
+  }));
 
   mocks.enfileirarEnvio.mockResolvedValue(undefined);
+  mocks.avisarConversa.mockResolvedValue(undefined);
 
   limite = criarLimiteDeTaxa(criarRedisFalso(banco.relogio));
   processar = criarProcessadorDoEnvio({ limite });
@@ -565,6 +584,68 @@ describe('prazo do incerto (2 min, decisão 2 do C9)', () => {
   });
 });
 
+describe('ordem na conversa (S1-A04)', () => {
+  it('há anterior pendente: a seguinte é adiada sem gastar tentativa e não chama o adaptador', async () => {
+    const primeira = await gravar();
+    const segunda = await gravar();
+    const job = jobDe(segunda);
+
+    expect((await rodar(job)).erro).toBeInstanceOf(DelayedError);
+
+    expect(job.moveToDelayed.mock.calls[0][0]).toBeLessThanOrEqual(
+      Date.now() + FILA_DE_ENVIO.ESPERA_DA_ANTERIOR_MS,
+    );
+
+    expect(adaptador.enviar).not.toHaveBeenCalled();
+    expect(linha(segunda).envioEstado).toBe(ESTADOS_DO_ENVIO.PENDENTE);
+    expect(linha(primeira).envioEstado).toBe(ESTADOS_DO_ENVIO.PENDENTE);
+  });
+
+  it('duas respostas seguidas saem na ordem, mesmo com o job da segunda rodando primeiro', async () => {
+    const primeira = await gravar({ tipo: 'texto', texto: 'um' });
+    const segunda = await gravar({ tipo: 'texto', texto: 'dois' });
+
+    expect((await rodar(jobDe(segunda))).erro).toBeInstanceOf(DelayedError);
+    expect((await rodar(jobDe(primeira))).relatorio).toEqual({ resultado: 'enviado' });
+    expect((await rodar(jobDe(segunda))).relatorio).toEqual({ resultado: 'enviado' });
+
+    const textos = adaptador.enviar.mock.calls.map(([pedido]) => pedido.mensagem.texto);
+
+    expect(textos).toEqual(['um', 'dois']);
+  });
+
+  it('a anterior ficou falhou: a seguinte segue', async () => {
+    const primeira = await gravar();
+    const segunda = await gravar();
+
+    Object.assign(linha(primeira), { envioEstado: ESTADOS_DO_ENVIO.FALHOU });
+
+    expect((await rodar(jobDe(segunda))).relatorio).toEqual({ resultado: 'enviado' });
+  });
+
+  it('a anterior presa em enviando segura a seguinte até o incerto virar falhou', async () => {
+    const primeira = await gravar();
+    const segunda = await gravar();
+
+    Object.assign(linha(primeira), { envioEstado: ESTADOS_DO_ENVIO.ENVIANDO, iniciadoEm: 0 });
+
+    expect((await rodar(jobDe(segunda))).erro).toBeInstanceOf(DelayedError);
+
+    banco.relogio.agora += PRAZO_DO_INCERTO_MS;
+
+    expect((await rodar(jobDe(primeira))).erro).toMatchObject({ code: 'resultado_incerto' });
+    expect((await rodar(jobDe(segunda))).relatorio).toEqual({ resultado: 'enviado' });
+  });
+
+  it('outra conversa não espera', async () => {
+    await gravar();
+
+    const mensagemId = await gravar(undefined, OUTRA_CONVERSA);
+
+    expect((await rodar(jobDe(mensagemId))).relatorio).toEqual({ resultado: 'enviado' });
+  });
+});
+
 describe('limite por número', () => {
   it('passou do limite na janela: o job é adiado (sem gastar tentativa) e a mensagem segue pendente', async () => {
     processar = criarProcessadorDoEnvio({
@@ -606,8 +687,9 @@ describe('limite por número', () => {
       new ErroDoCanal({ codigo: 'limite_taxa', tentarAposMs: ESPERA_DA_META_MS }),
     );
 
+    // Conversas diferentes: a pausa é do número, a ordem é da conversa.
     const primeira = await gravar();
-    const segunda = await gravar();
+    const segunda = await gravar(undefined, OUTRA_CONVERSA);
     const { erro } = await rodar(jobDe(primeira));
 
     expect(erro).toBeInstanceOf(ErroTransitorioDoEnvio);
@@ -636,5 +718,90 @@ describe('log', () => {
     expect(logs()).toContain(CODIGOS_DA_FILA.TENTATIVAS_ESGOTADAS);
     expect(logs()).not.toContain(PARA);
     expect(logs()).not.toContain(TEXTO_SECRETO);
+  });
+});
+
+describe('avisos da conversa (C12) quando o estado do envio muda', () => {
+  const pedido = {
+    tenantId: TENANT,
+    conversaId: CONVERSA,
+    mensagem: { tipo: 'texto', texto: 'Oi' },
+    tipoEnvio: TIPOS_DE_ENVIO.MANUAL,
+    usuarioId: OPERADOR,
+    leitor: { usuarioId: OPERADOR, papel: ROLES.OPERADOR },
+  };
+
+  /** Os avisos da chamada, só tipo e ids, para comparar. */
+  const AS_TRES_PRIMEIRAS = 3;
+  const avisos = () =>
+    mocks.avisarConversa.mock.calls.map((chamada) => chamada.slice(0, AS_TRES_PRIMEIRAS + 1));
+
+  it('gravar avisa `mensagem` com a conversa e a mensagem, antes de enfileirar', async () => {
+    const { mensagemId } = await enviarMensagem(pedido);
+
+    expect(avisos()).toEqual([[TENANT, CONVERSA, 'mensagem', { mensagemId }]]);
+
+    expect(mocks.avisarConversa.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.enfileirarEnvio.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('fila fora do ar: falhou avisa `status` com a conversa e a mensagem', async () => {
+    mocks.enfileirarEnvio.mockRejectedValue(new Error('Tempo esgotado ao enfileirar'));
+
+    const { mensagemId } = await enviarMensagem(pedido);
+
+    expect(avisos()).toEqual([
+      [TENANT, CONVERSA, 'mensagem', { mensagemId }],
+      [TENANT, CONVERSA, 'status', { mensagemId }],
+    ]);
+  });
+
+  it('última tentativa do transitório avisa `status` (falhou)', async () => {
+    adaptador.enviar.mockRejectedValue(erroDoCanal('rede'));
+
+    const mensagemId = await gravar();
+
+    await rodar(jobDe(mensagemId, { attemptsMade: FILA_DE_ENVIO.TENTATIVAS - UMA }));
+
+    expect(avisos()).toContainEqual([TENANT, CONVERSA, 'status', { mensagemId }]);
+  });
+
+  it('transitório que ainda vai repetir não avisa `status`', async () => {
+    adaptador.enviar.mockRejectedValue(erroDoCanal('rede'));
+
+    const mensagemId = await gravar();
+
+    await rodar(jobDe(mensagemId));
+
+    expect(avisos().map(([, , tipo]) => tipo)).toEqual(['mensagem']);
+  });
+
+  it('incerto que vence o prazo avisa `status` (falhou com resultado_incerto)', async () => {
+    adaptador.enviar.mockRejectedValueOnce(
+      erroDoCanal('indisponivel', { codigoExterno: 'timeout' }),
+    );
+
+    const mensagemId = await gravar();
+
+    await rodar(jobDe(mensagemId));
+
+    banco.relogio.agora += PRAZO_DO_INCERTO_MS;
+    await rodar(jobDe(mensagemId));
+
+    expect(avisos()).toContainEqual([TENANT, CONVERSA, 'status', { mensagemId }]);
+  });
+
+  it('uma falha do aviso não muda o resultado do job', async () => {
+    adaptador.enviar.mockRejectedValue(erroDoCanal('rede'));
+    mocks.avisarConversa.mockRejectedValue(new Error('redis fora'));
+
+    const mensagemId = await gravar();
+    const { erro } = await rodar(
+      jobDe(mensagemId, { attemptsMade: FILA_DE_ENVIO.TENTATIVAS - UMA }),
+    );
+
+    expect(erro).toBeInstanceOf(UnrecoverableError);
+    expect(linha(mensagemId).envioEstado).toBe(ESTADOS_DO_ENVIO.FALHOU);
   });
 });

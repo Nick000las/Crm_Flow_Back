@@ -88,6 +88,13 @@ export const FILA_DE_ENVIO = Object.freeze({
   MANTER_CONCLUIDOS: 1_000,
   MANTER_FALHOS: 5_000,
   CONCORRENCIA: 8,
+  /** Ordem na conversa (S1-A04): de quanto em quanto o job confere se a anterior terminou. */
+  ESPERA_DA_ANTERIOR_MS: 1_000,
+  /**
+   * Anterior `pendente` mais velha que isto é tida como perdida (job que sumiu do Redis) e não
+   * trava mais a conversa. As 8 tentativas do transitório somam menos que isso.
+   */
+  IDADE_MAXIMA_DA_ANTERIOR_MS: 1_800_000,
 });
 
 /**
@@ -148,6 +155,33 @@ export const MENSAGENS_DO_ENVIO = Object.freeze({
   JANELA_FECHADA:
     'A janela de 24 horas desta conversa está fechada. Só é possível enviar um template aprovado.',
 });
+
+/**
+ * Opt-out de marketing (S1-B05, C7/C10): recusa do template de marketing antes de gravar.
+ */
+export const MENSAGENS_DO_MARKETING = Object.freeze({
+  RECUSADO: 'Esta pessoa não pode receber mensagens de marketing',
+});
+
+/** `categoria` do template (C10): só `marketing` passa pelo opt-out; `utility` não. */
+export const CATEGORIAS_DE_TEMPLATE = Object.freeze({
+  MARKETING: 'marketing',
+  UTILIDADE: 'utility',
+});
+
+/** `details.motivo` da recusa de marketing: os do CRM (`podeReceberMarketing`) mais `sem_pessoa`. */
+export const MOTIVO_SEM_PESSOA = 'sem_pessoa';
+
+/** Motivo quando a API do CRM não responde: na dúvida, marketing não sai. */
+export const MOTIVO_CRM_INDISPONIVEL = 'crm_indisponivel';
+
+/**
+ * Confirmação do opt-out (S1-B05, PRO-12, C7): sai pelo envio normal, logo depois do "PARAR" (a
+ * janela de 24 h está aberta). Como voltar a receber: o sprint-1 não define um comando, então a
+ * frase só diz que basta escrever de novo (a conversa segue aberta para atendimento).
+ */
+export const CONFIRMACAO_DO_OPT_OUT =
+  'Pronto, você não vai mais receber nossas mensagens de divulgação. Se quiser voltar a recebê-las, é só nos avisar por aqui.';
 
 /** Código do domínio da recusa por janela fechada (`details.codigo`); é o `fora_da_janela` do C9. */
 export const CODIGO_DA_JANELA_FECHADA = 'fora_da_janela';

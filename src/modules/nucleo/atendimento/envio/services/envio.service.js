@@ -4,17 +4,20 @@
  * guardando `external_id` ou o erro.
  */
 import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
+import { obterApiPublica } from '#core/registry/modules.js';
 import { enfileirarEnvio } from '#modules/nucleo/atendimento/adapters/filas.repository.js';
 import { obterAdaptador } from '#modules/nucleo/atendimento/canais/adaptadores.js';
 import {
   desconectaOCanal,
   marcarCanalComErro,
 } from '#modules/nucleo/atendimento/canais/canal-com-erro.js';
-import { CLASSES_DO_ERRO } from '#modules/nucleo/atendimento/canais/constants.js';
+import { CLASSES_DO_ERRO, TIPOS_DE_SAIDA } from '#modules/nucleo/atendimento/canais/constants.js';
 import { ErroDoCanal } from '#modules/nucleo/atendimento/canais/erro-do-canal.js';
 import { conferirArquivoDaMidia } from '#modules/nucleo/atendimento/canais/mensagem-de-saida.js';
-import { MODULO_ATENDIMENTO } from '#modules/nucleo/atendimento/constants.js';
+import { DEPENDENCIAS_DO_CRM, MODULO_ATENDIMENTO } from '#modules/nucleo/atendimento/constants.js';
+import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { podeVerConversa } from '#modules/nucleo/atendimento/inbox/visibilidade.js';
+import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { uuidSchema } from '#shared/validators/index.js';
@@ -32,9 +35,13 @@ import {
 } from '../adapters/envio.repository.js';
 import {
   ARQUIVO_DISPONIVEL,
+  CATEGORIAS_DE_TEMPLATE,
   CODIGO_DA_JANELA_FECHADA,
   CODIGOS_DA_FILA,
   MENSAGENS_DO_ENVIO,
+  MENSAGENS_DO_MARKETING,
+  MOTIVO_CRM_INDISPONIVEL,
+  MOTIVO_SEM_PESSOA,
 } from '../constants.js';
 import { exigeJanelaAberta, janelaEstaAberta } from '../janela.js';
 import {
@@ -73,6 +80,7 @@ import { avisarAntesDeEnviar } from './leitura.service.js';
  * @typedef {object} ResultadoDoEnvio
  * @property {string} mensagemId
  * @property {string | null} envioEstado  `ESTADOS_DO_ENVIO`
+ * @property {string | null} conversaId  a conversa da mensagem (C12 avisa com ela)
  * @property {string | null} statusEntrega
  * @property {string | null} externalId
  * @property {string | null} erroCodigo  código do C9
@@ -196,6 +204,60 @@ function conferirJanela(janelaExpiraEm, mensagem, adaptador) {
   });
 }
 
+/** A API do CRM, se o módulo está registrado e a publica (C3). */
+function apiDoCrm() {
+  try {
+    return obterApiPublica(DEPENDENCIAS_DO_CRM.MODULO);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * T4 (S1-B05, C7/C10): template de marketing nunca sai para quem está em opt-out. Ponto único do
+ * envio: confere de novo, antes de gravar, o que o C10 já conferiu ao preparar o template. Vale a
+ * `categoria` da mensagem de template (`marketing` | `utility`; a Meta pode recategorizar, e o C10
+ * manda a que vale). Utilidade e qualquer outro tipo de mensagem não consultam o opt-out. Sem
+ * pessoa ligada, ou com o CRM fora, marketing é recusado: na dúvida, não sai. 422 `MARKETING_RECUSADO`.
+ *
+ * @param {string} tenantId
+ * @param {string | null} pessoaId
+ * @param {any} mensagem  a mensagem como veio no pedido (a normalizada não leva `categoria`)
+ */
+async function conferirOptOutDeMarketing(tenantId, pessoaId, mensagem) {
+  if (
+    mensagem?.tipo !== TIPOS_DE_SAIDA.TEMPLATE ||
+    mensagem.categoria !== CATEGORIAS_DE_TEMPLATE.MARKETING
+  ) {
+    return;
+  }
+
+  /** @param {string} motivo */
+  const recusar = (motivo) =>
+    new AppError({
+      statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+      code: ERROR_CODES.MARKETING_RECUSADO,
+      message: MENSAGENS_DO_MARKETING.RECUSADO,
+      details: { motivo },
+    });
+
+  if (!pessoaId) {
+    throw recusar(MOTIVO_SEM_PESSOA);
+  }
+
+  const api = apiDoCrm();
+
+  if (typeof api?.podeReceberMarketing !== 'function') {
+    throw recusar(MOTIVO_CRM_INDISPONIVEL);
+  }
+
+  const { permitido, motivo } = await api.podeReceberMarketing(tenantId, pessoaId);
+
+  if (!permitido) {
+    throw recusar(motivo ?? MOTIVO_CRM_INDISPONIVEL);
+  }
+}
+
 /**
  * Valida e grava a mensagem de saída `pendente` (ainda sem rede). É o passo
  * que precede o envio; a fila (S1-A03) vai enfileirar o id devolvido.
@@ -210,7 +272,7 @@ function conferirJanela(janelaExpiraEm, mensagem, adaptador) {
  * }} pedido
  *   `leitor`: quando vem de uma pessoa (inbox), a conversa tem de ser visível
  *   a ela (EQP-06); invisível responde 404, como inexistente.
- * @returns {Promise<{ mensagemId: string }>}
+ * @returns {Promise<{ mensagemId: string, conversaId: string }>}
  */
 export async function registrarMensagemDeSaida(pedido) {
   const { tenantId, conversaId, tipoEnvio, usuarioId = null, leitor } = pedido;
@@ -231,6 +293,12 @@ export async function registrarMensagemDeSaida(pedido) {
 
   const mensagem = normalizarMensagem(/** @type {MensagemDeSaida} */ (pedido.mensagem));
 
+  await conferirOptOutDeMarketing(
+    tenantId,
+    conversa.pessoaId ?? null,
+    /** @type {any} */ (pedido.mensagem),
+  );
+
   conferirJanela(conversa.janelaExpiraEm, mensagem, adaptador);
 
   await conferirArquivos(tenantId, mensagem, adaptador);
@@ -246,7 +314,9 @@ export async function registrarMensagemDeSaida(pedido) {
     arquivoId: arquivosDaMensagem(mensagem)[0]?.arquivoId ?? null,
   });
 
-  return { mensagemId: gravada.id };
+  await avisarSemFalhar(tenantId, conversa.id, TIPOS_DE_AVISO.MENSAGEM, { mensagemId: gravada.id });
+
+  return { mensagemId: gravada.id, conversaId: conversa.id };
 }
 
 /**
@@ -274,6 +344,7 @@ async function resultadoGravado(tenantId, mensagemId) {
 
   return {
     mensagemId,
+    conversaId: estado?.conversaId ?? null,
     envioEstado: estado?.envioEstado ?? null,
     statusEntrega: estado?.statusEntrega ?? null,
     externalId: estado?.externalId ?? null,
@@ -288,9 +359,10 @@ async function resultadoGravado(tenantId, mensagemId) {
  * @param {string} mensagemId
  * @param {ErroDoCanal} erro
  * @param {string} canalId
+ * @param {string} conversaId
  * @returns {Promise<ResultadoDoEnvio>}
  */
-async function tratarErroDoCanal(tenantId, mensagemId, erro, canalId) {
+async function tratarErroDoCanal(tenantId, mensagemId, erro, canalId, conversaId) {
   registrarNoLog(tenantId, mensagemId, erro);
 
   // Token vencido ou conta restrita: o canal inteiro está fora (OPS-06).
@@ -299,10 +371,14 @@ async function tratarErroDoCanal(tenantId, mensagemId, erro, canalId) {
   }
 
   if (erro.classe === CLASSES_DO_ERRO.DEFINITIVO) {
-    await marcarEnvioComoFalho(tenantId, mensagemId, {
+    const marcou = await marcarEnvioComoFalho(tenantId, mensagemId, {
       erroCodigo: erro.codigo,
       erroExterno: erro.codigoExterno ?? null,
     });
+
+    if (marcou) {
+      await avisarSemFalhar(tenantId, conversaId, TIPOS_DE_AVISO.STATUS, { mensagemId });
+    }
   } else if (erro.classe === CLASSES_DO_ERRO.TRANSITORIO) {
     await devolverParaPendente(tenantId, mensagemId);
   }
@@ -353,13 +429,19 @@ export async function processarEnvio({ tenantId, mensagemId }) {
       referencia: posse.mensagemId,
     });
 
-    await concluirEnvio(tenantId, posse.mensagemId, externalId);
+    const concluiu = await concluirEnvio(tenantId, posse.mensagemId, externalId);
+
+    if (concluiu) {
+      await avisarSemFalhar(tenantId, posse.conversaId, TIPOS_DE_AVISO.STATUS, {
+        mensagemId: posse.mensagemId,
+      });
+    }
   } catch (erro) {
     if (!(erro instanceof ErroDoCanal)) {
       throw erro;
     }
 
-    return tratarErroDoCanal(tenantId, posse.mensagemId, erro, posse.canalId);
+    return tratarErroDoCanal(tenantId, posse.mensagemId, erro, posse.canalId, posse.conversaId);
   }
 
   return resultadoGravado(tenantId, posse.mensagemId);
@@ -380,7 +462,7 @@ export async function processarEnvio({ tenantId, mensagemId }) {
  */
 export async function enviarMensagem(pedido) {
   const { tenantId } = pedido;
-  const { mensagemId } = await registrarMensagemDeSaida(pedido);
+  const { mensagemId, conversaId } = await registrarMensagemDeSaida(pedido);
 
   try {
     await enfileirarEnvio({ tenantId, mensagemId });
@@ -389,10 +471,14 @@ export async function enviarMensagem(pedido) {
       `${PREFIXO_DO_LOG} mensagem ${mensagemId} (tenant ${tenantId}) fora da fila: ${CODIGOS_DA_FILA.FILA_INDISPONIVEL}`,
     );
 
-    await falharEnvioPendente(tenantId, mensagemId, {
+    const falhou = await falharEnvioPendente(tenantId, mensagemId, {
       erroCodigo: CODIGOS_DA_FILA.REDE,
       erroExterno: CODIGOS_DA_FILA.FILA_INDISPONIVEL,
     });
+
+    if (falhou) {
+      await avisarSemFalhar(tenantId, conversaId, TIPOS_DE_AVISO.STATUS, { mensagemId });
+    }
   }
 
   return resultadoGravado(tenantId, mensagemId);

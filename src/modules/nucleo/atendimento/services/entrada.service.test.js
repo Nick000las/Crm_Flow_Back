@@ -10,7 +10,9 @@ import {
   MOTIVOS_DE_DESCARTE,
   STATUS_DE_ENTREGA,
   TIPOS_DA_MENSAGEM,
+  TIPOS_DE_ENVIO,
 } from '../constants.js';
+import { CONFIRMACAO_DO_OPT_OUT } from '../envio/constants.js';
 import {
   ehPalavraDeSaida,
   mapearMensagem,
@@ -34,6 +36,13 @@ const mocks = vi.hoisted(() => ({
   registrarOptOut: vi.fn(),
   podeReceberMarketing: vi.fn(),
   lerSaidasDoContato: vi.fn(),
+  enviarMensagem: vi.fn(),
+  avisarConversa: vi.fn(),
+}));
+
+vi.mock('../inbox/tempo-real.publico.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  avisarConversa: mocks.avisarConversa,
 }));
 
 vi.mock('../canais/canal-com-erro.js', () => ({
@@ -52,6 +61,7 @@ vi.mock('../adapters/entrada.repository.js', () => ({
   lerSaidasDoContato: mocks.lerSaidasDoContato,
 }));
 
+vi.mock('../envio/services/envio.service.js', () => ({ enviarMensagem: mocks.enviarMensagem }));
 vi.mock('../adapters/filas.repository.js', () => ({ enfileirarMidia: mocks.enfileirarMidia }));
 vi.mock('#core/tenant/module-access.js', () => ({ moduloAtivo: mocks.moduloAtivo }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
@@ -358,10 +368,18 @@ describe('processarEntrada', () => {
     mocks.registrarOptOut.mockResolvedValue({ ok: true });
     mocks.podeReceberMarketing.mockResolvedValue({ permitido: true });
     mocks.lerSaidasDoContato.mockResolvedValue([]);
+    mocks.enviarMensagem.mockResolvedValue({ mensagemId: 'x' });
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada());
     mocks.ligarPessoaAoContato.mockResolvedValue(undefined);
     mocks.enfileirarMidia.mockResolvedValue(undefined);
-    mocks.atualizarStatusDeEntrega.mockResolvedValue({ mensagemId: MENSAGEM, mudou: true });
+
+    mocks.atualizarStatusDeEntrega.mockResolvedValue({
+      mensagemId: MENSAGEM,
+      conversaId: CONVERSA,
+      mudou: true,
+    });
+
+    mocks.avisarConversa.mockResolvedValue(undefined);
   });
 
   /** Nenhum log leva telefone, nome ou texto. */
@@ -595,6 +613,73 @@ describe('processarEntrada', () => {
     expect(mocks.registrarOptOut).not.toHaveBeenCalled();
   });
 
+  describe('S1-B05: confirmação do opt-out ao cliente', () => {
+    it('opt-out novo: uma confirmação em texto, pelo envio normal, na conversa da mensagem', async () => {
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.enviarMensagem).toHaveBeenCalledTimes(1);
+
+      expect(mocks.enviarMensagem).toHaveBeenCalledWith({
+        tenantId: TENANT,
+        conversaId: CONVERSA,
+        mensagem: { tipo: 'texto', texto: CONFIRMACAO_DO_OPT_OUT },
+        tipoEnvio: TIPOS_DE_ENVIO.AUTOMACAO,
+        usuarioId: null,
+      });
+    });
+
+    it('entrega repetida de PARAR (já em opt-out): nenhuma confirmação nova', async () => {
+      mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'opt_out' });
+      mocks.gravarMensagemDeEntrada.mockImplementation(gravada({ inserida: false }));
+
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.enviarMensagem).not.toHaveBeenCalled();
+    });
+
+    it('texto comum e pessoa anonimizada: nenhuma confirmação', async () => {
+      await processarEntrada(valueDeTexto('Olá'), { agora: AGORA });
+
+      mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'anonimizada' });
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.enviarMensagem).not.toHaveBeenCalled();
+    });
+
+    it('vários candidatos: um opt-out em cada, uma só confirmação', async () => {
+      mocks.identificarOuCriarPessoa.mockResolvedValue({
+        pessoaId: null,
+        duplicidade: { candidatos: [PESSOA, '00000000-0000-4000-8000-0000000000e2'] },
+      });
+
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.registrarOptOut).toHaveBeenCalledTimes(DOBRO);
+      expect(mocks.enviarMensagem).toHaveBeenCalledTimes(1);
+    });
+
+    it('janela fechada ou falha do envio: só log, o opt-out vale e o job segue', async () => {
+      mocks.enviarMensagem.mockRejectedValueOnce(ERRO_ESPERADO());
+
+      await expect(
+        processarEntrada(valueDeTexto('PARAR'), { agora: AGORA }),
+      ).resolves.toMatchObject({
+        gravadas: 1,
+      });
+
+      mocks.enviarMensagem.mockRejectedValueOnce(new Error('banco'));
+
+      await expect(
+        processarEntrada(valueDeTexto('PARAR'), { agora: AGORA }),
+      ).resolves.toMatchObject({
+        gravadas: 1,
+      });
+
+      expect(mocks.registrarOptOut).toHaveBeenCalledTimes(DOBRO);
+      expect(logs()).not.toContain('banco');
+    });
+  });
+
   describe('S1-B04: "PARAR" sem pessoa, com duplicidade e sem bot', () => {
     const PESSOA_B = '00000000-0000-4000-8000-0000000000e2';
     const PESSOA_C = '00000000-0000-4000-8000-0000000000e3';
@@ -803,5 +888,53 @@ describe('processarEntrada', () => {
     expect(relatorio).toMatchObject({ statusAtualizados: 0 });
     expect(logs()).toContain(ID_DA_SAIDA);
     expect(logs()).not.toContain(WA_ID);
+  });
+
+  describe('avisos da conversa (C12) depois da gravação', () => {
+    it('mensagem recebida gravada agora avisa `mensagem` com a conversa e a mensagem', async () => {
+      await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+      expect(mocks.avisarConversa).toHaveBeenCalledWith(TENANT, CONVERSA, 'mensagem', {
+        mensagemId: MENSAGEM,
+      });
+    });
+
+    it('mensagem repetida (nada gravado agora) não avisa', async () => {
+      mocks.gravarMensagemDeEntrada.mockImplementation(gravada({ inserida: false }));
+
+      await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+      expect(mocks.avisarConversa).not.toHaveBeenCalled();
+    });
+
+    it('status que mudou avisa `status` com a mensagem e a conversa do status', async () => {
+      await processarEntrada(valueDaFixture('status-read'), { agora: AGORA });
+
+      expect(mocks.avisarConversa).toHaveBeenCalledWith(TENANT, CONVERSA, 'status', {
+        mensagemId: MENSAGEM,
+      });
+    });
+
+    it('status que não mudou (ordem que não regride) não avisa', async () => {
+      mocks.atualizarStatusDeEntrega.mockResolvedValue({
+        mensagemId: MENSAGEM,
+        conversaId: CONVERSA,
+        mudou: false,
+      });
+
+      await processarEntrada(valueDaFixture('status-read'), { agora: AGORA });
+
+      expect(mocks.avisarConversa).not.toHaveBeenCalled();
+    });
+
+    it('uma falha do aviso não derruba a gravação', async () => {
+      mocks.avisarConversa.mockRejectedValue(new Error('redis fora'));
+
+      await expect(
+        processarEntrada(valueDaFixture('texto'), { agora: AGORA }),
+      ).resolves.toMatchObject({ gravadas: 1 });
+
+      expect(mocks.ligarPessoaAoContato).toHaveBeenCalled();
+    });
   });
 });

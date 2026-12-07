@@ -390,6 +390,41 @@ rodar('Envio de mensagens (S1-A02) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOU
     }
   });
 
+  it('11. T4 (S1-B05): template de marketing é recusado antes de gravar; utilidade passa', async () => {
+    const contar = async () =>
+      (
+        await prisma.$queryRaw`
+          SELECT count(*)::int AS total FROM modulo_atendimento.mensagens
+          WHERE tenant_id = ${tenantA}::uuid
+        `
+      )[0].total;
+
+    const template = (categoria) => ({
+      tipo: 'template',
+      nome: 'oferta',
+      idioma: 'pt_BR',
+      categoria,
+      componentes: {},
+    });
+
+    const antes = await contar();
+
+    // A conversa do teste não tem pessoa ligada: marketing não sai (nem consulta o CRM).
+    await expect(registrarMensagemDeSaida(pedido(template('marketing')))).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+      code: 'MARKETING_RECUSADO',
+      details: { motivo: 'sem_pessoa' },
+    });
+
+    expect(await contar()).toBe(antes);
+    expect(adaptador.enviar).not.toHaveBeenCalled();
+
+    // Utilidade não passa pelo opt-out de marketing.
+    const { mensagemId } = await registrarMensagemDeSaida(pedido(template('utility')));
+
+    expect((await linha(tenantA, mensagemId)).conteudo_saida).not.toHaveProperty('categoria');
+  });
+
   it('9. o CHECK recusa estado de envio em mensagem recebida', async () => {
     await expect(
       prisma.$executeRaw`

@@ -426,6 +426,7 @@
 - `src/modules/nucleo/atendimento/schemas/uso-ia.schema.js` — Schemas Zod para consulta e limites de uso de IA.
 - `src/modules/nucleo/atendimento/services/anonimizacao.service.js` — Serviço de anonimização de dados do titular no módulo de atendimento.
 - `src/modules/nucleo/atendimento/services/arquivos.service.js` — Serviço de controle de acesso a arquivos privados do módulo de atendimento.
+- `src/modules/nucleo/atendimento/services/avisar-conversa.service.js` — Aviso da conversa (C12) para os serviços que gravam (entrada, envio, transcrição): chama `avisarConversa` depois da gravação e não deixa fa…
 - `src/modules/nucleo/atendimento/services/canais.service.js` — Serviço de cadastro, atualização e validação de canais do WhatsApp.
 - `src/modules/nucleo/atendimento/services/canal-token.service.js` — Cifragem e decifragem de tokens de acesso dos canais de atendimento.
 - `src/modules/nucleo/atendimento/services/entrada.service.js` — Processamento de mensagens recebidas via webhook e integração com o CRM.

@@ -25,7 +25,17 @@ const mocks = vi.hoisted(() => ({
   marcarEnvioComoFalho: vi.fn(),
   lerEstadoDoEnvio: vi.fn(),
   buscarUltimaRecebida: vi.fn(),
+  obterApiPublica: vi.fn(),
+  podeReceberMarketing: vi.fn(),
+  avisarConversa: vi.fn(),
 }));
+
+vi.mock('#modules/nucleo/atendimento/inbox/tempo-real.publico.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  avisarConversa: mocks.avisarConversa,
+}));
+
+vi.mock('#core/registry/modules.js', () => ({ obterApiPublica: mocks.obterApiPublica }));
 
 vi.mock('../../canais/canal-com-erro.js', () => ({
   marcarCanalComErro: vi.fn(),
@@ -63,6 +73,7 @@ async function enviarDireto(p) {
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const CONVERSA = '00000000-0000-4000-8000-0000000000c2';
 const CANAL = '00000000-0000-4000-8000-0000000000c1';
+const PESSOA = '00000000-0000-4000-8000-0000000000e1';
 const MENSAGEM = '00000000-0000-4000-8000-0000000000a1';
 const ARQUIVO = '00000000-0000-4000-8000-0000000000f1';
 const OPERADOR = '00000000-0000-4000-8000-0000000000b1';
@@ -109,6 +120,7 @@ const pedido = (extra = {}) => ({
 /** O estado gravado que `lerEstadoDoEnvio` devolve. */
 const estado = (envioEstado, extra = {}) => ({
   envioEstado,
+  conversaId: CONVERSA,
   statusEntrega: STATUS_DE_ENTREGA.ENVIADO,
   externalId: null,
   erroCodigo: null,
@@ -150,12 +162,17 @@ beforeEach(() => {
     status: 'aberta',
     responsavelId: null,
     janelaExpiraEm: new Date(Date.now() + HORA_MS),
+    pessoaId: PESSOA,
   });
+
+  mocks.obterApiPublica.mockReturnValue({ podeReceberMarketing: mocks.podeReceberMarketing });
+  mocks.podeReceberMarketing.mockResolvedValue({ permitido: true });
 
   mocks.inserirMensagemDeSaida.mockResolvedValue({ id: MENSAGEM, criadaEm: new Date() });
 
   mocks.tomarPosseDoEnvio.mockImplementation(async (_tenant, mensagemId) => ({
     mensagemId,
+    conversaId: CONVERSA,
     canalId: CANAL,
     canalTipo: TIPO_FALSO,
     para: PARA,
@@ -167,6 +184,7 @@ beforeEach(() => {
   mocks.devolverParaPendente.mockResolvedValue(true);
   mocks.marcarEnvioComoFalho.mockResolvedValue(true);
   mocks.lerEstadoDoEnvio.mockResolvedValue(estado(ESTADOS_DO_ENVIO.PENDENTE));
+  mocks.avisarConversa.mockResolvedValue(undefined);
 
   mocks.buscarArquivoDeSaida.mockResolvedValue({
     modulo: 'atendimento',
@@ -250,6 +268,7 @@ describe('a mensagem sai e recebe o external_id', () => {
 
     expect(resultado).toEqual({
       mensagemId: MENSAGEM,
+      conversaId: CONVERSA,
       envioEstado: ESTADOS_DO_ENVIO.ENVIADO,
       statusEntrega: STATUS_DE_ENTREGA.ENVIADO,
       externalId: ID_DA_META,
@@ -489,7 +508,10 @@ describe('janela de 24 h (S1-A08)', () => {
   it('janela aberta → grava normalmente', async () => {
     comJanela(new Date(Date.now() + HORA_MS));
 
-    await expect(registrarMensagemDeSaida(pedido())).resolves.toEqual({ mensagemId: MENSAGEM });
+    await expect(registrarMensagemDeSaida(pedido())).resolves.toEqual({
+      mensagemId: MENSAGEM,
+      conversaId: CONVERSA,
+    });
   });
 
   it('template passa com a janela fechada (exceção do C10)', async () => {
@@ -506,7 +528,95 @@ describe('janela de 24 h (S1-A08)', () => {
     adaptador = criarAdaptadorFalso({ ...CAPACIDADES_DO_WHATSAPP, janela24h: false });
     comJanela(null);
 
-    await expect(registrarMensagemDeSaida(pedido())).resolves.toEqual({ mensagemId: MENSAGEM });
+    await expect(registrarMensagemDeSaida(pedido())).resolves.toEqual({
+      mensagemId: MENSAGEM,
+      conversaId: CONVERSA,
+    });
+  });
+});
+
+describe('T4: template de marketing nunca sai para quem está em opt-out (C7, C10)', () => {
+  const modelo = (categoria) => ({
+    tipo: 'template',
+    nome: 'oferta',
+    idioma: 'pt_BR',
+    componentes: {},
+    ...(categoria ? { categoria } : {}),
+  });
+
+  const recusa = (mensagem) => erroDe(() => registrarMensagemDeSaida(pedido({ mensagem })));
+
+  it('T4: marketing para pessoa em opt-out: 422 MARKETING_RECUSADO e nada é gravado', async () => {
+    mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'opt_out' });
+
+    const erro = await recusa(modelo('marketing'));
+
+    expect(erro).toBeInstanceOf(AppError);
+    expect(erro.statusCode).toBe(HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    expect(erro.code).toBe('MARKETING_RECUSADO');
+    expect(erro.details).toEqual({ motivo: 'opt_out' });
+    expect(mocks.podeReceberMarketing).toHaveBeenCalledWith(TENANT, PESSOA);
+    expect(mocks.inserirMensagemDeSaida).not.toHaveBeenCalled();
+    expect(adaptador.enviar).not.toHaveBeenCalled();
+  });
+
+  it.each(['anonimizada', 'arquivada'])(
+    'T4: marketing com motivo %s também é recusado',
+    async (motivo) => {
+      mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo });
+
+      expect((await recusa(modelo('marketing'))).details).toEqual({ motivo });
+    },
+  );
+
+  it('T4: marketing sem pessoa ligada ou com o CRM fora: recusado (na dúvida, não sai)', async () => {
+    mocks.buscarConversaParaEnvio.mockResolvedValueOnce({
+      ...(await mocks.buscarConversaParaEnvio()),
+      pessoaId: null,
+    });
+
+    expect((await recusa(modelo('marketing'))).details).toEqual({ motivo: 'sem_pessoa' });
+
+    mocks.obterApiPublica.mockImplementation(() => {
+      throw new Error('sem crm');
+    });
+
+    expect((await recusa(modelo('marketing'))).details).toEqual({ motivo: 'crm_indisponivel' });
+    expect(mocks.inserirMensagemDeSaida).not.toHaveBeenCalled();
+  });
+
+  it('marketing para quem pode receber: grava, sem a categoria na cópia gravada', async () => {
+    await expect(
+      registrarMensagemDeSaida(pedido({ mensagem: modelo('marketing') })),
+    ).resolves.toMatchObject({
+      mensagemId: MENSAGEM,
+    });
+
+    expect(mocks.inserirMensagemDeSaida.mock.calls[0][1].conteudoSaida).not.toHaveProperty(
+      'categoria',
+    );
+  });
+
+  it('utilidade sai para pessoa em opt-out e nem consulta o CRM', async () => {
+    mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'opt_out' });
+
+    await expect(
+      registrarMensagemDeSaida(pedido({ mensagem: modelo('utility') })),
+    ).resolves.toMatchObject({
+      mensagemId: MENSAGEM,
+    });
+
+    expect(mocks.podeReceberMarketing).not.toHaveBeenCalled();
+  });
+
+  it('texto livre para pessoa em opt-out segue (resposta a quem escreveu)', async () => {
+    mocks.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'opt_out' });
+
+    await expect(registrarMensagemDeSaida(pedido())).resolves.toMatchObject({
+      mensagemId: MENSAGEM,
+    });
+
+    expect(mocks.podeReceberMarketing).not.toHaveBeenCalled();
   });
 });
 
@@ -650,5 +760,70 @@ describe('processarEnvio (o passo da fila do S1-A03)', () => {
     expect(mensagemId).toBe(MENSAGEM);
     expect(mocks.tomarPosseDoEnvio).not.toHaveBeenCalled();
     expect(adaptador.enviar).not.toHaveBeenCalled();
+  });
+});
+
+describe('avisos da conversa (C12) depois da gravação', () => {
+  const TIPOS = { MENSAGEM: 'mensagem', STATUS: 'status' };
+
+  beforeEach(() => {
+    adaptador.enviar.mockResolvedValue({ externalId: ID_DA_META });
+  });
+
+  it('a mensagem de saída gravada avisa `mensagem` com a conversa e a mensagem', async () => {
+    await registrarMensagemDeSaida(pedido());
+
+    expect(mocks.avisarConversa).toHaveBeenCalledWith(TENANT, CONVERSA, TIPOS.MENSAGEM, {
+      mensagemId: MENSAGEM,
+    });
+  });
+
+  it('enviado (concluirEnvio) avisa `status` com a mensagem e a conversa da posse', async () => {
+    await enviarDireto(pedido());
+
+    expect(mocks.avisarConversa).toHaveBeenCalledWith(TENANT, CONVERSA, TIPOS.STATUS, {
+      mensagemId: MENSAGEM,
+    });
+  });
+
+  it('enviado que perdeu a corrida (concluirEnvio false) não avisa de novo', async () => {
+    mocks.concluirEnvio.mockResolvedValue(false);
+
+    await enviarDireto(pedido());
+
+    expect(mocks.avisarConversa.mock.calls.map(([, , tipo]) => tipo)).toEqual([TIPOS.MENSAGEM]);
+  });
+
+  it('falha definitiva marca `falhou` e avisa `status`', async () => {
+    adaptador.enviar.mockRejectedValue(erroDoCanal('fora_da_janela', { codigoExterno: 'meta:1' }));
+
+    await enviarDireto(pedido());
+
+    expect(mocks.avisarConversa).toHaveBeenLastCalledWith(TENANT, CONVERSA, TIPOS.STATUS, {
+      mensagemId: MENSAGEM,
+    });
+  });
+
+  it('falha transitória volta para pendente e não avisa `status`', async () => {
+    adaptador.enviar.mockRejectedValue(erroDoCanal('rede'));
+
+    await enviarDireto(pedido());
+
+    expect(mocks.avisarConversa.mock.calls.map(([, , tipo]) => tipo)).toEqual([TIPOS.MENSAGEM]);
+  });
+
+  it('uma falha do aviso não derruba o envio nem a gravação', async () => {
+    mocks.avisarConversa.mockRejectedValue(new Error('redis fora'));
+
+    mocks.lerEstadoDoEnvio.mockResolvedValue(
+      estado(ESTADOS_DO_ENVIO.ENVIADO, { externalId: ID_DA_META }),
+    );
+
+    await expect(enviarDireto(pedido())).resolves.toMatchObject({
+      mensagemId: MENSAGEM,
+      envioEstado: ESTADOS_DO_ENVIO.ENVIADO,
+    });
+
+    expect(mocks.concluirEnvio).toHaveBeenCalledWith(TENANT, MENSAGEM, ID_DA_META);
   });
 });

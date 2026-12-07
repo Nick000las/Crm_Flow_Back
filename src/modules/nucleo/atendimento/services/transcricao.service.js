@@ -12,7 +12,9 @@ import {
   marcarTranscricaoNaoFeita,
 } from '../adapters/transcricao.repository.js';
 import { lerArquivoDeSaida } from '../canais/arquivo-de-saida.js';
+import { TIPOS_DE_AVISO } from '../inbox/tempo-real.publico.js';
 import { LIMITE_DO_AUDIO, MOTIVOS_DA_TRANSCRICAO } from '../transcricao/constants.js';
+import { avisarSemFalhar } from './avisar-conversa.service.js';
 import { transcreverAudioIA } from './ia.service.js';
 
 /**
@@ -143,8 +145,14 @@ export async function transcreverMensagem(
     const texto = resposta.texto.trim();
 
     // Áudio sem fala: nada a guardar (o uso já foi registrado).
-    if (texto && !(await gravarTranscricao(tenantId, mensagemId, texto))) {
+    const gravou = texto ? await gravarTranscricao(tenantId, mensagemId, texto) : false;
+
+    if (texto && !gravou) {
       return { resultado: 'ja_resolvida' };
+    }
+
+    if (gravou) {
+      await avisarSemFalhar(tenantId, mensagem.conversaId, TIPOS_DE_AVISO.CONVERSA);
     }
 
     return { resultado: 'transcrita' };
