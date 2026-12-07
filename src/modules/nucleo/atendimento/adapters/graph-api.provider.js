@@ -132,6 +132,7 @@ const ENVIO = Object.freeze({
   PRODUTO: 'whatsapp',
   CAMINHO_MENSAGENS: 'messages',
   CAMINHO_MIDIA: 'media',
+  CAMINHO_TEMPLATES: 'message_templates',
 });
 
 /**
@@ -312,4 +313,32 @@ export async function subirMidiaPelaGraph({
   }
 
   return { id: corpo.id };
+}
+
+/**
+ * Cria um template na WABA: POST JSON em `/{waba_id}/message_templates` (S1-F01, C10). O template
+ * é da WABA, não do número. Devolve o corpo da Meta (`{ id, status, category }`).
+ *
+ * @param {{ graphUrl: string, wabaId: string, token: string, corpo: object }} pedido
+ * @returns {Promise<any>}
+ */
+export function criarTemplatePelaGraph({ graphUrl, wabaId, token, corpo }) {
+  return postar(urlDoNumero(graphUrl, wabaId, ENVIO.CAMINHO_TEMPLATES), token, {
+    corpo: JSON.stringify(corpo),
+    json: true,
+  });
+}
+
+/**
+ * Edita um template já criado na Meta (reenvio de um rejeitado): POST JSON em `/{template_id}`
+ * com `components` e `category`. Devolve o corpo da Meta (`{ success }`).
+ *
+ * @param {{ graphUrl: string, templateId: string, token: string, corpo: object }} pedido
+ * @returns {Promise<any>}
+ */
+export function editarTemplatePelaGraph({ graphUrl, templateId, token, corpo }) {
+  return postar(`${graphUrl}/${encodeURIComponent(templateId)}`, token, {
+    corpo: JSON.stringify(corpo),
+    json: true,
+  });
 }

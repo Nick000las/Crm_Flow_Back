@@ -13,27 +13,49 @@ import {
   comTravaDoTelefone,
 } from '../adapters/crm-api-publica.repository.js';
 import { listarItens as listarItensRepository } from '../adapters/crm-catalogo.repository.js';
-import { buscarOportunidade } from '../adapters/crm-oportunidades.repository.js';
+import {
+  buscarOportunidade,
+  buscarOportunidadesAbertasDasPessoas,
+} from '../adapters/crm-oportunidades.repository.js';
 import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
-import { ACOES_CRM, ACOES_DUPLICIDADE, CRM_FEATURES } from '../constants.js';
+import { buscarLeadPorId } from '../adapters/leads.repository.js';
+import { ACOES_CRM, ACOES_DUPLICIDADE, CRM_FEATURES, TIPOS_LISTA } from '../constants.js';
 import { exigir } from './acoes.service.js';
 import {
+  adicionarTags,
+  aplicarTagsPeloBot,
   atualizarCamposPessoa,
   buscarPessoasParaVinculo,
+  criarOportunidade,
+  garantirPessoaGravavelPeloBot,
   gerarLinkFormulario,
   identificarOuCriarPessoa,
   identificarPessoa,
+  lerContextoPessoa,
   listarCatalogo,
   moverOportunidade,
   podeReceberMarketing,
+  registrarAtividade,
   registrarOptOut,
+  registrarResumoDaConversa,
+  removerTags,
+  resumirOportunidadesAbertas,
 } from './api-publica.service.js';
+import {
+  registrarAtividade as registrarAtividadeDoLead,
+  registrarResumoDaConversa as registrarResumoDoLead,
+} from './atividades.service.js';
 import { obterRegras } from './duplicidade.service.js';
 import { criarLinkDoFormulario } from './formulario-links.service.js';
-import { atualizarLeadExistente, registrarNovoLead } from './leads.service.js';
-import { mudarStatusDaOportunidade } from './oportunidades.service.js';
-import { obterSchemaDoPapel } from './permissoes.service.js';
-import { pipelinesOcultos } from './visibilidade-pipeline.service.js';
+import { atualizarLeadExistente, leadParaApi, registrarNovoLead } from './leads.service.js';
+import {
+  criarOportunidade as criarOportunidadeDoLead,
+  listarOportunidadesDaPessoa,
+  mudarStatusDaOportunidade,
+  oportunidadeParaOPapel,
+} from './oportunidades.service.js';
+import { garantirEscritaPermitida, obterSchemaDoPapel } from './permissoes.service.js';
+import { garantirPessoaVisivel, pipelinesOcultos } from './visibilidade-pipeline.service.js';
 
 vi.mock('#core/tenant/feature-flags.js', () => ({
   featureAtiva: vi.fn(),
@@ -59,10 +81,20 @@ vi.mock('../adapters/crm-catalogo.repository.js', () => ({
 }));
 
 vi.mock('../adapters/crm-options.repository.js', () => ({ buscarStatusDoPipeline: vi.fn() }));
-vi.mock('../adapters/crm-oportunidades.repository.js', () => ({ buscarOportunidade: vi.fn() }));
+
+vi.mock('../adapters/crm-oportunidades.repository.js', () => ({
+  buscarOportunidade: vi.fn(),
+  buscarOportunidadesAbertasDasPessoas: vi.fn(),
+}));
+
 vi.mock('../adapters/leads.repository.js', () => ({ buscarLeadPorId: vi.fn() }));
 vi.mock('./acoes.service.js', () => ({ exigir: vi.fn() }));
-vi.mock('./atividades.service.js', () => ({ registrarAtividade: vi.fn() }));
+
+vi.mock('./atividades.service.js', () => ({
+  registrarAtividade: vi.fn(),
+  registrarResumoDaConversa: vi.fn(),
+}));
+
 vi.mock('./duplicidade.service.js', () => ({ obterRegras: vi.fn() }));
 vi.mock('./formulario-links.service.js', () => ({ criarLinkDoFormulario: vi.fn() }));
 
@@ -78,6 +110,7 @@ vi.mock('./oportunidades.service.js', () => ({
   criarOportunidade: vi.fn(),
   listarOportunidadesDaPessoa: vi.fn(),
   mudarStatusDaOportunidade: vi.fn(),
+  oportunidadeParaOPapel: vi.fn(),
 }));
 
 vi.mock('./permissoes.service.js', () => ({
@@ -98,6 +131,7 @@ const OUTRA = '00000000-0000-4000-8000-000000000004';
 const DEAL = '00000000-0000-4000-8000-000000000005';
 const FORM = '00000000-0000-4000-8000-000000000006';
 const PIPELINE = '00000000-0000-4000-8000-000000000007';
+const VALOR = 1500;
 const ator = { tenantId: TENANT, usuarioId: BOT_ID, papel: ROLES.BOT, origem: 'bot' };
 const ATIVA = { arquivada: false, naLixeira: false, anonimizada: false, optOut: false };
 
@@ -353,6 +387,86 @@ describe('escrita', () => {
       oportunidadeId: undefined,
       usuarioId: BOT_ID,
     });
+  });
+});
+
+describe('pessoa arquivada: o BOT lê e não grava (S1-B11)', () => {
+  const MOTIVO = { motivo: 'pessoa_arquivada', codigo: 'PESSOA_ARQUIVADA' };
+  const escritas = {
+    atualizarCamposPessoa: () => atualizarCamposPessoa(ator, PESSOA, { nome: 'X' }),
+    adicionarTags: () => adicionarTags(ator, PESSOA, ['vip']),
+    removerTags: () => removerTags(ator, PESSOA, ['vip']),
+    criarOportunidade: () => criarOportunidade(ator, PESSOA, { pipelineId: PIPELINE }),
+    moverOportunidade: () => moverOportunidade(ator, DEAL, { statusKey: 'novo' }),
+    registrarAtividade: () =>
+      registrarAtividade(ator, PESSOA, { tipoKey: 'nota', titulo: 'Resumo' }),
+    gerarLinkFormulario: () => gerarLinkFormulario(ator, PESSOA, FORM),
+  };
+
+  beforeEach(() => {
+    buscarSituacaoDaPessoa.mockResolvedValue({ ...ATIVA, arquivada: true });
+    buscarOportunidade.mockResolvedValue({ id: DEAL, lead_id: PESSOA, pipeline_id: PIPELINE });
+    buscarStatusDoPipeline.mockResolvedValue([{ key: 'novo', category: 'aberto' }]);
+    obterSchemaDoPapel.mockResolvedValue({ listas: {} });
+  });
+
+  it.each(Object.entries(escritas))(
+    '%s recusa com 409 `pessoa_arquivada` e não grava',
+    async (_nome, escrever) => {
+      await expect(escrever()).rejects.toMatchObject({
+        statusCode: HTTP_STATUS.CONFLICT,
+        code: ERROR_CODES.RESOURCE_CONFLICT,
+        details: MOTIVO,
+      });
+
+      expect(atualizarLeadExistente).not.toHaveBeenCalled();
+      expect(criarOportunidadeDoLead).not.toHaveBeenCalled();
+      expect(mudarStatusDaOportunidade).not.toHaveBeenCalled();
+      expect(registrarAtividadeDoLead).not.toHaveBeenCalled();
+      expect(criarLinkDoFormulario).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a guarda exportada recusa arquivada, anonimizada e lixeira, e deixa a ativa passar', async () => {
+    await expect(garantirPessoaGravavelPeloBot(ator, PESSOA)).rejects.toMatchObject({
+      details: MOTIVO,
+    });
+
+    buscarSituacaoDaPessoa.mockResolvedValue({ ...ATIVA, anonimizada: true });
+
+    await expect(garantirPessoaGravavelPeloBot(ator, PESSOA)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.CONFLICT,
+      details: { motivo: 'pessoa_anonimizada' },
+    });
+
+    buscarSituacaoDaPessoa.mockResolvedValue({ ...ATIVA, naLixeira: true });
+
+    await expect(garantirPessoaGravavelPeloBot(ator, PESSOA)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.NOT_FOUND,
+    });
+
+    buscarSituacaoDaPessoa.mockResolvedValue(ATIVA);
+    await expect(garantirPessoaGravavelPeloBot(ator, PESSOA)).resolves.toBeUndefined();
+  });
+
+  it('a leitura segue: o contexto devolve `situacao: arquivada`', async () => {
+    buscarLeadPorId.mockResolvedValue({ id: PESSOA, nome: 'Ana' });
+    listarOportunidadesDaPessoa.mockResolvedValue([]);
+    pipelinesOcultos.mockResolvedValue([]);
+    leadParaApi.mockReturnValue({ id: PESSOA, nome: 'Ana' });
+    obterSchemaDoPapel.mockResolvedValue({ campos: [], listas: {} });
+
+    const contexto = await lerContextoPessoa(ator, PESSOA);
+
+    expect(contexto.situacao).toBe('arquivada');
+  });
+
+  it('o opt-out continua passando (direito do titular)', async () => {
+    await expect(registrarOptOut(ator, PESSOA, { origem: 'whatsapp' })).resolves.toEqual({
+      ok: true,
+    });
+
+    expect(atualizarLeadExistente).toHaveBeenCalled();
   });
 });
 
@@ -648,5 +762,310 @@ describe('busca para vínculo manual (S1-E06)', () => {
       TENANT,
       expect.objectContaining({ ocultos: [PIPELINE] }),
     );
+  });
+});
+
+describe('aplicarTagsPeloBot (S1-B09)', () => {
+  const TAG_VIP = { key: 'vip', label: 'VIP', ativo: true };
+  const TAG_ANTIGA = { key: 'antiga', label: 'Antiga', ativo: false };
+  const SCHEMA_COM_TAGS = {
+    campos: [],
+    definicoes: [],
+    regras: [],
+    listas: { [TIPOS_LISTA.TAG]: [TAG_VIP, TAG_ANTIGA] },
+  };
+  const LEAD = { id: PESSOA, tags: [], updated_at: new Date('2026-01-02T03:04:05.000Z') };
+
+  beforeEach(() => {
+    obterSchemaDoPapel.mockResolvedValue(SCHEMA_COM_TAGS);
+    buscarLeadPorId.mockResolvedValue(LEAD);
+    atualizarLeadExistente.mockResolvedValue({ ...LEAD, tags: ['vip'] });
+  });
+
+  it('exige `tag.alterar` (403 do C2 sem ela) e o poder de editar Tags, antes de qualquer leitura', async () => {
+    exigir.mockRejectedValueOnce(
+      new AppError({
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: ERROR_CODES.FORBIDDEN,
+        message: 'negado',
+        details: { acao: ACOES_CRM.TAG_ALTERAR },
+      }),
+    );
+
+    await expect(aplicarTagsPeloBot(ator, PESSOA, { tags: ['VIP'] })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      details: { acao: ACOES_CRM.TAG_ALTERAR },
+    });
+
+    expect(exigir).toHaveBeenCalledWith(ator, ACOES_CRM.TAG_ALTERAR);
+    expect(buscarSituacaoDaPessoa).not.toHaveBeenCalled();
+    expect(atualizarLeadExistente).not.toHaveBeenCalled();
+  });
+
+  it('aplica a tag existente por id ou nome exato, sem diferenciar maiúscula, e grava com o usuário do BOT', async () => {
+    const resultado = await aplicarTagsPeloBot(ator, PESSOA, { tags: ['  vip ', 'Vip'] });
+
+    expect(resultado).toEqual({ aplicadas: ['vip'], ignoradas: [] });
+
+    expect(garantirEscritaPermitida).toHaveBeenCalledWith(SCHEMA_COM_TAGS, {
+      tags: ['vip', 'Vip'],
+    });
+
+    expect(atualizarLeadExistente).toHaveBeenCalledWith(
+      TENANT,
+      PESSOA,
+      { tags: ['vip'], expectedUpdatedAt: '2026-01-02T03:04:05.000Z' },
+      BOT_ID,
+      { papel: ROLES.BOT },
+    );
+  });
+
+  it('nome desconhecido e tag desativada são ignorados e voltam em `ignoradas`; nada é criado', async () => {
+    const resultado = await aplicarTagsPeloBot(ator, PESSOA, {
+      tags: ['nao-existe', 'Antiga', 'VIP'],
+    });
+
+    expect(resultado).toEqual({ aplicadas: ['vip'], ignoradas: ['nao-existe', 'Antiga'] });
+
+    expect(atualizarLeadExistente).toHaveBeenCalledWith(
+      TENANT,
+      PESSOA,
+      expect.objectContaining({ tags: ['vip'] }),
+      BOT_ID,
+      { papel: ROLES.BOT },
+    );
+  });
+
+  it('só desconhecidas: não grava e devolve `ignoradas`', async () => {
+    expect(await aplicarTagsPeloBot(ator, PESSOA, { tags: ['Inventada'] })).toEqual({
+      aplicadas: [],
+      ignoradas: ['Inventada'],
+    });
+
+    expect(atualizarLeadExistente).not.toHaveBeenCalled();
+  });
+
+  it('repetir a tag já aplicada não duplica nem grava de novo (idempotente)', async () => {
+    buscarLeadPorId.mockResolvedValue({ ...LEAD, tags: ['vip'] });
+
+    expect(await aplicarTagsPeloBot(ator, PESSOA, { tags: ['VIP'] })).toEqual({
+      aplicadas: ['vip'],
+      ignoradas: [],
+    });
+
+    expect(atualizarLeadExistente).not.toHaveBeenCalled();
+  });
+
+  it('arquivada ou anonimizada não grava e devolve `motivo`', async () => {
+    buscarSituacaoDaPessoa.mockResolvedValueOnce({ ...ATIVA, arquivada: true });
+
+    expect(await aplicarTagsPeloBot(ator, PESSOA, { tags: ['VIP'] })).toEqual({
+      aplicadas: [],
+      motivo: 'pessoa_arquivada',
+    });
+
+    buscarSituacaoDaPessoa.mockResolvedValueOnce({ ...ATIVA, anonimizada: true, arquivada: true });
+
+    expect(await aplicarTagsPeloBot(ator, PESSOA, { tags: ['VIP'] })).toEqual({
+      aplicadas: [],
+      motivo: 'pessoa_anonimizada',
+    });
+
+    expect(atualizarLeadExistente).not.toHaveBeenCalled();
+  });
+
+  it('na lixeira ou inexistente: 404', async () => {
+    buscarSituacaoDaPessoa.mockResolvedValueOnce({ ...ATIVA, naLixeira: true });
+
+    await expect(aplicarTagsPeloBot(ator, PESSOA, { tags: ['VIP'] })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.NOT_FOUND,
+    });
+
+    buscarSituacaoDaPessoa.mockResolvedValueOnce(null);
+
+    await expect(aplicarTagsPeloBot(ator, PESSOA, { tags: ['VIP'] })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.NOT_FOUND,
+    });
+  });
+
+  it('pessoa oculta por pipeline (visibilidade) é 404, sem gravar', async () => {
+    garantirPessoaVisivel.mockRejectedValueOnce(
+      new AppError({
+        statusCode: HTTP_STATUS.NOT_FOUND,
+        code: ERROR_CODES.RESOURCE_NOT_FOUND,
+        message: 'Lead não encontrado',
+      }),
+    );
+
+    await expect(aplicarTagsPeloBot(ator, PESSOA, { tags: ['VIP'] })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.NOT_FOUND,
+    });
+
+    expect(atualizarLeadExistente).not.toHaveBeenCalled();
+  });
+
+  it('entrada inválida: 400 no campo `tags`', async () => {
+    await expect(aplicarTagsPeloBot(ator, PESSOA, { tags: [] })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      fields: { tags: [expect.any(String)] },
+    });
+  });
+});
+
+describe('registrarResumoDaConversa (S1-B10)', () => {
+  const CONVERSA = '00000000-0000-4000-8000-0000000000c1';
+  const entrada = { conversaId: CONVERSA, resumo: '  Quer orçamento.  ' };
+
+  it('exige atividade.criar e a flag, e grava com o ator como autor', async () => {
+    registrarResumoDoLead.mockResolvedValue({ atividade: { id: 'a-1' }, criada: true });
+
+    expect(await registrarResumoDaConversa(ator, PESSOA, entrada)).toEqual({
+      registrada: true,
+      criada: true,
+      atividade: { id: 'a-1' },
+    });
+
+    expect(exigir).toHaveBeenCalledWith(ator, ACOES_CRM.ATIVIDADE_CRIAR);
+    expect(garantirFeature).toHaveBeenCalledWith(TENANT, CRM_FEATURES.ATIVIDADES);
+
+    expect(registrarResumoDoLead).toHaveBeenCalledWith(
+      TENANT,
+      PESSOA,
+      { resumo: 'Quer orçamento.', referencia: `conversa:${CONVERSA}` },
+      BOT_ID,
+    );
+  });
+
+  it('o período entra na referência', async () => {
+    registrarResumoDoLead.mockResolvedValue({ atividade: {}, criada: false });
+
+    await registrarResumoDaConversa(ator, PESSOA, { ...entrada, periodo: '2026-12-06' });
+
+    expect(registrarResumoDoLead).toHaveBeenCalledWith(
+      TENANT,
+      PESSOA,
+      expect.objectContaining({ referencia: `conversa:${CONVERSA}:2026-12-06` }),
+      BOT_ID,
+    );
+  });
+
+  it('arquivada ou anonimizada: não grava e avisa o motivo, sem lançar', async () => {
+    buscarSituacaoDaPessoa.mockResolvedValue({ ...ATIVA, arquivada: true });
+
+    expect(await registrarResumoDaConversa(ator, PESSOA, entrada)).toEqual({
+      registrada: false,
+      motivo: 'arquivada',
+    });
+
+    buscarSituacaoDaPessoa.mockResolvedValue({ ...ATIVA, anonimizada: true });
+
+    expect(await registrarResumoDaConversa(ator, PESSOA, entrada)).toEqual({
+      registrada: false,
+      motivo: 'anonimizada',
+    });
+
+    expect(registrarResumoDoLead).not.toHaveBeenCalled();
+  });
+
+  it('na lixeira ou inexistente: 404; entrada inválida: 400', async () => {
+    buscarSituacaoDaPessoa.mockResolvedValue({ ...ATIVA, naLixeira: true });
+
+    await expect(registrarResumoDaConversa(ator, PESSOA, entrada)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.NOT_FOUND,
+    });
+
+    await expect(
+      registrarResumoDaConversa(ator, PESSOA, { conversaId: 'x', resumo: '' }),
+    ).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      fields: { conversaId: [expect.any(String)], resumo: [expect.any(String)] },
+    });
+  });
+});
+
+describe('resumirOportunidadesAbertas (S1-E08)', () => {
+  const EQUIPE = { tenantId: TENANT, usuarioId: BOT_ID, papel: ROLES.OPERADOR, origem: 'usuario' };
+  const LINHA = {
+    lead_id: PESSOA,
+    pipeline_nome: 'Vendas',
+    etapa_nome: 'Proposta',
+  };
+  const NEGADO = new AppError({
+    statusCode: HTTP_STATUS.FORBIDDEN,
+    code: ERROR_CODES.FORBIDDEN,
+    message: 'negado',
+  });
+
+  beforeEach(() => {
+    obterSchemaDoPapel.mockResolvedValue({ campos: [] });
+    pipelinesOcultos.mockResolvedValue([]);
+    buscarOportunidadesAbertasDasPessoas.mockResolvedValue([LINHA]);
+
+    oportunidadeParaOPapel.mockReturnValue({
+      id: DEAL,
+      pipelineId: PIPELINE,
+      status: 'proposta',
+      valor: VALOR,
+    });
+  });
+
+  it('uma consulta para a lista toda; quem não tem oportunidade aberta sai null', async () => {
+    expect(await resumirOportunidadesAbertas(EQUIPE, [PESSOA, OUTRA, PESSOA])).toEqual({
+      [PESSOA]: {
+        oportunidadeId: DEAL,
+        pipelineId: PIPELINE,
+        pipelineNome: 'Vendas',
+        etapaId: 'proposta',
+        etapaNome: 'Proposta',
+        valor: VALOR,
+        moeda: 'BRL',
+      },
+      [OUTRA]: null,
+    });
+
+    expect(buscarOportunidadesAbertasDasPessoas).toHaveBeenCalledTimes(1);
+    expect(buscarOportunidadesAbertasDasPessoas).toHaveBeenCalledWith(TENANT, [PESSOA, OUTRA], []);
+    expect(exigir).toHaveBeenCalledWith(EQUIPE, ACOES_CRM.PESSOA_LER);
+  });
+
+  it('pipeline oculto ao papel vai para a consulta; valor oculto sai null', async () => {
+    pipelinesOcultos.mockResolvedValue([PIPELINE]);
+    oportunidadeParaOPapel.mockReturnValue({ id: DEAL, status: 'proposta' });
+
+    const resumos = await resumirOportunidadesAbertas(EQUIPE, [PESSOA]);
+
+    expect(resumos[PESSOA].valor).toBeNull();
+    expect(buscarOportunidadesAbertasDasPessoas).toHaveBeenCalledWith(TENANT, [PESSOA], [PIPELINE]);
+  });
+
+  it('papel que não vê o Status, ou sem a ação, recebe null para todas', async () => {
+    oportunidadeParaOPapel.mockReturnValue({ id: DEAL });
+
+    expect(await resumirOportunidadesAbertas(EQUIPE, [PESSOA])).toEqual({ [PESSOA]: null });
+
+    exigir.mockRejectedValue(NEGADO);
+    buscarOportunidadesAbertasDasPessoas.mockClear();
+
+    expect(await resumirOportunidadesAbertas(EQUIPE, [PESSOA])).toEqual({ [PESSOA]: null });
+    expect(buscarOportunidadesAbertasDasPessoas).not.toHaveBeenCalled();
+  });
+
+  it('outro erro propaga; lista vazia não consulta; BOT e id inválido são recusados', async () => {
+    exigir.mockRejectedValue(new Error('banco caiu'));
+
+    await expect(resumirOportunidadesAbertas(EQUIPE, [PESSOA])).rejects.toThrow('banco caiu');
+
+    exigir.mockResolvedValue(undefined);
+
+    expect(await resumirOportunidadesAbertas(EQUIPE, [])).toEqual({});
+    expect(buscarOportunidadesAbertasDasPessoas).not.toHaveBeenCalled();
+
+    await expect(resumirOportunidadesAbertas(ator, [PESSOA])).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+    });
+
+    await expect(resumirOportunidadesAbertas(EQUIPE, ['x'])).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    });
   });
 });

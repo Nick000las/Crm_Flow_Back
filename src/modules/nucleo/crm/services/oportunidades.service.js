@@ -21,7 +21,12 @@ import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
 import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import { atualizarLead, buscarLeadPorId, criarLead } from '../adapters/leads.repository.js';
 import { buscarUsuarioAtivoDoTenant } from '../adapters/usuarios.repository.js';
-import { CAMPOS_SISTEMA, CATEGORIAS_STATUS, TIPOS_EVENTO_LEAD } from '../constants.js';
+import {
+  CAMPOS_SISTEMA,
+  CATEGORIAS_STATUS,
+  MOTIVO_STATUS_MUDOU,
+  TIPOS_EVENTO_LEAD,
+} from '../constants.js';
 import {
   EVENTOS_OPORTUNIDADE,
   SAIDA_DOS_CAMPOS_DA_OPORTUNIDADE,
@@ -95,6 +100,26 @@ function garantirAtiva(deal) {
   }
 }
 
+/**
+ * @param {Record<string, any>} deal  travada
+ * @param {string | undefined} statusEsperado
+ */
+function garantirStatusEsperado(deal, statusEsperado) {
+  if (statusEsperado === undefined || deal.status === statusEsperado) {
+    return;
+  }
+
+  const mensagem = 'Esta oportunidade mudou de etapa enquanto era atualizada';
+
+  throw new AppError({
+    statusCode: HTTP_STATUS.CONFLICT,
+    code: ERROR_CODES.RESOURCE_CONFLICT,
+    message: mensagem,
+    fields: { oportunidade: [mensagem] },
+    details: { motivo: MOTIVO_STATUS_MUDOU },
+  });
+}
+
 /** @param {Record<string, any>} linha */
 export function formatarOportunidade(linha) {
   return {
@@ -131,7 +156,7 @@ export function formatarOportunidade(linha) {
  * @param {Record<string, any>} linha
  * @param {Pick<import('./field-schema.service.js').SchemaCampos, 'campos'>} schema
  */
-function oportunidadeParaOPapel(linha, { campos }) {
+export function oportunidadeParaOPapel(linha, { campos }) {
   const oportunidade = formatarOportunidade(linha);
   const ligados = new Set(campos.map((campo) => campo.chave));
   const doSistema = new Set(CAMPOS_SISTEMA.map((campo) => campo.systemKey));
@@ -460,9 +485,17 @@ export async function criarOportunidade(tenantId, leadId, dados, usuarioId, { pa
  * @param {string} id
  * @param {{ status: string, motivoPerda?: string | null, probabilidadeFechamento?: number | null, expectedUpdatedAt?: string }} dados
  * @param {string | null | undefined} usuarioId
- * @param {Acesso} [acesso]
+ * @param {Acesso & { statusEsperado?: string }} [acesso]  `statusEsperado`: só move se a
+ *   oportunidade, já travada, ainda estiver nesse status; senão 409 com
+ *   `details.motivo = 'status_mudou'` e nada gravado (a segunda venda do Assistente, S1-B07)
  */
-export async function mudarStatusDaOportunidade(tenantId, id, dados, usuarioId, { papel } = {}) {
+export async function mudarStatusDaOportunidade(
+  tenantId,
+  id,
+  dados,
+  usuarioId,
+  { papel, statusEsperado } = {},
+) {
   const atual = await buscarOportunidade(tenantId, id);
 
   if (!atual) {
@@ -496,6 +529,7 @@ export async function mudarStatusDaOportunidade(tenantId, id, dados, usuarioId, 
     (deal, lead) => {
       garantirAtiva(deal);
       garantirPessoaEditavel(lead);
+      garantirStatusEsperado(deal, statusEsperado);
 
       const opcao = opcaoDoStatus(opcoes, dados.status, deal.status);
       const plano = comProbabilidadeMandada(

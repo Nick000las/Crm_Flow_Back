@@ -43,7 +43,7 @@
 - `public.wallet_ledger` — origem: `0001_init`
 - `public.wallets` — origem: `0001_init`
 
-### `modulo_crm` (36)
+### `modulo_crm` (37)
 
 - `modulo_crm.catalogo_item` — origem: `0090_crm_catalogo`
 - `modulo_crm.crm_acao_permissao` — origem: `0052_crm_ator_bot`
@@ -52,6 +52,7 @@
 - `modulo_crm.crm_cnpj_cache` — origem: `0025_crm_cnpj`
 - `modulo_crm.crm_cnpj_config` — origem: `0025_crm_cnpj`
 - `modulo_crm.crm_deal` — origem: `0037_crm_oportunidades`
+- `modulo_crm.crm_destino_oportunidade` — origem: `0094_crm_destino_oportunidade`
 - `modulo_crm.crm_distribuicao_config` — origem: `0026_crm_distribuicao`
 - `modulo_crm.crm_duplicate_rule` — origem: `0020_crm_duplicidade`
 - `modulo_crm.crm_event` — origem: `0037_crm_oportunidades`
@@ -103,7 +104,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (12)
+### `modulo_atendimento` (18)
 
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.canais` — origem: `0070_atendimento_base`
@@ -111,10 +112,16 @@
 - `modulo_atendimento.config_bot_canal` — origem: `0092_atendimento_config_bot`
 - `modulo_atendimento.config_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.contatos_canal` — origem: `0070_atendimento_base`
+- `modulo_atendimento.conversa_eventos` — origem: `0095_atendimento_conversa_eventos`
 - `modulo_atendimento.conversas` — origem: `0070_atendimento_base`
 - `modulo_atendimento.dados_fixos` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.faq` — origem: `0091_atendimento_conhecimento`
+- `modulo_atendimento.feriados` — origem: `0099_atendimento_horario`
+- `modulo_atendimento.horario_atendimento` — origem: `0099_atendimento_horario`
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
+- `modulo_atendimento.persona` — origem: `0098_atendimento_persona`
+- `modulo_atendimento.rodadas_bot` — origem: `0077_atendimento_rodadas_bot`
+- `modulo_atendimento.templates_canal` — origem: `0096_atendimento_templates_canal`
 - `modulo_atendimento.templates_hsm` — origem: `0070_atendimento_base`
 - `modulo_atendimento.uso_ia` — origem: `0073_atendimento_uso_ia`
 

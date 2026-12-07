@@ -12,7 +12,7 @@ import { avisarConversa } from '../inbox/tempo-real.publico.js';
  * @param {string} tenantId
  * @param {string} conversaId
  * @param {string} tipo  um de `TIPOS_DE_AVISO`
- * @param {{ mensagemId?: string, rascunhoId?: string, codigo?: string }} [extras]
+ * @param {{ mensagemId?: string, rascunhoId?: string, codigo?: string, responsavelAnteriorId?: string }} [extras]
  * @returns {Promise<void>}
  */
 export async function avisarSemFalhar(tenantId, conversaId, tipo, extras) {

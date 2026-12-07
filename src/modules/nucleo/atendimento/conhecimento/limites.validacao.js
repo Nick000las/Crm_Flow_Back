@@ -58,9 +58,23 @@ export function validarQuantidadeDeDadosFixos(depoisDeGravar) {
   validarQuantidade('dadosFixos', depoisDeGravar, LIMITES_DO_CONTEXTO.DADOS_FIXOS_ITENS);
 }
 
-/** @param {unknown} instrucoes  vazio é permitido (apaga as instruções) */
+/**
+ * Tag HTML ou comentário: `<p>`, `</b>`, `<!-- x -->`. O bot lê as instruções como texto puro;
+ * "menor que" solto (ex.: "menor que 10") passa.
+ */
+const PADRAO_DE_HTML = /<\/?[a-zA-Z][^>]*>|<!--/;
+
+/**
+ * Instruções do dono (CFG-04): texto puro, até o máximo, vazio permitido (apaga as instruções).
+ *
+ * @param {unknown} instrucoes
+ */
 export function validarInstrucoes(instrucoes) {
   validarTexto('instrucoes', instrucoes, LIMITES_DO_CONTEXTO.INSTRUCOES, { obrigatorio: false });
+
+  if (typeof instrucoes === 'string' && PADRAO_DE_HTML.test(instrucoes)) {
+    throw erroDeValidacao('instrucoes', 'Instruções aceitam só texto, sem HTML.');
+  }
 }
 
 /** @param {unknown} nome */

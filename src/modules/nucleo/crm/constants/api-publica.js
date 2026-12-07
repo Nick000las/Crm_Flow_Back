@@ -75,6 +75,18 @@ export const CHAVES_FORA_DA_EDICAO_PELA_API = Object.freeze({
   ignorarDuplicados: 'O Assistente não ignora o aviso de duplicidade',
 });
 
+/**
+ * S1-B11: `details.motivo` do 409 de escrita recusada (C3 v2). O atendimento
+ * distingue arquivada de anonimizada por aqui, sem ler texto.
+ */
+export const MOTIVOS_DE_RECUSA_DA_ESCRITA = Object.freeze({
+  ARQUIVADA: 'pessoa_arquivada',
+  ANONIMIZADA: 'pessoa_anonimizada',
+});
+
+/** `details.codigo` estável do 409 de pessoa arquivada. */
+export const CODIGO_PESSOA_ARQUIVADA = 'PESSOA_ARQUIVADA';
+
 export const MENSAGENS_API_PUBLICA = Object.freeze({
   PESSOA_ARQUIVADA: 'A pessoa está arquivada: desarquive para alterá-la',
   TAGS_DESCONHECIDAS: 'Tags que não existem nesta conta',
@@ -84,6 +96,49 @@ export const MENSAGENS_API_PUBLICA = Object.freeze({
   TELEFONE_INVALIDO: 'Informe um telefone com DDD ou com + e o código do país',
   TELEFONE_OCUPADO: 'Outra conversa está identificando este telefone. Tente de novo.',
   SOMENTE_EQUIPE_VINCULA: 'Só quem está na equipe pode buscar pessoas para vincular a conversa',
+});
+
+/**
+ * S1-B06 (CRM-02): por que um campo extraído da conversa não foi gravado por
+ * `gravarCamposPeloBot`. `campo_nao_liberado` e `possivel_duplicidade` viram
+ * pendência para o atendente (o valor volta junto); os outros só são recusados.
+ */
+export const MOTIVOS_CAMPO_DO_BOT = Object.freeze({
+  CAMPO_NAO_LIBERADO: 'campo_nao_liberado',
+  POSSIVEL_DUPLICIDADE: 'possivel_duplicidade',
+  CAMPO_INEXISTENTE: 'campo_inexistente',
+  CAMPO_FORA_DA_EXTRACAO: 'campo_fora_da_extracao',
+  VALOR_INVALIDO: 'valor_invalido',
+});
+
+/**
+ * Chaves que a extração nunca grava, mesmo liberadas ao BOT: as que têm função
+ * própria na API (`CHAVES_FORA_DA_EDICAO_PELA_API`), o responsável (ação
+ * própria) e os campos que o back calcula (score, primeiro nome).
+ */
+export const CHAVES_FORA_DA_EXTRACAO = Object.freeze([
+  ...Object.keys(CHAVES_FORA_DA_EDICAO_PELA_API),
+  'usuarioResponsavelId',
+  'leadScore',
+  'primeiroNome',
+]);
+
+/** Marca no histórico (`detalhes.origem`) da edição feita pela extração da conversa. */
+export const ORIGEM_DA_EXTRACAO = 'extracao_da_conversa';
+
+/** Quantos campos uma chamada de `gravarCamposPeloBot` aceita (uma rodada do bot). */
+export const CAMPOS_EXTRAIDOS_MAXIMO = 50;
+
+export const MENSAGENS_CAMPOS_DO_BOT = Object.freeze({
+  SOMENTE_BOT: 'Só o Assistente grava campos extraídos da conversa',
+  CAMPOS_OBRIGATORIOS: 'Informe ao menos um campo extraído',
+  CAMPOS_EM_OBJETO: 'Informe os campos como um objeto { chave: valor }',
+  CAMPO_INEXISTENTE: 'Campo que não existe nesta conta',
+  CAMPO_FORA_DA_EXTRACAO: 'Este campo não é gravado pela extração da conversa',
+  VALOR_VAZIO: 'O Assistente não limpa campos: informe um valor',
+  VALOR_INVALIDO: 'Valor inválido para o tipo do campo',
+  NAO_LIBERADO: 'Campo não liberado ao Assistente: fica para o atendente',
+  POSSIVEL_DUPLICIDADE: 'Outra pessoa já tem este dado: fica para o atendente',
 });
 
 /** S1-E06: busca para vínculo manual. Limites do contrato C3 v2. */
@@ -107,3 +162,20 @@ export const TRAVA_DO_TELEFONE = Object.freeze({
   INTERVALO_MS: 100,
   TENTATIVAS: 300,
 });
+
+/**
+ * S1-B10: o resumo da conversa vira uma atividade concluída do tipo WhatsApp
+ * (`tipo_atividade`, opção semeada). Sem coluna de referência (sem migration),
+ * a idempotência vem da última linha das notas: `MARCA` + conversa (+ período).
+ * O texto do resumo cabe em `LIMITES_ATIVIDADE.NOTAS` junto da marca.
+ */
+export const RESUMO_DA_CONVERSA = Object.freeze({
+  TIPO_ATIVIDADE: 'whatsapp',
+  TITULO: 'Resumo da conversa no WhatsApp',
+  MARCA: 'Ref.: ',
+  RESUMO_MAXIMO: 4800,
+  PERIODO_MAXIMO: 64,
+});
+
+/** S1-E08: o CRM guarda o valor da oportunidade em reais, sem coluna de moeda. */
+export const MOEDA_DA_OPORTUNIDADE = 'BRL';

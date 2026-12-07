@@ -20,6 +20,8 @@ const {
   AJUSTES_DO_OFFSET,
 } = TEMPO;
 const ZEROS_DO_DIA = 2;
+/** `fim` que vale "até a meia-noite" (o dia inteiro: `00:00` a `24:00`). */
+const FIM_DO_DIA = '24:00';
 
 /** @param {number} n */
 const doisDigitos = (n) => String(n).padStart(ZEROS_DO_DIA, '0');
@@ -30,6 +32,10 @@ const doisDigitos = (n) => String(n).padStart(ZEROS_DO_DIA, '0');
  * @param {string} hhmm
  */
 function minutosDe(hhmm) {
+  if (hhmm === FIM_DO_DIA) {
+    return MINUTOS_POR_DIA;
+  }
+
   const [, hora, minuto] = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm) ?? [];
 
   return hora === undefined ? Number.NaN : Number(hora) * MINUTOS_POR_HORA + Number(minuto);
@@ -41,7 +47,7 @@ function minutosDe(hhmm) {
  * @param {Date} instante
  * @param {string} fuso
  */
-function partesNoFuso(instante, fuso) {
+export function partesNoFuso(instante, fuso) {
   const partes = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
       timeZone: fuso,
@@ -104,18 +110,46 @@ function instanteDaParede(data, minutos, fuso) {
 }
 
 /**
- * Intervalos válidos (`inicio < fim`) do dia da semana, em minutos e ordenados.
+ * Intervalos do dia da semana em minutos, ordenados. `fim < inicio` cruza a meia-noite: o
+ * intervalo vai até 24:00 neste dia e o resto (`cauda`) cai no dia seguinte. `fim == inicio` é
+ * inválido e ignorado.
  *
  * @param {HorarioDeAtendimento} horario
  * @param {number} dia
  */
-function intervalosDoDia(horario, dia) {
+function intervalosBrutos(horario, dia) {
   return horario.semana
     .filter((item) => item.dia === dia)
     .flatMap((item) => item.intervalos)
     .map(({ inicio, fim }) => ({ inicio: minutosDe(inicio), fim: minutosDe(fim) }))
-    .filter(({ inicio, fim }) => inicio < fim && fim <= MINUTOS_POR_DIA)
+    .filter(({ inicio, fim }) => !Number.isNaN(inicio) && !Number.isNaN(fim) && inicio !== fim)
     .sort((a, b) => a.inicio - b.inicio);
+}
+
+/**
+ * Trechos abertos dentro da data (`[inicio, fim)` em minutos): os intervalos do próprio dia
+ * (recortados em 24:00 se cruzam a meia-noite) mais a cauda dos que abriram na véspera.
+ * Feriado fecha o que ABRE nele; a cauda de um turno aberto na véspera segue até o fim.
+ *
+ * @param {HorarioDeAtendimento} horario
+ * @param {string} data
+ * @param {number} dia
+ */
+function trechosDaData(horario, data, dia) {
+  const proprios = ehFeriado(horario, data)
+    ? []
+    : intervalosBrutos(horario, dia).map(({ inicio, fim }) => ({
+        inicio,
+        fim: fim > inicio ? fim : MINUTOS_POR_DIA,
+      }));
+  const vespera = somarDias(data, -1);
+  const caudas = ehFeriado(horario, vespera.data)
+    ? []
+    : intervalosBrutos(horario, vespera.dia)
+        .filter(({ inicio, fim }) => fim < inicio)
+        .map(({ fim }) => ({ inicio: 0, fim }));
+
+  return [...caudas, ...proprios];
 }
 
 /**
@@ -139,7 +173,7 @@ function proximaAberturaDepois(horario, hoje, agora) {
       continue;
     }
 
-    const instantes = intervalosDoDia(horario, dia).map(({ inicio }) =>
+    const instantes = intervalosBrutos(horario, dia).map(({ inicio }) =>
       instanteDaParede(data, inicio, horario.fuso),
     );
     const proximo = instantes.find((instante) => instante.getTime() > agora.getTime());
@@ -154,7 +188,8 @@ function proximaAberturaDepois(horario, hoje, agora) {
 
 /**
  * Há humano disponível? Sem horário cadastrado (`null`): sim, sem promessa de retorno.
- * Feriado fecha o dia todo; intervalos são `[inicio, fim)`, no fuso do horário.
+ * Feriado fecha o dia todo; intervalos são `[inicio, fim)`, no fuso do horário; `fim` menor
+ * que `inicio` cruza a meia-noite (22:00 a 02:00) e `24:00` vale até o fim do dia.
  *
  * @param {HorarioDeAtendimento | null | undefined} horario
  * @param {Date} [agora]
@@ -166,11 +201,9 @@ export function haHumanoDisponivel(horario, agora = new Date()) {
   }
 
   const hoje = partesNoFuso(agora, horario.fuso);
-  const aberto =
-    !ehFeriado(horario, hoje.data) &&
-    intervalosDoDia(horario, hoje.dia).some(
-      ({ inicio, fim }) => hoje.minutos >= inicio && hoje.minutos < fim,
-    );
+  const aberto = trechosDaData(horario, hoje.data, hoje.dia).some(
+    ({ inicio, fim }) => hoje.minutos >= inicio && hoje.minutos < fim,
+  );
 
   if (aberto) {
     return { disponivel: true, proximaAbertura: null };

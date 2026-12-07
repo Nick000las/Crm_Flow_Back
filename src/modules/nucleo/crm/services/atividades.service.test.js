@@ -6,12 +6,14 @@ import {
   criarAtividade,
   excluirAtividade,
   listarAtividadesDoLead,
+  registrarConcluidaUmaVez,
 } from '../adapters/crm-activities.repository.js';
 import {
   editarAtividade,
   listarAtividades,
   listarTiposDeAtividade,
   registrarAtividade,
+  registrarResumoDaConversa,
   removerAtividade,
 } from './atividades.service.js';
 
@@ -21,6 +23,7 @@ vi.mock('../adapters/crm-activities.repository.js', () => ({
   criarAtividade: vi.fn(),
   atualizarAtividade: vi.fn(),
   excluirAtividade: vi.fn(),
+  registrarConcluidaUmaVez: vi.fn(),
 }));
 
 vi.mock('./field-schema.service.js', () => ({
@@ -28,6 +31,7 @@ vi.mock('./field-schema.service.js', () => ({
     listas: {
       tipo_atividade: [
         { key: 'ligacao', label: 'Ligação', ativo: true },
+        { key: 'whatsapp', label: 'WhatsApp', ativo: true },
         { key: 'fax', label: 'Fax', ativo: false },
       ],
     },
@@ -68,6 +72,7 @@ describe('listarTiposDeAtividade', () => {
   it('todas as opções, com `ativo`, sem depender da tela de Listas', async () => {
     await expect(listarTiposDeAtividade(TENANT)).resolves.toEqual([
       { key: 'ligacao', label: 'Ligação', color: undefined, ativo: true },
+      { key: 'whatsapp', label: 'WhatsApp', color: undefined, ativo: true },
       { key: 'fax', label: 'Fax', color: undefined, ativo: false },
     ]);
   });
@@ -193,5 +198,46 @@ describe('listar e remover', () => {
 
     excluirAtividade.mockResolvedValueOnce({ id: 'at-1' });
     await expect(removerAtividade(TENANT, LEAD, 'at-1')).resolves.toEqual({ removido: true });
+  });
+});
+
+describe('registrarResumoDaConversa (S1-B10)', () => {
+  const dados = { resumo: 'Quer orçamento.', referencia: 'conversa:c-1' };
+
+  it('grava concluída, tipo WhatsApp, com a referência na última linha das notas', async () => {
+    registrarConcluidaUmaVez.mockResolvedValue({
+      atividade: linha({ tipo: 'whatsapp', concluida_em: AGORA }),
+      criada: true,
+    });
+
+    await expect(registrarResumoDaConversa(TENANT, LEAD, dados, 'bot-1')).resolves.toMatchObject({
+      criada: true,
+      atividade: { tipo: 'whatsapp', concluidaEm: AGORA },
+    });
+
+    expect(registrarConcluidaUmaVez).toHaveBeenCalledWith(TENANT, LEAD, {
+      tipo: 'whatsapp',
+      titulo: 'Resumo da conversa no WhatsApp',
+      notas: 'Quer orçamento.\n\nRef.: conversa:c-1',
+      referencia: 'Ref.: conversa:c-1',
+      concluidaEm: AGORA,
+      autorId: 'bot-1',
+    });
+  });
+
+  it('repetido: devolve a existente com criada false', async () => {
+    registrarConcluidaUmaVez.mockResolvedValue({ atividade: linha(), criada: false });
+
+    await expect(registrarResumoDaConversa(TENANT, LEAD, dados)).resolves.toMatchObject({
+      criada: false,
+    });
+  });
+
+  it('pessoa na lixeira → 404', async () => {
+    registrarConcluidaUmaVez.mockResolvedValue(undefined);
+
+    await expect(registrarResumoDaConversa(TENANT, LEAD, dados)).rejects.toThrow(
+      'Lead não encontrado',
+    );
   });
 });

@@ -9,8 +9,9 @@ import {
   criarAtividade,
   excluirAtividade,
   listarAtividadesDoLead,
+  registrarConcluidaUmaVez,
 } from '../adapters/crm-activities.repository.js';
-import { TIPOS_LISTA } from '../constants.js';
+import { RESUMO_DA_CONVERSA, TIPOS_LISTA } from '../constants.js';
 import { obterSchemaCampos } from './field-schema.service.js';
 
 /**
@@ -119,6 +120,37 @@ export async function registrarAtividade(tenantId, leadId, input, usuarioId) {
   }
 
   return formatarAtividade(criada);
+}
+
+/**
+ * S1-B10: o resumo da conversa como atividade concluída do tipo WhatsApp, uma
+ * vez por `referencia` (conversa + período). Devolve a atividade e se foi
+ * criada agora; repetir devolve a mesma, sem mexer na última interação.
+ *
+ * @param {string} tenantId
+ * @param {string} leadId
+ * @param {{ resumo: string, referencia: string }} dados `referencia` sem a marca
+ * @param {string} [usuarioId] autor (o Assistente)
+ */
+export async function registrarResumoDaConversa(tenantId, leadId, dados, usuarioId) {
+  await validarTipo(tenantId, RESUMO_DA_CONVERSA.TIPO_ATIVIDADE);
+
+  const referencia = `${RESUMO_DA_CONVERSA.MARCA}${dados.referencia}`;
+
+  const gravada = await registrarConcluidaUmaVez(tenantId, leadId, {
+    tipo: RESUMO_DA_CONVERSA.TIPO_ATIVIDADE,
+    titulo: RESUMO_DA_CONVERSA.TITULO,
+    notas: `${dados.resumo}\n\n${referencia}`,
+    referencia,
+    concluidaEm: new Date(),
+    autorId: usuarioId ?? null,
+  });
+
+  if (!gravada) {
+    throw leadNaoEncontrado();
+  }
+
+  return { atividade: formatarAtividade(gravada.atividade), criada: gravada.criada };
 }
 
 /**

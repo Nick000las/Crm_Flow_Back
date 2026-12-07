@@ -83,6 +83,22 @@ describe('limites do contexto', () => {
     esperar400(() => validarInstrucoes(a(mais(L.INSTRUCOES))), 'instrucoes');
   });
 
+  it('instruções: recusa HTML e aceita texto puro (inclusive "menor que")', () => {
+    for (const html of [
+      '<p>Oi</p>',
+      '<b>x',
+      '</div>',
+      '<img src=x onerror=alert(1)>',
+      '<!-- x -->',
+    ]) {
+      esperar400(() => validarInstrucoes(html), 'instrucoes');
+    }
+
+    expect(() =>
+      validarInstrucoes('Não prometa prazo menor que 2 dias. Use a < b se precisar.'),
+    ).not.toThrow();
+  });
+
   it('nome do assistente: obrigatório e até o máximo', () => {
     expect(() => validarNomeDoAssistente(a(L.NOME_DO_ASSISTENTE))).not.toThrow();
     esperar400(() => validarNomeDoAssistente(a(mais(L.NOME_DO_ASSISTENTE))), 'nomeAssistente');

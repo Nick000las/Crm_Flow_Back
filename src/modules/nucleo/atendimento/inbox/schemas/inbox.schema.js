@@ -1,12 +1,13 @@
 /**
- * @file Valida a query das leituras do inbox (S1-E01): recorte, status, limite e cursor da lista
- * de conversas, e limite e cursor das mensagens. O cursor é conferido no service (`cursor.js`).
+ * @file Valida a query das leituras do inbox (S1-E01 e INB-03): escopo, recorte do bot, status,
+ * limite e cursor da lista de conversas, e limite e cursor das mensagens. O cursor é conferido no
+ * service (`cursor.js`).
  */
 import { z } from 'zod';
 
 import { STATUS_DA_CONVERSA } from '#modules/nucleo/atendimento/constants.js';
 
-import { ESCOPOS_DA_LISTA, PAGINACAO_DO_INBOX } from '../constants.js';
+import { ESCOPOS_DA_LISTA, PAGINACAO_DO_INBOX, RECORTES_DA_LISTA } from '../constants.js';
 
 const STATUS_ACEITOS = Object.values(STATUS_DA_CONVERSA);
 
@@ -32,6 +33,11 @@ export const listarConversasQuerySchema = z
         errorMap: () => ({ message: 'Escopo inválido' }),
       })
       .default(ESCOPOS_DA_LISTA.TODAS),
+    recorte: z
+      .enum(/** @type {[string, ...string[]]} */ (Object.values(RECORTES_DA_LISTA)), {
+        errorMap: () => ({ message: 'Recorte inválido' }),
+      })
+      .optional(),
     status: z
       .string()
       .optional()

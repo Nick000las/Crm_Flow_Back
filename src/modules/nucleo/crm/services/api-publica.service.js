@@ -14,7 +14,14 @@ import {
   buscarSituacaoDaPessoa,
   comTravaDoTelefone,
 } from '../adapters/crm-api-publica.repository.js';
-import { buscarOportunidade } from '../adapters/crm-oportunidades.repository.js';
+import {
+  buscarOportunidadeAbertaNoPipeline,
+  comTravaDaSegundaVenda,
+} from '../adapters/crm-destino-oportunidade.repository.js';
+import {
+  buscarOportunidade,
+  buscarOportunidadesAbertasDasPessoas,
+} from '../adapters/crm-oportunidades.repository.js';
 import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
 import { buscarLeadPorId } from '../adapters/leads.repository.js';
 import {
@@ -23,24 +30,35 @@ import {
   ACESSOS_CAMPO,
   ACOES_CRM,
   ACOES_DUPLICIDADE,
+  AVISOS_SEGUNDA_VENDA,
   BUSCA_PARA_VINCULO,
   CAMPO_DAS_DATAS_DO_CICLO,
   CAMPO_DE_DUPLICIDADE_DO_CANAL,
   CAMPOS_DA_CRIACAO_PELO_CANAL,
   CATEGORIAS_STATUS,
   CHAVES_FORA_DA_EDICAO_PELA_API,
+  CODIGO_PESSOA_ARQUIVADA,
   CRM_FEATURES,
   MENSAGENS_API_PUBLICA,
+  MENSAGENS_CAMPOS_DO_BOT,
+  MENSAGENS_DESTINO_OPORTUNIDADE,
   MODULO_CRM,
+  MOEDA_DA_OPORTUNIDADE,
+  MOTIVO_DESTINO_NAO_CONFIGURADO,
+  MOTIVO_STATUS_MUDOU,
+  MOTIVOS_DE_RECUSA_DA_ESCRITA,
   MOTIVOS_SEM_MARKETING,
+  ORIGEM_DA_EXTRACAO,
   ORIGEM_DO_CANAL,
   ORIGENS_ATOR,
   SITUACOES_DA_PESSOA_NA_API,
   TIPOS_LISTA,
 } from '../constants.js';
 import {
+  aplicarTagsSchema,
   atorSchema,
   buscarParaVinculoSchema,
+  camposExtraidosSchema,
   criarOportunidadeSchema,
   gerarLinkSchema,
   idDaOportunidadeSchema,
@@ -51,15 +69,30 @@ import {
   lerContextoSchema,
   listarCatalogoSchema,
   moverOportunidadeSchema,
+  obterDestinoSchema,
   optOutSchema,
+  origemDaExtracaoSchema,
   patchDaPessoaSchema,
   registrarAtividadeSchema,
+  registrarOportunidadeDaAcaoSchema,
+  resumirOportunidadesSchema,
+  resumoDaConversaSchema,
   tagsSchema,
   versaoSchema,
 } from '../schemas/api-publica.schema.js';
-import { exigir } from './acoes.service.js';
-import { registrarAtividade as registrarAtividadeDoLead } from './atividades.service.js';
+import { exigir, podeExecutar } from './acoes.service.js';
+import {
+  registrarAtividade as registrarAtividadeDoLead,
+  registrarResumoDaConversa as registrarResumoDoLead,
+} from './atividades.service.js';
+import {
+  negacaoDosCampos,
+  recusaDaGravacao,
+  semAsChaves,
+  triarCamposDoBot,
+} from './campos-pelo-bot.service.js';
 import { listarItens as listarItensDoCatalogo } from './catalogo.service.js';
+import { resolverDestino } from './destino-oportunidade.service.js';
 import { obterRegras } from './duplicidade.service.js';
 import { criarLinkDoFormulario } from './formulario-links.service.js';
 import { atualizarLeadExistente, leadParaApi, registrarNovoLead } from './leads.service.js';
@@ -67,8 +100,10 @@ import { leadAnonimizadoNaoEditavel } from './lgpd.service.js';
 import { buscadorDeTags } from './listas.service.js';
 import {
   criarOportunidade as criarOportunidadeDoLead,
+  editarOportunidade,
   listarOportunidadesDaPessoa,
   mudarStatusDaOportunidade,
+  oportunidadeParaOPapel,
 } from './oportunidades.service.js';
 import { garantirEscritaPermitida, obterSchemaDoPapel } from './permissoes.service.js';
 import { chaveTelefone, comNonoDigitoCelular, normalizarTelefone } from './tipos-campo.service.js';
@@ -88,8 +123,8 @@ import {
  * outbox e autoria (o BOT aparece como "Assistente") vêm de graça.
  *
  * Pessoa na lixeira ou oculta por pipeline (D4): 404, como se não existisse.
- * Anonimizada: 409. Arquivada: 409 na escrita (como o link de formulário faz),
- * menos o opt-out, que é direito do titular.
+ * Anonimizada: 409. Arquivada: 409 na escrita, menos o opt-out, que é direito
+ * do titular. Toda escrita passa por `garantirPessoaGravavelPeloBot` (S1-B11).
  *
  * @typedef {import('#core/types/module.js').Ator} Ator
  * @typedef {{ id: string, pipelineId: string, statusKey: string, categoria: string, aberta: boolean, titulo?: string | null, valor?: number | null, atualizadoEm: Date }} ResumoDaOportunidade
@@ -190,14 +225,26 @@ function telefoneDaEntrada(telefone) {
 // ---------------------------------------------------------------------------
 
 /**
- * A pessoa existe para o ator e aceita escrita: na lixeira ou oculta, 404;
- * anonimizada, 409; arquivada, 409.
+ * A GUARDA ÚNICA das escritas do BOT em pessoa (S1-B11, C3 v2): a pessoa existe
+ * para o ator e aceita escrita. Na lixeira ou oculta, 404; anonimizada, 409
+ * (`details.motivo: 'pessoa_anonimizada'`); arquivada, 409 (`details.motivo:
+ * 'pessoa_arquivada'`, `details.codigo: 'PESSOA_ARQUIVADA'`). Nunca grava.
+ *
+ * TODA escrita nova com ator BOT na API pública (campos, tags, oportunidade,
+ * resumo...) tem de chamar esta função ANTES de gravar. A leitura
+ * (`lerContextoPessoa`, `listarCatalogo`) não passa por ela, e `registrarOptOut`
+ * é a única exceção (proteção do titular; ver a própria função). A guarda vale
+ * também para a equipe, como já era.
  *
  * @param {Ator} ator
  * @param {string} pessoaId
  * @param {{ conferirVisibilidade?: boolean }} [opcoes]
  */
-async function garantirPessoaEditavel(ator, pessoaId, { conferirVisibilidade = true } = {}) {
+export async function garantirPessoaGravavelPeloBot(
+  ator,
+  pessoaId,
+  { conferirVisibilidade = true } = {},
+) {
   const situacao = await buscarSituacaoDaPessoa(ator.tenantId, pessoaId);
 
   if (!situacao || situacao.naLixeira) {
@@ -205,16 +252,31 @@ async function garantirPessoaEditavel(ator, pessoaId, { conferirVisibilidade = t
   }
 
   if (situacao.anonimizada) {
-    throw leadAnonimizadoNaoEditavel();
+    throw comMotivo(leadAnonimizadoNaoEditavel(), {
+      motivo: MOTIVOS_DE_RECUSA_DA_ESCRITA.ANONIMIZADA,
+    });
   }
 
   if (situacao.arquivada) {
-    throw erroDeConflito('lead', MENSAGENS_API_PUBLICA.PESSOA_ARQUIVADA);
+    throw comMotivo(erroDeConflito('lead', MENSAGENS_API_PUBLICA.PESSOA_ARQUIVADA), {
+      motivo: MOTIVOS_DE_RECUSA_DA_ESCRITA.ARQUIVADA,
+      codigo: CODIGO_PESSOA_ARQUIVADA,
+    });
   }
 
   if (conferirVisibilidade) {
     await garantirPessoaVisivel(ator.tenantId, pessoaId, ator.papel);
   }
+}
+
+/**
+ * @param {AppError} erro
+ * @param {{ motivo: string, codigo?: string }} details
+ */
+function comMotivo(erro, details) {
+  erro.details = details;
+
+  return erro;
 }
 
 /**
@@ -534,7 +596,7 @@ export async function atualizarCamposPessoa(ator, pessoaId, patch, opcoes) {
     await exigir(ator, ACOES_CRM.RESPONSAVEL_ATRIBUIR);
   }
 
-  await garantirPessoaEditavel(ator, id);
+  await garantirPessoaGravavelPeloBot(ator, id);
 
   return atualizarLeadExistente(tenantId, id, { ...dados, expectedUpdatedAt }, usuarioId, {
     papel,
@@ -586,7 +648,7 @@ async function alterarTags(ator, pessoaId, tags, combinar) {
   const schema = await obterSchemaDoPapel(tenantId, papel);
 
   garantirEscritaPermitida(schema, { tags: textos });
-  await garantirPessoaEditavel(ator, id);
+  await garantirPessoaGravavelPeloBot(ator, id);
 
   const encontrar = buscadorDeTags(schema.listas?.[TIPOS_LISTA.TAG] ?? []);
   const desconhecidas = textos.filter((texto) => !encontrar(texto));
@@ -649,6 +711,116 @@ export function removerTags(ator, pessoaId, tags) {
   );
 }
 
+/** Motivo de `aplicarTagsPeloBot` quando a pessoa não aceita gravação (C3 v2). */
+const MOTIVO_SEM_TAG_PELO_BOT = Object.freeze({
+  ANONIMIZADA: 'pessoa_anonimizada',
+  ARQUIVADA: 'pessoa_arquivada',
+});
+
+/**
+ * Tag pedida pelo bot: id (key) ou nome exato, sem diferenciar maiúscula e
+ * espaços nas pontas. Nada de slug nem de busca parcial: o bot não adivinha.
+ *
+ * @param {{ key: string, label: string }[]} tags
+ * @param {string} texto
+ */
+function casarTagPeloBot(tags, texto) {
+  const limpo = texto.trim();
+  const minusculo = limpo.toLowerCase();
+
+  return (
+    tags.find((tag) => tag.key === limpo) ??
+    tags.find((tag) => tag.label.trim().toLowerCase() === minusculo)
+  );
+}
+
+/**
+ * S1-B09 (CRM-05): o bot aplica tags que já existem no tenant. Só tag ativa
+ * entra; desconhecida ou desativada volta em `ignoradas` (o bot nunca cria
+ * opção de lista, C3 v2). Repetir não duplica e não grava de novo. Exige
+ * `tag.alterar` e poder editar o campo Tags (C2). Arquivada e anonimizada não
+ * gravam: devolvem `motivo`. A gravação passa por `atualizarLeadExistente`, com
+ * o usuário do BOT, então o histórico sai com a autoria "Assistente".
+ *
+ * `aplicadas` traz as keys das tags pedidas que estão na pessoa ao fim
+ * (as que já estavam também), para o bot saber o que ficou.
+ *
+ * @param {Ator} ator
+ * @param {string} pessoaId
+ * @param {{ tags: string[] }} entrada
+ * @returns {Promise<{ aplicadas: string[], ignoradas: string[] } | { aplicadas: never[], motivo: string }>}
+ */
+export async function aplicarTagsPeloBot(ator, pessoaId, entrada) {
+  const { tenantId, usuarioId, papel } = await validarAtor(ator);
+  const id = validar(idDaPessoaSchema, pessoaId);
+  const { tags: pedidas } = validar(aplicarTagsSchema, entrada);
+
+  await exigir(ator, ACOES_CRM.TAG_ALTERAR);
+
+  const schema = await obterSchemaDoPapel(tenantId, papel);
+
+  garantirEscritaPermitida(schema, { tags: pedidas });
+
+  const situacao = await buscarSituacaoDaPessoa(tenantId, id);
+
+  if (!situacao || situacao.naLixeira) {
+    throw pessoaNaoEncontrada();
+  }
+
+  await garantirPessoaVisivel(tenantId, id, papel);
+
+  if (situacao.anonimizada || situacao.arquivada) {
+    return {
+      aplicadas: [],
+      motivo: situacao.anonimizada
+        ? MOTIVO_SEM_TAG_PELO_BOT.ANONIMIZADA
+        : MOTIVO_SEM_TAG_PELO_BOT.ARQUIVADA,
+    };
+  }
+
+  const lead = await buscarLeadPorId(tenantId, id);
+
+  if (!lead) {
+    throw pessoaNaoEncontrada();
+  }
+
+  const tagsDoTenant = /** @type {{ key: string, label: string, ativo: boolean }[]} */ (
+    schema.listas?.[TIPOS_LISTA.TAG] ?? []
+  );
+  /** @type {string[]} */
+  const aplicadas = [];
+  /** @type {string[]} */
+  const ignoradas = [];
+
+  for (const texto of pedidas) {
+    const tag = casarTagPeloBot(tagsDoTenant, texto);
+
+    if (!tag?.ativo) {
+      ignoradas.push(texto);
+      continue;
+    }
+
+    if (!aplicadas.includes(tag.key)) {
+      aplicadas.push(tag.key);
+    }
+  }
+
+  const atuais = /** @type {string[]} */ (lead.tags ?? []);
+  const novas = [...new Set([...atuais, ...aplicadas])];
+
+  if (novas.length !== atuais.length) {
+    await atualizarLeadExistente(
+      tenantId,
+      id,
+      { tags: novas, expectedUpdatedAt: new Date(lead.updated_at).toISOString() },
+      usuarioId,
+      { papel },
+    );
+  }
+
+  return { aplicadas, ignoradas };
+}
+
 // ---------------------------------------------------------------------------
 // Oportunidade, atividade e formulário
 // ---------------------------------------------------------------------------
@@ -695,7 +867,7 @@ export async function criarOportunidade(ator, pessoaId, entrada) {
 
   await exigir(ator, ACOES_CRM.OPORTUNIDADE_CRIAR);
   await exigirAcaoDaCategoria(ator, tenantId, pipelineId, statusKey);
-  await garantirPessoaEditavel(ator, id);
+  await garantirPessoaGravavelPeloBot(ator, id);
 
   const criada = await criarOportunidadeDoLead(
     tenantId,
@@ -734,7 +906,7 @@ export async function moverOportunidade(ator, oportunidadeId, entrada) {
   }
 
   await exigirAcaoDaCategoria(ator, tenantId, deal.pipeline_id, statusKey);
-  await garantirPessoaEditavel(ator, deal.lead_id, { conferirVisibilidade: false });
+  await garantirPessoaGravavelPeloBot(ator, deal.lead_id, { conferirVisibilidade: false });
 
   const movida = await mudarStatusDaOportunidade(
     tenantId,
@@ -761,9 +933,60 @@ export async function registrarAtividade(ator, pessoaId, entrada) {
 
   await exigir(ator, ACOES_CRM.ATIVIDADE_CRIAR);
   await garantirFeature(tenantId, CRM_FEATURES.ATIVIDADES);
-  await garantirPessoaEditavel(ator, id);
+  await garantirPessoaGravavelPeloBot(ator, id);
 
   return registrarAtividadeDoLead(tenantId, id, { tipo: tipoKey, ...resto }, usuarioId);
+}
+
+/**
+ * S1-B10: o resumo da conversa vira uma atividade concluída do tipo WhatsApp e
+ * leva a última interação da pessoa a agora (o que zera o "esfriando"). Quem
+ * gera o resumo é o atendimento; aqui só se grava. Exige `atividade.criar` e a
+ * flag `crm.atividades`, como `registrarAtividade`; o autor é o ator.
+ *
+ * Idempotente por conversa + período (`periodo` opcional): repetir devolve a
+ * atividade que já existe, com `criada: false`. Pessoa arquivada ou anonimizada
+ * não recebe nada: volta `{ registrada: false, motivo }` (não lança, para o
+ * encerramento da conversa não falhar por isso). Na lixeira ou oculta: 404.
+ *
+ * @param {Ator} ator
+ * @param {string} pessoaId
+ * @param {{ conversaId: string, resumo: string, periodo?: string }} entrada
+ * @returns {Promise<{ registrada: true, criada: boolean, atividade: object } | { registrada: false, motivo: 'arquivada' | 'anonimizada' }>}
+ */
+export async function registrarResumoDaConversa(ator, pessoaId, entrada) {
+  const { tenantId, usuarioId, papel } = await validarAtor(ator);
+  const id = validar(idDaPessoaSchema, pessoaId);
+  const { conversaId, resumo, periodo } = validar(resumoDaConversaSchema, entrada);
+
+  await exigir(ator, ACOES_CRM.ATIVIDADE_CRIAR);
+  await garantirFeature(tenantId, CRM_FEATURES.ATIVIDADES);
+
+  const situacao = await buscarSituacaoDaPessoa(tenantId, id);
+
+  if (!situacao || situacao.naLixeira) {
+    throw pessoaNaoEncontrada();
+  }
+
+  await garantirPessoaVisivel(tenantId, id, papel);
+
+  if (situacao.anonimizada) {
+    return { registrada: false, motivo: SITUACOES_DA_PESSOA_NA_API.ANONIMIZADA };
+  }
+
+  if (situacao.arquivada) {
+    return { registrada: false, motivo: SITUACOES_DA_PESSOA_NA_API.ARQUIVADA };
+  }
+
+  const referencia = periodo ? `conversa:${conversaId}:${periodo}` : `conversa:${conversaId}`;
+  const { atividade, criada } = await registrarResumoDoLead(
+    tenantId,
+    id,
+    { resumo, referencia },
+    usuarioId,
+  );
+
+  return { registrada: true, criada, atividade };
 }
 
 /**
@@ -777,16 +1000,16 @@ export async function registrarAtividade(ator, pessoaId, entrada) {
  * @returns {Promise<{ url: string, expiraEm: Date }>}
  */
 export async function gerarLinkFormulario(ator, pessoaId, formId, opcoes) {
-  const { tenantId, usuarioId, papel } = await validarAtor(ator);
+  const { tenantId, usuarioId } = await validarAtor(ator);
   const id = validar(idDaPessoaSchema, pessoaId);
   const formulario = validar(idDoFormularioSchema, formId);
   const { oportunidadeId } = validar(gerarLinkSchema, opcoes);
 
   await exigir(ator, ACOES_CRM.FORMULARIO_GERAR_LINK);
   await garantirFeature(tenantId, CRM_FEATURES.FORMULARIOS);
-  await garantirPessoaVisivel(tenantId, id, papel);
+  await garantirPessoaGravavelPeloBot(ator, id);
 
-  // Anonimizada, arquivada e oportunidade de outra pessoa: os erros do próprio service.
+  // Oportunidade de outra pessoa: o erro do próprio service.
   const { url, link } = await criarLinkDoFormulario(tenantId, id, formulario, {
     oportunidadeId,
     usuarioId,
@@ -945,4 +1168,440 @@ export async function buscarPessoasParaVinculo(ator, entrada) {
       criadaEm: linha.criadaEm.toISOString(),
     })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Campos extraídos da conversa (S1-B06, CRM-02)
+// ---------------------------------------------------------------------------
+
+/**
+ * @typedef {import('./campos-pelo-bot.service.js').Pendencia} Pendencia
+ * @typedef {import('./campos-pelo-bot.service.js').Recusa} Recusa
+ * @typedef {import('./campos-pelo-bot.service.js').Negacao} Negacao
+ * @typedef {{ gravados: string[], pendencias: Pendencia[], recusados: Recusa[], negacao: Negacao | null }} ResultadoDaExtracao
+ */
+
+/**
+ * S1-B06 (CRM-02, T3): grava os campos que o Assistente extraiu da conversa, só
+ * os liberados ao BOT (coluna BOT da permissão por campo, C2). Só o ator BOT;
+ * exige `pessoa.editar`, como `atualizarCamposPessoa`.
+ *
+ * Gravação parcial: os campos liberados e válidos gravam juntos, numa edição só
+ * (um histórico com autoria do Assistente e `detalhes.origem` da extração, um
+ * evento no outbox). O resto não grava e volta no resultado:
+ * - `pendencias`: campo que o BOT não edita (só vê ou oculto) ou dado que já é
+ *   de outra pessoa (duplicidade). Vão para o atendente com o valor extraído:
+ *   quem mostra é o atendimento (o CRM não conhece a conversa).
+ * - `recusados`: campo que não existe, fora da extração, valor vazio ou de
+ *   tipo inválido. Só informam o bot.
+ * - `negacao`: o 403 do contrato listando os campos sem permissão (o mesmo
+ *   `fields` de `garantirEscritaPermitida`), ou `null`.
+ *
+ * Pessoa na lixeira ou oculta: 404; anonimizada ou arquivada: 409, sem gravar
+ * nada (o aviso ao atendente é do S1-B11).
+ *
+ * @param {Ator} ator  papel BOT, origem `bot`
+ * @param {string} pessoaId
+ * @param {Record<string, unknown>} campos  chave → valor, nativos e personalizados juntos
+ * @param {{ conversaId?: string }} [origem]  só para o histórico
+ * @returns {Promise<ResultadoDaExtracao>}
+ */
+export async function gravarCamposPeloBot(ator, pessoaId, campos, origem) {
+  const valido = await validarAtor(ator);
+
+  garantirAtorBot(valido);
+
+  const id = validar(idDaPessoaSchema, pessoaId);
+  const entrada = validar(camposExtraidosSchema, campos);
+  const { conversaId } = validar(origemDaExtracaoSchema, origem);
+
+  await exigir(valido, ACOES_CRM.PESSOA_EDITAR);
+  await garantirPessoaGravavelPeloBot(valido, id);
+
+  const schema = await obterSchemaDoPapel(valido.tenantId, valido.papel);
+  const { liberados, pendencias, recusados } = triarCamposDoBot(schema, entrada);
+  const detalhes = { origem: ORIGEM_DA_EXTRACAO, ...(conversaId ? { conversaId } : {}) };
+  const gravacao = await gravarLiberados(valido, id, { campos: liberados, schema, detalhes });
+
+  return {
+    gravados: gravacao.gravados,
+    pendencias: [...pendencias, ...gravacao.pendencias],
+    recusados: [...recusados, ...gravacao.recusados],
+    negacao: negacaoDosCampos(schema, pendencias),
+  };
+}
+
+/** @param {Ator} ator */
+function garantirAtorBot(ator) {
+  if (ator.papel === ROLES.BOT && ator.origem === ORIGENS_ATOR.BOT) {
+    return;
+  }
+
+  throw new AppError({
+    statusCode: HTTP_STATUS.FORBIDDEN,
+    code: ERROR_CODES.FORBIDDEN,
+    message: MENSAGENS_CAMPOS_DO_BOT.SOMENTE_BOT,
+  });
+}
+
+/**
+ * Uma edição com todos os liberados. Se a gravação recusar campos que vieram
+ * (tipo, opção, duplicidade), tira esses e tenta de novo uma vez; o segundo
+ * erro, ou um erro que não aponta campo, sobe para quem chamou.
+ *
+ * @param {Ator} ator
+ * @param {string} id
+ * @param {{ campos: import('./campos-pelo-bot.service.js').CamposParaGravar, schema: import('./permissoes.service.js').SchemaDoPapel, detalhes: Record<string, unknown> }} pedido
+ * @returns {Promise<{ gravados: string[], pendencias: Pendencia[], recusados: Recusa[] }>}
+ */
+async function gravarLiberados(ator, id, { campos, schema, detalhes }) {
+  /** @param {import('./campos-pelo-bot.service.js').CamposParaGravar} aGravar */
+  const gravar = async (aGravar) => {
+    const { nativos, customFields } = aGravar;
+    const temPersonalizado = Object.keys(customFields).length > 0;
+
+    await atualizarLeadExistente(
+      ator.tenantId,
+      id,
+      { ...nativos, ...(temPersonalizado ? { customFields } : {}) },
+      ator.usuarioId,
+      { papel: ator.papel, transacao: { conferir: async () => {}, detalhes } },
+    );
+
+    return [...Object.keys(nativos), ...Object.keys(customFields)];
+  };
+  // `null` quando nenhum campo passou na triagem: nada a gravar.
+  const liberados = semAsChaves(campos, []);
+
+  if (!liberados) {
+    return { gravados: [], pendencias: [], recusados: [] };
+  }
+
+  try {
+    return { gravados: await gravar(liberados), pendencias: [], recusados: [] };
+  } catch (erro) {
+    const recusa = recusaDaGravacao(erro, liberados, schema);
+
+    if (!recusa) {
+      throw erro;
+    }
+
+    const culpados = [...recusa.pendencias, ...recusa.recusados].map((item) => item.chave);
+    const restante = semAsChaves(liberados, culpados);
+
+    return { gravados: restante ? await gravar(restante) : [], ...recusa };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Destino da oportunidade e segunda venda (S1-B07, CRM-03)
+// ---------------------------------------------------------------------------
+
+/**
+ * O pipeline e a etapa que o dono escolheu para a ação do bot. `null` quando o
+ * dono não configurou, quando o pipeline foi apagado, está inativo ou oculto
+ * ao papel do ator (D4), ou quando a etapa deixou de existir, está inativa ou
+ * não é aberta. Não exige ação além do CRM ativo.
+ *
+ * @param {Ator} ator
+ * @param {{ acao: string }} entrada
+ * @returns {Promise<{ acao: string, pipelineId: string, statusKey: string } | null>}
+ */
+export async function obterDestinoOportunidade(ator, entrada) {
+  const { tenantId, papel } = await validarAtor(ator);
+  const { acao } = validar(obterDestinoSchema, entrada);
+  const { destino } = await resolverDestino(tenantId, acao, papel);
+
+  return destino;
+}
+
+/**
+ * A regra de segunda venda num passo só (C3 v2, D-C3-3). Exige
+ * `oportunidade.criar`. Sem destino válido: 409 com `details.motivo =
+ * 'destino_nao_configurado'` (e `details.causa`). A pessoa tem oportunidade
+ * aberta no pipeline de destino: atualiza essa (`criada: false`); senão cria
+ * no pipeline e na etapa do destino. Tudo sob a trava por (tenant, pessoa,
+ * pipeline): duas rodadas do bot ao mesmo tempo não criam duas.
+ *
+ * @param {Ator} ator
+ * @param {string} pessoaId
+ * @param {{ acao: string, titulo?: string | null, valor?: number | null }} entrada
+ * @returns {Promise<{ oportunidade: ResumoDaOportunidade, criada: boolean, conflito: boolean, avisos: unknown[] }>}
+ */
+export async function registrarOportunidadeDaAcao(ator, pessoaId, entrada) {
+  const valido = await validarAtor(ator);
+  const id = validar(idDaPessoaSchema, pessoaId);
+  const { acao, titulo, valor } = validar(registrarOportunidadeDaAcaoSchema, entrada);
+
+  await exigir(valido, ACOES_CRM.OPORTUNIDADE_CRIAR);
+
+  const { destino, causa } = await resolverDestino(valido.tenantId, acao, valido.papel);
+
+  if (!destino) {
+    throw destinoNaoConfigurado(acao, causa);
+  }
+
+  await garantirPessoaGravavelPeloBot(valido, id);
+
+  const resultado = await comTravaDaSegundaVenda(
+    valido.tenantId,
+    { pessoaId: id, pipelineId: destino.pipelineId },
+    () => criarOuAtualizarDaAcao(valido, id, destino, { titulo, valor }),
+  );
+
+  if (!resultado.travado) {
+    throw erroDeConflito('oportunidade', MENSAGENS_DESTINO_OPORTUNIDADE.SEGUNDA_VENDA_OCUPADA);
+  }
+
+  return resultado.valor;
+}
+
+/**
+ * @param {string} acao
+ * @param {string} causa
+ */
+function destinoNaoConfigurado(acao, causa) {
+  const mensagem = MENSAGENS_DESTINO_OPORTUNIDADE.DESTINO_NAO_CONFIGURADO;
+
+  return new AppError({
+    statusCode: HTTP_STATUS.CONFLICT,
+    code: ERROR_CODES.RESOURCE_CONFLICT,
+    message: mensagem,
+    fields: { acao: [mensagem] },
+    details: { motivo: MOTIVO_DESTINO_NAO_CONFIGURADO, causa, acao },
+  });
+}
+
+/**
+ * O que roda com a trava: a busca da aberta e a criação ou a atualização.
+ *
+ * @param {Ator} ator
+ * @param {string} pessoaId
+ * @param {{ pipelineId: string, statusKey: string }} destino
+ * @param {{ titulo?: string | null, valor?: number | null }} dados
+ */
+async function criarOuAtualizarDaAcao(ator, pessoaId, destino, dados) {
+  const { tenantId, usuarioId, papel } = ator;
+  const aberta = await buscarOportunidadeAbertaNoPipeline(tenantId, pessoaId, destino.pipelineId);
+
+  if (aberta) {
+    return atualizarAbertaDaAcao(ator, pessoaId, aberta, destino, dados);
+  }
+
+  const criada = await criarOportunidadeDoLead(
+    tenantId,
+    pessoaId,
+    {
+      pipelineId: destino.pipelineId,
+      status: destino.statusKey,
+      titulo: dados.titulo,
+      valor: dados.valor,
+    },
+    usuarioId,
+    { papel },
+  );
+
+  return { oportunidade: resumoDaOportunidade(criada), criada: true, conflito: false, avisos: [] };
+}
+
+/**
+ * D-C3-3: preenche título e valor só se estiverem vazios; move para a etapa do
+ * destino só para frente na ordem do pipeline (a etapa do destino é sempre
+ * aberta: nunca ganho nem perdido). Cada gravação passa pelo
+ * `oportunidades.service`, com histórico e autoria do ator.
+ *
+ * Nada é sobrescrito em corrida: o preenchimento leva a versão lida (outra
+ * edição no meio = 409, que vira `conflito: true` sem gravar), e o movimento
+ * confere, com a oportunidade travada, que a etapa ainda é a lida. Sem
+ * `oportunidade.mover`, não move e avisa (`ETAPA_NAO_MOVIDA`).
+ *
+ * @param {Ator} ator
+ * @param {string} pessoaId
+ * @param {{ id: string, status: string, title: string | null, amount: unknown, updated_at: Date }} aberta
+ * @param {{ pipelineId: string, statusKey: string }} destino
+ * @param {{ titulo?: string | null, valor?: number | null }} dados
+ */
+async function atualizarAbertaDaAcao(ator, pessoaId, aberta, destino, dados) {
+  const { tenantId, usuarioId, papel } = ator;
+  const preencher = camposVaziosAPreencher(aberta, dados);
+  const avisos = [];
+  let conflito = false;
+
+  if (Object.keys(preencher).length > 0) {
+    conflito = await conflitoSemGravar(() =>
+      editarOportunidade(
+        tenantId,
+        aberta.id,
+        { ...preencher, expectedUpdatedAt: new Date(aberta.updated_at).toISOString() },
+        usuarioId,
+        { papel },
+      ),
+    );
+  }
+
+  if (await etapaAFrente(tenantId, aberta, destino)) {
+    if (await podeExecutar(ator, ACOES_CRM.OPORTUNIDADE_MOVER)) {
+      let movida = null;
+      const mudou = await conflitoSemGravar(async () => {
+        movida = await mudarStatusDaOportunidade(
+          tenantId,
+          aberta.id,
+          { status: destino.statusKey },
+          usuarioId,
+          { papel, statusEsperado: aberta.status },
+        );
+      });
+
+      conflito = conflito || mudou;
+      avisos.push(...(movida?.avisos ?? []));
+    } else {
+      avisos.push({
+        codigo: AVISOS_SEGUNDA_VENDA.ETAPA_NAO_MOVIDA,
+        acao: ACOES_CRM.OPORTUNIDADE_MOVER,
+      });
+    }
+  }
+
+  const atual = (await listarOportunidadesDaPessoa(tenantId, pessoaId, { papel })).find(
+    (oportunidade) => oportunidade.id === aberta.id,
+  );
+
+  if (!atual) {
+    throw erroNaoEncontrado('Oportunidade não encontrada');
+  }
+
+  return { oportunidade: resumoDaOportunidade(atual), criada: false, conflito, avisos };
+}
+
+/**
+ * Título e valor que a ação traz e a oportunidade aberta ainda não tem.
+ *
+ * @param {{ title: string | null, amount: unknown }} aberta
+ * @param {{ titulo?: string | null, valor?: number | null }} dados
+ * @returns {{ titulo?: string, valor?: number }}
+ */
+function camposVaziosAPreencher(aberta, { titulo, valor }) {
+  return {
+    ...(titulo && !aberta.title?.trim() ? { titulo } : {}),
+    ...(valor !== null && valor !== undefined && aberta.amount === null ? { valor } : {}),
+  };
+}
+
+/**
+ * A etapa do destino vem depois da atual na ordem do pipeline? Etapa atual que
+ * não está na lista: não move.
+ *
+ * @param {string} tenantId
+ * @param {{ status: string }} aberta
+ * @param {{ pipelineId: string, statusKey: string }} destino
+ */
+async function etapaAFrente(tenantId, aberta, destino) {
+  const opcoes = await buscarStatusDoPipeline(tenantId, destino.pipelineId);
+  const atual = opcoes.findIndex((opcao) => opcao.key === aberta.status);
+  const alvo = opcoes.findIndex((opcao) => opcao.key === destino.statusKey);
+
+  return atual >= PRIMEIRA && alvo > atual;
+}
+
+/**
+ * Roda a gravação; o 409 de "outra pessoa mexeu" (versão velha na edição ou
+ * etapa mudada no movimento) vira `true`, sem gravar. Outro erro sobe.
+ *
+ * @param {() => Promise<unknown>} gravar
+ * @returns {Promise<boolean>}
+ */
+async function conflitoSemGravar(gravar) {
+  try {
+    await gravar();
+
+    return false;
+  } catch (erro) {
+    const details = /** @type {Record<string, unknown> | undefined} */ (
+      erro instanceof AppError ? erro.details : undefined
+    );
+    const outraPessoaMexeu =
+      erro instanceof AppError &&
+      erro.code === ERROR_CODES.RESOURCE_CONFLICT &&
+      (details?.motivo === MOTIVO_STATUS_MUDOU || details?.atual !== undefined);
+
+    if (outraPessoaMexeu) {
+      return true;
+    }
+
+    throw erro;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Contexto da venda na lista do inbox (S1-E08)
+// ---------------------------------------------------------------------------
+
+/**
+ * S1-E08: a oportunidade aberta mais recente de cada pessoa, para a linha do inbox. Uma
+ * consulta para a lista toda (até `IDS_MAXIMO` pessoas), sem N+1. Só a equipe (como a busca para
+ * vínculo). Quem não lê pessoas (`pessoa.ler`) recebe `null` para todas, sem erro; o mesmo vale
+ * para o papel que não vê o campo Status, e o valor sai `null` se o papel não lê o campo Valor.
+ * Pipeline oculto ao papel (D4), lixeira e arquivo ficam de fora. Pessoa sem oportunidade
+ * aberta (ou fora da lista) sai `null`. `etapaId` é a chave do status, a mesma que
+ * `PATCH /crm/oportunidades/:id/status` recebe.
+ *
+ * @param {Ator} ator
+ * @param {string[]} pessoaIds
+ * @returns {Promise<Record<string, { oportunidadeId: string, pipelineId: string, pipelineNome: string, etapaId: string, etapaNome: string, valor: number | null, moeda: string } | null>>}
+ */
+export async function resumirOportunidadesAbertas(ator, pessoaIds) {
+  const valido = await validarAtor(ator);
+  const { tenantId, papel } = valido;
+  const ids = [...new Set(validar(resumirOportunidadesSchema, pessoaIds))];
+
+  if (valido.origem !== ORIGENS_ATOR.USUARIO || !PAPEIS_DA_EQUIPE.includes(papel)) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: ERROR_CODES.FORBIDDEN,
+      message: MENSAGENS_API_PUBLICA.SOMENTE_EQUIPE_VINCULA,
+    });
+  }
+
+  /** @type {Record<string, any>} */
+  const resumos = Object.fromEntries(ids.map((id) => [id, null]));
+
+  if (ids.length === 0) {
+    return resumos;
+  }
+
+  try {
+    await exigir(valido, ACOES_CRM.PESSOA_LER);
+  } catch (erro) {
+    if (erro instanceof AppError && erro.statusCode === HTTP_STATUS.FORBIDDEN) {
+      return resumos;
+    }
+
+    throw erro;
+  }
+
+  const [schema, ocultos] = await Promise.all([
+    obterSchemaDoPapel(tenantId, papel),
+    pipelinesOcultos(tenantId, papel),
+  ]);
+  const linhas = await buscarOportunidadesAbertasDasPessoas(tenantId, ids, ocultos);
+
+  for (const linha of linhas) {
+    const oportunidade = oportunidadeParaOPapel(linha, schema);
+
+    if (oportunidade.status === undefined) {
+      continue;
+    }
+
+    resumos[linha.lead_id] = {
+      oportunidadeId: oportunidade.id,
+      pipelineId: oportunidade.pipelineId,
+      pipelineNome: linha.pipeline_nome,
+      etapaId: oportunidade.status,
+      etapaNome: linha.etapa_nome ?? oportunidade.status,
+      valor: oportunidade.valor ?? null,
+      moeda: MOEDA_DA_OPORTUNIDADE,
+    };
+  }
+
+  return resumos;
 }

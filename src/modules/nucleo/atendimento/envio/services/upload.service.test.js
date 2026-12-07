@@ -131,3 +131,32 @@ describe('subirArquivoDoAtendente', () => {
     await expect(subirArquivoDoAtendente(pedido({}))).rejects.toBe(erro);
   });
 });
+
+describe('subirArquivoDoAtendente por papel (EQP-06, S1-E05)', () => {
+  it.each([
+    ['DONO', OUTRO, true],
+    ['OPERADOR', USUARIO, true],
+    ['OPERADOR', null, true],
+    ['OPERADOR', OUTRO, false],
+    ['BOT', null, false],
+  ])('%s, conversa com responsável %s: grava = %s', async (papel, responsavelId, grava) => {
+    buscarConversaParaEnvio.mockResolvedValue({
+      id: CONVERSA,
+      canalId: 'c',
+      canalTipo: 'whatsapp',
+      status: 'aberta',
+      responsavelId,
+    });
+
+    const resultado = await subirArquivoDoAtendente(
+      pedido({}, { usuarioId: USUARIO, papel }),
+    ).catch((e) => e);
+
+    if (grava) {
+      expect(resultado).toMatchObject({ arquivoId: ARQUIVO });
+    } else {
+      expect(resultado.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
+      expect(guardarArquivo).not.toHaveBeenCalled();
+    }
+  });
+});

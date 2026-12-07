@@ -28,6 +28,12 @@ const mocks = vi.hoisted(() => ({
   obterApiPublica: vi.fn(),
   podeReceberMarketing: vi.fn(),
   avisarConversa: vi.fn(),
+  listarConversasDoArquivo: vi.fn(),
+}));
+
+vi.mock('#modules/nucleo/atendimento/inbox/adapters/midia.repository.js', () => ({
+  listarConversasDoArquivo: mocks.listarConversasDoArquivo,
+  buscarMidiaDaMensagem: vi.fn(),
 }));
 
 vi.mock('#modules/nucleo/atendimento/inbox/tempo-real.publico.js', async (importOriginal) => ({
@@ -85,6 +91,7 @@ const ESPERA_MS = 30_000;
 const TAMANHO_PEQUENO = 2_000;
 const BOTOES_DEMAIS = 4;
 const TEXTO_SECRETO = 'Meu CPF é 123';
+const DUAS_GRAVACOES = 2;
 
 const TEXTO = { tipo: 'texto', texto: 'Olá, tudo bem?' };
 
@@ -192,6 +199,8 @@ beforeEach(() => {
     mime: 'image/jpeg',
     tamanho: TAMANHO_PEQUENO,
   });
+
+  mocks.listarConversasDoArquivo.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -825,5 +834,77 @@ describe('avisos da conversa (C12) depois da gravação', () => {
     });
 
     expect(mocks.concluirEnvio).toHaveBeenCalledWith(TENANT, MENSAGEM, ID_DA_META);
+  });
+});
+
+describe('quem envia, por papel (EQP-06, S1-E05)', () => {
+  const MIDIA = { tipo: 'midia', midia: 'imagem', arquivoId: ARQUIVO };
+
+  /** @param {string | null} responsavelId */
+  const conversaCom = (responsavelId) =>
+    mocks.buscarConversaParaEnvio.mockResolvedValue({
+      id: CONVERSA,
+      canalId: CANAL,
+      canalTipo: TIPO_FALSO,
+      status: 'aberta',
+      responsavelId,
+      janelaExpiraEm: new Date(Date.now() + HORA_MS),
+      pessoaId: PESSOA,
+    });
+
+  it.each([
+    [ROLES.DONO, OUTRO_OPERADOR],
+    [ROLES.OPERADOR, OPERADOR],
+    [ROLES.OPERADOR, null],
+  ])('%s grava na conversa com responsável %s', async (papel, responsavelId) => {
+    conversaCom(responsavelId);
+
+    await registrarMensagemDeSaida(pedido({ leitor: { usuarioId: OPERADOR, papel } }));
+
+    expect(mocks.inserirMensagemDeSaida).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [ROLES.OPERADOR, OUTRO_OPERADOR],
+    [ROLES.BOT, null],
+  ])('%s em conversa com responsável %s: 404, nada gravado', async (papel, responsavelId) => {
+    conversaCom(responsavelId);
+
+    const erro = await erroDe(() =>
+      registrarMensagemDeSaida(pedido({ leitor: { usuarioId: OPERADOR, papel } })),
+    );
+
+    expect(erro.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
+    expect(mocks.inserirMensagemDeSaida).not.toHaveBeenCalled();
+  });
+
+  it('arquivo já usado em conversa de outro operador: 400 midia_invalida, nada gravado', async () => {
+    mocks.listarConversasDoArquivo.mockResolvedValue([
+      { conversaId: OUTRO_OPERADOR, responsavelId: OUTRO_OPERADOR },
+    ]);
+
+    const erro = await erroDe(() => registrarMensagemDeSaida(pedido({ mensagem: MIDIA })));
+
+    expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(Object.values(erro.fields)[0]).toEqual(['midia_invalida']);
+    expect(mocks.listarConversasDoArquivo).toHaveBeenCalledWith(TENANT, ARQUIVO);
+    expect(mocks.inserirMensagemDeSaida).not.toHaveBeenCalled();
+  });
+
+  it('o DONO reenvia arquivo de qualquer conversa; o bot (sem leitor) não confere', async () => {
+    mocks.listarConversasDoArquivo.mockResolvedValue([
+      { conversaId: OUTRO_OPERADOR, responsavelId: OUTRO_OPERADOR },
+    ]);
+
+    await registrarMensagemDeSaida(
+      pedido({ mensagem: MIDIA, leitor: { usuarioId: OPERADOR, papel: ROLES.DONO } }),
+    );
+
+    await registrarMensagemDeSaida(
+      pedido({ mensagem: MIDIA, leitor: undefined, tipoEnvio: TIPOS_DE_ENVIO.IA }),
+    );
+
+    expect(mocks.inserirMensagemDeSaida).toHaveBeenCalledTimes(DUAS_GRAVACOES);
+    expect(mocks.listarConversasDoArquivo).toHaveBeenCalledTimes(1);
   });
 });

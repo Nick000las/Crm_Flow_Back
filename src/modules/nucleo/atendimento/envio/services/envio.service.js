@@ -15,6 +15,7 @@ import { CLASSES_DO_ERRO, TIPOS_DE_SAIDA } from '#modules/nucleo/atendimento/can
 import { ErroDoCanal } from '#modules/nucleo/atendimento/canais/erro-do-canal.js';
 import { conferirArquivoDaMidia } from '#modules/nucleo/atendimento/canais/mensagem-de-saida.js';
 import { DEPENDENCIAS_DO_CRM, MODULO_ATENDIMENTO } from '#modules/nucleo/atendimento/constants.js';
+import { podeUsarArquivoNoEnvio } from '#modules/nucleo/atendimento/inbox/services/midia.service.js';
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { podeVerConversa } from '#modules/nucleo/atendimento/inbox/visibilidade.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
@@ -151,21 +152,25 @@ function validarComOCanal(validacao) {
 
 /**
  * Cada arquivo da mensagem tem de ser do tenant (RLS), do módulo
- * `atendimento`, estar disponível e caber nos `limites` do canal. Falha
- * antes de gravar: 400 `midia_invalida`.
+ * `atendimento`, estar disponível e caber nos `limites` do canal. Quando
+ * quem envia é uma pessoa (`leitor`), o arquivo também não pode estar em
+ * mensagem de conversa que ela não vê (EQP-06, S1-E05). Falha antes de
+ * gravar: 400 `midia_invalida`, igual ao arquivo inexistente.
  *
  * @param {string} tenantId
  * @param {MensagemDeSaida} mensagem
  * @param {import('#modules/nucleo/atendimento/canais/whatsapp.canal.js').AdaptadorDeCanal} adaptador
+ * @param {import('#modules/nucleo/atendimento/inbox/visibilidade.js').Leitor} [leitor]
  */
-async function conferirArquivos(tenantId, mensagem, adaptador) {
+async function conferirArquivos(tenantId, mensagem, adaptador, leitor) {
   for (const { midia, arquivoId } of arquivosDaMensagem(mensagem)) {
     const arquivo = await buscarArquivoDeSaida(tenantId, arquivoId);
 
     if (
       !arquivo ||
       arquivo.modulo !== MODULO_ATENDIMENTO ||
-      arquivo.estado !== ARQUIVO_DISPONIVEL
+      arquivo.estado !== ARQUIVO_DISPONIVEL ||
+      (leitor && !(await podeUsarArquivoNoEnvio(leitor, { tenantId, arquivoId })))
     ) {
       throw erroDeValidacao('arquivoId', MENSAGENS_DO_ENVIO.MIDIA_INVALIDA, 'midia_invalida');
     }
@@ -301,7 +306,7 @@ export async function registrarMensagemDeSaida(pedido) {
 
   conferirJanela(conversa.janelaExpiraEm, mensagem, adaptador);
 
-  await conferirArquivos(tenantId, mensagem, adaptador);
+  await conferirArquivos(tenantId, mensagem, adaptador, leitor);
 
   const gravada = await inserirMensagemDeSaida(tenantId, {
     conversaId: conversa.id,

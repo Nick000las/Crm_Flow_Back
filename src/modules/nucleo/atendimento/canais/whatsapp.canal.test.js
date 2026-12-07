@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   moduloAtivo: vi.fn(),
   featureAtiva: vi.fn(),
   enviarMensagemPelaGraph: vi.fn(),
+  criarTemplatePelaGraph: vi.fn(),
+  editarTemplatePelaGraph: vi.fn(),
   subirMidiaPelaGraph: vi.fn(),
   lerArquivoDeSaida: vi.fn(),
 }));
@@ -37,6 +39,8 @@ vi.mock('#core/config/env.js', () => ({
 vi.mock('../adapters/graph-api.provider.js', async (original) => ({
   ...(await original()),
   enviarMensagemPelaGraph: mocks.enviarMensagemPelaGraph,
+  criarTemplatePelaGraph: mocks.criarTemplatePelaGraph,
+  editarTemplatePelaGraph: mocks.editarTemplatePelaGraph,
   subirMidiaPelaGraph: mocks.subirMidiaPelaGraph,
 }));
 
@@ -707,5 +711,117 @@ describe('marcarComoLida e indicarDigitando', () => {
     await expect(
       adaptadorWhatsApp.marcarComoLida({ tenantId: TENANT, canalId: CANAL, externalId: 'w' }),
     ).rejects.toMatchObject({ codigo });
+  });
+});
+
+describe('criarTemplate (S1-F01, C10): POST /{waba_id}/message_templates', () => {
+  const WABA = '555000111';
+  const SUBCODIGO = 2388023;
+  const template = { name: 'pedido_ok', language: 'pt_BR', category: 'UTILITY', components: [] };
+
+  beforeEach(() => {
+    mocks.buscarCanalParaEnvio.mockImplementation(async () => canal({ wabaId: WABA }));
+
+    mocks.criarTemplatePelaGraph.mockResolvedValue({
+      id: '777',
+      status: 'PENDING',
+      category: 'UTILITY',
+    });
+  });
+
+  it('chama a Graph com a WABA do canal e o token decifrado; devolve id, status e categoria', async () => {
+    const resposta = await adaptadorWhatsApp.criarTemplate({
+      tenantId: TENANT,
+      canalId: CANAL,
+      template,
+    });
+
+    expect(resposta).toEqual({ metaTemplateId: '777', status: 'PENDING', categoria: 'UTILITY' });
+
+    expect(mocks.criarTemplatePelaGraph).toHaveBeenCalledWith({
+      graphUrl: GRAPH,
+      wabaId: WABA,
+      token: TOKEN,
+      corpo: template,
+    });
+  });
+
+  it('com id da Meta, edita em vez de criar', async () => {
+    mocks.editarTemplatePelaGraph.mockResolvedValue({ success: true });
+
+    const resposta = await adaptadorWhatsApp.criarTemplate({
+      tenantId: TENANT,
+      canalId: CANAL,
+      template,
+      metaTemplateId: '777',
+    });
+
+    expect(resposta.metaTemplateId).toBe('777');
+    expect(mocks.criarTemplatePelaGraph).not.toHaveBeenCalled();
+
+    expect(mocks.editarTemplatePelaGraph).toHaveBeenCalledWith({
+      graphUrl: GRAPH,
+      templateId: '777',
+      token: TOKEN,
+      corpo: template,
+    });
+  });
+
+  it('canal sem waba_id não chama a Meta', async () => {
+    mocks.buscarCanalParaEnvio.mockImplementation(async () => canal({ wabaId: null }));
+
+    await expect(
+      adaptadorWhatsApp.criarTemplate({ tenantId: TENANT, canalId: CANAL, template }),
+    ).rejects.toMatchObject({ codigo: 'canal_inativo', codigoExterno: 'canal_sem_waba' });
+
+    expect(mocks.criarTemplatePelaGraph).not.toHaveBeenCalled();
+  });
+
+  it('canal inativo ou flag desligada falham antes da rede', async () => {
+    mocks.featureAtiva.mockResolvedValue(false);
+
+    await expect(
+      adaptadorWhatsApp.criarTemplate({ tenantId: TENANT, canalId: CANAL, template }),
+    ).rejects.toMatchObject({ codigo: 'canal_inativo' });
+
+    expect(mocks.criarTemplatePelaGraph).not.toHaveBeenCalled();
+  });
+
+  it('erro da Meta vira código do C9 com o subcódigo no codigoExterno', async () => {
+    mocks.criarTemplatePelaGraph.mockRejectedValue(
+      erroDaGraph({ status: BAD_REQUEST, codigoMeta: META_PARAMETRO, subcodigoMeta: SUBCODIGO }),
+    );
+
+    const erro = await adaptadorWhatsApp
+      .criarTemplate({ tenantId: TENANT, canalId: CANAL, template })
+      .catch((e) => e);
+
+    expect(erro).toBeInstanceOf(ErroDoCanal);
+    expect(erro.codigo).toBe('mensagem_invalida');
+    expect(erro.codigoExterno).toBe(`meta:${META_PARAMETRO}:${SUBCODIGO}`);
+  });
+
+  it('Meta fora (5xx) e token vencido seguem a tabela do C9', async () => {
+    mocks.criarTemplatePelaGraph.mockRejectedValueOnce(erroDaGraph({ status: INTERNAL }));
+
+    mocks.criarTemplatePelaGraph.mockRejectedValueOnce(
+      erroDaGraph({ status: UNAUTHORIZED, codigoMeta: META_TOKEN }),
+    );
+
+    await expect(
+      adaptadorWhatsApp.criarTemplate({ tenantId: TENANT, canalId: CANAL, template }),
+    ).rejects.toMatchObject({ codigo: 'indisponivel', classe: 'incerto' });
+
+    await expect(
+      adaptadorWhatsApp.criarTemplate({ tenantId: TENANT, canalId: CANAL, template }),
+    ).rejects.toMatchObject({ codigo: 'token_invalido' });
+  });
+
+  it('2xx sem id é incerto', async () => {
+    mocks.criarTemplatePelaGraph.mockResolvedValue({});
+
+    await expect(
+      adaptadorWhatsApp.criarTemplate({ tenantId: TENANT, canalId: CANAL, template }),
+    ).rejects.toMatchObject({ codigo: 'indisponivel', codigoExterno: 'sem_id_do_template' });
   });
 });

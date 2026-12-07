@@ -1,6 +1,7 @@
 /**
  * @file Regra única de quem vê uma conversa (EQP-06): gestão vê tudo; o OPERADOR vê as suas e
- * as sem dono. Funções puras, usadas pelo socket (C12) e, no S1-E05, pelas rotas e pela mídia.
+ * as sem dono. Funções puras, usadas pelo socket (C12), pelas rotas do inbox e do envio e pela
+ * mídia (S1-E05). O filtro SQL equivalente da lista é `recorteDoLeitor` (`inbox.service.js`).
  */
 import { ROLES } from '#shared/constants/index.js';
 
@@ -70,4 +71,16 @@ export function quemPerdeuAcesso({ responsavelAnteriorId, responsavelId }) {
   }
 
   return responsavelAnteriorId === responsavelId ? null : responsavelAnteriorId;
+}
+
+/**
+ * Na atribuição de uma conversa que estava sem dono a B, todo OPERADOR que não é B deixou de
+ * vê-la (antes ela era da fila). Sem `responsavelAnteriorId` a conversa é tratada como vinda da
+ * fila: quem atribui manda o anterior sempre que houver um.
+ *
+ * @param {{ responsavelAnteriorId?: string | null, responsavelId: string | null }} mudanca
+ * @returns {boolean}
+ */
+export function operadoresPerderamAcesso({ responsavelAnteriorId, responsavelId }) {
+  return !responsavelAnteriorId && responsavelId !== null;
 }

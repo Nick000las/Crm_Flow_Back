@@ -6,7 +6,7 @@ import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { ATENDIMENTO_FEATURES } from '#modules/nucleo/atendimento/constants.js';
 import { sendSuccess } from '#shared/http/response.js';
 
-import { PAPEIS_DO_INBOX } from '../constants.js';
+import { PAPEIS_DO_INBOX, PAPEIS_QUE_AGEM_NO_INBOX } from '../constants.js';
 import {
   buscarPessoasQuerySchema,
   conversaParamSchema,
@@ -15,11 +15,12 @@ import {
 import { buscarPessoasDaConversa, vincularPessoaAConversa } from '../services/vinculo.service.js';
 
 /**
- * CONTROLLER: a equipe (MASTER, DONO, OPERADOR) com a flag `atendimento.inbox`. O BOT não tem
- * login e não passa aqui.
+ * CONTROLLER: com a flag `atendimento.inbox`. O BOT não tem login e não passa aqui.
  *
- * - `GET /atendimento/conversas/:conversaId/pessoas-para-vinculo?busca=` ou `?ids=a,b`
- * - `PUT /atendimento/conversas/:conversaId/pessoa` com `{ pessoaId }`
+ * - `GET /atendimento/conversas/:conversaId/pessoas-para-vinculo?busca=` ou `?ids=a,b`: a equipe
+ *   (MASTER, DONO, OPERADOR);
+ * - `PUT /atendimento/conversas/:conversaId/pessoa` com `{ pessoaId }`: DONO e OPERADOR (o
+ *   MASTER só lê, S1-E05).
  *
  * @param {import('fastify').FastifyInstance} app
  */
@@ -36,7 +37,11 @@ export function registrarRotasDoVinculo(app) {
     return sendSuccess(reply, await buscarPessoasDaConversa(leitor, conversaId, filtro));
   });
 
-  app.put('/atendimento/conversas/:conversaId/pessoa', opcoes, async (req, reply) => {
+  const opcoesDeEscrita = {
+    preHandler: [requireRole(PAPEIS_QUE_AGEM_NO_INBOX), exigirFeature(ATENDIMENTO_FEATURES.INBOX)],
+  };
+
+  app.put('/atendimento/conversas/:conversaId/pessoa', opcoesDeEscrita, async (req, reply) => {
     const leitor = leitorDaRequisicao(req);
     const { conversaId } = conversaParamSchema.parse(req.params);
     const { pessoaId } = vincularPessoaBodySchema.parse(req.body);

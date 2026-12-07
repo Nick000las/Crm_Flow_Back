@@ -15,6 +15,8 @@ import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
+import { FILA_DO_BOT } from '#modules/nucleo/atendimento/bot/constants.js';
+import { responderMensagem } from '#modules/nucleo/atendimento/bot/services/orquestrador.service.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '#modules/nucleo/atendimento/constants.js';
 import { FILA_DE_ENVIO } from '#modules/nucleo/atendimento/envio/constants.js';
 import {
@@ -47,6 +49,9 @@ import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/con
  *   `incerto`. Idempotente pela posse no banco (regra do C9).
  * - `atendimento-transcricao`: texto dos áudios recebidos, depois que o
  *   arquivo foi guardado (S1-C05); ator `sistema`, uso em minutos (C6 v2).
+ * - `atendimento-bot`: a rodada do bot de cada mensagem recebida (S1-C01), um job por
+ *   mensagem (`jobId` = `bot_<tenant>_<mensagem>`). Idempotente pela rodada no banco
+ *   (`rodadas_bot`): uma resposta por mensagem.
  * - A cada intervalo, tenta de novo apagar no provedor os arquivos com
  *   exclusão pendente (C5).
  * - Uma vez por dia (e ao subir), a retenção das conversas vencidas (S0-12).
@@ -219,6 +224,30 @@ async function main() {
     console.error('[atendimento-transcricao] erro de conexão:', codigoDoErro(erro)),
   );
 
+  const bot = new Worker(
+    FILA_DO_BOT.NOME,
+    (job) => responderMensagem(job.data, { tentativaFinal: ultimaTentativa(job) }),
+    { connection: conexao(), concurrency: FILA_DO_BOT.CONCORRENCIA },
+  );
+
+  bot.on('completed', (job, relatorio) => {
+    if (relatorio?.resultado && relatorio.resultado !== 'ignorada') {
+      console.info(
+        `[atendimento-bot] mensagem ${job.data.mensagemId}: ${relatorio.resultado} (${relatorio.decisao}, ${relatorio.entrega})`,
+      );
+    }
+  });
+
+  bot.on('failed', (job, erro) =>
+    console.error(
+      `[atendimento-bot] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou (tentativa ${job?.attemptsMade}): ${codigoDoErro(erro)}`,
+    ),
+  );
+
+  bot.on('error', (erro) =>
+    console.error('[atendimento-bot] erro de conexão:', codigoDoErro(erro)),
+  );
+
   const exclusoes = setInterval(() => void reprocessarExclusoes(), EXCLUSAO_PENDENTE.INTERVALO_MS);
 
   void reprocessarExclusoes();
@@ -230,7 +259,15 @@ async function main() {
   const encerrar = async () => {
     clearInterval(exclusoes);
     clearInterval(retencao);
-    await Promise.all([entrada.close(), midia.close(), envio.close(), transcricao.close()]);
+
+    await Promise.all([
+      entrada.close(),
+      midia.close(),
+      envio.close(),
+      transcricao.close(),
+      bot.close(),
+    ]);
+
     redisDoLimite.disconnect();
     // O produtor da fila de mídia (usado pelo processamento da entrada).
     await encerrarFilasDoAtendimento();
@@ -243,7 +280,7 @@ async function main() {
   process.once('SIGTERM', () => void encerrar());
 
   console.info(
-    `[atendimento] worker no ar: filas "${FILA_DE_ENTRADA.NOME}", "${FILA_DE_MIDIA.NOME}", "${FILA_DE_ENVIO.NOME}" e "${FILA_DE_TRANSCRICAO.NOME}", reprocesso de exclusões de arquivo e retenção de conversas`,
+    `[atendimento] worker no ar: filas "${FILA_DE_ENTRADA.NOME}", "${FILA_DE_MIDIA.NOME}", "${FILA_DE_ENVIO.NOME}", "${FILA_DE_TRANSCRICAO.NOME}" e "${FILA_DO_BOT.NOME}", reprocesso de exclusões de arquivo e retenção de conversas`,
   );
 }
 

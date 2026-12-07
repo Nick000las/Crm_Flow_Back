@@ -27,7 +27,8 @@
  * - `constants/forecast.js`: o que o forecast precisa e os limites dele;
  * - `constants/acoes.js`: permissões por ação e o ator BOT (C2);
  * - `constants/api-publica.js`: a API pública para o atendimento (C3, C7);
- * - `constants/catalogo.js`: limites do catálogo de produtos e serviços (CAT-01).
+ * - `constants/catalogo.js`: limites do catálogo de produtos e serviços (CAT-01);
+ * - `constants/destino-oportunidade.js`: destino da oportunidade do Assistente e segunda venda (S1-B07).
  */
 export * from './constants/acesso.js';
 export * from './constants/acoes.js';
@@ -36,6 +37,7 @@ export * from './constants/arquivo.js';
 export * from './constants/campos.js';
 export * from './constants/catalogo.js';
 export * from './constants/cnpj.js';
+export * from './constants/destino-oportunidade.js';
 export * from './constants/distribuicao.js';
 export * from './constants/duplicidade.js';
 export * from './constants/forecast.js';

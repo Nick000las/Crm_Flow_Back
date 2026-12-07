@@ -65,6 +65,10 @@ O campo "Motivo da perda" nasce ligado em todo negócio, e a regra do sistema "m
 
 O pipeline de Atendimento pode nascer sozinho de uma venda ganha. O dono liga a automação e escolhe: de qual pipeline de Vendas vem, em qual status aberto o card nasce e quem assume (o responsável da pessoa, um usuário fixo ou ninguém). Repetir o ganho não duplica o card. Se o status escolhido foi desativado, vale o primeiro aberto do pipeline. Reabrir a venda marca os atendimentos que nasceram dela com "origem reaberta".
 
+### Oportunidade criada pelo Assistente
+
+O dono escolhe, por ação do bot, o pipeline e a etapa onde o Assistente cria a oportunidade. Se a pessoa já tem oportunidade aberta naquele pipeline, o Assistente atualiza essa em vez de criar outra (segunda venda): preenche título e valor vazios e só avança a etapa, nunca recua. Pipeline apagado ou etapa apagada desfazem a escolha; desativados a suspendem. Detalhes em [crm-assistente.md](crm-assistente.md) (S1-B07).
+
 ### Visibilidade por pipeline
 
 O dono decide quais pipelines o OPERADOR enxerga; DONO e MASTER veem tudo. Vale em todo o CRM: quadro, tabela, ficha, busca, totais e forecast.

@@ -380,7 +380,7 @@ rodar('Leituras do inbox (S1-E01) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT
     });
 
     expect(porId[mensagens.empateB]).toMatchObject({
-      autor: { tipo: 'bot' },
+      autor: { tipo: 'bot', nome: 'Assistente' },
       statusEntrega: 'falhou',
       envioEstado: 'falhou',
       erroCodigo: 'fora_da_janela',

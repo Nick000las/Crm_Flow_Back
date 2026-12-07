@@ -140,6 +140,8 @@ export const CLOUD_API = Object.freeze({
   PREFIXO_HTTP: 'http_',
   /** Prefixo do `codigoExterno` quando a falha foi no upload da mídia. */
   PREFIXO_UPLOAD: 'upload:',
+  /** Separa o `error_subcode` da Meta no `codigoExterno` de template (`meta:100:2388023`). */
+  SEPARADOR_DO_SUBCODIGO: ':',
 });
 
 /**

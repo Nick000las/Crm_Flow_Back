@@ -403,6 +403,51 @@ export function buscarOportunidadesDaPessoa(tenantId, leadId, { daLixeira = fals
 }
 
 /**
+ * A oportunidade aberta mais recente de cada pessoa da lista (S1-E08), numa consulta só, com o
+ * nome do pipeline e o rótulo da etapa. Fora da lixeira, do arquivo e dos pipelines `ocultos`.
+ * Pessoa sem oportunidade aberta não tem linha.
+ *
+ * @param {string} tenantId
+ * @param {string[]} leadIds
+ * @param {string[]} ocultos  ids dos pipelines que o papel não vê
+ * @returns {Promise<(LinhaOportunidade & { pipeline_nome: string, etapa_nome: string | null })[]>}
+ */
+export function buscarOportunidadesAbertasDasPessoas(tenantId, leadIds, ocultos) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT DISTINCT
+        ON (d.lead_id) d.*,
+        d.id::text,
+        d.lead_id::text,
+        d.pipeline_id::text,
+        p.name AS pipeline_nome,
+        o.label AS etapa_nome,
+        ${probabilidadeDoStatusSql('d')}
+      FROM
+        modulo_crm.crm_deal d
+        JOIN modulo_crm.crm_pipeline p ON p.tenant_id = d.tenant_id
+        AND p.id = d.pipeline_id
+        LEFT JOIN modulo_crm.crm_option o ON o.tenant_id = d.tenant_id
+        AND o.kind = 'status'
+        AND o.pipeline_id = d.pipeline_id
+        AND o.key = d.status
+      WHERE
+        d.tenant_id = ${tenantId}::uuid
+        AND d.lead_id = ANY (${leadIds}::UUID[])
+        AND d.status_category = ${CATEGORIAS_STATUS.ABERTO}
+        AND d.deleted_at IS NULL
+        AND d.archived_at IS NULL
+        AND NOT (d.pipeline_id = ANY (${ocultos}::UUID[]))
+      ORDER BY
+        d.lead_id,
+        d.created_at DESC,
+        d.id DESC
+    `,
+  );
+}
+
+/**
  * Grava a oportunidade e os efeitos dela. `tipoHistorico` omitido: criada junto
  * com o lead, a timeline já mostra "criado".
  *

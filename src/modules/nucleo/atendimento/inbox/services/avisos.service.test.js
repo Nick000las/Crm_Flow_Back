@@ -188,7 +188,10 @@ describe('quem recebe cada aviso', () => {
   it.each(Object.values(TIPOS_DE_AVISO))(
     'tipo %s de conversa atribuída: gestão e o responsável',
     (tipo) => {
-      const plano = planejarEntrega(envelope(tipo, { responsavelId: operadorA }));
+      // Mesmo dono antes e depois: ninguém perde o acesso, nem na `atribuicao`.
+      const plano = planejarEntrega(
+        envelope(tipo, { responsavelId: operadorA, responsavelAnteriorId: operadorA }),
+      );
 
       expect(plano.salas.sort()).toEqual([gestao, salaDe(operadorA)].sort());
       expect(plano.revogar).toBeNull();
@@ -214,7 +217,16 @@ describe('quem recebe cada aviso', () => {
     );
 
     expect(plano.salas.sort()).toEqual([gestao, salaDe(operadorB)].sort());
-    expect(plano.revogar).toEqual({ sala: salaDe(operadorA), exceto: gestao });
+    expect(plano.revogar).toEqual({ sala: salaDe(operadorA), exceto: [gestao] });
+  });
+
+  it('atribuição da fila (sem dono) para B: os outros operadores perdem o acesso (S1-E05)', () => {
+    const plano = planejarEntrega(
+      envelope(TIPOS_DE_AVISO.ATRIBUICAO, { responsavelId: operadorB }),
+    );
+
+    expect(plano.salas.sort()).toEqual([gestao, salaDe(operadorB)].sort());
+    expect(plano.revogar).toEqual({ sala: operadores, exceto: [gestao, salaDe(operadorB)] });
   });
 
   it('atribuição devolvida à fila: ninguém perde o acesso', () => {

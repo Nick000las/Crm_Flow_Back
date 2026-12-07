@@ -21,12 +21,14 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import {
   buscarConversaDoInbox,
+  contarConversasDoInbox,
   listarConversasDoInbox,
   listarMensagensDaConversa,
 } from '../adapters/inbox.repository.js';
 import { buscarResponsavelDaConversa } from '../adapters/tempo-real.repository.js';
 import {
   AUTORES_DA_MENSAGEM,
+  CHAVES_DAS_CONTAGENS,
   ESCOPOS_DA_LISTA,
   PAGINACAO_DO_INBOX,
   PESSOAS_POR_CONSULTA_AO_CRM,
@@ -191,6 +193,49 @@ async function pessoasDoCrm(leitor, pessoaIds) {
   return porId;
 }
 
+/**
+ * S1-E08: a oportunidade aberta mais recente de cada pessoa, pela API pública do CRM, em lotes
+ * do limite dela (uma consulta por lote, nunca por conversa). Sem a função, CRM recusando o
+ * leitor (403) ou pessoa sem oportunidade: `null`.
+ *
+ * @param {Leitor} leitor
+ * @param {string[]} pessoaIds
+ * @returns {Promise<Map<string, object | null>>}
+ */
+async function oportunidadesDoCrm(leitor, pessoaIds) {
+  const ids = [...new Set(pessoaIds)];
+  const porId = new Map();
+  const api = apiDoCrm();
+
+  if (ids.length === 0 || typeof api.resumirOportunidadesAbertas !== 'function') {
+    return porId;
+  }
+
+  const lotes = [];
+
+  for (let inicio = 0; inicio < ids.length; inicio += PESSOAS_POR_CONSULTA_AO_CRM) {
+    lotes.push(ids.slice(inicio, inicio + PESSOAS_POR_CONSULTA_AO_CRM));
+  }
+
+  try {
+    const respostas = await Promise.all(
+      lotes.map((lote) => api.resumirOportunidadesAbertas(atorDoLeitor(leitor), lote)),
+    );
+
+    for (const resumos of respostas) {
+      for (const [pessoaId, resumo] of Object.entries(resumos)) {
+        porId.set(pessoaId, resumo);
+      }
+    }
+  } catch (erro) {
+    if (!crmRecusou(erro)) {
+      throw erro;
+    }
+  }
+
+  return porId;
+}
+
 /** @param {Date | null | undefined} data */
 const iso = (data) => (data ? data.toISOString() : null);
 
@@ -198,9 +243,9 @@ const iso = (data) => (data ? data.toISOString() : null);
  * A linha do repository no formato da resposta.
  *
  * @param {any} linha
- * @param {{ pessoas: Map<string, { nome: string | null, situacao: string }>, comTelefone: boolean }} contexto
+ * @param {{ pessoas: Map<string, { nome: string | null, situacao: string }>, oportunidades: Map<string, object | null>, comTelefone: boolean }} contexto
  */
-function conversaDaResposta(linha, { pessoas, comTelefone }) {
+function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone }) {
   const pessoa = linha.pessoaId ? pessoas.get(linha.pessoaId) : undefined;
 
   return {
@@ -216,6 +261,7 @@ function conversaDaResposta(linha, { pessoas, comTelefone }) {
     pessoa: linha.pessoaId
       ? { id: linha.pessoaId, nome: pessoa?.nome ?? null, situacao: pessoa?.situacao ?? null }
       : null,
+    oportunidade: (linha.pessoaId && oportunidades.get(linha.pessoaId)) || null,
     responsavel: linha.responsavelId
       ? { id: linha.responsavelId, nome: linha.responsavelNome ?? null }
       : null,
@@ -244,18 +290,20 @@ const statusDeSaida = (direcao, status) =>
   direcao === DIRECOES_DA_MENSAGEM.SAIDA ? (status ?? null) : null;
 
 /**
- * Completa as linhas com o que vem do CRM (nome da pessoa, telefone visível ao papel).
+ * Completa as linhas com o que vem do CRM (nome da pessoa, oportunidade aberta, telefone visível ao papel).
  *
  * @param {Leitor} leitor
  * @param {any[]} linhas
  */
 async function conversasDaResposta(leitor, linhas) {
-  const [pessoas, comTelefone] = await Promise.all([
-    pessoasDoCrm(leitor, linhas.map((linha) => linha.pessoaId).filter(Boolean)),
+  const pessoaIds = linhas.map((linha) => linha.pessoaId).filter(Boolean);
+  const [pessoas, oportunidades, comTelefone] = await Promise.all([
+    pessoasDoCrm(leitor, pessoaIds),
+    oportunidadesDoCrm(leitor, pessoaIds),
     telefoneVisivel(leitor),
   ]);
 
-  return linhas.map((linha) => conversaDaResposta(linha, { pessoas, comTelefone }));
+  return linhas.map((linha) => conversaDaResposta(linha, { pessoas, oportunidades, comTelefone }));
 }
 
 /**
@@ -280,14 +328,17 @@ function pagina(linhas, limite, ordem) {
  * GET /atendimento/conversas: as conversas que o leitor vê, da atividade mais recente para a
  * mais antiga, com o recorte (`escopo`) e o status pedidos.
  *
+ * O `recorte` (INB-03, `com_bot` ou `aguardando_humano`) soma-se ao escopo e ao status.
+ *
  * @param {Leitor} leitor
- * @param {{ escopo: string, status?: string[], limite: number, cursor?: string }} filtro
+ * @param {{ escopo: string, recorte?: string, status?: string[], limite: number, cursor?: string }} filtro
  * @returns {Promise<{ itens: object[], proximoCursor: string | null }>}
  */
 export async function listarConversas(leitor, filtro) {
   const posicao = lerCursor(filtro.cursor, PAGINACAO_DO_INBOX.ORDEM_DAS_CONVERSAS);
   const linhas = await listarConversasDoInbox(leitor.tenantId, {
     recorte: recorteDoLeitor(leitor, filtro.escopo),
+    recorteDoBot: filtro.recorte ?? null,
     status: filtro.status,
     posicao,
     quantos: filtro.limite + 1,
@@ -305,6 +356,28 @@ export async function listarConversas(leitor, filtro) {
   );
 
   return { itens: await conversasDaResposta(leitor, visiveis), proximoCursor };
+}
+
+/**
+ * GET /atendimento/conversas/contagens (INB-03): as cinco contagens dos filtros, no recorte de quem
+ * pede (EQP-06, `recorteDoLeitor` com o escopo `todas`). Uma consulta só.
+ *
+ * @param {Leitor} leitor
+ * @returns {Promise<{ minhas: number, semDono: number, comBot: number, aguardandoHumano: number, encerradas: number }>}
+ */
+export async function contarConversas(leitor) {
+  const contagens = await contarConversasDoInbox(leitor.tenantId, {
+    recorte: recorteDoLeitor(leitor, ESCOPOS_DA_LISTA.TODAS),
+    usuarioId: leitor.userId,
+  });
+
+  return {
+    [CHAVES_DAS_CONTAGENS.MINHAS]: contagens.minhas,
+    [CHAVES_DAS_CONTAGENS.SEM_DONO]: contagens.semDono,
+    [CHAVES_DAS_CONTAGENS.COM_BOT]: contagens.comBot,
+    [CHAVES_DAS_CONTAGENS.AGUARDANDO_HUMANO]: contagens.aguardandoHumano,
+    [CHAVES_DAS_CONTAGENS.ENCERRADAS]: contagens.encerradas,
+  };
 }
 
 /**
@@ -335,8 +408,8 @@ export async function obterConversa(leitor, conversaId) {
 }
 
 /**
- * Quem escreveu a mensagem: o cliente (entrada), o bot (`tipo_envio = 'ia'`), uma pessoa da
- * equipe (`usuario_id`) ou o sistema (automação sem pessoa).
+ * Quem escreveu a mensagem: o cliente (entrada), o bot (`tipo_envio = 'ia'`, com o nome do
+ * assistente, S1-G04), uma pessoa da equipe (`usuario_id`) ou o sistema (automação sem pessoa).
  *
  * @param {any} linha
  */
@@ -346,7 +419,11 @@ function autorDaMensagem(linha) {
   }
 
   if (linha.tipoEnvio === TIPOS_DE_ENVIO.IA) {
-    return { tipo: AUTORES_DA_MENSAGEM.BOT, usuarioId: null, nome: null };
+    return {
+      tipo: AUTORES_DA_MENSAGEM.BOT,
+      usuarioId: null,
+      nome: linha.nomeDoAssistente ?? null,
+    };
   }
 
   if (linha.usuarioId) {

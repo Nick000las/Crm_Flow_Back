@@ -321,6 +321,30 @@ describe('socket /atendimento: quem recebe (aceite do C12)', () => {
     expect(dono.revogados).toHaveLength(0);
   });
 
+  it('da fila para B (S1-E05): os outros OPERADORes recebem acesso-revogado; B e a gestão não', async () => {
+    const conversaId = randomUUID();
+
+    responsaveis.set(conversaId, usuarios.opB.userId);
+
+    const [dono, opA, opB, opC] = await Promise.all([
+      conectar(instancia, usuarios.dono),
+      conectar(instancia, usuarios.opA),
+      conectar(instancia, usuarios.opB),
+      conectar(instancia, usuarios.opC),
+    ]);
+
+    await avisarConversa(tenantA, conversaId, TIPOS_DE_AVISO.ATRIBUICAO);
+
+    await esperarAte(() => opA.revogados.length === 1 && opC.revogados.length === 1);
+    await entregue([dono, opB]);
+
+    expect(opA.revogados).toEqual([{ conversaId }]);
+    expect(opB.revogados).toHaveLength(0);
+    expect(dono.revogados).toHaveLength(0);
+    expect(opA.avisos).toHaveLength(0);
+    expect(opC.avisos).toHaveLength(0);
+  });
+
   it('4. tenant A nunca recebe aviso do tenant B', async () => {
     const conversaId = randomUUID();
 

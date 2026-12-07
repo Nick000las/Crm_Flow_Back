@@ -81,19 +81,33 @@ Proibidas: sempre negadas ao Assistente, mesmo com linha gravada no banco. A tel
 
 O atendimento obtém a API pelo registro do core (`obterApiPublica('crm')`), nunca importando arquivo do CRM. Toda função recebe o ator do Assistente e a empresa vem só dele. Cada uma confere a ação e chama o mesmo service das telas, então regras, histórico, outbox e permissão por campo são os mesmos. A empresa precisa estar com o CRM ativo; senão, 403 `MODULE_NOT_ENABLED`.
 
-| Função                         | Ação exigida                                                         | O que faz                                                                 |
-| ------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `identificarPessoa`            | nenhuma                                                              | Só o id da pessoa pelo telefone, para ligar a conversa                    |
-| `identificarOuCriarPessoa`     | Nenhuma: criar pelo canal não exige `pessoa.criar` (D-C3-1)          | Acha pelo telefone ou cria a pessoa com a origem do canal                 |
-| `lerContextoPessoa`            | `pessoa.ler`                                                         | Campos que o Assistente lê, situação da pessoa e resumo das oportunidades |
-| `atualizarCamposPessoa`        | `pessoa.editar`; o responsável também exige `responsavel.atribuir`   | Edita campos com a permissão por campo; versão velha é 409                |
-| `adicionarTags`, `removerTags` | `tag.alterar` e editar o campo Tags                                  | Só tags que já existem                                                    |
-| `criarOportunidade`            | `oportunidade.criar`                                                 | Nova oportunidade no pipeline escolhido                                   |
-| `moverOportunidade`            | `oportunidade.mover`; Ganho também `ganhar`, Perdido também `perder` | Muda o status; Perdido sem motivo dá `CAMPOS_OBRIGATORIOS`                |
-| `registrarAtividade`           | `atividade.criar` e a flag `crm.atividades`                          | Atividade com o Assistente como autor                                     |
-| `gerarLinkFormulario`          | `formulario.gerar_link` e a flag `crm.formularios`                   | URL e validade do link pessoal; o atendimento envia                       |
-| `podeReceberMarketing`         | nenhuma (recebe a empresa)                                           | Se a pessoa pode receber marketing e, se não, o motivo                    |
-| `registrarOptOut`              | nenhuma (direito do titular)                                         | Marca o opt-out de marketing e mantém a data da primeira vez              |
+| Função                         | Ação exigida                                                         | O que faz                                                                                                                                                                                          |
+| ------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identificarPessoa`            | nenhuma                                                              | Só o id da pessoa pelo telefone, para ligar a conversa                                                                                                                                             |
+| `identificarOuCriarPessoa`     | Nenhuma: criar pelo canal não exige `pessoa.criar` (D-C3-1)          | Acha pelo telefone ou cria a pessoa com a origem do canal                                                                                                                                          |
+| `lerContextoPessoa`            | `pessoa.ler`                                                         | Campos que o Assistente lê, situação da pessoa e resumo das oportunidades                                                                                                                          |
+| `atualizarCamposPessoa`        | `pessoa.editar`; o responsável também exige `responsavel.atribuir`   | Edita campos com a permissão por campo; versão velha é 409                                                                                                                                         |
+| `gravarCamposPeloBot`          | `pessoa.editar`; só o ator BOT (S1-B06)                              | Grava campos extraídos da conversa, só os liberados; o resto é pendência                                                                                                                           |
+| `adicionarTags`, `removerTags` | `tag.alterar` e editar o campo Tags                                  | Só tags que já existem                                                                                                                                                                             |
+| `criarOportunidade`            | `oportunidade.criar`                                                 | Nova oportunidade no pipeline escolhido                                                                                                                                                            |
+| `moverOportunidade`            | `oportunidade.mover`; Ganho também `ganhar`, Perdido também `perder` | Muda o status; Perdido sem motivo dá `CAMPOS_OBRIGATORIOS`                                                                                                                                         |
+| `registrarAtividade`           | `atividade.criar` e a flag `crm.atividades`                          | Atividade com o Assistente como autor                                                                                                                                                              |
+| `registrarResumoDaConversa`    | `atividade.criar` e a flag `crm.atividades`                          | Resumo da conversa como atividade concluída de WhatsApp (S1-B10)                                                                                                                                   |
+| `gerarLinkFormulario`          | `formulario.gerar_link` e a flag `crm.formularios`                   | URL e validade do link pessoal; o atendimento envia                                                                                                                                                |
+| `podeReceberMarketing`         | nenhuma (recebe a empresa)                                           | Se a pessoa pode receber marketing e, se não, o motivo                                                                                                                                             |
+| `registrarOptOut`              | nenhuma (direito do titular)                                         | Marca o opt-out de marketing e mantém a data da primeira vez                                                                                                                                       |
+| `obterDestinoOportunidade`     | nenhuma                                                              | Pipeline e etapa que o dono escolheu para a ação do bot, ou `null`                                                                                                                                 |
+| `registrarOportunidadeDaAcao`  | `oportunidade.criar`; mover a aberta também `oportunidade.mover`     | Regra de segunda venda: atualiza a aberta no pipeline ou cria (S1-B07)                                                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aplicarTagsPeloBot`           | `tag.alterar` e editar o campo Tags                                  | S1-B09: tags existentes e ativas, por id ou nome exato (sem diferenciar maiúscula); desconhecida vai para `ignoradas` (não erra); repetir não duplica; arquivada/anonimizada não gravam (`motivo`) |
+
+**Pessoa arquivada: o Assistente lê e não grava (S1-B11)**
+
+- Toda escrita do Assistente passa por UMA guarda, `garantirPessoaGravavelPeloBot(ator, pessoaId)` (em `services/api-publica.service.js`), chamada antes de gravar. Hoje a usam `atualizarCamposPessoa`, `adicionarTags`, `removerTags`, `criarOportunidade`, `moverOportunidade` (pela pessoa da oportunidade), `registrarAtividade` e `gerarLinkFormulario`.
+- **Toda escrita nova do Assistente na API pública (campos S1-B06, oportunidade S1-B07, tags S1-B09, resumo S1-B10) tem de chamar essa guarda.** Quem cria a função e esquece a guarda deixa o Assistente gravar em pessoa arquivada.
+- Recusa: 409 `RESOURCE_CONFLICT` com `details: { motivo: 'pessoa_arquivada', codigo: 'PESSOA_ARQUIVADA' }`; nada é gravado. Anonimizada: 409 com `motivo: 'pessoa_anonimizada'`. Lixeira ou oculta: 404.
+- A leitura segue (`lerContextoPessoa` devolve `situacao: 'arquivada'`; identificar acha a arquivada). `registrarOptOut` é a única exceção e passa: é proteção do titular.
+- O aviso ao atendente é do Atendimento (ver [Atendimento](atendimento.md), seção Pessoa arquivada).
 
 **Identificar pelo telefone (na Sprint 0, só pelo telefone)**
 
@@ -120,6 +134,19 @@ O atendimento obtém a API pelo registro do core (`obterApiPublica('crm')`), nun
 - Tags, status e opt-out não entram na edição: cada um tem a sua função (400 indicando qual).
 - Tag desconhecida: 400 com a lista em `details.desconhecidas`. O Assistente nunca cria opção de lista.
 
+**Gravar campos extraídos da conversa (S1-B06, CRM-02)**
+
+`gravarCamposPeloBot(ator, pessoaId, campos, { conversaId? })`: o orquestrador do bot (S1-C01/C04) manda o que extraiu da conversa como `{ chave: valor }`, nativos e personalizados juntos (as chaves de `lerContextoPessoa`), até 50 por vez. Só o ator BOT (humano: 403) e exige `pessoa.editar` (sem ela, o 403 de `exigir` e nada grava).
+
+- **Campo a campo:** primeiro a permissão (coluna BOT; sem `crm.assistente`, nenhum campo vale), depois se o campo existe, se a extração pode gravá-lo, se o valor não está vazio e se o tipo bate.
+- **Gravação parcial:** os liberados e válidos gravam juntos, numa edição só (um histórico com o Assistente como autor e `detalhes: { origem: 'extracao_da_conversa', conversaId }`, um evento no outbox). O que não pode gravar não trava o resto: o bot não perde o que é dele por causa de um campo que é do atendente.
+- **`pendencias`** (para o atendente, com o valor extraído): campo que o BOT só vê ou não vê (`campo_nao_liberado`) e e-mail, telefone, CNPJ ou CPF que já são de outra pessoa (`possivel_duplicidade`: o Assistente nunca passa por cima do aviso). O CRM não conhece a conversa: quem mostra a pendência é o atendimento (o orquestrador chama `avisarConversa` ou a nota interna do Bloco D/inbox).
+- **`recusados`** (só para o bot): `campo_inexistente`, `campo_fora_da_extracao` (tags, status, opt-out, responsável, score, primeiro nome: têm função própria ou são do back) e `valor_invalido` (tipo errado ou vazio: o Assistente não limpa campos).
+- **`negacao`:** o 403 do contrato (`FORBIDDEN`, mensagem e `fields` iguais aos de `atualizarCamposPessoa`) com os campos sem permissão, ou `null`. Não há rota HTTP para o bot: quem chama é outro módulo, e o 403 vem no resultado porque a gravação é parcial.
+- **Erro na gravação:** se a edição recusar campos que vieram (400 com `fields` ou 409 de duplicidade), eles saem e a edição roda mais uma vez com o resto. Erro que não aponta campo sobe sem gravar nada.
+- **Pessoa arquivada ou anonimizada:** 409 sem gravar nada; na lixeira ou oculta, 404. O aviso ao atendente é do S1-B11.
+- **Sobrescrever:** campo liberado para editar é editado, mesmo que já tenha valor (o histórico guarda o antes e o depois).
+
 **Situação da pessoa**
 
 | Situação            | Leitura           | Escrita                           | Opt-out          | Marketing           |
@@ -134,6 +161,17 @@ O atendimento obtém a API pelo registro do core (`obterApiPublica('crm')`), nun
 
 - `podeReceberMarketing` é obrigatória antes de todo envio de marketing. A ordem do motivo: anonimizada, depois opt-out, depois arquivada (a lixeira conta como arquivada).
 - `registrarOptOut` grava o opt-out de marketing e mantém a data da primeira vez. O histórico grava o Assistente como autor e o canal em `detalhes.origemOptOut`. Registrar de novo não muda a data nem gera outro evento de histórico. Nenhuma regra de obrigatoriedade (M8) o barra, mesmo com a pessoa fora da regra. Pessoa anonimizada: devolve `{ ok: true }` sem gravar nada.
+
+**Destino da oportunidade e segunda venda (S1-B07, CRM-03)**
+
+- **Configuração:** por ação do bot, o dono escolhe pipeline e etapa (padrão HubSpot). Ações com destino: `lead_qualificado` (Lead qualificado) e `pedido_de_orcamento` (Pedido de orçamento); ação nova entra por PR (D-C3-5). Só pipeline ativo e visível ao operador, e etapa aberta e ativa dele. Rotas de gestão em Configurações → Assistente (a tela é a S1-B08).
+- **Quando o destino vale:** pipeline existe, está ativo e não está oculto ao Assistente; etapa existe nele, está ativa e é aberta. Pipeline ou etapa apagados levam a configuração junto; desativados ficam gravados e voltam a valer se reativados. `obterDestinoOportunidade` devolve `null` quando não vale.
+- **Sem destino válido:** `registrarOportunidadeDaAcao` não cria e dá 409 `RESOURCE_CONFLICT` com `details.motivo: 'destino_nao_configurado'` e `details.causa` (`sem_configuracao`, `pipeline_inativo`, `pipeline_oculto`, `etapa_inexistente`, `etapa_inativa` ou `etapa_fechada`).
+- **Segunda venda:** se a pessoa já tem oportunidade aberta (fora da lixeira e do arquivo) no pipeline de destino, atualiza essa (`criada: false`); com mais de uma, a atualizada mais recentemente. Oportunidade aberta em outro pipeline não conta: cria no destino (`criada: true`).
+- **O que "atualizar" faz (D-C3-3):** preenche título e valor só se estiverem vazios; move para a etapa do destino só para frente na ordem do pipeline (nunca para trás, nunca para ganho ou perdido). Sem `oportunidade.mover`, não move e avisa (`avisos: [{ codigo: 'ETAPA_NAO_MOVIDA' }]`). Cada gravação vai para o histórico com autoria do Assistente.
+- **Sem sobrescrever ninguém:** o preenchimento leva a versão lida e o movimento confere, com a oportunidade travada, que a etapa ainda é a lida. Se alguém mexeu no meio, nada é gravado e volta `conflito: true`.
+- **Mensagens ao mesmo tempo:** tudo roda com uma trava por empresa, pessoa e pipeline: duas rodadas do bot criam uma oportunidade só. Mesmos tempos da trava do telefone; esgotado, 409.
+- **Pessoa:** arquivada ou anonimizada dá 409; na lixeira ou oculta, 404 (como as outras escritas).
 
 ### Pipeline oculto
 
@@ -150,8 +188,10 @@ Pipeline oculto para o operador também fica oculto para o Assistente. Ele trata
 | Autoria "Assistente"                          | pronto; gravado pela API pública  | handoff B2                                         | `crm.assistente`      | B2/B3  |
 | Fora dos responsáveis, rodízio e distribuição | pronto                            | não se aplica                                      | sempre ligado         | B2     |
 | API pública para o atendimento                | pronto                            | não se aplica                                      | `crm.assistente`      | B3     |
+| Gravar campos extraídos (CRM-02)              | pronto; T3 escrito                | pendência mostrada pelo atendimento (Bloco D)      | `crm.assistente`      | S1-B06 |
 | Origem do registro "Instagram"                | pronto                            | `origensRegistro` de `GET /crm/configuracoes/lgpd` | `crm.lgpd` (catálogo) | B3     |
 | Consulta e registro de opt-out (C7)           | pronto                            | não se aplica                                      | sempre ligado         | B3     |
+| Destino da oportunidade por ação e 2ª venda   | pronto                            | S1-B08 (Configurações → Assistente)                | `crm.assistente`      | S1-B07 |
 
 ## Regras e limites
 
@@ -203,11 +243,14 @@ Pipeline oculto para o operador também fica oculto para o Assistente. Ele trata
 
 **Rotas** (`/crm`; gestão: DONO e MASTER)
 
-| Método e caminho                      | Para que serve                                              |
-| ------------------------------------- | ----------------------------------------------------------- |
-| `GET /configuracoes/assistente/acoes` | Ações liberáveis (com `permitido`) e proibidas (só leitura) |
-| `PUT /configuracoes/assistente/acoes` | Liga e desliga ações liberáveis; só aceita as liberáveis    |
-| `GET/PUT /configuracoes/permissoes`   | Matriz por campo, com a coluna BOT (`crm.assistente`)       |
+| Método e caminho                                  | Para que serve                                              |
+| ------------------------------------------------- | ----------------------------------------------------------- |
+| `GET /configuracoes/assistente/acoes`             | Ações liberáveis (com `permitido`) e proibidas (só leitura) |
+| `PUT /configuracoes/assistente/acoes`             | Liga e desliga ações liberáveis; só aceita as liberáveis    |
+| `GET/PUT /configuracoes/permissoes`               | Matriz por campo, com a coluna BOT (`crm.assistente`)       |
+| `GET /configuracoes/assistente/destinos`          | Cada ação com o destino gravado, `valido` e `causa`         |
+| `PUT /configuracoes/assistente/destinos/:acao`    | Grava `{ pipelineId, statusKey }` da ação                   |
+| `DELETE /configuracoes/assistente/destinos/:acao` | A ação volta a "não configurado"                            |
 
 O contrato de entrada e saída mora em `controllers/assistente.controller.js` e `schemas/assistente.schema.js`, e a matriz em `controllers/permissoes.controller.js`.
 
@@ -215,6 +258,7 @@ O contrato de entrada e saída mora em `controllers/assistente.controller.js` e 
 
 - `usuarios`: papel `BOT` no CHECK de `usuarios_role_check` e índice único parcial `uq_usuarios_bot_por_tenant` (um por empresa). Migration `0052_crm_ator_bot`.
 - `modulo_crm.crm_acao_permissao`: `tenant_id`, `papel` (só `BOT`), `acao`, `permitido`, com RLS. Sem linha, a ação é negada. Migration `0052_crm_ator_bot`.
+- `modulo_crm.crm_destino_oportunidade`: `tenant_id`, `acao`, `pipeline_id`, `status_key` (com `tipo_opcao = 'status'`), `atualizado_em`, `atualizado_por`; uma linha por empresa e ação, RLS, FKs compostas para o pipeline e para o status (`crm_option`) em cascata. Migration `0094_crm_destino_oportunidade`.
 - `crm_field_permission`: linhas com `role = 'BOT'` (sem CHECK de papel, então não precisou de migration).
 
 **Flag**: `crm.assistente` (`CRM_FEATURES.ASSISTENTE`, em `constants/acesso.js`). O gancho `aoLigarFeatures` cria o usuário técnico; o `reconciliar` o garante (`PASSOS_ASSISTENTE`).
@@ -226,7 +270,18 @@ O contrato de entrada e saída mora em `controllers/assistente.controller.js` e 
 - `services/assistente.service.js`: gancho da flag e passo do reconcile.
 - `services/permissoes.service.js`: matriz por campo, com o BOT como lista de permitidos.
 - Constantes: `constants/acoes.js` (ações, rótulos e prefixo `configurar.`) e `constants/api-publica.js` (canais, motivos e chaves recusadas na edição).
+- `services/campos-pelo-bot.service.js` (S1-B06): triagem campo a campo, o 403 dos campos sem permissão e a tradução do erro da gravação em recusa. Constantes em `constants/api-publica.js` (`MOTIVOS_CAMPO_DO_BOT`, `CHAVES_FORA_DA_EXTRACAO`).
 - `public-api.js`: o objeto `apiPublica` do módulo. A lógica fica em `services/api-publica.service.js`, as entradas em `schemas/api-publica.schema.js` e as leituras próprias em `adapters/crm-api-publica.repository.js`.
+- `services/destino-oportunidade.service.js`: quando o destino vale (`resolverDestino`) e a configuração da gestão; controller `controllers/destino-oportunidade.controller.js`, entrada `schemas/destino-oportunidade.schema.js`, adapter `adapters/crm-destino-oportunidade.repository.js` (destinos, a oportunidade aberta no pipeline e a trava da segunda venda) e constantes `constants/destino-oportunidade.js`.
 - `#core/registry/modules.js`: `obterApiPublica(key)`. O contrato `apiPublica` é conferido por `assertModule` (`#core/types/module.js`).
 
-**Deploy**: migrations `0052_crm_ator_bot` e `0053_crm_origem_instagram` (CHECK de `origem_registro` com `instagram`) e `pnpm crm:reconcile`.
+**Deploy**: migrations `0052_crm_ator_bot` e `0053_crm_origem_instagram` (CHECK de `origem_registro` com `instagram`), `0094_crm_destino_oportunidade` (S1-B07) e `pnpm crm:reconcile`.
+
+### Resumo da conversa como atividade (S1-B10)
+
+`registrarResumoDaConversa(ator, pessoaId, { conversaId, resumo, periodo? })` grava o resumo como atividade **concluída** do tipo WhatsApp (opção semeada de "Tipo de atividade"; sem migration), com o título "Resumo da conversa no WhatsApp" e o Assistente como autor. Concluir leva a última interação da pessoa a agora, e como o "esfriando" nasce da última interação, ele zera na próxima leitura.
+
+- Idempotente por conversa e período: a última linha das notas é a referência (`Ref.: conversa:<id>[:<período>]`). Repetir devolve a atividade que já existe (`criada: false`) e não mexe na última interação. Chamadas em paralelo também não duplicam (trava por transação). Sem `periodo`, a conversa tem um resumo só; com ele (ex.: o ciclo de encerramento), um por período.
+- Pessoa arquivada ou anonimizada: não grava e responde `{ registrada: false, motivo }`, sem erro, para o encerramento da conversa não falhar. Na lixeira ou oculta por pipeline: 404.
+- O texto vai até 4.800 caracteres (as notas da atividade vão até 5.000, com a referência). Se o tipo WhatsApp estiver desativado na lista do tenant, a chamada falha com 400.
+- Quem gera o resumo (a IA) é o encerramento da conversa, no atendimento; o CRM só grava. O ponto de chamada está em `docs/produto/atendimento.md`.

@@ -17,6 +17,7 @@ import {
   ligarPessoaAoContato,
 } from '../adapters/entrada.repository.js';
 import { enfileirarMidia } from '../adapters/filas.repository.js';
+import { pedirRespostaDoBot } from '../bot/services/pedido.service.js';
 import { desconectaOCanal, marcarCanalComErro } from '../canais/canal-com-erro.js';
 import { codigoDoCanal } from '../canais/whatsapp.canal.js';
 import {
@@ -42,6 +43,7 @@ import { CONFIRMACAO_DO_OPT_OUT } from '../envio/constants.js';
 import { enviarMensagem } from '../envio/services/envio.service.js';
 import { TIPOS_DE_AVISO } from '../inbox/tempo-real.publico.js';
 import { avisarSemFalhar } from './avisar-conversa.service.js';
+import { avisarPessoaArquivada } from './avisar-pessoa-arquivada.service.js';
 
 /**
  * Processamento do que chega pelo webhook do WhatsApp (C8, B6), no worker. A
@@ -272,6 +274,9 @@ async function motivoParaDescartar(canal) {
   return null;
 }
 
+/** `situacao` da pessoa arquivada na identificação do CRM (C3 v2). */
+const SITUACAO_ARQUIVADA = 'arquivada';
+
 /** A API do CRM, se o módulo está registrado e a publica (C3). */
 function apiDoCrm() {
   try {
@@ -372,8 +377,8 @@ async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
   }
 
   try {
-    const { pessoaId, duplicidade } =
-      /** @type {{ pessoaId: string | null, duplicidade?: { candidatos?: string[] } }} */ (
+    const { pessoaId, duplicidade, situacao } =
+      /** @type {{ pessoaId: string | null, situacao?: string, duplicidade?: { candidatos?: string[] } }} */ (
         await identificar(ator, {
           canal: CANAL_DA_ENTRADA,
           telefone: `+${waId}`,
@@ -386,6 +391,11 @@ async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
     }
 
     await ligar(pessoaId);
+
+    // S1-B11: o bot só lê a pessoa arquivada; o atendente é avisado de que a conversa está ligada a ela.
+    if (situacao === SITUACAO_ARQUIVADA) {
+      await avisarPessoaArquivada(tenantId, pessoaId);
+    }
 
     return { pessoaId, candidatos: [] };
   } catch (erro) {
@@ -559,13 +569,21 @@ async function receberMensagem(contexto, mensagem) {
     mensagem.nomePerfil,
   );
 
+  const saidaAgora = gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo);
+
   await registrarSaidas(contexto, {
     contatoId: gravada.contato.id,
     conversaId: gravada.conversa.id,
     alvos: pessoaId ? [pessoaId] : candidatos,
-    saidaAgora: gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo),
+    saidaAgora,
     mensagemId: gravada.mensagemId,
   });
+
+  // Rodada do bot (S1-C01), por fila, depois de gravar e de ligar a pessoa. Só a mensagem
+  // nova (a repetida já teve o pedido) e nunca a palavra de saída (já tem a confirmação).
+  if (gravada.inserida && !saidaAgora) {
+    await pedirRespostaDoBot({ tenantId, mensagemId: gravada.mensagemId });
+  }
 
   return gravada.inserida;
 }
