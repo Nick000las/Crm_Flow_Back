@@ -97,7 +97,7 @@ O atendimento obtém a API pelo registro do core (`obterApiPublica('crm')`), nun
 
 **Identificar pelo telefone (na Sprint 0, só pelo telefone)**
 
-- **Mesma pessoa:** o telefone é comparado pela chave da duplicidade, sem o 55 e sem o 9º dígito. `+55 (11) 98765-4321`, `11987654321` e `1187654321` são a mesma pessoa. Pessoa na lixeira ou anonimizada não conta.
+- **Mesma pessoa:** o telefone é comparado pela chave da duplicidade, sem o 55 e sem o 9º dígito. `+55 (11) 98765-4321`, `11987654321` e `1187654321` são a mesma pessoa. Pessoa na lixeira ou anonimizada não conta. Na criação pelo canal (S1-B02), celular brasileiro que chega sem o 9 (10 dígitos, assinante começando de 6 a 9) é gravado com o 9: `+55 47 9100-0000` vira `47991000000`, e `+55 47 99100-0000` acha essa mesma pessoa. Fixo e estrangeiro não mudam.
 - **Uma pessoa:** volta `criada: false`, sem aviso de duplicidade.
 - **Mais de uma com o mesmo telefone:** vale a regra de duplicidade do telefone. "Bloquear" devolve a mais antiga, com os candidatos. "Avisar" não escolhe nem cria: devolve `pessoaId: null` com os candidatos. Sem a flag `crm.duplicidade`, ou com a regra desligada, volta a mais antiga com `duplicidade: { acao: "informar", candidatos }` (decisão do dono, 28/11/2026). `identificarPessoa` responde do mesmo jeito, sem o `criada`.
 - **Nenhuma:** cria. Não exige a ação `pessoa.criar`: a pessoa nasce do recebimento da mensagem, não de uma decisão do bot (D-C3-1, como o opt-out), então o BOT cria mesmo sem a ação liberada. Telefone e nome entram sem olhar a permissão por campo; qualquer outro campo segue a permissão. Sem nome, o nome é o telefone formatado, ex.: "(11) 98765-4321".

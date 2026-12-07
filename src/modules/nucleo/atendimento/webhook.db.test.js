@@ -819,6 +819,34 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       expect(await optOutDa(leadId)).toBeNull();
     });
 
+    it('PARAR de número sem pessoa: cria a pessoa e grava o opt-out; a entrega repetida não duplica nada', async () => {
+      const n = novaPessoa();
+      const { value, entrega } = entregarTexto(waIdDe(n), 'PARAR', `NOVOPARAR${n}`);
+      const pessoasDoTelefone = () =>
+        prisma.$queryRaw`
+          SELECT id::text AS id, marketing_opt_out_at AS "optOut"
+          FROM modulo_crm.leads
+          WHERE tenant_id = ${tenants.crm}::uuid AND telefone = ${telefoneDe(n)}
+        `;
+
+      expect(await pessoasDoTelefone()).toHaveLength(NENHUMA);
+
+      await entrega();
+
+      const pessoas = await pessoasDoTelefone();
+
+      expect(pessoas).toHaveLength(UMA);
+      leadsCriados.push(pessoas[0].id);
+      expect(pessoas[0].optOut).not.toBeNull();
+
+      const primeiroOptOut = pessoas[0].optOut;
+      const repetida = await processarEntrada(value);
+
+      expect(repetida).toMatchObject({ gravadas: NENHUMA, repetidas: UMA });
+      expect(await pessoasDoTelefone()).toHaveLength(UMA);
+      expect((await optOutDa(pessoas[0].id)).getTime()).toBe(primeiroOptOut.getTime());
+    });
+
     it('palavra de saída de contato sem pessoa (sem bot) não grava nada', async () => {
       const optOuts = () =>
         prisma.$queryRaw`

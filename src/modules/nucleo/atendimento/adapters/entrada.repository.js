@@ -3,7 +3,7 @@
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
 
-import { DIRECOES_DA_MENSAGEM, STATUS_DA_CONVERSA } from '../constants.js';
+import { DIRECOES_DA_MENSAGEM, STATUS_DA_CONVERSA, TIPOS_DA_MENSAGEM } from '../constants.js';
 import { ESTADOS_DO_ENVIO } from '../envio/constants.js';
 
 /**
@@ -230,6 +230,42 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
 
     return gravada;
   }
+}
+
+/** Maior texto que pode ser palavra de saída (`CANCELAR` tem 8; sobra para espaços). */
+const TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA = 64;
+
+/**
+ * Textos curtos de texto recebido do contato, de todas as conversas dele. O
+ * serviço decide quais são palavras de saída (S1-B04): é a forma de aplicar
+ * um "PARAR" gravado antes de o contato ter pessoa, sem migration.
+ *
+ * @param {string} tenantId
+ * @param {string} contatoId
+ * @returns {Promise<string[]>}
+ */
+export function lerSaidasDoContato(tenantId, contatoId) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = /** @type {{ conteudo: string }[]} */ (
+      await tx.$queryRaw`
+        SELECT
+          m.conteudo
+        FROM
+          modulo_atendimento.mensagens m
+          JOIN modulo_atendimento.conversas v ON v.tenant_id = m.tenant_id
+          AND v.id = m.conversa_id
+        WHERE
+          m.tenant_id = ${tenantId}::uuid
+          AND v.contato_id = ${contatoId}::uuid
+          AND m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
+          AND m.tipo = ${TIPOS_DA_MENSAGEM.TEXTO}
+          AND m.conteudo IS NOT NULL
+          AND length(m.conteudo) <= ${TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA}
+      `
+    );
+
+    return linhas.map((linha) => linha.conteudo);
+  });
 }
 
 /**

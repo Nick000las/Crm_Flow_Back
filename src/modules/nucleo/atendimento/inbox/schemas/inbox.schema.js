@@ -1,0 +1,60 @@
+/**
+ * @file Valida a query das leituras do inbox (S1-E01): recorte, status, limite e cursor da lista
+ * de conversas, e limite e cursor das mensagens. O cursor é conferido no service (`cursor.js`).
+ */
+import { z } from 'zod';
+
+import { STATUS_DA_CONVERSA } from '#modules/nucleo/atendimento/constants.js';
+
+import { ESCOPOS_DA_LISTA, PAGINACAO_DO_INBOX } from '../constants.js';
+
+const STATUS_ACEITOS = Object.values(STATUS_DA_CONVERSA);
+
+/** @param {number} padrao @param {number} maximo */
+const limite = (padrao, maximo) =>
+  z.coerce
+    .number({ invalid_type_error: 'Informe o limite como número' })
+    .int('Informe o limite como número inteiro')
+    .min(1, 'O limite mínimo é 1')
+    .max(maximo, `O limite máximo é ${maximo}`)
+    .default(padrao);
+
+const cursor = z.string().trim().min(1, 'Cursor inválido').optional();
+
+/**
+ * `?escopo=minhas|sem_dono|todas&status=aberta,pausada&limite=20&cursor=...`. `status` aceita
+ * um ou mais valores separados por vírgula; sem ele, todos.
+ */
+export const listarConversasQuerySchema = z
+  .object({
+    escopo: z
+      .enum(/** @type {[string, ...string[]]} */ (Object.values(ESCOPOS_DA_LISTA)), {
+        errorMap: () => ({ message: 'Escopo inválido' }),
+      })
+      .default(ESCOPOS_DA_LISTA.TODAS),
+    status: z
+      .string()
+      .optional()
+      .transform((texto) => {
+        const lista = texto
+          ?.split(',')
+          .map((valor) => valor.trim())
+          .filter(Boolean);
+
+        return lista?.length ? [...new Set(lista)] : undefined;
+      })
+      .refine((lista) => !lista || lista.every((valor) => STATUS_ACEITOS.includes(valor)), {
+        message: 'Status inválido',
+      }),
+    limite: limite(PAGINACAO_DO_INBOX.CONVERSAS_PADRAO, PAGINACAO_DO_INBOX.CONVERSAS_MAXIMO),
+    cursor,
+  })
+  .strict();
+
+/** `?limite=30&cursor=...`: as mensagens da mais nova para a mais antiga. */
+export const listarMensagensQuerySchema = z
+  .object({
+    limite: limite(PAGINACAO_DO_INBOX.MENSAGENS_PADRAO, PAGINACAO_DO_INBOX.MENSAGENS_MAXIMO),
+    cursor,
+  })
+  .strict();

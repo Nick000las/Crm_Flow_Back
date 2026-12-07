@@ -9,6 +9,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
 import { PAPEIS_DO_ENVIO } from '../constants.js';
+import { motivoDoErro } from '../motivo-do-erro.js';
 import { conversaDoEnvioParamSchema, mensagemDoEnvioBodySchema } from '../schemas/envio.schema.js';
 import { enviarMensagem } from '../services/envio.service.js';
 
@@ -20,7 +21,8 @@ import { enviarMensagem } from '../services/envio.service.js';
  * recusar, a mensagem fica `falhou` com o código.
  *
  * Responde 201 com o estado do envio: a mensagem foi gravada mesmo quando o
- * canal recusou (`envioEstado: 'falhou'`, `erroCodigo`).
+ * canal recusou (`envioEstado: 'falhou'`, `erroCodigo`). `erroMotivo` é o texto
+ * em português do `erroCodigo` (`motivoDoErro`, S1-A05), ou `null` sem erro.
  *
  * @param {import('fastify').FastifyInstance} app
  */
@@ -43,6 +45,10 @@ export function registrarRotasDeEnvio(app) {
       leitor: { usuarioId: userId, papel: role },
     });
 
-    return sendSuccess(reply, resultado, HTTP_STATUS.CREATED);
+    return sendSuccess(
+      reply,
+      { ...resultado, erroMotivo: motivoDoErro(resultado.erroCodigo) },
+      HTTP_STATUS.CREATED,
+    );
   });
 }

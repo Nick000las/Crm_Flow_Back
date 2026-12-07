@@ -277,6 +277,31 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     });
   });
 
+  it('(S1-B02) 9º dígito: com e sem o 9 é a mesma pessoa; a criação grava o celular com o 9', async () => {
+    await liberar([ACOES_CRM.PESSOA_CRIAR]);
+
+    // Sem o 9 (10 dígitos): cria, e o número gravado já tem o 9.
+    const criada = await api.identificarOuCriarPessoa(ator, {
+      canal: 'whatsapp',
+      telefone: '+55 47 9100-0000',
+    });
+
+    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true });
+
+    const [lead] = await prisma.$queryRaw`
+      SELECT telefone, dedup_telefone FROM modulo_crm.leads WHERE id = ${criada.pessoaId}::uuid`;
+
+    expect(lead).toEqual({ telefone: '47991000000', dedup_telefone: '4791000000' });
+
+    // Com o 9, e com o número antigo sem o 9: a mesma pessoa, sem criar outra.
+    for (const telefone of ['+55 47 99100-0000', '4791000000']) {
+      expect(await api.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone })).toEqual({
+        pessoaId: criada.pessoaId,
+        criada: false,
+      });
+    }
+  });
+
   it('instagram: grava a origem; sem telefone, 400', async () => {
     const { pessoaId } = await api.identificarOuCriarPessoa(ator, {
       canal: 'instagram',

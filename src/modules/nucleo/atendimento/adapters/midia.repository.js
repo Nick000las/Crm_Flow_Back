@@ -13,12 +13,13 @@ import { ERROS_DA_MENSAGEM } from '../constants.js';
 /**
  * @param {string} tenantId
  * @param {string} mensagemId
- * @returns {Promise<{ arquivoId: string | null, erroCodigo: string | null } | null>}
+ * @returns {Promise<{ tipo: string, arquivoId: string | null, erroCodigo: string | null } | null>}
  */
 export function buscarMidiaDaMensagem(tenantId, mensagemId) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
       SELECT
+        tipo,
         arquivo_id::text AS "arquivoId",
         erro_codigo AS "erroCodigo"
       FROM
@@ -29,7 +30,9 @@ export function buscarMidiaDaMensagem(tenantId, mensagemId) {
     `;
 
     return (
-      /** @type {{ arquivoId: string | null, erroCodigo: string | null }[]} */ (linhas)[0] ?? null
+      /** @type {{ tipo: string, arquivoId: string | null, erroCodigo: string | null }[]} */ (
+        linhas
+      )[0] ?? null
     );
   });
 }

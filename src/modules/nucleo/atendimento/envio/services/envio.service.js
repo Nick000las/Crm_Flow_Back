@@ -1,9 +1,15 @@
 /**
  * @file Serviço de envio de mensagens (S1-A02, C9): valida pelo adaptador do canal, grava a
- * mensagem de saída antes da rede e envia com posse atômica, guardando `external_id` ou o erro.
+ * mensagem de saída antes da rede, põe na fila de envio (S1-A03) e envia com posse atômica,
+ * guardando `external_id` ou o erro.
  */
 import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
+import { enfileirarEnvio } from '#modules/nucleo/atendimento/adapters/filas.repository.js';
 import { obterAdaptador } from '#modules/nucleo/atendimento/canais/adaptadores.js';
+import {
+  desconectaOCanal,
+  marcarCanalComErro,
+} from '#modules/nucleo/atendimento/canais/canal-com-erro.js';
 import { CLASSES_DO_ERRO } from '#modules/nucleo/atendimento/canais/constants.js';
 import { ErroDoCanal } from '#modules/nucleo/atendimento/canais/erro-do-canal.js';
 import { conferirArquivoDaMidia } from '#modules/nucleo/atendimento/canais/mensagem-de-saida.js';
@@ -18,18 +24,27 @@ import {
   buscarConversaParaEnvio,
   concluirEnvio,
   devolverParaPendente,
+  falharEnvioPendente,
   inserirMensagemDeSaida,
   lerEstadoDoEnvio,
   marcarEnvioComoFalho,
   tomarPosseDoEnvio,
 } from '../adapters/envio.repository.js';
-import { ARQUIVO_DISPONIVEL, MENSAGENS_DO_ENVIO } from '../constants.js';
+import {
+  ARQUIVO_DISPONIVEL,
+  CODIGO_DA_JANELA_FECHADA,
+  CODIGOS_DA_FILA,
+  MENSAGENS_DO_ENVIO,
+} from '../constants.js';
+import { exigeJanelaAberta, janelaEstaAberta } from '../janela.js';
 import {
   arquivosDaMensagem,
   conteudoLegivel,
   normalizarMensagem,
   tipoGravado,
 } from '../mensagem.js';
+import { janelaDaConversaGravada } from './janela.service.js';
+import { avisarAntesDeEnviar } from './leitura.service.js';
 
 /**
  * Contrato C9 (`docs/bot/contratos.md`), regras do envio:
@@ -47,7 +62,10 @@ import {
  * - Resultado: `enviado` com `external_id`; `definitivo` → `falhou` com o
  *   código do C9; `transitorio` → volta a `pendente` (a fila repete);
  *   `incerto` → fica `enviando` (a fila resolve pelo webhook ou marca
- *   `resultado_incerto`). Sem a fila (até o S1-A03), nada se repete sozinho.
+ *   `resultado_incerto`). Quem repete e aplica o prazo é a fila
+ *   (`fila-de-envio.service.js`, S1-A03).
+ * - `enviarMensagem` grava e enfileira (`jobId` = `envio_<mensagemId>`); não
+ *   há envio direto fora da fila.
  * - Log: tenant, mensagem e código. Nunca destinatário, texto ou legenda.
  *
  * @typedef {import('#modules/nucleo/atendimento/canais/mensagem-de-saida.js').MensagemDeSaida} MensagemDeSaida
@@ -59,6 +77,7 @@ import {
  * @property {string | null} externalId
  * @property {string | null} erroCodigo  código do C9
  * @property {number} [tentarAposMs]  só no `transitorio`, quando o canal indica
+ * @property {string} [codigoTransitorio]  só no `transitorio`: o código do C9 (não é gravado)
  */
 
 const PREFIXO_DO_LOG = '[atendimento:envio]';
@@ -148,6 +167,36 @@ async function conferirArquivos(tenantId, mensagem, adaptador) {
 }
 
 /**
+ * Texto livre (tudo que não é template) fora da janela de 24 h: 422 `JANELA_FECHADA`, antes de
+ * gravar e de chamar a Meta (S1-A08). Canal sem janela (`capacidades.janela24h` falso) não confere.
+ *
+ * @param {Date | string | null} janelaExpiraEm  `conversas.janela_24h_expira_em`
+ * @param {MensagemDeSaida} mensagem
+ * @param {import('#modules/nucleo/atendimento/canais/whatsapp.canal.js').AdaptadorDeCanal} adaptador
+ */
+function conferirJanela(janelaExpiraEm, mensagem, adaptador) {
+  if (!adaptador.capacidades.janela24h || !exigeJanelaAberta(mensagem)) {
+    return;
+  }
+
+  const abertaAte = janelaDaConversaGravada(janelaExpiraEm);
+
+  if (janelaEstaAberta(abertaAte)) {
+    return;
+  }
+
+  throw new AppError({
+    statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+    code: ERROR_CODES.JANELA_FECHADA,
+    message: MENSAGENS_DO_ENVIO.JANELA_FECHADA,
+    details: {
+      codigo: CODIGO_DA_JANELA_FECHADA,
+      janelaAbertaAte: abertaAte?.toISOString() ?? null,
+    },
+  });
+}
+
+/**
  * Valida e grava a mensagem de saída `pendente` (ainda sem rede). É o passo
  * que precede o envio; a fila (S1-A03) vai enfileirar o id devolvido.
  *
@@ -181,6 +230,8 @@ export async function registrarMensagemDeSaida(pedido) {
   validarComOCanal(() => adaptador.validar(/** @type {MensagemDeSaida} */ (pedido.mensagem)));
 
   const mensagem = normalizarMensagem(/** @type {MensagemDeSaida} */ (pedido.mensagem));
+
+  conferirJanela(conversa.janelaExpiraEm, mensagem, adaptador);
 
   await conferirArquivos(tenantId, mensagem, adaptador);
 
@@ -236,10 +287,16 @@ async function resultadoGravado(tenantId, mensagemId) {
  * @param {string} tenantId
  * @param {string} mensagemId
  * @param {ErroDoCanal} erro
+ * @param {string} canalId
  * @returns {Promise<ResultadoDoEnvio>}
  */
-async function tratarErroDoCanal(tenantId, mensagemId, erro) {
+async function tratarErroDoCanal(tenantId, mensagemId, erro, canalId) {
   registrarNoLog(tenantId, mensagemId, erro);
+
+  // Token vencido ou conta restrita: o canal inteiro está fora (OPS-06).
+  if (desconectaOCanal(erro.codigo)) {
+    await marcarCanalComErro({ tenantId, canalId, codigo: erro.codigo });
+  }
 
   if (erro.classe === CLASSES_DO_ERRO.DEFINITIVO) {
     await marcarEnvioComoFalho(tenantId, mensagemId, {
@@ -253,11 +310,15 @@ async function tratarErroDoCanal(tenantId, mensagemId, erro) {
   // `incerto`: fica `enviando`; não se repete às cegas.
   const resultado = await resultadoGravado(tenantId, mensagemId);
 
-  if (erro.classe === CLASSES_DO_ERRO.TRANSITORIO && erro.tentarAposMs !== undefined) {
-    return { ...resultado, tentarAposMs: erro.tentarAposMs };
+  if (erro.classe !== CLASSES_DO_ERRO.TRANSITORIO) {
+    return resultado;
   }
 
-  return resultado;
+  const transitorio = { ...resultado, codigoTransitorio: erro.codigo };
+
+  return erro.tentarAposMs === undefined
+    ? transitorio
+    : { ...transitorio, tentarAposMs: erro.tentarAposMs };
 }
 
 /**
@@ -280,6 +341,10 @@ export async function processarEnvio({ tenantId, mensagemId }) {
 
   try {
     const adaptador = obterAdaptador(posse.canalTipo);
+
+    // S1-A06: lida e "digitando…" antes de sair. Nunca lança: não impede o envio.
+    await avisarAntesDeEnviar({ tenantId, adaptador, posse });
+
     const { externalId } = await adaptador.enviar({
       tenantId,
       canalId: posse.canalId,
@@ -294,20 +359,41 @@ export async function processarEnvio({ tenantId, mensagemId }) {
       throw erro;
     }
 
-    return tratarErroDoCanal(tenantId, posse.mensagemId, erro);
+    return tratarErroDoCanal(tenantId, posse.mensagemId, erro, posse.canalId);
   }
 
   return resultadoGravado(tenantId, posse.mensagemId);
 }
 
 /**
- * Grava e envia na hora (até o S1-A03 trocar o envio direto pela fila).
+ * Grava `pendente` e põe na fila de envio (S1-A03). O worker envia, repete o
+ * `transitorio` e respeita o limite por número; a resposta sai com o estado
+ * gravado (normalmente `pendente`).
+ *
+ * Se a fila não aceitar o job (Redis fora), a mensagem não saiu: fica
+ * `falhou` com `rede` (e `fila_indisponivel` em `erro_externo`), para o
+ * atendente reenviar. Se o job chegou a entrar mesmo assim, ele encontra a
+ * mensagem `falhou` e não envia.
  *
  * @param {Parameters<typeof registrarMensagemDeSaida>[0]} pedido
  * @returns {Promise<ResultadoDoEnvio>}
  */
 export async function enviarMensagem(pedido) {
+  const { tenantId } = pedido;
   const { mensagemId } = await registrarMensagemDeSaida(pedido);
 
-  return processarEnvio({ tenantId: pedido.tenantId, mensagemId });
+  try {
+    await enfileirarEnvio({ tenantId, mensagemId });
+  } catch {
+    console.error(
+      `${PREFIXO_DO_LOG} mensagem ${mensagemId} (tenant ${tenantId}) fora da fila: ${CODIGOS_DA_FILA.FILA_INDISPONIVEL}`,
+    );
+
+    await falharEnvioPendente(tenantId, mensagemId, {
+      erroCodigo: CODIGOS_DA_FILA.REDE,
+      erroExterno: CODIGOS_DA_FILA.FILA_INDISPONIVEL,
+    });
+  }
+
+  return resultadoGravado(tenantId, mensagemId);
 }

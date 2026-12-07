@@ -10,6 +10,7 @@ import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { buscarTokenCifradoDoCanal } from '../adapters/canais.repository.js';
+import { enfileirarTranscricao } from '../adapters/filas.repository.js';
 import {
   abrirDownloadDaMidia,
   buscarMetadadosDaMidia,
@@ -42,6 +43,7 @@ import { decifrarTokenDoCanal } from './canal-token.service.js';
  */
 
 const PREFIXO_DO_LOG = '[atendimento]';
+const TIPO_AUDIO = 'audio';
 
 /** Falha que não melhora tentando de novo. */
 class FalhaFinal extends Error {
@@ -168,6 +170,21 @@ async function buscarEGuardar({ tenantId, canalId, mensagemId, mediaId, mime }, 
 }
 
 /**
+ * Áudio guardado: enfileira a transcrição (S1-C05). Idempotente pelo `jobId`
+ * e pelo próprio job (que não refaz o que já tem texto). Falhar em enfileirar
+ * relança: o job de mídia repete e cai em `ja_resolvida`, que enfileira de novo.
+ *
+ * @param {string} tenantId
+ * @param {string} mensagemId
+ * @param {string | undefined} tipo
+ */
+async function enfileirarSeForAudio(tenantId, mensagemId, tipo) {
+  if (tipo === TIPO_AUDIO) {
+    await enfileirarTranscricao({ tenantId, mensagemId });
+  }
+}
+
+/**
  * @param {{ tenantId: string, canalId: string, mensagemId: string, mediaId: string, mime: string | null }} dados
  *   o job da fila `atendimento-midia`
  * @param {{ graphUrl: string, tentativaFinal?: boolean }} opcoes
@@ -183,6 +200,10 @@ export async function baixarMidia(dados, { graphUrl, tentativaFinal = false }) {
   }
 
   if (atual.arquivoId || atual.erroCodigo === ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL) {
+    if (atual.arquivoId) {
+      await enfileirarSeForAudio(tenantId, mensagemId, atual.tipo);
+    }
+
     return { resultado: 'ja_resolvida' };
   }
 
@@ -196,6 +217,8 @@ export async function baixarMidia(dados, { graphUrl, tentativaFinal = false }) {
 
       return { resultado: 'ja_resolvida' };
     }
+
+    await enfileirarSeForAudio(tenantId, mensagemId, atual.tipo);
 
     return { resultado: 'baixada', arquivoId };
   } catch (erro) {

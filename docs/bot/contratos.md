@@ -1262,9 +1262,9 @@ Lida na hora do aviso, a partir de `conversas.usuario_atribuido_id`:
 
 ---
 
-## Decisões aplicadas na onda 1 (06/12/2026)
+## Decisões aplicadas na implementação (ondas 1 a 3)
 
-O que a implementação da onda 1 fechou ou mudou nos contratos acima. Vale como emenda até a assinatura; quem assina confere esta lista junto.
+O que a implementação das ondas 1 a 3 (06/12/2026) fechou ou mudou nos contratos acima. Vale como emenda até a assinatura; quem assina confere esta lista junto.
 
 | Contrato | Decisão                    | O que ficou                                                                                                                                                                        |
 | -------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1283,6 +1283,12 @@ O que a implementação da onda 1 fechou ou mudou nos contratos acima. Vale como
 | C12      | Agrupamento de `status`    | Janela de 300 ms por conversa; grupo com mensagens diferentes sai sem `mensagemId`.                                                                                                |
 | S1-G01   | Chave do bot               | Rotas `GET/PUT /atendimento/configuracao/bot` e `PUT .../canais/:canalId`, só DONO, flag `atendimento.ia`. O bot nasce desligado; liga se o geral **e** o canal estiverem ligados. |
 | Front    | Flag das Configurações     | A área Configurações do Atendimento (as 7 seções do bot) usa `atendimento.ia`, a mesma das rotas do back. Templates e Canais seguem em `atendimento.canal_whatsapp`.               |
+| C3 v2    | D-C3-7                     | Palavra de saída com duplicidade sem escolha (`avisar`): opt-out em todos os candidatos (S1-B04).                                                                                  |
+| C3 v2    | 9º dígito                  | Só na criação de pessoa pelo canal (S1-B02): celular brasileiro sem o 9 é gravado com o 9. A busca e a duplicidade seguem pela chave sem o 9.                                      |
+| C6 v2    | Limite da transcrição      | 5 min por áudio, cortado antes do provedor pelo tamanho (3 MB). Acima: `transcricao_acima_do_limite`. Valor a confirmar pelo dono (S1-C05).                                        |
+| C6 v2    | Groq em produção           | `IA_BASE_URL` de host `groq.com` com `NODE_ENV=production` barra o boot (`env.js`, SEG-13). Groq só em teste com dado fictício.                                                    |
+| C9       | Decisão 2 (incerto)        | Prazo de 2 min desde a posse; sem webhook, `falhou` com `resultado_incerto`. Reenvio sempre manual, com nova linha (S1-A03).                                                       |
+| C9       | Janela de 24 h             | Texto livre fora da janela: 422 `JANELA_FECHADA` antes de gravar (`details.codigo = fora_da_janela`). Template é a exceção (S1-A08).                                               |
 
 ## Assinatura
 

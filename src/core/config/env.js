@@ -50,6 +50,13 @@ function iaBaseUrlSegura(valor) {
   return protocol === 'https:' || (protocol === 'http:' && HOSTS_LOCAIS.includes(hostname));
 }
 
+/** @param {string} valor */
+function ehHostDaGroq(valor) {
+  const { hostname } = new URL(valor);
+
+  return hostname === 'groq.com' || hostname.endsWith('.groq.com');
+}
+
 /** Texto opcional: vazio conta como ausente. */
 const textoOpcional = () =>
   z.preprocess(
@@ -264,6 +271,17 @@ const envSchema = z
         path: ['TENANT_DATABASE_URL'],
         message:
           'TENANT_DATABASE_URL é obrigatório quando DATABASE_URL está definido — getTenantClient() não pode usar o role de dono.',
+      });
+    }
+
+    // SEG-13: a Groq só serve a teste com dado fictício (sem contrato, DPA nem
+    // ZDR). Em produção, `IA_BASE_URL` da Groq barra o boot.
+    if (data.NODE_ENV === 'production' && data.IA_BASE_URL && ehHostDaGroq(data.IA_BASE_URL)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['IA_BASE_URL'],
+        message:
+          'IA_BASE_URL da Groq não é permitida em produção (só teste com dado fictício, SEG-13); use a OpenAI',
       });
     }
 

@@ -181,6 +181,45 @@ describe('identificarOuCriarPessoa', () => {
     expect(comTravaDoTelefone).toHaveBeenCalledWith(TENANT, '1187654321', expect.any(Function));
   });
 
+  it('S1-B02: com e sem o 9 é a mesma pessoa; a criação grava o celular com o 9', async () => {
+    registrarNovoLead.mockResolvedValue({ id: PESSOA });
+
+    // Criação: número sem o 9 (10 dígitos) vira o celular de 11 dígitos.
+    expect(
+      await identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+55 47 9100-0000' }),
+    ).toEqual({ pessoaId: PESSOA, criada: true });
+
+    expect(comTravaDoTelefone).toHaveBeenLastCalledWith(TENANT, '4791000000', expect.any(Function));
+
+    expect(registrarNovoLead).toHaveBeenLastCalledWith(
+      TENANT,
+      { nome: '(47) 99100-0000', telefone: '47991000000' },
+      BOT_ID,
+      expect.objectContaining({ origem: 'whatsapp' }),
+    );
+
+    // Busca com o 9 (forma atual) acha a mesma pessoa, sem criar outra.
+    buscarPessoasPorChaveDeTelefone.mockResolvedValue([PESSOA]);
+    registrarNovoLead.mockClear();
+
+    expect(
+      await identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+55 47 99100-0000' }),
+    ).toEqual({ pessoaId: PESSOA, criada: false });
+
+    expect(buscarPessoasPorChaveDeTelefone).toHaveBeenLastCalledWith(TENANT, '4791000000');
+    expect(registrarNovoLead).not.toHaveBeenCalled();
+  });
+
+  it('S1-B02: fixo e estrangeiro não ganham o 9', async () => {
+    registrarNovoLead.mockResolvedValue({ id: PESSOA });
+
+    await identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+55 47 3100-0000' });
+    expect(registrarNovoLead.mock.calls[0][1]).toMatchObject({ telefone: '4731000000' });
+
+    await identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+54 9 11 5555-1234' });
+    expect(registrarNovoLead.mock.calls[1][1]).toMatchObject({ telefone: '+5491155551234' });
+  });
+
   it('trava do telefone ocupada além do limite: 409, sem buscar nem criar', async () => {
     comTravaDoTelefone.mockResolvedValue({ travado: false });
 
