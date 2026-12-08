@@ -3,7 +3,12 @@
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
 
-import { DIRECOES_DA_MENSAGEM, STATUS_DA_CONVERSA, TIPOS_DA_MENSAGEM } from '../constants.js';
+import {
+  DIRECOES_DA_MENSAGEM,
+  STATUS_DA_CONVERSA,
+  TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA,
+  TIPOS_DA_MENSAGEM,
+} from '../constants.js';
 import { ESTADOS_DO_ENVIO } from '../envio/constants.js';
 
 /**
@@ -232,23 +237,25 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
   }
 }
 
-/** Maior texto que pode ser palavra de saída (`CANCELAR` tem 8; sobra para espaços). */
-const TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA = 64;
-
 /**
- * Textos curtos de texto recebido do contato, de todas as conversas dele. O
- * serviço decide quais são palavras de saída (S1-B04): é a forma de aplicar
- * um "PARAR" gravado antes de o contato ter pessoa, sem migration.
+ * Textos curtos recebidos do contato, de todas as conversas dele, ainda sem a marca de
+ * opt-out aplicado. O serviço decide quais são palavras de saída (S1-B04): é a forma de
+ * aplicar um "PARAR" gravado antes de o contato ter pessoa.
+ *
+ * A marca é `optOutAplicadoEm` em `mensagens.conteudo_saida`, coluna que a mensagem
+ * recebida não usa para mais nada (sem migration). A anonimização a limpa junto com o
+ * texto.
  *
  * @param {string} tenantId
  * @param {string} contatoId
- * @returns {Promise<string[]>}
+ * @returns {Promise<{ id: string, conteudo: string }[]>}
  */
 export function lerSaidasDoContato(tenantId, contatoId) {
   return getTenantClient(tenantId, async (tx) => {
-    const linhas = /** @type {{ conteudo: string }[]} */ (
+    const linhas = /** @type {{ id: string, conteudo: string }[]} */ (
       await tx.$queryRaw`
         SELECT
+          m.id::text,
           m.conteudo
         FROM
           modulo_atendimento.mensagens m
@@ -261,11 +268,34 @@ export function lerSaidasDoContato(tenantId, contatoId) {
           AND m.tipo = ${TIPOS_DA_MENSAGEM.TEXTO}
           AND m.conteudo IS NOT NULL
           AND length(m.conteudo) <= ${TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA}
+          AND (m.conteudo_saida ->> 'optOutAplicadoEm') IS NULL
       `
     );
 
-    return linhas.map((linha) => linha.conteudo);
+    return linhas;
   });
+}
+
+/**
+ * Marca as palavras de saída já aplicadas no CRM, para nunca valerem de novo.
+ *
+ * @param {string} tenantId
+ * @param {string[]} mensagemIds
+ */
+export function marcarSaidasAplicadas(tenantId, mensagemIds) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$executeRaw`
+      UPDATE modulo_atendimento.mensagens
+      SET
+        conteudo_saida = jsonb_build_object('optOutAplicadoEm', CURRENT_TIMESTAMP)
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ANY (${mensagemIds}::UUID[])
+        AND direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
+        AND conteudo IS NOT NULL
+    `,
+  );
 }
 
 /**

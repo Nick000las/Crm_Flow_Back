@@ -21,7 +21,8 @@ import {
  * conversa; aprovar em paralelo toma a posse UMA vez; mensagem nova do cliente torna o
  * rascunho obsoleto (na criação, na conferência e na aprovação); o recorte
  * `aguardando_aprovacao` do inbox; a RLS isola o tenant; o envio recusado depois de nascer
- * outro rascunho não esbarra no índice único (integração da onda 7).
+ * outro rascunho não esbarra no índice único (integração da onda 7); template enviado por uma
+ * pessoa supera o rascunho como a resposta manual.
  *
  * GRAVA no banco de `DATABASE_URL` (tenants SMOKE, apagados no fim): só roda com
  * `CRM_DB_TESTS=1`. Exige as migrations 0070 a 0077, 0080, 0082 e 0095.
@@ -214,6 +215,49 @@ rodar('Rascunho do modo sombra (S1-D01) no banco (CRM_DB_TESTS=1)', { timeout: T
 
     expect(rascunho?.estado).toBe('obsoleto');
     expect((await estadoDe(rascunho?.id)).motivo).toBe('resposta_manual');
+  });
+
+  it('4b. template enviado por uma pessoa supera o rascunho; template de automação não', async () => {
+    /** Saída `template_hsm`, com ou sem quem enviou. */
+    const template = async (usuarioId) => {
+      const id = await mensagem({ direcao: 'saida', tipoEnvio: 'template_hsm', texto: 'Olá!' });
+
+      await prisma.$executeRaw`
+        UPDATE modulo_atendimento.mensagens
+        SET tipo = 'template', usuario_id = ${usuarioId}::uuid
+        WHERE tenant_id = ${tenantA}::uuid AND id = ${id}::uuid
+      `;
+    };
+
+    const daAutomacao = await rodadaSombra(await mensagem());
+
+    await template(null);
+
+    const naoSuperado = await criarRascunho(tenantA, {
+      conversaId: conversaA,
+      rodadaId: daAutomacao,
+    });
+
+    expect(naoSuperado?.estado).toBe('pendente');
+
+    const daPessoa = await rodadaSombra(await mensagem());
+    const pendente = await criarRascunho(tenantA, { conversaId: conversaA, rodadaId: daPessoa });
+
+    expect(pendente?.estado).toBe('pendente');
+
+    await template(dona);
+
+    await expect(
+      tomarParaEnvio(tenantA, {
+        conversaId: conversaA,
+        rascunhoId: /** @type {string} */ (pendente?.id),
+        usuarioId: dona,
+        textoEditado: null,
+      }),
+    ).resolves.toBeNull();
+
+    await expect(obsoletarSuperados(tenantA, conversaA)).resolves.toEqual([pendente?.id]);
+    expect(await estadoDe(pendente?.id)).toEqual({ estado: 'obsoleto', motivo: 'resposta_manual' });
   });
 
   it('5. recorte `aguardando_aprovacao` e contagem seguem o pendente', async () => {

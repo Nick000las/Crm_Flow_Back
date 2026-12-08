@@ -1054,6 +1054,44 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       expect((await mensagensDe(value))[0].total).toBe(UMA);
     });
 
+    it('opt-out revertido no CRM não volta com a próxima mensagem; um PARAR novo vale', async () => {
+      const n = novaPessoa();
+      const leadId = await criarPessoa(tenants.crm, n);
+      const parar = textoDe(n, 'Parar.', 'REV1');
+      const reverter = () =>
+        prisma.$executeRaw`
+          UPDATE modulo_crm.leads SET marketing_opt_out_at = NULL WHERE id = ${leadId}::uuid
+        `;
+
+      await processarEntrada(parar);
+      expect(await optOutDa(leadId)).not.toBeNull();
+
+      await reverter();
+      await processarEntrada(textoDe(n, 'Bom dia', 'REV2'));
+      await processarEntrada(parar);
+      expect(await optOutDa(leadId)).toBeNull();
+
+      await processarEntrada(textoDe(n, 'stop 🙏', 'REV3'));
+      expect(await optOutDa(leadId)).not.toBeNull();
+    });
+
+    it('PARAR que ficou pendente (CRM desligado) é aplicado na mensagem seguinte', async () => {
+      const n = novaPessoa();
+      const leadId = await criarPessoa(tenants.crm, n);
+
+      await definirModulo(tenants.crm, DEPENDENCIAS_DO_CRM.MODULO, false);
+
+      try {
+        await processarEntrada(textoDe(n, 'PARAR', 'PEND1'));
+      } finally {
+        await definirModulo(tenants.crm, DEPENDENCIAS_DO_CRM.MODULO, true);
+      }
+
+      expect(await optOutDa(leadId)).toBeNull();
+      await processarEntrada(textoDe(n, 'Oi', 'PEND2'));
+      expect(await optOutDa(leadId)).not.toBeNull();
+    });
+
     it('repetir de novo mantém a data do primeiro opt-out', async () => {
       const n = novaPessoa();
       const leadId = await criarPessoa(tenants.crm, n);

@@ -3,9 +3,11 @@
  * orquestrador (S1-C01) precisa: a mensagem recebida, a conversa, o histórico e se o bot deve
  * ficar calado.
  */
+import { Prisma } from '@prisma/client';
+
 import { getTenantClient } from '#core/db/tenantClient.js';
 
-import { TIPOS_EXTERNOS_DA_META } from '../constants.js';
+import { MOTIVOS_DA_RODADA, TIPOS_EXTERNOS_DA_META } from '../constants.js';
 import {
   MODO_IA_EM_VIGOR,
   SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO,
@@ -240,8 +242,49 @@ export function liberarRodada(tenantId, { rodadaId, tentativas }) {
 }
 
 /**
+ * A conversa da rodada `rb` continua com o bot no modo `modoIa` lido no começo da rodada: não
+ * resolvida, o mesmo modo em vigor, sem humano na conversa, sem transbordo pendente e sem pausa
+ * do anti-loop (a não ser a que esta mesma mensagem abriu, que vira o transbordo da rodada).
+ * São os sinais de `lerSituacaoDaRodada` e do anti-loop, conferidos de novo depois da IA.
+ *
+ * @param {string | null} modoIa
+ */
+const conversaSegueComOBot = (modoIa) => Prisma.sql`
+  EXISTS (
+    SELECT
+      1
+    FROM
+      modulo_atendimento.conversas v
+    WHERE
+      v.tenant_id = rb.tenant_id
+      AND v.id = rb.conversa_id
+      AND v.status <> 'resolvida'
+      AND ${MODO_IA_EM_VIGOR} = ${modoIa}
+      AND NOT ${SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO}
+      AND NOT ${TRANSBORDO_PENDENTE}
+      AND NOT EXISTS (
+        SELECT
+          1
+        FROM
+          modulo_atendimento.pausas_bot p
+        WHERE
+          p.tenant_id = v.tenant_id
+          AND p.conversa_id = v.id
+          AND p.retomada_em IS NULL
+          AND p.mensagem_id IS DISTINCT FROM rb.mensagem_id
+      )
+  )
+`;
+
+/**
  * Grava a decisão e passa a rodada para `estado` (`concluida` ou `enviando`), só se a posse
- * ainda é desta execução. `enviando` é a posse do envio: só quem gravou chama o envio.
+ * ainda é desta execução e a conversa continua com o bot (`conversaSegueComOBot`): a IA pode
+ * levar dezenas de segundos, e nesse tempo um atendente pode ter respondido, a conversa pode
+ * ter transbordado, sido pausada, resolvida ou trocado de modo. `enviando` é a posse do envio:
+ * só quem gravou chama o envio, o rascunho, o CRM e o transbordo.
+ *
+ * A conversa mudou: a rodada (da posse) fica `falhou` com `MOTIVOS_DA_RODADA.CONVERSA_MUDOU`,
+ * sem decisão (não conta como a última decisão nem como transbordo) e sem entrega.
  *
  * @param {string} tenantId
  * @param {{
@@ -250,12 +293,13 @@ export function liberarRodada(tenantId, { rodadaId, tentativas }) {
  *   contextoVersao: string | null, modelo: string | null, custoCentavos: number | null,
  *   fontes?: object | null,
  * }} decisao
- * @returns {Promise<boolean>}
+ * @returns {Promise<boolean | string>}  `true` gravou; `false` a posse é de outra execução;
+ *   `MOTIVOS_DA_RODADA.CONVERSA_MUDOU` a conversa saiu do bot
  */
 export function registrarDecisao(tenantId, decisao) {
   return getTenantClient(tenantId, async (tx) => {
     const alteradas = await tx.$executeRaw`
-      UPDATE modulo_atendimento.rodadas_bot
+      UPDATE modulo_atendimento.rodadas_bot rb
       SET
         estado = ${decisao.estado},
         modo_ia = ${decisao.modoIa},
@@ -269,13 +313,35 @@ export function registrarDecisao(tenantId, decisao) {
         fontes = ${decisao.fontes ? JSON.stringify(decisao.fontes) : null}::jsonb,
         tentativa_em = NULL
       WHERE
+        rb.tenant_id = ${tenantId}::uuid
+        AND rb.id = ${decisao.rodadaId}::uuid
+        AND rb.estado = 'processando'
+        AND rb.tentativas = ${decisao.tentativas}
+        AND ${conversaSegueComOBot(decisao.modoIa)}
+    `;
+
+    if (alteradas > 0) {
+      return true;
+    }
+
+    const encerradas = await tx.$executeRaw`
+      UPDATE modulo_atendimento.rodadas_bot
+      SET
+        estado = 'falhou',
+        modo_ia = ${decisao.modoIa},
+        motivo = ${MOTIVOS_DA_RODADA.CONVERSA_MUDOU},
+        contexto_versao = ${decisao.contextoVersao},
+        modelo = ${decisao.modelo},
+        custo_centavos = ${decisao.custoCentavos}::numeric,
+        tentativa_em = NULL
+      WHERE
         tenant_id = ${tenantId}::uuid
         AND id = ${decisao.rodadaId}::uuid
         AND estado = 'processando'
         AND tentativas = ${decisao.tentativas}
     `;
 
-    return alteradas > 0;
+    return encerradas > 0 ? MOTIVOS_DA_RODADA.CONVERSA_MUDOU : false;
   });
 }
 

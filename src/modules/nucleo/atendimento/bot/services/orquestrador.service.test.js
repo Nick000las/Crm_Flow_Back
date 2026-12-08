@@ -585,6 +585,32 @@ describe('responderMensagem: idempotência', () => {
     expect(mocks.enviarMensagem).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['autopilot', 'responder', {}],
+    ['shadow', 'responder', { modoIa: 'shadow' }],
+    ['autopilot', 'transbordar (plano B)', {}],
+  ])(
+    'a conversa saiu do bot enquanto a IA pensava (%s, %s): nada sai, nem rascunho ou transbordo',
+    async (_modo, decisao, conversa) => {
+      mocks.lerSituacaoDaRodada.mockResolvedValue(comConversa(conversa));
+      mocks.registrarDecisao.mockResolvedValue(MOTIVOS_DA_RODADA.CONVERSA_MUDOU);
+
+      if (decisao !== 'responder') {
+        mocks.gerarRespostaIA.mockResolvedValue({ semIA: true });
+      }
+
+      await expect(responderMensagem(JOB, { agora: AGORA })).resolves.toEqual({
+        resultado: 'ignorada',
+        motivo: MOTIVOS_DA_RODADA.CONVERSA_MUDOU,
+      });
+
+      expect(mocks.enviarMensagem).not.toHaveBeenCalled();
+      expect(mocks.guardarRascunho).not.toHaveBeenCalled();
+      expect(mocks.avisarClienteSemIA).not.toHaveBeenCalled();
+      expect(mocks.pedirTransbordo).not.toHaveBeenCalled();
+    },
+  );
+
   it('envio recusado (janela fechou): rodada `falhou` com o código, sem relançar', async () => {
     mocks.enviarMensagem.mockRejectedValue(
       new AppError({

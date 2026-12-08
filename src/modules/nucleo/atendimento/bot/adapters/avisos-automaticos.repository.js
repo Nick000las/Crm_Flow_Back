@@ -3,6 +3,8 @@
  * as leituras e escritas do encerramento por inatividade (S1-C09).
  * @layer repository
  */
+import { Prisma } from '@prisma/client';
+
 import { getTenantClient } from '#core/db/tenantClient.js';
 
 import { TIPOS_DE_AVISO_AUTOMATICO } from '../textos/constants.js';
@@ -105,6 +107,33 @@ export function reservarAvisoAutomatico(tenantId, pedido) {
 }
 
 /**
+ * A conversa `v` está aberta e com o bot sozinho: `autopilot` sem pausa (com prazo ou do
+ * anti-loop), sem responsável, sem humano na conversa e sem transbordo pendente. Vale na
+ * listagem e de novo na reserva do encerramento.
+ */
+const SO_COM_O_BOT = Prisma.sql`
+  (
+    v.status = 'aberta'
+    AND v.modo_ia = 'autopilot'
+    AND v.bot_pausado_ate IS NULL
+    AND v.aguardando_humano_desde IS NULL
+    AND v.usuario_atribuido_id IS NULL
+    AND NOT ${SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO}
+    AND NOT ${TRANSBORDO_PENDENTE}
+    AND NOT EXISTS (
+      SELECT
+        1
+      FROM
+        modulo_atendimento.pausas_bot p
+      WHERE
+        p.tenant_id = v.tenant_id
+        AND p.conversa_id = v.id
+        AND p.retomada_em IS NULL
+    )
+  )
+`;
+
+/**
  * Conversas paradas esperando o cliente: abertas, com o bot sozinho (`autopilot`, sem humano,
  * transbordo ou pausa), janela de 24 h aberta e a última mensagem sendo do bot há `horas`.
  * "Humano na conversa" é o mesmo da rodada (S1-D07): saída humana ou transbordo pendente depois
@@ -150,28 +179,12 @@ export function listarConversasInativas(tenantId, { horas, agora, limite }) {
         ) u
       WHERE
         v.tenant_id = ${tenantId}::uuid
-        AND v.status = 'aberta'
-        AND v.modo_ia = 'autopilot'
-        AND v.bot_pausado_ate IS NULL
-        AND v.aguardando_humano_desde IS NULL
-        AND v.usuario_atribuido_id IS NULL
-        AND NOT ${SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO}
-        AND NOT ${TRANSBORDO_PENDENTE}
+        AND ${SO_COM_O_BOT}
         AND v.janela_24h_expira_em > (${instante}::timestamptz AT TIME ZONE 'UTC')
         AND u.direcao = 'saida'
         AND u.tipo_envio = 'ia'
         AND u.status_entrega <> 'falhou'
         AND u.created_at <= (${instante}::timestamptz - make_interval(hours => ${horas}::int)) AT TIME ZONE 'UTC'
-        AND NOT EXISTS (
-          SELECT
-            1
-          FROM
-            modulo_atendimento.pausas_bot p
-          WHERE
-            p.tenant_id = v.tenant_id
-            AND p.conversa_id = v.id
-            AND p.retomada_em IS NULL
-        )
         AND NOT EXISTS (
           SELECT
             1
@@ -193,7 +206,9 @@ export function listarConversasInativas(tenantId, { horas, agora, limite }) {
 }
 
 /**
- * Marca o silêncio como tratado; `false` se outra execução já marcou.
+ * Marca o silêncio como tratado, só se a conversa ainda está como a listagem viu: com o bot
+ * sozinho (`SO_COM_O_BOT`) e a última mensagem ainda sendo a `chave` (o cliente não escreveu, nem
+ * ninguém respondeu, entre a listagem e aqui). `false` se mudou ou outra execução já marcou.
  *
  * @param {string} tenantId
  * @param {{ conversaId: string, chave: string }} pedido
@@ -204,8 +219,31 @@ export function reservarEncerramento(tenantId, { conversaId, chave }) {
     const gravadas = await tx.$executeRaw`
       INSERT INTO
         modulo_atendimento.avisos_automaticos (tenant_id, conversa_id, tipo, chave)
-      VALUES
-        (${tenantId}::uuid, ${conversaId}::uuid, ${INATIVIDADE}, ${chave})
+      SELECT
+        v.tenant_id,
+        v.id,
+        ${INATIVIDADE},
+        ${chave}
+      FROM
+        modulo_atendimento.conversas v
+      WHERE
+        v.tenant_id = ${tenantId}::uuid
+        AND v.id = ${conversaId}::uuid
+        AND ${SO_COM_O_BOT}
+        AND (
+          SELECT
+            m.id::text
+          FROM
+            modulo_atendimento.mensagens m
+          WHERE
+            m.tenant_id = v.tenant_id
+            AND m.conversa_id = v.id
+          ORDER BY
+            m.created_at DESC,
+            m.id DESC
+          LIMIT
+            1
+        ) = ${chave}
       ON CONFLICT (tenant_id, conversa_id, chave)
       WHERE
         tipo = 'inatividade' DO NOTHING

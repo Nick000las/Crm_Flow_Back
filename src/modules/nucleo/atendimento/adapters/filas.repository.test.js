@@ -4,8 +4,9 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { FILA_DO_BOT } from '../bot/constants.js';
 import { FILA_DE_ENVIO } from '../envio/constants.js';
-import { encerrarFilas, enfileirarEnvio } from './filas.repository.js';
+import { encerrarFilas, enfileirarEnvio, enfileirarRodadaDoBot } from './filas.repository.js';
 
 const mocks = vi.hoisted(() => ({ add: vi.fn(async () => ({})), nomes: [] }));
 
@@ -52,5 +53,21 @@ describe('enfileirarEnvio', () => {
     });
 
     expect(opcoes.jobId).not.toContain(':');
+  });
+});
+
+describe('enfileirarRodadaDoBot', () => {
+  it('o pedido pós-transcrição tem jobId próprio: o job da entrada, já concluído, não o barra', async () => {
+    mocks.add.mockClear();
+
+    await enfileirarRodadaDoBot({ tenantId: TENANT, mensagemId: MENSAGEM });
+    await enfileirarRodadaDoBot({ tenantId: TENANT, mensagemId: MENSAGEM, aposTranscricao: true });
+
+    const [entrada, transcrita] = mocks.add.mock.calls;
+
+    expect(entrada[2].jobId).toBe(`bot_${TENANT}_${MENSAGEM}`);
+    expect(transcrita[2].jobId).toBe(`bot_${TENANT}_${MENSAGEM}_transcricao`);
+    expect(transcrita[1]).toEqual({ tenantId: TENANT, mensagemId: MENSAGEM });
+    expect(transcrita[2].delay).toBe(FILA_DO_BOT.ESPERA_PARA_AGRUPAR_MS);
   });
 });

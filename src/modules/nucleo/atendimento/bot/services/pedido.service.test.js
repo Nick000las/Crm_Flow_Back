@@ -30,6 +30,12 @@ describe('pedirRespostaDoBot', () => {
     expect(mocks.enfileirarRodadaDoBot).toHaveBeenCalledWith(PEDIDO);
   });
 
+  it('depois da transcrição, o pedido leva a marca para ter outro jobId', async () => {
+    await pedirRespostaDoBot({ ...PEDIDO, aposTranscricao: true });
+
+    expect(mocks.enfileirarRodadaDoBot).toHaveBeenCalledWith({ ...PEDIDO, aposTranscricao: true });
+  });
+
   it('flag desligada: não enfileira', async () => {
     mocks.featureAtiva.mockResolvedValue(false);
 

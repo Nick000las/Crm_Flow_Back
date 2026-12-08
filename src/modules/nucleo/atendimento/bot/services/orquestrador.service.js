@@ -88,6 +88,9 @@ import { aplicarTextosAutomaticos } from './textos-automaticos.service.js';
  *   `shadow` deixa o rascunho para a aprovação (S1-D01); transbordo chama o Bloco D.
  * - Uma vez gravada como `enviando`, a rodada nunca reenvia: se o processo cair aí, a resposta
  *   se perde, nunca duplica.
+ * - A gravação da decisão confere de novo, no mesmo comando, que a conversa segue com o bot
+ *   (humano, transbordo, pausa, modo e status): a IA demora, e só depois dela vêm envio,
+ *   rascunho, plano B, transbordo e CRM. Se mudou, a rodada fica `falhou` e nada sai.
  * - Uso e custo da IA: no registro do C6 (`gerarRespostaIA`). Log só com ids e códigos; o
  *   retorno do job real não leva texto (fica no Redis do BullMQ).
  *
@@ -390,7 +393,8 @@ function portasDeTeste(simulacao, agora) {
  *   Promise<{ id: string, tentativas: number } | null>} tomarRodada
  * @property {(tenantId: string, posse: { rodadaId: string, tentativas: number }) =>
  *   Promise<boolean>} liberarRodada
- * @property {(tenantId: string, decisao: any) => Promise<boolean>} registrarDecisao
+ * @property {(tenantId: string, decisao: any) => Promise<boolean | string>} registrarDecisao
+ *   `true` gravou; senão nada é entregue (posse perdida ou a conversa saiu do bot)
  * @property {(tenantId: string, pedido: { rodadaId: string, respostaMensagemId: string }) =>
  *   Promise<boolean>} concluirEnvio
  * @property {(tenantId: string, pedido: { rodadaId: string, motivo: string }) =>
@@ -728,9 +732,10 @@ export async function responderMensagem(pedido, opcoes = {}) {
     fontes: decidida.fontes,
   });
 
-  // Outra execução retomou a rodada (posse vencida): ela decide e entrega.
-  if (!gravou) {
-    return ignorar(MOTIVOS_PARA_IGNORAR.RODADA_JA_FEITA, ids);
+  // Outra execução retomou a rodada (posse vencida): ela decide e entrega. Ou a conversa saiu
+  // do bot enquanto a IA pensava (humano, transbordo, pausa, modo, resolvida): nada sai.
+  if (gravou !== true) {
+    return ignorar(gravou || MOTIVOS_PARA_IGNORAR.RODADA_JA_FEITA, ids);
   }
 
   if (!portas.teste) {

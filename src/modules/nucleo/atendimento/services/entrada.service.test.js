@@ -9,6 +9,7 @@ import {
   JANELA_DE_SERVICO_MS,
   MOTIVOS_DE_DESCARTE,
   STATUS_DE_ENTREGA,
+  TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA,
   TIPOS_DA_MENSAGEM,
   TIPOS_DE_ENVIO,
 } from '../constants.js';
@@ -36,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   registrarOptOut: vi.fn(),
   podeReceberMarketing: vi.fn(),
   lerSaidasDoContato: vi.fn(),
+  marcarSaidasAplicadas: vi.fn(),
   enviarMensagem: vi.fn(),
   avisarConversa: vi.fn(),
   pedirRespostaDoBot: vi.fn(),
@@ -65,6 +67,7 @@ vi.mock('../adapters/entrada.repository.js', () => ({
   ligarPessoaAoContato: mocks.ligarPessoaAoContato,
   atualizarStatusDeEntrega: mocks.atualizarStatusDeEntrega,
   lerSaidasDoContato: mocks.lerSaidasDoContato,
+  marcarSaidasAplicadas: mocks.marcarSaidasAplicadas,
 }));
 
 vi.mock('../adapters/conversas-da-pessoa.repository.js', () => ({
@@ -85,6 +88,7 @@ const PESSOA = '00000000-0000-4000-8000-0000000000e1';
 const MENSAGEM = '00000000-0000-4000-8000-0000000000a1';
 const CONTATO = '00000000-0000-4000-8000-0000000000a2';
 const CONVERSA = '00000000-0000-4000-8000-0000000000a3';
+const ANTERIOR = '00000000-0000-4000-8000-0000000000a4';
 const SEGUNDOS = 1_764_000_000;
 const MS = 1_000;
 const UMA_HORA_EM_S = 3_600;
@@ -143,12 +147,39 @@ describe('palavra de saída (normalização)', () => {
     },
   );
 
-  it.each(['parar agora', 'quero sair', 'PARAR.', 'S A I R', '', 'stopp'])(
-    '"%s" não é (tem de ser o texto inteiro)',
-    (texto) => {
-      expect(ehPalavraDeSaida(texto)).toBe(false);
-    },
-  );
+  it.each([
+    'Parar.',
+    'parar!',
+    'PARAR!!!',
+    'Stop 🙏',
+    '🛑 parar 🛑',
+    '*Sair*',
+    '_cancelar_',
+    '"PARAR"',
+    '... parar ...',
+    'parar 👍🏽',
+    'Sair ❤️',
+    'stop 👨‍👩‍👧',
+  ])('"%s" é palavra de saída (pontuação e emoji nas pontas não contam)', (texto) => {
+    expect(ehPalavraDeSaida(texto)).toBe(true);
+  });
+
+  it.each([
+    'parar agora',
+    'quero sair',
+    'quero cancelar o pedido',
+    'Cancelar, não!',
+    'pa.rar',
+    'par🙏ar',
+    '🙏',
+    '!!!',
+    'S A I R',
+    '',
+    'stopp',
+    `parar${'!'.repeat(TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA)}`,
+  ])('"%s" não é (tem de ser o texto inteiro)', (texto) => {
+    expect(ehPalavraDeSaida(texto)).toBe(false);
+  });
 
   it('não texto nunca é', () => {
     expect(ehPalavraDeSaida(null)).toBe(false);
@@ -377,7 +408,15 @@ describe('processarEntrada', () => {
     mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: PESSOA });
     mocks.registrarOptOut.mockResolvedValue({ ok: true });
     mocks.podeReceberMarketing.mockResolvedValue({ permitido: true });
-    mocks.lerSaidasDoContato.mockResolvedValue([]);
+
+    // Como o banco: a mensagem recém-gravada é a única ainda sem marca de aplicada.
+    mocks.lerSaidasDoContato.mockImplementation(async () => {
+      const { conteudo } = await mocks.gravarMensagemDeEntrada.mock.results.at(-1).value;
+
+      return conteudo ? [{ id: MENSAGEM, conteudo }] : [];
+    });
+
+    mocks.marcarSaidasAplicadas.mockResolvedValue(undefined);
     mocks.enviarMensagem.mockResolvedValue({ mensagemId: 'x' });
     mocks.gravarMensagemDeEntrada.mockImplementation(gravada());
     mocks.ligarPessoaAoContato.mockResolvedValue(undefined);
@@ -772,7 +811,7 @@ describe('processarEntrada', () => {
 
       // Próxima mensagem do contato, já com pessoa e bot: o PARAR anterior é aplicado.
       mocks.gravarMensagemDeEntrada.mockImplementation(gravada(comPessoa(PESSOA)));
-      mocks.lerSaidasDoContato.mockResolvedValue(['PARAR']);
+      mocks.lerSaidasDoContato.mockResolvedValue([{ id: ANTERIOR, conteudo: 'PARAR' }]);
       await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
 
       expect(mocks.lerSaidasDoContato).toHaveBeenCalledWith(TENANT, CONTATO);
@@ -780,7 +819,7 @@ describe('processarEntrada', () => {
     });
 
     it('PARAR anterior não aplicado, depois de ligar a pessoa: aplica no mesmo passo', async () => {
-      mocks.lerSaidasDoContato.mockResolvedValue(['parar']);
+      mocks.lerSaidasDoContato.mockResolvedValue([{ id: ANTERIOR, conteudo: 'parar' }]);
 
       await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
 
@@ -823,6 +862,141 @@ describe('processarEntrada', () => {
       await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
 
       expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('palavra de saída só vale enquanto não foi aplicada', () => {
+    /** Banco e CRM falsos com estado: o que já foi marcado não volta, e o opt-out se desfaz. */
+    let recebidas;
+    let optOut;
+
+    beforeEach(() => {
+      recebidas = [];
+      optOut = false;
+
+      mocks.gravarMensagemDeEntrada.mockImplementation(async (tenantId, dados) => {
+        let mensagem = recebidas.find((m) => m.externalId === dados.externalId);
+        const inserida = !mensagem;
+
+        if (inserida) {
+          mensagem = {
+            id: `m${recebidas.length}`,
+            externalId: dados.externalId,
+            conteudo: dados.conteudo,
+            aplicada: false,
+          };
+
+          recebidas.push(mensagem);
+        }
+
+        return gravada({ inserida, mensagemId: mensagem.id, ...comPessoa(PESSOA) })(
+          tenantId,
+          dados,
+        );
+      });
+
+      mocks.lerSaidasDoContato.mockImplementation(async () =>
+        recebidas.filter((m) => !m.aplicada).map(({ id, conteudo }) => ({ id, conteudo })),
+      );
+
+      mocks.marcarSaidasAplicadas.mockImplementation(async (_tenantId, ids) => {
+        recebidas.filter((m) => ids.includes(m.id)).forEach((m) => (m.aplicada = true));
+      });
+
+      mocks.podeReceberMarketing.mockImplementation(async () =>
+        optOut ? { permitido: false, motivo: 'opt_out' } : { permitido: true },
+      );
+
+      mocks.registrarOptOut.mockImplementation(async () => {
+        optOut = true;
+
+        return { ok: true };
+      });
+    });
+
+    const entregar = (corpo, externalId) => {
+      const value = valueDeTexto(corpo);
+
+      value.messages[0].id = externalId;
+
+      return processarEntrada(value, { agora: AGORA });
+    };
+
+    it('equipe reverte o opt-out: a próxima mensagem não grava de novo nem reconfirma', async () => {
+      await entregar('PARAR', 'w1');
+      expect(optOut).toBe(true);
+
+      optOut = false;
+      await entregar('Bom dia', 'w2');
+
+      expect(optOut).toBe(false);
+      expect(mocks.registrarOptOut).toHaveBeenCalledTimes(1);
+      expect(mocks.enviarMensagem).toHaveBeenCalledTimes(1);
+    });
+
+    it('entrega repetida do PARAR já aplicado, depois da reversão: nada', async () => {
+      await entregar('PARAR', 'w1');
+      optOut = false;
+      await entregar('PARAR', 'w1');
+
+      expect(optOut).toBe(false);
+      expect(mocks.registrarOptOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('um PARAR novo depois da reversão vale', async () => {
+      await entregar('PARAR', 'w1');
+      optOut = false;
+      await entregar('Parar!', 'w2');
+
+      expect(optOut).toBe(true);
+      expect(mocks.enviarMensagem).toHaveBeenCalledTimes(DOBRO);
+    });
+
+    it('PARAR de quem já estava em opt-out também fica consumido', async () => {
+      optOut = true;
+      await entregar('PARAR', 'w1');
+      optOut = false;
+      await entregar('Oi', 'w2');
+
+      expect(mocks.registrarOptOut).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['erro inesperado (o job falha)', () => new Error('rede')],
+      ['AppError do CRM (o job segue)', ERRO_ESPERADO],
+    ])('falha no meio, %s: o PARAR não se perde', async (_caso, erro) => {
+      mocks.registrarOptOut.mockRejectedValueOnce(erro());
+      await entregar('PARAR', 'w1').catch(() => {});
+
+      expect(mocks.marcarSaidasAplicadas).not.toHaveBeenCalled();
+
+      await entregar('Oi', 'w2');
+      expect(optOut).toBe(true);
+    });
+
+    it('falha ao marcar: a repetição não grava nem confirma de novo, e marca', async () => {
+      mocks.marcarSaidasAplicadas.mockRejectedValueOnce(new Error('banco'));
+      await expect(entregar('PARAR', 'w1')).rejects.toThrow('banco');
+      await entregar('PARAR', 'w1');
+
+      expect(mocks.registrarOptOut).toHaveBeenCalledTimes(1);
+      expect(mocks.enviarMensagem).toHaveBeenCalledTimes(1);
+      expect(recebidas[0].aplicada).toBe(true);
+    });
+
+    it('um candidato que falha deixa a palavra pendente', async () => {
+      mocks.identificarOuCriarPessoa.mockResolvedValue({
+        pessoaId: null,
+        duplicidade: { candidatos: [PESSOA, ANTERIOR] },
+      });
+
+      mocks.gravarMensagemDeEntrada.mockImplementation(gravada());
+      mocks.lerSaidasDoContato.mockResolvedValue([{ id: MENSAGEM, conteudo: 'PARAR' }]);
+      mocks.registrarOptOut.mockRejectedValueOnce(ERRO_ESPERADO());
+
+      await entregar('PARAR', 'w1');
+
+      expect(mocks.marcarSaidasAplicadas).not.toHaveBeenCalled();
     });
   });
 
