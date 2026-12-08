@@ -6,6 +6,11 @@
 import { getTenantClient } from '#core/db/tenantClient.js';
 
 import { TIPOS_EXTERNOS_DA_META } from '../constants.js';
+import {
+  MODO_IA_EM_VIGOR,
+  SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO,
+  TRANSBORDO_PENDENTE,
+} from './humano-na-conversa.sql.js';
 
 /**
  * ADAPTER: tudo por `getTenantClient` (RLS) e com `tenant_id` explícito. A posse da rodada é
@@ -19,15 +24,19 @@ import { TIPOS_EXTERNOS_DA_META } from '../constants.js';
  *               leadId: string | null, janelaExpiraEm: Date | null },
  *   ultimaSaidaManual: boolean,
  *   ultimaDecisao: string | null,
+ *   transbordoPendente?: boolean,
  *   haEntradaMaisNova: boolean,
  * }} SituacaoDaRodada
  */
 
 /**
- * A mensagem recebida, a conversa e os sinais de "humano na conversa": a última saída da
- * empresa (manual ou da IA) foi de um humano? A última rodada decidida da conversa foi um
- * transbordo? Chegou mensagem do cliente com texto depois desta? (Figurinha, reação ou mídia
- * sem legenda não abrem rodada, então não podem calar a pergunta anterior.)
+ * A mensagem recebida, a conversa e os sinais de "humano na conversa" (S1-D07, TRA-07): uma
+ * pessoa respondeu depois da última devolução ao bot (`ultimaSaidaManual`)? A conversa aguarda
+ * humano, ou a última rodada depois da devolução transbordou (`transbordoPendente`)? A última
+ * rodada decidida (`ultimaDecisao`, para o aviso de assistente virtual). Chegou mensagem do
+ * cliente com texto depois desta? (Figurinha, reação ou mídia sem legenda não abrem rodada,
+ * então não podem calar a pergunta anterior.) O modo é o em vigor: pausa com prazo vencido
+ * (0083) já vale como o modo de antes.
  *
  * @param {string} tenantId
  * @param {string} mensagemId
@@ -45,25 +54,11 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
           v.id::text AS "conversaId",
           v.canal_id::text AS "canalId",
           v.status,
-          v.modo_ia AS "modoIa",
+          ${MODO_IA_EM_VIGOR} AS "modoIa",
           v.lead_id::text AS "leadId",
           v.janela_24h_expira_em AS "janelaExpiraEm",
-          (
-            SELECT
-              s.tipo_envio = 'manual'
-            FROM
-              modulo_atendimento.mensagens s
-            WHERE
-              s.tenant_id = v.tenant_id
-              AND s.conversa_id = v.id
-              AND s.direcao = 'saida'
-              AND s.tipo_envio IN ('manual', 'ia')
-            ORDER BY
-              s.created_at DESC,
-              s.id DESC
-            LIMIT
-              1
-          ) AS "ultimaSaidaManual",
+          ${SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO} AS "ultimaSaidaManual",
+          ${TRANSBORDO_PENDENTE} AS "transbordoPendente",
           (
             SELECT
               r.decisao
@@ -126,6 +121,7 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
       },
       ultimaSaidaManual: linha.ultimaSaidaManual === true,
       ultimaDecisao: linha.ultimaDecisao ?? null,
+      transbordoPendente: linha.transbordoPendente === true,
       haEntradaMaisNova: linha.haEntradaMaisNova === true,
     };
   });
@@ -137,13 +133,15 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
  *
  * @param {string} tenantId
  * @param {{ conversaId: string, limite: number }} pedido
- * @returns {Promise<{ direcao: 'entrada' | 'saida', tipo: string, texto: string | null }[]>}
+ * @returns {Promise<{ id: string, direcao: 'entrada' | 'saida', tipo: string,
+ *   texto: string | null }[]>}
  */
 export function lerHistorico(tenantId, { conversaId, limite }) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = /** @type {any[]} */ (
       await tx.$queryRaw`
         SELECT
+          id::text,
           direcao,
           tipo,
           texto
@@ -250,6 +248,7 @@ export function liberarRodada(tenantId, { rodadaId, tentativas }) {
  *   rodadaId: string, tentativas: number, estado: string, modoIa: string | null,
  *   decisao: string, motivo: string, entrega: string, resposta: string | null,
  *   contextoVersao: string | null, modelo: string | null, custoCentavos: number | null,
+ *   fontes?: object | null,
  * }} decisao
  * @returns {Promise<boolean>}
  */
@@ -267,6 +266,7 @@ export function registrarDecisao(tenantId, decisao) {
         contexto_versao = ${decisao.contextoVersao},
         modelo = ${decisao.modelo},
         custo_centavos = ${decisao.custoCentavos}::numeric,
+        fontes = ${decisao.fontes ? JSON.stringify(decisao.fontes) : null}::jsonb,
         tentativa_em = NULL
       WHERE
         tenant_id = ${tenantId}::uuid

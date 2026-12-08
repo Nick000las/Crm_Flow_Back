@@ -10,11 +10,14 @@
  *     e mascaramento;
  * (d) o simulador não grava, não notifica e não envia nada;
  * (e) a extração só pede e só grava o que o dono marcou (G03).
+ *
+ * Fora do horário (S1-D06), a regra (a) vale igual: uma mensagem, com a promessa de retorno.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MARCADORES_SENSIVEIS, PLANO_B, REGRAS_DE_SEGURANCA } from '../protecao/constants.js';
 import { AVISO_VAI_VERIFICAR } from '../regras/constants.js';
+import { PROMESSA_SEM_DATA } from '../textos/constants.js';
 import { responderMensagem } from './orquestrador.service.js';
 
 const mocks = vi.hoisted(() => ({
@@ -42,6 +45,7 @@ const mocks = vi.hoisted(() => ({
   getAdminClient: vi.fn(),
   botEstaLigado: vi.fn(),
   obterContextoDoNegocio: vi.fn(),
+  haHumanoNoHorario: vi.fn(),
   enviarMensagem: vi.fn(),
   gerarRespostaIA: vi.fn(),
   featureAtiva: vi.fn(),
@@ -88,7 +92,7 @@ vi.mock('../../configuracao/services/bot.service.js', () => ({
 
 vi.mock('../../conhecimento/contexto.publico.js', () => ({
   obterContextoDoNegocio: mocks.obterContextoDoNegocio,
-  haHumanoNoHorario: () => ({ disponivel: true, proximaAbertura: null }),
+  haHumanoNoHorario: mocks.haHumanoNoHorario,
 }));
 
 vi.mock('../../envio/services/envio.service.js', () => ({ enviarMensagem: mocks.enviarMensagem }));
@@ -216,6 +220,7 @@ beforeEach(() => {
   mocks.donosAtivosDoTenant.mockResolvedValue([BOT]);
   mocks.criarNotificacoes.mockResolvedValue(undefined);
   mocks.botEstaLigado.mockResolvedValue(true);
+  mocks.haHumanoNoHorario.mockReturnValue({ disponivel: true, proximaAbertura: null });
   mocks.obterContextoDoNegocio.mockResolvedValue(contexto());
   mocks.enviarMensagem.mockResolvedValue({ mensagemId: SAIDA });
   mocks.featureAtiva.mockResolvedValue(true);
@@ -365,6 +370,31 @@ describe('(a) todo transbordo passa pelo gancho do D04 e o cliente recebe no má
     expect(mocks.guardarRascunho).not.toHaveBeenCalled();
     expect(textosEnviados()).toEqual(mensagem ? [mensagem] : []);
   });
+
+  it.each(CASOS)(
+    'fora do horário (D06), $caso: no máximo UMA mensagem, com o retorno',
+    async ({ preparar, motivo }) => {
+      mocks.haHumanoNoHorario.mockReturnValue({ disponivel: false, proximaAbertura: null });
+
+      mocks.obterContextoDoNegocio.mockResolvedValue(
+        contexto({ horario: { fuso: 'America/Sao_Paulo', semana: [], feriados: [] } }),
+      );
+
+      preparar();
+
+      await responderMensagem(JOB, { agora: AGORA });
+
+      const enviados = textosEnviados();
+
+      expect(mocks.pedirTransbordo).toHaveBeenCalledTimes(1);
+      // Anti-loop continua mudo.
+      expect(enviados).toHaveLength(motivo === 'limite_de_respostas' ? 0 : 1);
+
+      for (const texto of enviados) {
+        expect(texto).toContain(PROMESSA_SEM_DATA);
+      }
+    },
+  );
 
   it('a mensagem do transbordo sai uma vez só, mesmo com C07 e C12 na mesma conversa', async () => {
     // Sem informação: aviso do C07; o plano B (C12) não dispara porque o motivo não é dele.

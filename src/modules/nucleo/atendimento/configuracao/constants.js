@@ -34,3 +34,13 @@ export const PERSONA_DO_ASSISTENTE_PADRAO = Object.freeze({
  * aceita (uma rodada do bot).
  */
 export const LIMITES_DOS_CAMPOS = Object.freeze({ MAXIMO: 50 });
+
+/**
+ * Textos automáticos (S1-C09, 0085): tamanho de cada um e as horas de silêncio que encerram a
+ * conversa (abaixo de 24, para a mensagem sair dentro da janela de serviço).
+ */
+export const LIMITES_DOS_TEXTOS = Object.freeze({
+  TEXTO: 1_000,
+  HORAS_MINIMO: 1,
+  HORAS_MAXIMO: 23,
+});

@@ -195,6 +195,36 @@ beforeEach(() => {
 
 const decisaoGravada = () => mocks.registrarDecisao.mock.calls[0][1];
 
+describe('auditoria da rodada (S1-D09)', () => {
+  it('grava as fontes oferecidas ao modelo, sem o prompt e sem prompt no log', async () => {
+    await responderMensagem(JOB, { agora: AGORA });
+
+    expect(decisaoGravada()).toMatchObject({
+      contextoVersao: 'v1abc',
+      fontes: { faq: [{ id: 'f1', titulo: 'Horário?' }], camposDaPessoa: ['nome'] },
+    });
+
+    const prompt = mocks.gerarRespostaIA.mock.calls[0][0].mensagens[0].content;
+    const registrado = JSON.stringify([
+      decisaoGravada(),
+      vi.mocked(console.info).mock.calls,
+      vi.mocked(console.warn).mock.calls,
+    ]);
+
+    expect(prompt).toContain('Perguntas frequentes');
+    expect(registrado).not.toContain('Perguntas frequentes');
+    expect(registrado).not.toContain('Maria');
+  });
+
+  it('IA barrada: rodada sem fontes', async () => {
+    mocks.gerarRespostaIA.mockResolvedValue({ semIA: true });
+
+    await responderMensagem(JOB, { agora: AGORA });
+
+    expect(decisaoGravada().fontes).toBeUndefined();
+  });
+});
+
 describe('responderMensagem: decisões', () => {
   it('responder no autopilot: grava `enviando`, envia texto com tipo `ia` e conclui', async () => {
     const resultado = await responderMensagem(JOB, { agora: AGORA });

@@ -8,16 +8,21 @@ import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
 
-import { ESTADOS_DO_RASCUNHO, MOTIVOS_DO_RASCUNHO_OBSOLETO } from '../rascunhos.constants.js';
+import {
+  ESTADOS_DO_RASCUNHO,
+  ESTADOS_EM_ABERTO,
+  MOTIVOS_DO_RASCUNHO_OBSOLETO,
+} from '../rascunhos.constants.js';
 
-const { PENDENTE, ENVIANDO, OBSOLETO, ASSUMIDO } = ESTADOS_DO_RASCUNHO;
+const { PENDENTE, ENVIANDO, OBSOLETO, ASSUMIDO, VENCIDO } = ESTADOS_DO_RASCUNHO;
+const EM_ABERTO = Prisma.join([...ESTADOS_EM_ABERTO]);
 
 /**
  * Motivo pelo qual o rascunho da rodada `rb` foi superado, ou NULL: o cliente escreveu depois da
  * mensagem que abriu a rodada (`nova_mensagem`), ou a equipe respondeu à mão (`resposta_manual`).
  * Saída automática (boas-vindas, confirmação de opt-out) não supera.
  */
-const MOTIVO_SUPERADO = Prisma.sql`
+export const MOTIVO_SUPERADO = Prisma.sql`
   (
     SELECT
       CASE
@@ -113,7 +118,7 @@ export function criarRascunho(tenantId, { conversaId, rodadaId }) {
         WHERE
           tenant_id = ${tenantId}::uuid
           AND conversa_id = ${conversaId}::uuid
-          AND estado = ${PENDENTE}
+          AND estado IN (${EM_ABERTO})
           AND rodada_id <> ${rodadaId}::uuid
       `;
     }
@@ -162,12 +167,12 @@ export function obsoletarSuperados(tenantId, conversaId) {
             WHERE
               r2.tenant_id = ${tenantId}::uuid
               AND r2.conversa_id = ${conversaId}::uuid
-              AND r2.estado = ${PENDENTE}
+              AND r2.estado IN (${EM_ABERTO})
           ) s
         WHERE
           r.tenant_id = ${tenantId}::uuid
           AND r.id = s.id
-          AND r.estado = ${PENDENTE}
+          AND r.estado IN (${EM_ABERTO})
           AND s.motivo IS NOT NULL
         RETURNING
           r.id::text
@@ -218,7 +223,7 @@ export function lerRascunhoPendente(tenantId, conversaId) {
         ${selecionarRascunhos(Prisma.sql`
           r.tenant_id = ${tenantId}::uuid
           AND r.conversa_id = ${conversaId}::uuid
-          AND r.estado = ${PENDENTE}
+          AND r.estado IN (${EM_ABERTO})
         `)}
       `
     );
@@ -251,7 +256,7 @@ export function lerRascunho(tenantId, { conversaId, rascunhoId }) {
 }
 
 /**
- * Toma o rascunho para enviar: `pendente` → `enviando`, só se não foi superado e há texto (o
+ * Toma o rascunho para enviar: `pendente` ou `vencido` → `enviando`, só se não foi superado e há texto (o
  * editado ou o da rodada). É a posse do envio: das chamadas simultâneas, só uma recebe o texto.
  *
  * @param {string} tenantId
@@ -275,7 +280,7 @@ export function tomarParaEnvio(tenantId, { conversaId, rascunhoId, usuarioId, te
           r.tenant_id = ${tenantId}::uuid
           AND r.id = ${rascunhoId}::uuid
           AND r.conversa_id = ${conversaId}::uuid
-          AND r.estado = ${PENDENTE}
+          AND r.estado IN (${EM_ABERTO})
           AND rb.tenant_id = r.tenant_id
           AND rb.id = r.rodada_id
           AND COALESCE(${textoEditado}::text, rb.resposta) IS NOT NULL
@@ -291,7 +296,9 @@ export function tomarParaEnvio(tenantId, { conversaId, rascunhoId, usuarioId, te
 
 /**
  * O envio recusou antes de gravar a mensagem (janela fechada, validação): `enviando` →
- * `pendente`, sem quem decidiu.
+ * `pendente` (ou `vencido`, se o prazo já foi tratado), sem quem decidiu. Se nesse meio tempo
+ * nasceu outro rascunho em aberto na conversa, este fica `obsoleto` (`substituido`): o índice
+ * único de um em aberto por conversa (0081) não deixaria voltar.
  *
  * @param {string} tenantId
  * @param {string} rascunhoId
@@ -299,17 +306,39 @@ export function tomarParaEnvio(tenantId, { conversaId, rascunhoId, usuarioId, te
  */
 export function devolverParaPendente(tenantId, rascunhoId) {
   return getTenantClient(tenantId, async (tx) => {
+    const outroEmAberto = Prisma.sql`
+      EXISTS (
+        SELECT
+          1
+        FROM
+          modulo_atendimento.rascunhos_bot o
+        WHERE
+          o.tenant_id = r.tenant_id
+          AND o.conversa_id = r.conversa_id
+          AND o.id <> r.id
+          AND o.estado IN (${EM_ABERTO})
+      )
+    `;
+
     const alteradas = await tx.$executeRaw`
-      UPDATE modulo_atendimento.rascunhos_bot
+      UPDATE modulo_atendimento.rascunhos_bot r
       SET
-        estado = ${PENDENTE},
+        estado = CASE
+          WHEN ${outroEmAberto} THEN ${OBSOLETO}
+          WHEN r.prazo_vencido_em IS NULL THEN ${PENDENTE}
+          ELSE ${VENCIDO}
+        END,
+        motivo = CASE
+          WHEN ${outroEmAberto} THEN ${MOTIVOS_DO_RASCUNHO_OBSOLETO.SUBSTITUIDO}
+          ELSE r.motivo
+        END,
         texto_editado = NULL,
         decidido_por = NULL,
         decidido_em = NULL
       WHERE
-        tenant_id = ${tenantId}::uuid
-        AND id = ${rascunhoId}::uuid
-        AND estado = ${ENVIANDO}
+        r.tenant_id = ${tenantId}::uuid
+        AND r.id = ${rascunhoId}::uuid
+        AND r.estado = ${ENVIANDO}
     `;
 
     return alteradas > 0;
@@ -378,7 +407,7 @@ export function assumirRascunho(tenantId, { conversaId, rascunhoId, usuarioId })
         tenant_id = ${tenantId}::uuid
         AND id = ${rascunhoId}::uuid
         AND conversa_id = ${conversaId}::uuid
-        AND estado = ${PENDENTE}
+        AND estado IN (${EM_ABERTO})
     `;
 
     return alteradas > 0;
@@ -402,7 +431,7 @@ export function marcarObsoleto(tenantId, { rascunhoId, motivo }) {
       WHERE
         tenant_id = ${tenantId}::uuid
         AND id = ${rascunhoId}::uuid
-        AND estado = ${PENDENTE}
+        AND estado IN (${EM_ABERTO})
     `;
 
     return alteradas > 0;

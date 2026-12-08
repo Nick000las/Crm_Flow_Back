@@ -46,8 +46,8 @@ export const TIPO_GRAVADO_DA_MIDIA = Object.freeze({
 });
 
 /**
- * Tipos que a rota do inbox aceita. Template fica fora: entra pelo fluxo do
- * C10 (Dev A), que confere aprovação e variáveis antes de chamar o serviço.
+ * Tipos que a rota de mensagens aceita. Template fica fora: tem rota própria
+ * (S1-F04), que passa pelo C10 para conferir aprovação e variáveis.
  */
 export const TIPOS_DA_ROTA_DE_ENVIO = Object.freeze([
   TIPOS_DE_SAIDA.TEXTO,
@@ -246,3 +246,24 @@ export const MENSAGENS_DO_UPLOAD = Object.freeze({
   ARQUIVO_VAZIO: 'O arquivo está vazio',
   INDISPONIVEL: 'Não foi possível guardar o arquivo agora. Tente novamente',
 });
+
+// ---- Template pelo inbox (S1-F04, INB-12) -----------------------------------
+
+/**
+ * O mesmo template, com o mesmo texto, na mesma conversa, só sai uma vez a cada janela: duplo
+ * clique, repetição da requisição ou duas abas não viram duas mensagens cobradas. Contador de
+ * janela fixa do core (Redis; sem ele, por processo).
+ */
+export const ENVIO_REPETIDO = Object.freeze({
+  JANELA_MS: 60_000,
+  CHAVE: 'atendimento:envio:template:',
+  /** `details.motivo` do 409. */
+  MOTIVO: 'envio_repetido',
+  MENSAGEM: 'Este template acabou de ser enviado nesta conversa. Aguarde um minuto para repetir.',
+});
+
+/** Valor usado só para o preparo da prévia nas posições sem valor; nunca é devolvido nem enviado. */
+export const VALOR_DE_PREVIA = '-';
+
+/** Teto do texto que o corpo da requisição aceita por variável (o preparo ainda corta). */
+export const VALOR_NO_PEDIDO_MAX = 1_000;

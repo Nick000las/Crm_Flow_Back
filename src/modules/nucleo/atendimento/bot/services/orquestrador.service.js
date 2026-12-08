@@ -38,6 +38,7 @@ import {
   registrarDecisao,
   tomarRodada,
 } from '../adapters/rodadas.repository.js';
+import { montarFontes } from '../auditoria/fontes.js';
 import {
   CONVERSA_DE_TESTE,
   DECISOES_DO_BOT,
@@ -49,7 +50,8 @@ import {
 } from '../constants.js';
 import { interpretarDecisao, montarMensagensParaIA } from '../decisao.js';
 import { lerIntencao } from '../entrada-do-cliente.js';
-import { MOTIVO_BOT_PAUSADO_POR_LOOP, PLANO_B } from '../protecao/constants.js';
+import { humanoNaConversa } from '../humano-na-conversa.js';
+import { MOTIVO_BOT_PAUSADO_POR_LOOP } from '../protecao/constants.js';
 import * as protecao from '../protecao/prompt.js';
 import { aplicarRegrasDeSaida, ehPrimeiraResposta } from '../regras/regras-de-resposta.js';
 import { camposMarcadosPeloDono } from '../vendas/campos-marcados.js';
@@ -64,7 +66,8 @@ import {
   transbordoAntesDaIA,
 } from './ganchos-do-bloco-d.service.js';
 import { registrarIntencao } from './intencao.service.js';
-import { avisarClienteSemIA, pedeAvisoSemIA } from './plano-b.service.js';
+import { avisarClienteSemIA, pedeAvisoSemIA, textoDoPlanoB } from './plano-b.service.js';
+import { aplicarTextosAutomaticos } from './textos-automaticos.service.js';
 
 /**
  * Regras (produto e S1-C01):
@@ -132,9 +135,9 @@ function codigoDoErro(erro) {
 /**
  * Por que esta mensagem não abre rodada; `null` se abre. Função pura.
  *
- * "Humano na conversa" (TRA-07), regra conservadora até o S1-D07: a última mensagem da empresa
- * (manual ou da IA) foi de um humano, ou a última rodada da conversa transbordou. Em ambos o
- * bot fica calado até alguém devolver a conversa ao bot.
+ * "Humano na conversa" (TRA-07, S1-D07, `humanoNaConversa`): uma pessoa respondeu depois da
+ * última devolução ao bot, ou a conversa transbordou e aguarda humano. O bot fica calado até
+ * alguém devolver a conversa ao bot.
  *
  * @param {SituacaoDaRodada} situacao
  * @param {Date} agora
@@ -159,7 +162,7 @@ export function motivoParaIgnorar(situacao, agora) {
     return MOTIVOS_PARA_IGNORAR.BOT_PAUSADO;
   }
 
-  if (situacao.ultimaSaidaManual || situacao.ultimaDecisao === DECISOES_DO_BOT.TRANSBORDAR) {
+  if (humanoNaConversa(situacao)) {
     return MOTIVOS_PARA_IGNORAR.CONVERSA_COM_HUMANO;
   }
 
@@ -287,6 +290,7 @@ function portasReais() {
       return { mensagemId };
     },
     transbordar: pedirTransbordo,
+    textosAutomaticos: aplicarTextosAutomaticos,
     guardarRascunho,
     pausado: botPausadoNaConversa,
     conferirLoop,
@@ -364,10 +368,13 @@ function portasDeTeste(simulacao, agora) {
     pausado: async () => false,
     conferirLoop: async () => null,
     avisarSemIA: async (pedido) => {
-      capturado.envio = pedeAvisoSemIA(pedido) ? { tipo: 'texto', texto: PLANO_B.MENSAGEM } : null;
+      capturado.envio = pedeAvisoSemIA(pedido)
+        ? { tipo: 'texto', texto: textoDoPlanoB(pedido.complemento) }
+        : null;
     },
     obsoletarRascunhos: nada,
     transbordoAntesDaIA,
+    textosAutomaticos: (pedido) => aplicarTextosAutomaticos({ ...pedido, teste: true }),
   };
 
   return { portas, capturado };
@@ -403,6 +410,7 @@ function portasDeTeste(simulacao, agora) {
  * @property {(pedido: { tenantId: string, conversaId: string, mensagemId: string,
  *   texto: string | null }) => Promise<string | null>} conferirLoop  anti-loop (S1-C11)
  * @property {(pedido: any) => Promise<unknown>} avisarSemIA  plano B (S1-C12)
+ * @property {(pedido: any) => Promise<any>} textosAutomaticos  S1-C09 e S1-D06
  * @property {(tenantId: string, situacao: SituacaoDaRodada) => Promise<void>} obsoletarRascunhos
  * @property {(tenantId: string, texto: string | null) => Promise<any>} transbordoAntesDaIA
  */
@@ -486,7 +494,14 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
     return { ...base, decisao: DECISOES_DO_BOT.TRANSBORDAR, motivo: MOTIVOS_DA_RODADA.SEM_IA };
   }
 
-  const comUso = { ...base, modelo: resposta.modelo, custoCentavos: resposta.custoCentavos };
+  // `fontes`: auditoria (S1-D09), ids e títulos do que o modelo recebeu, nunca o prompt.
+  const fontes = montarFontes({ contexto, pessoa, catalogo, historico });
+  const comUso = {
+    ...base,
+    modelo: resposta.modelo,
+    custoCentavos: resposta.custoCentavos,
+    fontes,
+  };
   const validada = interpretarDecisao(resposta.texto);
 
   if (!validada) {
@@ -676,6 +691,15 @@ export async function responderMensagem(pedido, opcoes = {}) {
     };
   }
 
+  // Boas-vindas, fora do horário e retorno do transbordo (S1-C09, S1-D06).
+  decidida = await portas.textosAutomaticos({
+    tenantId,
+    situacao,
+    rodadaId: rodada.rodadaId,
+    decidida,
+    agora,
+  });
+
   const resposta = decidida.resposta ?? null;
   const transbordar = decidida.decisao === DECISOES_DO_BOT.TRANSBORDAR;
   const sombra = conversa.modoIa === MODOS_DA_IA.SHADOW;
@@ -701,6 +725,7 @@ export async function responderMensagem(pedido, opcoes = {}) {
     contextoVersao: decidida.contextoVersao,
     modelo: decidida.modelo,
     custoCentavos: decidida.custoCentavos,
+    fontes: decidida.fontes,
   });
 
   // Outra execução retomou a rodada (posse vencida): ela decide e entrega.
@@ -742,6 +767,7 @@ export async function responderMensagem(pedido, opcoes = {}) {
       modoIa,
       janelaExpiraEm,
       agora,
+      complemento: decidida.complemento,
     });
 
     await portas.transbordar({
