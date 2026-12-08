@@ -34,6 +34,10 @@ vi.mock(
   }),
 );
 
+vi.mock('#modules/nucleo/atendimento/configuracao/adapters/promessas.repository.js', () => ({
+  lerPromessasProibidas: vi.fn(async () => []),
+}));
+
 const TENANT = '00000000-0000-4000-8000-00000000000a';
 const ID = '00000000-0000-4000-8000-0000000000f1';
 const INEXISTENTE = '00000000-0000-4000-8000-0000000000ff';

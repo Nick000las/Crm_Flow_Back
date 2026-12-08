@@ -104,7 +104,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (26)
+### `modulo_atendimento` (27)
 
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.avisos_automaticos` — origem: `0085_atendimento_textos_automaticos`
@@ -125,6 +125,7 @@
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
 - `modulo_atendimento.pausas_bot` — origem: `0086_atendimento_pausas_bot`
 - `modulo_atendimento.persona` — origem: `0098_atendimento_persona`
+- `modulo_atendimento.promessas_proibidas` — origem: `0103_atendimento_espera_e_promessas`
 - `modulo_atendimento.rascunhos_bot` — origem: `0080_atendimento_rascunhos_bot`
 - `modulo_atendimento.rodadas_bot` — origem: `0077_atendimento_rodadas_bot`
 - `modulo_atendimento.templates_canal` — origem: `0096_atendimento_templates_canal`

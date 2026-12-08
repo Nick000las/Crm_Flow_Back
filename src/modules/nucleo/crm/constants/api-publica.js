@@ -135,6 +135,15 @@ export const TIPOS_FORA_DA_PROPOSTA = Object.freeze(['usuario']);
 /** Quantos campos uma chamada de `gravarCamposPeloBot` aceita (uma rodada do bot). */
 export const CAMPOS_EXTRAIDOS_MAXIMO = 50;
 
+/**
+ * S1-B09 (CRM-05): as tags que `listarTagsDoBot` oferece ao bot (só ativas). O campo Tags tem de
+ * estar liberado para edição na coluna BOT; acima do teto, as primeiras pela ordem da lista.
+ */
+export const TAGS_DO_BOT = Object.freeze({
+  CAMPO: 'tags',
+  MAXIMO: 100,
+});
+
 export const MENSAGENS_CAMPOS_DO_BOT = Object.freeze({
   SOMENTE_BOT: 'Só o Assistente grava campos extraídos da conversa',
   CAMPOS_OBRIGATORIOS: 'Informe ao menos um campo extraído',

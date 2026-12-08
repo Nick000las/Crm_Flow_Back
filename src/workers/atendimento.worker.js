@@ -31,6 +31,8 @@ import {
   limiteDeTaxaNoRedis,
 } from '#modules/nucleo/atendimento/envio/services/fila-de-envio.service.js';
 import { encerrarAvisos } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
+import { FIM_DE_CICLO } from '#modules/nucleo/atendimento/resumo-da-conversa/constants.js';
+import { resumirFimDeCiclo } from '#modules/nucleo/atendimento/resumo-da-conversa/services/resumo-da-conversa.service.js';
 import { processarEntrada } from '#modules/nucleo/atendimento/services/entrada.service.js';
 import { baixarMidia } from '#modules/nucleo/atendimento/services/midia.service.js';
 import {
@@ -67,6 +69,8 @@ import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/con
  *   exclusão pendente (C5).
  * - Uma vez por dia (e ao subir), a retenção das conversas vencidas (S0-12).
  * - A cada 5 minutos, encerra as conversas paradas por inatividade (S1-C09).
+ * - A cada 10 minutos, resume na ficha da pessoa as conversas no fim de um ciclo (resolvidas ou
+ *   com a janela de 24 h vencida) que tiveram mensagem nova (S1-B10).
  *
  * Log só com ids e códigos de erro: nunca o conteúdo do job (o `value` da
  * Meta tem telefone, nome e texto).
@@ -117,6 +121,31 @@ async function rodarRetencao() {
     console.error('[atendimento] retenção falhou:', codigoDoErro(erro));
   } finally {
     retendo = false;
+  }
+}
+
+/** Um resumo de fim de ciclo por vez nesta instância (S1-B10); entre instâncias, a marca no banco. */
+let resumindo = false;
+
+async function rodarResumoDeFimDeCiclo() {
+  if (resumindo) {
+    return;
+  }
+
+  resumindo = true;
+
+  try {
+    const { registrados, falhas } = await resumirFimDeCiclo();
+
+    if (registrados > 0 || falhas > 0) {
+      console.info(
+        `[atendimento] resumo da conversa: ${registrados} gravado(s), ${falhas} falha(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] resumo da conversa falhou:', codigoDoErro(erro));
+  } finally {
+    resumindo = false;
   }
 }
 
@@ -346,6 +375,8 @@ async function main() {
 
   void rodarInatividade();
 
+  const resumos = setInterval(() => void rodarResumoDeFimDeCiclo(), FIM_DE_CICLO.INTERVALO_MS);
+
   const prazos = setInterval(() => void rodarPrazosDeAprovacao(), INTERVALO_DO_PRAZO_MS);
   const pausas = setInterval(() => void rodarRetomadaDasPausas(), RETOMADA_DAS_PAUSAS.INTERVALO_MS);
 
@@ -355,6 +386,7 @@ async function main() {
     clearInterval(exclusoes);
     clearInterval(retencao);
     clearInterval(inatividade);
+    clearInterval(resumos);
     clearInterval(prazos);
     clearInterval(pausas);
 

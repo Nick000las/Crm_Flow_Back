@@ -2,13 +2,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pedirRespostaDoBot } from './pedido.service.js';
 
-const mocks = vi.hoisted(() => ({ featureAtiva: vi.fn(), enfileirarRodadaDoBot: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  featureAtiva: vi.fn(),
+  enfileirarRodadaDoBot: vi.fn(),
+  esperaParaAgruparMs: vi.fn(),
+}));
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
 
 vi.mock('../../adapters/filas.repository.js', () => ({
   enfileirarRodadaDoBot: mocks.enfileirarRodadaDoBot,
 }));
+
+vi.mock('../../configuracao/services/espera.service.js', () => ({
+  esperaParaAgruparMs: mocks.esperaParaAgruparMs,
+}));
+
+const ESPERA_DO_TENANT_MS = 15_000;
 
 const PEDIDO = {
   tenantId: '00000000-0000-4000-8000-000000000001',
@@ -20,6 +30,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   mocks.featureAtiva.mockResolvedValue(true);
   mocks.enfileirarRodadaDoBot.mockResolvedValue(undefined);
+  mocks.esperaParaAgruparMs.mockResolvedValue(ESPERA_DO_TENANT_MS);
 });
 
 describe('pedirRespostaDoBot', () => {
@@ -27,13 +38,28 @@ describe('pedirRespostaDoBot', () => {
     await expect(pedirRespostaDoBot(PEDIDO)).resolves.toBe(true);
 
     expect(mocks.featureAtiva).toHaveBeenCalledWith(PEDIDO.tenantId, 'atendimento.ia');
-    expect(mocks.enfileirarRodadaDoBot).toHaveBeenCalledWith(PEDIDO);
+
+    expect(mocks.enfileirarRodadaDoBot).toHaveBeenCalledWith({
+      ...PEDIDO,
+      esperaMs: ESPERA_DO_TENANT_MS,
+    });
+  });
+
+  it('S1-C02: a espera é a configurada no tenant', async () => {
+    await pedirRespostaDoBot(PEDIDO);
+
+    expect(mocks.esperaParaAgruparMs).toHaveBeenCalledWith(PEDIDO.tenantId);
+    expect(mocks.enfileirarRodadaDoBot.mock.calls[0][0].esperaMs).toBe(ESPERA_DO_TENANT_MS);
   });
 
   it('depois da transcrição, o pedido leva a marca para ter outro jobId', async () => {
     await pedirRespostaDoBot({ ...PEDIDO, aposTranscricao: true });
 
-    expect(mocks.enfileirarRodadaDoBot).toHaveBeenCalledWith({ ...PEDIDO, aposTranscricao: true });
+    expect(mocks.enfileirarRodadaDoBot).toHaveBeenCalledWith({
+      ...PEDIDO,
+      aposTranscricao: true,
+      esperaMs: ESPERA_DO_TENANT_MS,
+    });
   });
 
   it('flag desligada: não enfileira', async () => {
@@ -41,6 +67,7 @@ describe('pedirRespostaDoBot', () => {
 
     await expect(pedirRespostaDoBot(PEDIDO)).resolves.toBe(false);
     expect(mocks.enfileirarRodadaDoBot).not.toHaveBeenCalled();
+    expect(mocks.esperaParaAgruparMs).not.toHaveBeenCalled();
   });
 
   it('fila fora do ar: não lança, só log com ids', async () => {

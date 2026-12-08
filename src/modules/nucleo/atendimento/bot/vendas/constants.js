@@ -30,6 +30,10 @@ export const LIMITES_DE_VENDAS = Object.freeze({
   JANELA_DO_A_PARTIR_DE: 40,
   /** Itens de pendência ou recusa listados no corpo da notificação. */
   ITENS_NO_CORPO: 10,
+  /** Tags listadas ao modelo (S1-B09); o CRM devolve até 100 ativas. */
+  TAGS_NO_PEDIDO: 50,
+  /** Tags que uma rodada aplica (S1-B09). */
+  TAGS_POR_RODADA: 5,
 });
 
 /** Por que um dado proposto não foi gravado sem passar pelo CRM (decidido aqui). */
@@ -66,6 +70,15 @@ export const RESULTADOS_DA_OPORTUNIDADE = Object.freeze({
   RECUSADA: 'recusada',
   /** Modo teste: o que seria feito. */
   SIMULADA: 'simulada',
+});
+
+/** O que aconteceu com as tags propostas na rodada (S1-B09). */
+export const RESULTADOS_DAS_TAGS = Object.freeze({
+  APLICADAS: 'aplicadas',
+  SEM_PESSOA: 'sem_pessoa',
+  RECUSADAS: 'recusadas',
+  /** Modo teste: as que seriam aplicadas. */
+  SIMULADAS: 'simuladas',
 });
 
 /** Valor monetário em reais (R$ 1.234,56 · R$99 · 1.200 reais). Captura só o número. */

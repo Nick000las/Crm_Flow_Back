@@ -238,35 +238,35 @@ A medição do uso de IA é do módulo Atendimento (detalhes em [Atendimento](at
 - `GET /admin/atendimento/uso-ia?mes=AAAA-MM` (só MASTER): todas as empresas com o módulo, do maior uso para o menor, com total do mês, teto, percentual e se a IA está liberada (`permitido`, `motivo`).
 - **Aviso ao DONO** (notificação no sino, ver Notificações) aos 80% e aos 100% do teto, uma vez por mês e nível. O mês é o do fuso da empresa.
 - **Provedor:** `IA_BASE_URL`, `IA_API_KEY` e `IA_MODELO` (opcionais no ambiente; sem elas, usar a IA responde 503). Tabela de preços versionada no código, câmbio fixo de R$ 6,00 por US$. O custo é guardado com 4 casas de centavo.
-- Fica de fora: embeddings e RAG, carteira recarregável (hoje só o teto), respostas da IA e modos (Sprint 1).
+- Fica de fora: embeddings e RAG e carteira recarregável (hoje só o teto). As respostas da IA e os modos ficam no módulo Atendimento.
 
 ## Estado
 
-| Feature                               | Back    | Front                                                 | Flag                                                     | Origem          |
-| ------------------------------------- | ------- | ----------------------------------------------------- | -------------------------------------------------------- | --------------- |
-| Login, convite, senha                 | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
-| MFA por e-mail                        | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
-| Sessão e renovação                    | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
-| Papéis e RBAC                         | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
-| Papel BOT (usuário técnico)           | pronto  | sem handoff (não aparece no login)                    | sempre ligado (o usuário só existe com `crm.assistente`) | B2              |
-| Isolamento e RLS                      | pronto  | não se aplica                                         | sempre ligado                                            | Fundação        |
-| Módulos por empresa                   | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
-| Feature flags                         | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | Configurações   |
-| Administração MASTER                  | parcial | sem handoff (contrato no código)                      | sempre ligado                                            | Fundação        |
-| Limite de login                       | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | S0-01           |
-| Proxy confiável                       | pronto  | não se aplica                                         | sempre ligado                                            | S0-01           |
-| Notificações (sino)                   | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | M9              |
-| Páginas públicas                      | pronto  | handoff entregue (FM3)                                | sempre ligado                                            | FM3             |
-| Tempo real                            | pronto  | handoff entregue (Kanban, M5)                         | sempre ligado                                            | Kanban          |
-| Cache                                 | pronto  | não se aplica                                         | sempre ligado                                            | Fundação        |
-| Filas e workers                       | parcial | não se aplica                                         | sempre ligado                                            | Fundação, S0-01 |
-| Fuso da empresa                       | pronto  | sem handoff (contrato no código)                      | sempre ligado                                            | M9              |
-| Scripts de operação                   | pronto  | não se aplica                                         | sempre ligado                                            | Fundação        |
-| Eventos entre módulos (C1)            | pronto  | sem tela (aviso no sino)                              | sempre ligado                                            | B1              |
-| Armazenamento de arquivos             | pronto  | sem tela (rota do MASTER)                             | sempre ligado (sem `STORAGE_*`, arquivo indisponível)    | B5              |
-| Uso de IA e teto mensal               | pronto  | sem tela (rotas do MASTER e do dono)                  | `atendimento.ia` (sem `IA_*`, a IA responde 503)         | B7              |
-| Anonimização nos módulos (C4)         | pronto  | sem tela (rota da gestão e aviso no sino)             | sempre ligado (a anonimização do CRM exige `crm.lgpd`)   | B8              |
-| Exclusão de empresa sem arquivo órfão | pronto  | sem handoff (503 novo no `DELETE /admin/tenants/:id`) | sempre ligado                                            | B8              |
+| Feature                               | Back    | Front                                                                  | Flag                                                     | Origem          |
+| ------------------------------------- | ------- | ---------------------------------------------------------------------- | -------------------------------------------------------- | --------------- |
+| Login, convite, senha                 | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | Fundação        |
+| MFA por e-mail                        | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | Fundação        |
+| Sessão e renovação                    | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | Fundação        |
+| Papéis e RBAC                         | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | Fundação        |
+| Papel BOT (usuário técnico)           | pronto  | sem handoff (não aparece no login)                                     | sempre ligado (o usuário só existe com `crm.assistente`) | B2              |
+| Isolamento e RLS                      | pronto  | não se aplica                                                          | sempre ligado                                            | Fundação        |
+| Módulos por empresa                   | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | Fundação        |
+| Feature flags                         | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | Configurações   |
+| Administração MASTER                  | parcial | sem handoff (contrato no código)                                       | sempre ligado                                            | Fundação        |
+| Limite de login                       | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | S0-01           |
+| Proxy confiável                       | pronto  | não se aplica                                                          | sempre ligado                                            | S0-01           |
+| Notificações (sino)                   | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | M9              |
+| Páginas públicas                      | pronto  | handoff entregue (FM3)                                                 | sempre ligado                                            | FM3             |
+| Tempo real                            | pronto  | handoff entregue (Kanban, M5)                                          | sempre ligado                                            | Kanban          |
+| Cache                                 | pronto  | não se aplica                                                          | sempre ligado                                            | Fundação        |
+| Filas e workers                       | parcial | não se aplica                                                          | sempre ligado                                            | Fundação, S0-01 |
+| Fuso da empresa                       | pronto  | sem handoff (contrato no código)                                       | sempre ligado                                            | M9              |
+| Scripts de operação                   | pronto  | não se aplica                                                          | sempre ligado                                            | Fundação        |
+| Eventos entre módulos (C1)            | pronto  | sem tela (aviso no sino)                                               | sempre ligado                                            | B1              |
+| Armazenamento de arquivos             | pronto  | sem tela (rota do MASTER)                                              | sempre ligado (sem `STORAGE_*`, arquivo indisponível)    | B5              |
+| Uso de IA e teto mensal               | pronto  | tela Uso de IA (`/atendimento/uso-ia`, DONO e MASTER); rotas do MASTER | `atendimento.ia` (sem `IA_*`, a IA responde 503)         | B7              |
+| Anonimização nos módulos (C4)         | pronto  | sem tela (rota da gestão e aviso no sino)                              | sempre ligado (a anonimização do CRM exige `crm.lgpd`)   | B8              |
+| Exclusão de empresa sem arquivo órfão | pronto  | sem handoff (503 novo no `DELETE /admin/tenants/:id`)                  | sempre ligado                                            | B8              |
 
 Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers já estão no `compose.yaml`, mas ainda não no deploy de produção nem no CI.
 

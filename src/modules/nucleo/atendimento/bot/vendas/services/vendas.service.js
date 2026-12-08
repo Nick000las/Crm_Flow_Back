@@ -1,9 +1,9 @@
 /**
  * @file Efeitos da parte de vendas da rodada do bot: lê os campos que o BOT pode propor
- * (S1-C04), grava os dados extraídos pelo `gravarCamposPeloBot` e manda pendências e recusas ao
- * atendente; no lead quente (S1-C10), registra a oportunidade da ação `lead_qualificado` e
- * notifica o responsável com o resumo. No modo teste nada grava nem notifica: devolve o que
- * faria.
+ * (S1-C04; as tags, S1-B09, em `tags.service.js`), grava os dados extraídos pelo `gravarCamposPeloBot` e as tags pelo
+ * `aplicarTagsPeloBot`, e manda pendências e recusas ao atendente; no lead quente (S1-C10),
+ * registra a oportunidade da ação `lead_qualificado` e notifica o responsável com o resumo. No
+ * modo teste nada grava nem notifica: devolve o que faria.
  * @layer service
  */
 import { criarNotificacoes, donosAtivosDoTenant } from '#core/notificacoes/notificacoes.js';
@@ -15,7 +15,10 @@ import {
   TIPOS_DE_AVISO,
 } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
-import { avisarSeRecusadaPorPessoaArquivada } from '#modules/nucleo/atendimento/services/avisar-pessoa-arquivada.service.js';
+import {
+  avisarPessoaArquivada,
+  avisarSeRecusadaPorPessoaArquivada,
+} from '#modules/nucleo/atendimento/services/avisar-pessoa-arquivada.service.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 
 import { lerResponsavelDaConversa } from '../adapters/vendas.repository.js';
@@ -27,6 +30,7 @@ import {
   MOTIVOS_DA_PROPOSTA,
   NOTIFICACOES_DE_VENDAS,
   RESULTADOS_DA_OPORTUNIDADE,
+  RESULTADOS_DAS_TAGS,
   ROTULOS_DOS_MOTIVOS,
 } from '../constants.js';
 import { separarProposta } from '../extracao.js';
@@ -38,7 +42,10 @@ import { separarProposta } from '../extracao.js';
  * - Pendência (campo não liberado, duplicidade, valor diferente do cadastro, conversa sem
  *   pessoa, escrita recusada) e recusa (valor inválido...) vão ao atendente: aviso C12 `aviso`
  *   com `escrita_negada` na conversa e notificação no sino com os valores.
- * - Pessoa arquivada: a API recusa (409) e `avisarSeRecusadaPorPessoaArquivada` avisa o inbox.
+ * - Tags (S1-B09): só as que o CRM listou ao BOT (`listarTagsDoBot`: ativas, com `tag.alterar` e
+ *   o campo Tags liberado) vão ao modelo, só para pessoa ligada que aceita escrita; a gravação
+ *   passa por `aplicarTagsPeloBot`, que confere tudo de novo e não duplica.
+ * - Pessoa arquivada: a API recusa (409, ou `motivo` nas tags) e o inbox é avisado.
  * - Nunca lança: falha vira log só com ids e códigos; a resposta ao cliente não depende disto.
  * - Vale também no modo `shadow`: o que se grava é o que o cliente disse (não o rascunho do bot),
  *   dentro do que o contrato C2/C3 v2 libera ao BOT.
@@ -50,6 +57,12 @@ import { separarProposta } from '../extracao.js';
 
 const PREFIXO_DO_LOG = '[atendimento]';
 const TAMANHO_DA_DATA = 10;
+
+/** `motivo` de `aplicarTagsPeloBot` para a pessoa arquivada (C3 v2). */
+const MOTIVO_PESSOA_ARQUIVADA = 'pessoa_arquivada';
+
+/** @param {VendasDaRodada} vendas */
+const tagsDaRodada = (vendas) => (Array.isArray(vendas.tags) ? vendas.tags : []);
 
 /** @param {unknown} erro */
 function codigoDoErro(erro) {
@@ -249,6 +262,55 @@ async function gravarDados({ api, ator, tenantId, conversaId, leadId, aGravar, c
 }
 
 /**
+ * Aplica as tags propostas (C3 v2 `aplicarTagsPeloBot`, S1-B09). Pessoa arquivada: o CRM devolve
+ * `motivo` sem gravar (ou 409) e o inbox é avisado. Nunca lança.
+ *
+ * @param {{ api: any, ator: any, tenantId: string, conversaId: string, leadId: string | null,
+ *   tags: string[], estado: { arquivada: boolean, negada: boolean } }} pedido
+ * @returns {Promise<{ resultado: string, aplicadas?: number, ignoradas?: number }>}
+ */
+async function aplicarTags({ api, ator, tenantId, conversaId, leadId, tags, estado }) {
+  if (!leadId) {
+    return { resultado: RESULTADOS_DAS_TAGS.SEM_PESSOA };
+  }
+
+  if (estado.arquivada || !ator || typeof api?.aplicarTagsPeloBot !== 'function') {
+    return { resultado: RESULTADOS_DAS_TAGS.RECUSADAS };
+  }
+
+  try {
+    const resultado = await api.aplicarTagsPeloBot(ator, leadId, { tags });
+
+    if (resultado.motivo) {
+      if (resultado.motivo === MOTIVO_PESSOA_ARQUIVADA) {
+        estado.arquivada = true;
+        await avisarPessoaArquivada(tenantId, leadId);
+      }
+
+      return { resultado: RESULTADOS_DAS_TAGS.RECUSADAS };
+    }
+
+    return {
+      resultado: RESULTADOS_DAS_TAGS.APLICADAS,
+      aplicadas: (resultado.aplicadas ?? []).length,
+      ignoradas: (resultado.ignoradas ?? []).length,
+    };
+  } catch (erro) {
+    if (await avisarSeRecusadaPorPessoaArquivada(erro, tenantId, leadId)) {
+      estado.arquivada = true;
+    } else {
+      estado.negada ||= ehProibido(erro);
+
+      console.warn(
+        `${PREFIXO_DO_LOG} tags do bot não aplicadas: conversa ${conversaId} (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+      );
+    }
+
+    return { resultado: RESULTADOS_DAS_TAGS.RECUSADAS };
+  }
+}
+
+/**
  * A oportunidade do lead quente (C3 v2 `registrarOportunidadeDaAcao`, ação
  * `lead_qualificado`). Sem destino configurado (409 `destino_nao_configurado`): só não cria.
  *
@@ -322,6 +384,10 @@ function simular(vendas) {
     simulado.dados = { gravaria: aGravar, paraRevisar: pendencias };
   }
 
+  if (tagsDaRodada(vendas).length > 0) {
+    simulado.tags = { resultado: RESULTADOS_DAS_TAGS.SIMULADAS, aplicaria: tagsDaRodada(vendas) };
+  }
+
   if (vendas.leadQuente) {
     simulado.leadQuente = {
       notificacao: {
@@ -351,7 +417,10 @@ export async function aplicarVendas({
   vendas,
   agora = new Date(),
 }) {
-  if (!vendas || (Object.keys(vendas.dados).length === 0 && !vendas.leadQuente)) {
+  if (
+    !vendas ||
+    (Object.keys(vendas.dados).length === 0 && !vendas.leadQuente && !tagsDaRodada(vendas).length)
+  ) {
     return null;
   }
 
@@ -389,6 +458,18 @@ export async function aplicarVendas({
         corpo: corpoDaRevisao(paraRevisar),
         dados: { conversaId, pessoaId: leadId, rodadaId, itens: paraRevisar },
         chaveDedup: `${NOTIFICACOES_DE_VENDAS.DADOS_PARA_REVISAR.TIPO}:${rodadaId}`,
+      });
+    }
+
+    if (tagsDaRodada(vendas).length > 0) {
+      resultado.tags = await aplicarTags({
+        api,
+        ator,
+        tenantId,
+        conversaId,
+        leadId,
+        tags: tagsDaRodada(vendas),
+        estado,
       });
     }
 

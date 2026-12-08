@@ -70,4 +70,19 @@ describe('enfileirarRodadaDoBot', () => {
     expect(transcrita[1]).toEqual({ tenantId: TENANT, mensagemId: MENSAGEM });
     expect(transcrita[2].delay).toBe(FILA_DO_BOT.ESPERA_PARA_AGRUPAR_MS);
   });
+
+  it('S1-C02: a espera do tenant vira o atraso do job; sem ela, o padrão', async () => {
+    const ESPERA_MS = 20_000;
+
+    mocks.add.mockClear();
+
+    await enfileirarRodadaDoBot({ tenantId: TENANT, mensagemId: MENSAGEM, esperaMs: ESPERA_MS });
+    await enfileirarRodadaDoBot({ tenantId: TENANT, mensagemId: MENSAGEM });
+
+    const [configurada, padrao] = mocks.add.mock.calls;
+
+    expect(configurada[2].delay).toBe(ESPERA_MS);
+    expect(configurada[1]).toEqual({ tenantId: TENANT, mensagemId: MENSAGEM });
+    expect(padrao[2].delay).toBe(FILA_DO_BOT.ESPERA_PARA_AGRUPAR_MS);
+  });
 });

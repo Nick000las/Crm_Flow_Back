@@ -22,7 +22,8 @@ export const FILA_DO_BOT = Object.freeze({
   /**
    * Espera antes de responder (S1-C02, ENT-03). O cliente escreve picado: cada mensagem tem o
    * seu job atrasado e só a última com texto responde (`mensagem_superada` nas outras), com o
-   * histórico todo. Valor único para todos os tenants.
+   * histórico todo. É o padrão: o dono configura por tenant (2 a 30 s, `config_bot`, 0103) e,
+   * sem configuração ou com o banco fora, vale este.
    */
   ESPERA_PARA_AGRUPAR_MS: 8_000,
 });

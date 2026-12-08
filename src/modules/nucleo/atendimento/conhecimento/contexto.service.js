@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 
 import { cacheDel, lerComCache } from '#core/cache/cache.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
+import { lerPromessasProibidas } from '#modules/nucleo/atendimento/configuracao/adapters/promessas.repository.js';
 import { lerTextosAutomaticos } from '#modules/nucleo/atendimento/configuracao/adapters/textos-automaticos.repository.js';
 import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
 
@@ -29,6 +30,7 @@ import { partesNoFuso } from './horario.js';
  *     avisoAssistenteVirtual: string,
  *   },
  *   instrucoes: string,
+ *   promessasProibidas: string[],
  *   campos: import('./campos-do-crm.js').CampoDoContexto[],
  *   faq: { id: string, pergunta: string, resposta: string }[],
  *   dadosFixos: { id: string, rotulo: string, valor: string }[],
@@ -96,7 +98,14 @@ function mensagensDoContexto(gravados) {
  * @param {ContextoDoNegocio['persona']} persona
  * @returns {Omit<
  *   ContextoDoNegocio,
- *   'versao' | 'geradoEm' | 'empresa' | 'faq' | 'dadosFixos' | 'instrucoes' | 'campos'
+ *   | 'versao'
+ *   | 'geradoEm'
+ *   | 'empresa'
+ *   | 'faq'
+ *   | 'dadosFixos'
+ *   | 'instrucoes'
+ *   | 'campos'
+ *   | 'promessasProibidas'
  * >}
  */
 function partesComPadrao(persona) {
@@ -112,6 +121,7 @@ function contextoVazio() {
     faq: [],
     dadosFixos: [],
     instrucoes: '',
+    promessasProibidas: [],
     campos: [],
     ...partesComPadrao(personaDoContexto(null)),
   };
@@ -155,10 +165,11 @@ function montarHorario(gravado, fuso, agora) {
  * @returns {Promise<ContextoEmCache>}
  */
 async function montarContexto(tenantId) {
-  const [base, horarioGravado, textos] = await Promise.all([
+  const [base, horarioGravado, textos, promessasProibidas] = await Promise.all([
     lerBaseDeConhecimento(tenantId),
     lerHorarioGravado(tenantId),
     lerTextosAutomaticos(tenantId),
+    lerPromessasProibidas(tenantId),
   ]);
   const empresa = base.empresa ?? { nome: '', fuso: FUSO_HORARIO_PADRAO };
   const agora = new Date();
@@ -167,19 +178,22 @@ async function montarContexto(tenantId) {
   const marcaDosCampos = camposMarcados.map((c) => `${c.chave}:${c.obrigatorio}`).join(',');
 
   const marcaDosTextos = textos ? `|${new Date(textos.atualizadoEm ?? 0).toISOString()}` : '';
+  // S1-C07: a própria lista entra na versão (trocar um termo muda a versão).
+  const marcaDasPromessas = promessasProibidas.length ? `|${promessasProibidas.join('\n')}` : '';
 
   return {
     versao: calcularVersao(
       base.atualizadoEm,
       base.faq.length,
       base.dadosFixos.length,
-      `${marcaDoHorario}|${marcaDosCampos}${marcaDosTextos}`,
+      `${marcaDoHorario}|${marcaDosCampos}${marcaDosTextos}${marcaDasPromessas}`,
     ),
     geradoEm: agora.toISOString(),
     empresa,
     faq: base.faq,
     dadosFixos: base.dadosFixos,
     instrucoes: base.instrucoes,
+    promessasProibidas,
     camposMarcados,
     ...partesComPadrao(personaDoContexto(base.persona)),
     horario: montarHorario(horarioGravado, empresa.fuso, agora),
@@ -188,8 +202,8 @@ async function montarContexto(tenantId) {
 }
 
 /**
- * Contexto do negócio para o bot: FAQ ativa, dados fixos, persona, instruções, horário e
- * mensagens. Cache por tenant (300 s); Redis fora vira leitura do banco. Flag `atendimento.ia`
+ * Contexto do negócio para o bot: FAQ ativa, dados fixos, persona, instruções, promessas
+ * proibidas do dono (S1-C07), horário e mensagens. Cache por tenant (300 s); Redis fora vira leitura do banco. Flag `atendimento.ia`
  * desligada: contexto vazio, sem tocar o banco. Só lança se o banco cair com o cache vazio.
  * A flag fica fora do cache do contexto para desligar valer na hora; pelo mesmo motivo, os
  * campos a coletar (CFG-05) são conferidos no CRM a cada leitura: revogar vale sem esperar.

@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   pedirTransbordo: vi.fn(),
   lerCamposDaExtracao: vi.fn(),
   aplicarVendas: vi.fn(),
+  lerTagsDoBot: vi.fn(),
 }));
 
 vi.mock('../adapters/rodadas.repository.js', () => ({
@@ -68,6 +69,8 @@ vi.mock('./services/vendas.service.js', () => ({
   aplicarVendas: mocks.aplicarVendas,
 }));
 
+vi.mock('./services/tags.service.js', () => ({ lerTagsDoBot: mocks.lerTagsDoBot }));
+
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const MENSAGEM = '00000000-0000-4000-8000-0000000000a1';
 const CONVERSA = '00000000-0000-4000-8000-0000000000b1';
@@ -90,6 +93,11 @@ const CONTEXTO = {
 };
 const CAMPOS = [{ chave: 'email', rotulo: 'E-mail', tipo: 'email', opcoes: null }];
 const CATALOGO = [{ nome: 'Plano', descricao: null, preco: { centavos: PLANO, aPartirDe: false } }];
+const TAGS = [
+  { chave: 'vip', rotulo: 'VIP' },
+  { chave: 'atacado', rotulo: 'Atacado' },
+];
+const BOT = '00000000-0000-4000-8000-0000000000b0';
 
 const ia = (objeto) => ({
   semIA: false,
@@ -139,6 +147,7 @@ beforeEach(() => {
 
   mocks.lerCamposDaExtracao.mockResolvedValue(CAMPOS);
   mocks.aplicarVendas.mockResolvedValue(null);
+  mocks.lerTagsDoBot.mockResolvedValue(TAGS);
 });
 
 const sistema = () => mocks.gerarRespostaIA.mock.calls[0][0].mensagens[0].content;
@@ -226,5 +235,109 @@ describe('orquestrador com a parte de vendas', () => {
     expect(mocks.obterApiPublica).not.toHaveBeenCalled();
     expect(mocks.aplicarVendas.mock.calls[0][0].teste).toBe(true);
     expect(resultado.vendas).toEqual({ dados: { gravaria: { email: 'm@x.com' } } });
+  });
+});
+
+describe('S1-B09: tags automáticas na mesma chamada da IA', () => {
+  /** @param {string} situacao */
+  const comPessoa = (situacao) => {
+    mocks.buscarUsuarioBot.mockResolvedValue(BOT);
+
+    mocks.obterApiPublica.mockReturnValue({
+      lerContextoPessoa: vi.fn().mockResolvedValue({ campos: { nome: 'Maria' }, situacao }),
+      listarCatalogo: vi.fn().mockResolvedValue({ itens: CATALOGO }),
+    });
+  };
+
+  it('pessoa ativa: o pedido lista as tags do CRM e as propostas vão ao `aplicarVendas`', async () => {
+    comPessoa('ativa');
+
+    mocks.gerarRespostaIA.mockResolvedValue(
+      ia({ decisao: 'responder', resposta: 'Anotado!', tags: ['VIP', 'inventada', 'vip'] }),
+    );
+
+    await responderMensagem({ tenantId: TENANT, mensagemId: MENSAGEM }, { agora: AGORA });
+
+    // Uma chamada de IA só: as tags vêm no mesmo JSON da resposta.
+    expect(mocks.gerarRespostaIA).toHaveBeenCalledTimes(1);
+    expect(mocks.lerTagsDoBot).toHaveBeenCalledWith(TENANT);
+    expect(sistema()).toContain('- vip: VIP');
+    expect(sistema()).toContain('"tags"');
+
+    expect(mocks.aplicarVendas.mock.calls[0][0].vendas).toMatchObject({ tags: ['vip'] });
+  });
+
+  it('pessoa arquivada: nenhuma tag no pedido nem na proposta (o bot lê, não grava)', async () => {
+    comPessoa('arquivada');
+
+    mocks.gerarRespostaIA.mockResolvedValue(
+      ia({ decisao: 'responder', resposta: 'Anotado!', tags: ['vip'] }),
+    );
+
+    await responderMensagem({ tenantId: TENANT, mensagemId: MENSAGEM }, { agora: AGORA });
+
+    expect(sistema()).not.toContain('- vip: VIP');
+    expect(mocks.aplicarVendas.mock.calls[0][0].vendas).toMatchObject({ tags: [] });
+  });
+
+  it('conversa sem pessoa: nem lê as tags', async () => {
+    mocks.lerSituacaoDaRodada.mockResolvedValue({
+      ...(await mocks.lerSituacaoDaRodada()),
+      conversa: {
+        id: CONVERSA,
+        canalId: CONVERSA,
+        status: 'aberta',
+        modoIa: 'shadow',
+        leadId: null,
+        janelaExpiraEm: DEPOIS,
+      },
+    });
+
+    mocks.gerarRespostaIA.mockResolvedValue(ia({ decisao: 'responder', resposta: 'Oi!' }));
+
+    await responderMensagem({ tenantId: TENANT, mensagemId: MENSAGEM }, { agora: AGORA });
+
+    expect(mocks.lerTagsDoBot).not.toHaveBeenCalled();
+    expect(sistema()).not.toContain('"tags"');
+  });
+
+  it('falha ao ler as tags: a rodada segue sem tags', async () => {
+    comPessoa('ativa');
+    mocks.lerTagsDoBot.mockRejectedValue(new Error('crm fora'));
+    mocks.gerarRespostaIA.mockResolvedValue(ia({ decisao: 'responder', resposta: 'Oi!' }));
+
+    const resultado = await responderMensagem(
+      { tenantId: TENANT, mensagemId: MENSAGEM },
+      { agora: AGORA },
+    );
+
+    expect(resultado.decisao).toBe('responder');
+    expect(sistema()).not.toContain('"tags"');
+  });
+
+  it('simulador: as tags do dublê, sem ler o CRM', async () => {
+    mocks.gerarRespostaIA.mockResolvedValue(
+      ia({ decisao: 'responder', resposta: 'Anotado!', tags: ['atacado'] }),
+    );
+
+    await responderMensagem(
+      { tenantId: TENANT },
+      {
+        agora: AGORA,
+        teste: {
+          historico: [{ direcao: 'entrada', texto: 'compro no atacado' }],
+          pessoa: { campos: {}, situacao: 'ativa' },
+          tags: TAGS,
+        },
+      },
+    );
+
+    expect(mocks.lerTagsDoBot).not.toHaveBeenCalled();
+    expect(mocks.obterApiPublica).not.toHaveBeenCalled();
+
+    expect(mocks.aplicarVendas.mock.calls[0][0]).toMatchObject({
+      teste: true,
+      vendas: { tags: ['atacado'] },
+    });
   });
 });

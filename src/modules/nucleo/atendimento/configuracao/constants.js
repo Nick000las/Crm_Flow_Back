@@ -44,3 +44,17 @@ export const LIMITES_DOS_TEXTOS = Object.freeze({
   HORAS_MINIMO: 1,
   HORAS_MAXIMO: 23,
 });
+
+/**
+ * Espera para juntar as mensagens picadas (S1-C02, ENT-03; `config_bot.espera_agrupar_segundos`,
+ * migration 0103). Padrão: os 8 s fixos de antes. Abaixo de 2 s o cliente recebe resposta no
+ * meio da frase; acima de 30 s o bot parece fora do ar. A leitura fica em cache curto (é lida a
+ * cada mensagem recebida) e a gravação o apaga.
+ */
+export const ESPERA_PARA_AGRUPAR = Object.freeze({
+  PADRAO_SEGUNDOS: 8,
+  MINIMO_SEGUNDOS: 2,
+  MAXIMO_SEGUNDOS: 30,
+  CACHE_SEGUNDOS: 60,
+  PREFIXO_DO_CACHE: 'atendimento:espera-agrupar:',
+});

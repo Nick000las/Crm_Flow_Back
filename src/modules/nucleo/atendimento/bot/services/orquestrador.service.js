@@ -57,7 +57,9 @@ import { aplicarRegrasDeSaida, ehPrimeiraResposta } from '../regras/regras-de-re
 import { camposMarcadosPeloDono } from '../vendas/campos-marcados.js';
 import { MOTIVO_PRECO_FORA_DO_CATALOGO } from '../vendas/constants.js';
 import { comPedidoDeVendas, conferirVendas } from '../vendas/pedido.js';
+import { lerTagsDoBot } from '../vendas/services/tags.service.js';
 import { aplicarVendas, lerCamposDaExtracao } from '../vendas/services/vendas.service.js';
+import { pessoaAceitaTags } from '../vendas/tags.js';
 import { botPausadoNaConversa, conferirLoop } from './anti-loop.service.js';
 import {
   guardarRascunho,
@@ -106,6 +108,8 @@ import { aplicarTextosAutomaticos } from './textos-automaticos.service.js';
  * @property {'shadow' | 'autopilot'} [modoIa]  padrão `autopilot`
  * @property {import('../vendas/extracao.js').CampoDaExtracao[]} [camposDaExtracao]  os campos
  *   que o dublê do CRM libera ao BOT (S1-C04)
+ * @property {import('../vendas/tags.js').TagDoBot[]} [tags]  as tags que o dublê do CRM deixa o
+ *   BOT aplicar (S1-B09)
  *
  * @typedef {object} ResultadoDaRodada
  * @property {'ignorada' | 'concluida' | 'enviando' | 'falhou'} resultado
@@ -281,6 +285,7 @@ function portasReais() {
     lerPessoa: lerPessoaPeloCrm,
     lerCatalogo: lerCatalogoPeloCrm,
     lerCampos: lerCamposDaExtracao,
+    lerTags: lerTagsDoBot,
     enviar: async ({ tenantId, conversaId, texto }) => {
       const { mensagemId } = await enviarMensagem({
         tenantId,
@@ -361,6 +366,8 @@ function portasDeTeste(simulacao, agora) {
     lerCatalogo: async () => simulacao.catalogo ?? [],
     // Sem o dublê, valem os campos marcados no contexto (S1-G03).
     lerCampos: async () => simulacao.camposDaExtracao ?? null,
+    // Tags (S1-B09): as do dublê; aplicar fica só no "faria".
+    lerTags: async () => simulacao.tags ?? [],
     enviar: async ({ texto }) => {
       capturado.envio = { tipo: 'texto', texto };
 
@@ -403,6 +410,8 @@ function portasDeTeste(simulacao, agora) {
  * @property {(tenantId: string) => Promise<ItemDoCatalogoDaRodada[]>} lerCatalogo
  * @property {(tenantId: string) =>
  *   Promise<import('../vendas/extracao.js').CampoDaExtracao[] | null>} lerCampos
+ * @property {(tenantId: string) => Promise<import('../vendas/tags.js').TagDoBot[]>} lerTags
+ *   as tags que o BOT pode aplicar (S1-B09)
  * @property {(pedido: { tenantId: string, conversaId: string, texto: string }) =>
  *   Promise<{ mensagemId: string | null }>} enviar
  * @property {(pedido: { tenantId: string, conversaId: string, rodadaId: string, motivo: string,
@@ -436,6 +445,21 @@ function ehTransitorio(erro) {
 }
 
 /**
+ * As tags pela porta; porta ausente (dublê antigo) ou com erro: nenhuma. Tag é enriquecimento:
+ * a rodada nunca falha por ela.
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ */
+async function lerTagsComSeguranca(portas, tenantId) {
+  try {
+    return typeof portas.lerTags === 'function' ? await portas.lerTags(tenantId) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Monta o contexto, chama a IA e valida a decisão. Barrada pelo teto ou flag (`semIA`),
  * falha definitiva ou JSON inválido viram transbordo; falha transitória lança.
  *
@@ -458,14 +482,18 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   }
 
   const contexto = await obterContextoDoNegocio(tenantId);
-  const [historico, pessoa, catalogo, liberados] = await Promise.all([
+  const [historico, pessoa, catalogo, liberados, tagsDoCrm] = await Promise.all([
     portas.lerHistorico(tenantId, conversa.id),
     portas.lerPessoa(tenantId, conversa.leadId),
     portas.lerCatalogo(tenantId),
     portas.lerCampos(tenantId),
+    // Tags (S1-B09): só com pessoa ligada (no teste, a pessoa do dublê).
+    conversa.leadId || portas.teste ? lerTagsComSeguranca(portas, tenantId) : [],
   ]);
   // Extração (C04) só do que o dono marcou na configuração (G03).
   const campos = camposMarcadosPeloDono(liberados, contexto.campos);
+  // Arquivada ou anonimizada: o bot lê e não grava (S1-B11), então nem propõe tag.
+  const tags = pessoaAceitaTags(pessoa) ? tagsDoCrm : [];
 
   // O pedido final (base, regras do C07, entrada do C02/C03 e vendas do C04/C10) passa todo
   // pela blindagem do C11: pessoa mascarada, cliente delimitado e regras de segurança no fim.
@@ -480,7 +508,7 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
         catalogo,
         historico,
       }),
-      { campos, pessoa: pessoaMascarada },
+      { campos, pessoa: pessoaMascarada, tags },
     ),
     { permitidos },
   );
@@ -527,6 +555,7 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
     historico,
     campos,
     pessoa,
+    tags,
   });
   const primeiraResposta = ehPrimeiraResposta(situacao, historico);
   const comRegras =

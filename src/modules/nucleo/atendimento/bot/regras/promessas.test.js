@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { LIMITES_DAS_PROMESSAS_DO_DONO, PROMESSAS_PROIBIDAS_PADRAO } from './constants.js';
-import { linhasDasPromessas, normalizar, promessaProibida, promessasDoDono } from './promessas.js';
+import {
+  linhasDasPromessas,
+  normalizar,
+  promessaProibida,
+  promessasDoDono,
+  termosProibidosDoDono,
+} from './promessas.js';
 
 const BASE = {
   versao: 'v1',
@@ -135,5 +141,42 @@ describe('promessas do dono (instruções do C11)', () => {
 
     expect(linhas).toContain('instalação no mesmo dia (proibido pelo dono)');
     expect(linhas).toContain('"motivo": "sem_informacao"');
+  });
+});
+
+describe('lista própria do dono (S1-C07, configuração)', () => {
+  const comLista = (extra = {}) =>
+    contexto({ promessasProibidas: ['Frete grátis', 'brinde'], ...extra });
+
+  it('soma a lista própria aos termos das instruções, sem repetidos', () => {
+    const ctx = comLista({ instrucoes: 'Não prometa: frete gratis, parcelamento' });
+
+    expect(termosProibidosDoDono(ctx)).toEqual(['Frete grátis', 'brinde', 'parcelamento']);
+  });
+
+  it('o prompt lista o padrão, a lista própria e os termos das instruções', () => {
+    const linhas = linhasDasPromessas(comLista({ instrucoes: 'Não prometa: parcelamento' })).join(
+      '\n',
+    );
+
+    expect(linhas).toContain(PROMESSAS_PROIBIDAS_PADRAO[0].descricao);
+    expect(linhas).toContain('Frete grátis (proibido pelo dono)');
+    expect(linhas).toContain('parcelamento (proibido pelo dono)');
+  });
+
+  it('o filtro de saída barra termo da lista própria, mesmo previsto na base', () => {
+    const ctx = comLista({
+      faq: [{ id: 'f1', pergunta: 'Tem brinde?', resposta: 'Às vezes.' }],
+    });
+
+    expect(promessaProibida('Ganhe um BRINDE na compra!', { contexto: ctx, catalogo: [] })).toBe(
+      'do_dono',
+    );
+  });
+
+  it('contexto sem o campo (cache antigo): só as instruções valem', () => {
+    expect(termosProibidosDoDono(contexto({ instrucoes: 'Não prometa: brinde' }))).toEqual([
+      'brinde',
+    ]);
   });
 });

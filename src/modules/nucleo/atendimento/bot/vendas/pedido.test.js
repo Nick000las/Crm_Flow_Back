@@ -70,6 +70,7 @@ describe('interpretarExtras', () => {
       dados: { email: 'a@b.com', porte: 'grande' },
       leadQuente: true,
       resumoDoLead: 'Quer o plano para já.',
+      tags: [],
     });
   });
 
@@ -78,6 +79,7 @@ describe('interpretarExtras', () => {
       dados: {},
       leadQuente: false,
       resumoDoLead: null,
+      tags: [],
     });
 
     expect(interpretarExtras('não é json', CAMPOS).dados).toEqual({});

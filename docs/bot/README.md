@@ -192,12 +192,14 @@ O bot é um **ator** com papel próprio (decisão D-S0-1 em `sprint-0.md`). Regr
 
 > Os nomes "Dev A" e "Dev B" são placeholders até vocês atribuírem (ver `sprint-0.md`, D-S0-6).
 
-| Área                                                                     | Dono                                         |
-| ------------------------------------------------------------------------ | -------------------------------------------- |
-| `src/core/**`, `src/modules/nucleo/crm/**`, `compose.yaml`, CI           | **Dev A** (núcleo)                           |
-| `src/modules/nucleo/atendimento/**`, `src/workers/atendimento.worker.js` | **Dev B** (atendimento)                      |
-| `src/modules/nucleo/kanban-universal/**`                                 | Fora desta frente: não tocar                 |
-| `contratos.md`, este README                                              | Compartilhado: só por PR aprovado pelos dois |
+| Área                                                                                                               | Dono                                               |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `src/core/**` (exceto o C6), `src/modules/nucleo/crm/**`, `compose.yaml`, CI                                       | **Dev A**                                          |
+| `src/modules/nucleo/atendimento/{inbox,templates,configuracao,conhecimento}/**`                                    | **Dev A**                                          |
+| `src/modules/nucleo/atendimento/{canais,envio,bot,transbordo}/**`, `src/workers/atendimento.worker.js`, C6 no core | **Dev B**                                          |
+| `src/modules/nucleo/atendimento/{index.js,constants.js}`                                                           | Compartilhado: PR minúsculo, mergeado no mesmo dia |
+| `src/modules/nucleo/kanban-universal/**`                                                                           | Fora desta frente: não tocar                       |
+| `contratos.md`, este README                                                                                        | Compartilhado: só por PR aprovado pelos dois       |
 
 **Arquivos compartilhados** (alto risco de conflito): `src/api/modules.js`, `src/api/app.js`, `src/core/tenant/reconcile.js`, constantes de flags, `package.json`/lockfile, `compose.yaml`. Regra: mudança nesses arquivos vai em **PR minúsculo, isolado, mergeado no mesmo dia**, e o outro dá rebase na hora.
 
