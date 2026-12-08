@@ -31,6 +31,7 @@ import {
 import {
   CONFLITOS_DO_RASCUNHO,
   ESTADOS_DO_RASCUNHO,
+  ESTADOS_EM_ABERTO,
   PAPEIS_QUE_DECIDEM_RASCUNHO,
 } from '../rascunhos.constants.js';
 
@@ -244,13 +245,15 @@ async function recusarDecisao(leitor, conversaId, rascunhoId) {
     throw erroNaoEncontrado(RASCUNHO_NAO_ENCONTRADO);
   }
 
-  if (linha.estado === ESTADOS_DO_RASCUNHO.PENDENTE && linha.motivoSuperado) {
+  const emAberto = ESTADOS_EM_ABERTO.includes(linha.estado);
+
+  if (emAberto && linha.motivoSuperado) {
     await tornarObsoleto(leitor.tenantId, linha);
 
     throw erroDoRascunho(CONFLITOS_DO_RASCUNHO.OBSOLETO, ESTADOS_DO_RASCUNHO.OBSOLETO);
   }
 
-  if (linha.estado === ESTADOS_DO_RASCUNHO.PENDENTE) {
+  if (emAberto) {
     throw erroDoRascunho(CONFLITOS_DO_RASCUNHO.SEM_TEXTO, linha.estado);
   }
 

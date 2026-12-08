@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheDel, encerrarCache } from '#core/cache/cache.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
+import { lerTextosAutomaticos } from '#modules/nucleo/atendimento/configuracao/adapters/textos-automaticos.repository.js';
 
 import { lerBaseDeConhecimento } from './adapters/conhecimento.repository.js';
 import { lerHorarioGravado } from './adapters/horario.repository.js';
@@ -18,6 +19,13 @@ vi.mock('./adapters/conhecimento.repository.js', () => ({ lerBaseDeConhecimento:
 vi.mock('./adapters/horario.repository.js', () => ({ lerHorarioGravado: vi.fn() }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: vi.fn() }));
 vi.mock('./campos-do-crm.js', () => ({ camposQueOBotColeta: vi.fn() }));
+
+vi.mock(
+  '#modules/nucleo/atendimento/configuracao/adapters/textos-automaticos.repository.js',
+  () => ({
+    lerTextosAutomaticos: vi.fn(),
+  }),
+);
 
 vi.mock('#core/cache/cache.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -41,6 +49,7 @@ beforeEach(async () => {
   await encerrarCache();
   vi.clearAllMocks();
   vi.mocked(featureAtiva).mockResolvedValue(true);
+  vi.mocked(lerTextosAutomaticos).mockResolvedValue(null);
   vi.mocked(camposQueOBotColeta).mockResolvedValue([]);
   vi.mocked(lerBaseDeConhecimento).mockResolvedValue(baseCom('Aceita pix?'));
 
@@ -65,6 +74,30 @@ describe('obterContextoDoNegocio', () => {
     const depois = await obterContextoDoNegocio(TENANT_A);
 
     expect(depois.instrucoes).toBe('Seja direto e não prometa prazo.');
+    expect(depois.versao).not.toBe(antes.versao);
+  });
+
+  it('textos automáticos (S1-C09) entram em `mensagens` e mudam a versão', async () => {
+    const antes = await obterContextoDoNegocio(TENANT_A);
+
+    vi.mocked(lerTextosAutomaticos).mockResolvedValue({
+      boasVindas: 'Olá!',
+      foraDoHorario: '',
+      inatividade: 'Até logo!',
+      inatividadeHoras: 3,
+      atualizadoEm: new Date('2026-12-08T10:00:00Z'),
+    });
+
+    await invalidarContextoDoNegocio(TENANT_A);
+
+    const depois = await obterContextoDoNegocio(TENANT_A);
+
+    expect(depois.mensagens).toEqual({
+      boasVindas: 'Olá!',
+      foraDoHorario: null,
+      encerramento: 'Até logo!',
+    });
+
     expect(depois.versao).not.toBe(antes.versao);
   });
 

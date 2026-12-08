@@ -37,6 +37,15 @@ export function pedeAvisoSemIA({ motivo, modoIa, janelaExpiraEm, agora }) {
 }
 
 /**
+ * A mensagem padrão, com o complemento (a promessa de retorno fora do horário, S1-D06).
+ *
+ * @param {string} [complemento]
+ */
+export function textoDoPlanoB(complemento) {
+  return complemento ? `${PLANO_B.MENSAGEM}\n${complemento}` : PLANO_B.MENSAGEM;
+}
+
+/**
  * Envia a mensagem padrão do plano B. Antes reserva o aviso na rodada (uma vez por conversa no
  * período); envio recusado solta a reserva. Nunca lança: o transbordo vem em seguida de
  * qualquer jeito.
@@ -44,6 +53,7 @@ export function pedeAvisoSemIA({ motivo, modoIa, janelaExpiraEm, agora }) {
  * @param {{
  *   tenantId: string, conversaId: string, rodadaId: string, motivo: string,
  *   modoIa: string | null, janelaExpiraEm: Date | string | null, agora: Date,
+ *   complemento?: string,
  * }} pedido
  * @returns {Promise<{ avisado: boolean, mensagemId: string | null }>}
  */
@@ -55,11 +65,13 @@ export async function avisarClienteSemIA(pedido) {
     return nada;
   }
 
+  const texto = textoDoPlanoB(pedido.complemento);
+
   try {
     const reservou = await reservarAvisoSemIA(tenantId, {
       conversaId,
       rodadaId,
-      texto: PLANO_B.MENSAGEM,
+      texto,
       periodoSegundos: PLANO_B.PERIODO_SEGUNDOS,
     });
 
@@ -76,7 +88,7 @@ export async function avisarClienteSemIA(pedido) {
     const { mensagemId } = await enviarMensagem({
       tenantId,
       conversaId,
-      mensagem: { tipo: 'texto', texto: PLANO_B.MENSAGEM },
+      mensagem: { tipo: 'texto', texto },
       tipoEnvio: TIPOS_DE_ENVIO.AUTOMACAO,
       usuarioId: null,
     });

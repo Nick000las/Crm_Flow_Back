@@ -15,8 +15,14 @@ import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
+import { RETOMADA_DAS_PAUSAS } from '#modules/nucleo/atendimento/bot/bot-na-conversa.constants.js';
 import { FILA_DO_BOT } from '#modules/nucleo/atendimento/bot/constants.js';
+import { INTERVALO_DO_PRAZO_MS } from '#modules/nucleo/atendimento/bot/prazo/constants.js';
+import { aplicarPrazosDeAprovacao } from '#modules/nucleo/atendimento/bot/prazo/services/prazo.service.js';
+import { retomarPausasVencidas } from '#modules/nucleo/atendimento/bot/services/bot-na-conversa.service.js';
+import { encerrarPorInatividade } from '#modules/nucleo/atendimento/bot/services/inatividade.service.js';
 import { responderMensagem } from '#modules/nucleo/atendimento/bot/services/orquestrador.service.js';
+import { INATIVIDADE } from '#modules/nucleo/atendimento/bot/textos/constants.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '#modules/nucleo/atendimento/constants.js';
 import { FILA_DE_ENVIO } from '#modules/nucleo/atendimento/envio/constants.js';
 import {
@@ -54,9 +60,13 @@ import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/con
  * - `atendimento-bot`: a rodada do bot de cada mensagem recebida (S1-C01), um job por
  *   mensagem (`jobId` = `bot_<tenant>_<mensagem>`). Idempotente pela rodada no banco
  *   (`rodadas_bot`): uma resposta por mensagem.
+ * - A cada minuto, o prazo de aprovação dos rascunhos do modo sombra (S1-D02).
+ * - A cada minuto, a pausa do bot vencida volta ao modo de antes (S1-D07), sem esperar alguém
+ *   abrir a conversa.
  * - A cada intervalo, tenta de novo apagar no provedor os arquivos com
  *   exclusão pendente (C5).
  * - Uma vez por dia (e ao subir), a retenção das conversas vencidas (S0-12).
+ * - A cada 5 minutos, encerra as conversas paradas por inatividade (S1-C09).
  *
  * Log só com ids e códigos de erro: nunca o conteúdo do job (o `value` da
  * Meta tem telefone, nome e texto).
@@ -107,6 +117,77 @@ async function rodarRetencao() {
     console.error('[atendimento] retenção falhou:', codigoDoErro(erro));
   } finally {
     retendo = false;
+  }
+}
+
+/** Um encerramento por inatividade por vez nesta instância (S1-C09). */
+let encerrando = false;
+
+async function rodarInatividade() {
+  if (encerrando) {
+    return;
+  }
+
+  encerrando = true;
+
+  try {
+    const { encerradas, falhas } = await encerrarPorInatividade();
+
+    if (encerradas > 0 || falhas > 0) {
+      console.info(`[atendimento] inatividade: ${encerradas} encerrada(s), ${falhas} falha(s)`);
+    }
+  } catch (erro) {
+    console.error('[atendimento] inatividade falhou:', codigoDoErro(erro));
+  } finally {
+    encerrando = false;
+  }
+}
+
+/** Uma retomada das pausas por vez nesta instância; entre instâncias, `SKIP LOCKED`. */
+let retomandoPausas = false;
+
+async function rodarRetomadaDasPausas() {
+  if (retomandoPausas) {
+    return;
+  }
+
+  retomandoPausas = true;
+
+  try {
+    const { retomadas, falhas } = await retomarPausasVencidas();
+
+    if (retomadas > 0 || falhas > 0) {
+      console.info(`[atendimento] pausas do bot: ${retomadas} retomada(s), ${falhas} falha(s)`);
+    }
+  } catch (erro) {
+    console.error('[atendimento] retomada das pausas falhou:', codigoDoErro(erro));
+  } finally {
+    retomandoPausas = false;
+  }
+}
+
+/** Uma varredura do prazo por vez nesta instância; entre instâncias, a posse no banco decide. */
+let tratandoPrazos = false;
+
+async function rodarPrazosDeAprovacao() {
+  if (tratandoPrazos) {
+    return;
+  }
+
+  tratandoPrazos = true;
+
+  try {
+    const { enviado, avisado, segurado, obsoleto, falhas } = await aplicarPrazosDeAprovacao();
+
+    if (enviado + avisado + segurado + obsoleto + falhas > 0) {
+      console.info(
+        `[atendimento] prazo de aprovação: ${enviado} enviado(s), ${avisado} avisado(s), ${segurado} segurado(s), ${obsoleto} obsoleto(s), ${falhas} falha(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] prazo de aprovação falhou:', codigoDoErro(erro));
+  } finally {
+    tratandoPrazos = false;
   }
 }
 
@@ -261,9 +342,21 @@ async function main() {
 
   void rodarRetencao();
 
+  const inatividade = setInterval(() => void rodarInatividade(), INATIVIDADE.INTERVALO_MS);
+
+  void rodarInatividade();
+
+  const prazos = setInterval(() => void rodarPrazosDeAprovacao(), INTERVALO_DO_PRAZO_MS);
+  const pausas = setInterval(() => void rodarRetomadaDasPausas(), RETOMADA_DAS_PAUSAS.INTERVALO_MS);
+
+  void rodarRetomadaDasPausas();
+
   const encerrar = async () => {
     clearInterval(exclusoes);
     clearInterval(retencao);
+    clearInterval(inatividade);
+    clearInterval(prazos);
+    clearInterval(pausas);
 
     await Promise.all([
       entrada.close(),

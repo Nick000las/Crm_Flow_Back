@@ -104,14 +104,16 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (23)
+### `modulo_atendimento` (26)
 
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
+- `modulo_atendimento.avisos_automaticos` — origem: `0085_atendimento_textos_automaticos`
 - `modulo_atendimento.campos_coletados` — origem: `0100_atendimento_campos_coletados`
 - `modulo_atendimento.canais` — origem: `0070_atendimento_base`
 - `modulo_atendimento.config_bot` — origem: `0092_atendimento_config_bot`
 - `modulo_atendimento.config_bot_canal` — origem: `0092_atendimento_config_bot`
 - `modulo_atendimento.config_ia` — origem: `0073_atendimento_uso_ia`
+- `modulo_atendimento.config_prazo_aprovacao` — origem: `0081_atendimento_prazo_aprovacao`
 - `modulo_atendimento.config_transbordo` — origem: `0082_atendimento_transbordo`
 - `modulo_atendimento.contatos_canal` — origem: `0070_atendimento_base`
 - `modulo_atendimento.conversa_eventos` — origem: `0095_atendimento_conversa_eventos`
@@ -127,6 +129,7 @@
 - `modulo_atendimento.rodadas_bot` — origem: `0077_atendimento_rodadas_bot`
 - `modulo_atendimento.templates_canal` — origem: `0096_atendimento_templates_canal`
 - `modulo_atendimento.templates_hsm` — origem: `0070_atendimento_base`
+- `modulo_atendimento.textos_automaticos` — origem: `0085_atendimento_textos_automaticos`
 - `modulo_atendimento.transbordos` — origem: `0082_atendimento_transbordo`
 - `modulo_atendimento.uso_ia` — origem: `0073_atendimento_uso_ia`
 

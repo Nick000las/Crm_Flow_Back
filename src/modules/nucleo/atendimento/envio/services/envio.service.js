@@ -274,9 +274,11 @@ async function conferirOptOutDeMarketing(tenantId, pessoaId, mensagem) {
  *   tipoEnvio: string,
  *   usuarioId?: string | null,
  *   leitor?: import('#modules/nucleo/atendimento/inbox/visibilidade.js').Leitor,
+ *   textoRenderizado?: string,
  * }} pedido
  *   `leitor`: quando vem de uma pessoa (inbox), a conversa tem de ser visível
  *   a ela (EQP-06); invisível responde 404, como inexistente.
+ *   `textoRenderizado`: só template, o texto final do C10, gravado em `conteudo` (S1-F04).
  * @returns {Promise<{ mensagemId: string, conversaId: string }>}
  */
 export async function registrarMensagemDeSaida(pedido) {
@@ -314,7 +316,10 @@ export async function registrarMensagemDeSaida(pedido) {
     usuarioId,
     tipo: tipoGravado(mensagem),
     tipoEnvio,
-    conteudo: conteudoLegivel(mensagem),
+    conteudo:
+      mensagem.tipo === TIPOS_DE_SAIDA.TEMPLATE
+        ? (pedido.textoRenderizado ?? null)
+        : conteudoLegivel(mensagem),
     conteudoSaida: mensagem,
     arquivoId: arquivosDaMensagem(mensagem)[0]?.arquivoId ?? null,
   });

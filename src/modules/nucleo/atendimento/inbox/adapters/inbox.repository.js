@@ -61,7 +61,7 @@ function conversaDoInbox(tamanhoDoResumo) {
         WHERE
           rp.tenant_id = v.tenant_id
           AND rp.conversa_id = v.id
-          AND rp.estado = 'pendente'
+          AND rp.estado IN ('pendente', 'vencido')
       ) AS "rascunhoPendenteId",
       v.created_at AS "criadaEm",
       COALESCE(v.ultima_mensagem_em, v.created_at) AS "atividadeEm",
@@ -141,7 +141,7 @@ const COM_RASCUNHO_PENDENTE = Prisma.sql`
     WHERE
       rp.tenant_id = v.tenant_id
       AND rp.conversa_id = v.id
-      AND rp.estado = 'pendente'
+      AND rp.estado IN ('pendente', 'vencido')
   )
 `;
 

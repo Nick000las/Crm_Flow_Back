@@ -1067,7 +1067,7 @@ haHumanoNoHorario(horario, (agora = new Date()));
  */
 ```
 
-- `mensagens` é o lugar dos três textos do S1-C09 (Dev B, migration `0085`): se o Dev B gravar em tabela própria, ele chama `invalidarContextoDoNegocio` e o C11 lê de lá; ou o campo sai do C11 (ver D-C11-4).
+- `mensagens` são os três textos do S1-C09 (`textos_automaticos`, migration `0085`; `encerramento` é o da inatividade): texto vazio vem `null`, e gravar chama `invalidarContextoDoNegocio` (D-C11-4).
 - O **catálogo não entra** no C11: o bot o lê por `listarCatalogo` (C3 v2), que é do CRM e tem regra de ativo e preço própria (ver D-C11-3).
 
 ### Cache e invalidação
@@ -1322,6 +1322,20 @@ O que a integração da onda 6 (07/12/2026: C02/C03, C04/C10, C07/C08, C11/C12, 
 - **Pedido ao modelo:** o pedido inteiro (base, regras do C07, orientação do C02/C03, vendas do C04/C10) passa pela blindagem do C11; as regras de segurança ficam no fim do sistema. Valor extraído com marcador de dado ocultado (`[CPF]`...) não vai ao CRM.
 - **G03 × C04:** a extração usa a interseção de `listarCamposDaExtracao` (CRM) com `contexto.campos` (marcado pelo dono, com `obrigatorio`, que vai ao pedido). Nada marcado: o bot não pede nem grava campo (lado conservador). No simulador sem `camposDaExtracao`, vale `contexto.campos`. As três listas do CRM ficam por terem regras diferentes (`listarCamposLegiveis`: leitura de qualquer papel; `listarCamposColetaveis`: metadado da configuração, com `podeGravar`; `listarCamposDaExtracao`: o que o modelo pode propor, com rótulo das opções), com a regra comum em `coletavelPeloBot`.
 - **Anonimização:** além de `rodadas_bot.resposta` e `rascunhos_bot.texto_editado`, saem `conversas.transbordo_termo` e `transbordos.termo` (o termo é do dono, mas casou com o texto do cliente).
+
+## Decisões aplicadas na onda 7 (S1-C09 e S1-D06)
+
+- **Onde ficam os textos (D-C11-4):** em `modulo_atendimento.textos_automaticos` (0085), lidos pelo C11 em `mensagens`. A rotina de inatividade lê a tabela direto (precisa das horas).
+- **Uma mensagem por transbordo:** o S1-D06 não cria uma segunda. A promessa de retorno entra no aviso do C07, vai como complemento do plano B do C12 ou é a única mensagem do transbordo (`tipo_envio = 'ia'`, gravada na rodada, com `entrega = 'envio'`). Em `shadow` e no anti-loop, nada sai.
+
+## Decisões aplicadas na integração da onda 7
+
+O que a integração da onda 7 (08/12/2026: D07, C09/D06, D02/D09, D05, F04) fechou. Vale como emenda até a assinatura.
+
+- **Um só "humano na conversa" (S1-D07):** a rodada, a inatividade (S1-C09) e o envio pelo prazo (S1-D02) usam os mesmos fragmentos SQL (`bot/adapters/humano-na-conversa.sql.js`): saída humana ou transbordo pendente depois da última devolução ao bot. Devolver ao bot volta a liberar os três.
+- **Pausa com prazo (S1-D07):** deixa `modo_ia = 'desativado'`, então inatividade e prazo nada mandam durante a pausa (o prazo só marca `vencido`). A pausa vencida volta ao modo de antes pela varredura do `worker:atendimento` a cada minuto, além da leitura do estado.
+- **Envio recusado do rascunho (S1-D01 × S1-D02):** se nasceu outro rascunho em aberto na conversa enquanto este estava `enviando`, ele vira `obsoleto` (`substituido`) em vez de voltar a `pendente`/`vencido` (o índice único de um em aberto por conversa recusaria).
+- **Encerramento por inatividade:** não entra no histórico da conversa; exige migration nova (o CHECK de `conversa_eventos.tipo` só aceita `atribuicao` e `transferencia`).
 
 ## Assinatura
 

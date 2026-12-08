@@ -10,6 +10,7 @@ import { listarConversas } from '../inbox/services/inbox.service.js';
 import {
   concluirEnvioDoRascunho,
   criarRascunho,
+  devolverParaPendente,
   lerRascunhoPendente,
   obsoletarSuperados,
   tomarParaEnvio,
@@ -19,7 +20,8 @@ import {
  * S1-D01 contra o Postgres: o rascunho do modo sombra (`rascunhos_bot`, 0080). Um pendente por
  * conversa; aprovar em paralelo toma a posse UMA vez; mensagem nova do cliente torna o
  * rascunho obsoleto (na criação, na conferência e na aprovação); o recorte
- * `aguardando_aprovacao` do inbox; a RLS isola o tenant.
+ * `aguardando_aprovacao` do inbox; a RLS isola o tenant; o envio recusado depois de nascer
+ * outro rascunho não esbarra no índice único (integração da onda 7).
  *
  * GRAVA no banco de `DATABASE_URL` (tenants SMOKE, apagados no fim): só roda com
  * `CRM_DB_TESTS=1`. Exige as migrations 0070 a 0077, 0080, 0082 e 0095.
@@ -247,5 +249,39 @@ rodar('Rascunho do modo sombra (S1-D01) no banco (CRM_DB_TESTS=1)', { timeout: T
     await expect(
       criarRascunho(tenantB, { conversaId: conversaA, rodadaId: rodada }),
     ).resolves.toBeNull();
+  });
+
+  it('7. envio recusado: volta a pendente; se nasceu outro rascunho, fica obsoleto (sem erro do índice único)', async () => {
+    const tomar = (rascunhoId) =>
+      tomarParaEnvio(tenantA, {
+        conversaId: conversaA,
+        rascunhoId,
+        usuarioId: dona,
+        textoEditado: null,
+      });
+
+    // Sem outro em aberto: volta a `pendente`.
+    const sozinho = await criarRascunho(tenantA, {
+      conversaId: conversaA,
+      rodadaId: await rodadaSombra(await mensagem()),
+    });
+    const idSozinho = /** @type {string} */ (sozinho?.id);
+
+    expect(await tomar(idSozinho)).not.toBeNull();
+    await expect(devolverParaPendente(tenantA, idSozinho)).resolves.toBe(true);
+    expect((await estadoDe(idSozinho)).estado).toBe('pendente');
+
+    // Em envio, o cliente escreve e o bot redige outro: o recusado fica obsoleto.
+    expect(await tomar(idSozinho)).not.toBeNull();
+
+    const novo = await criarRascunho(tenantA, {
+      conversaId: conversaA,
+      rodadaId: await rodadaSombra(await mensagem()),
+    });
+
+    expect(novo?.estado).toBe('pendente');
+    await expect(devolverParaPendente(tenantA, idSozinho)).resolves.toBe(true);
+    expect(await estadoDe(idSozinho)).toEqual({ estado: 'obsoleto', motivo: 'substituido' });
+    expect((await lerRascunhoPendente(tenantA, conversaA))?.id).toBe(novo?.id);
   });
 });

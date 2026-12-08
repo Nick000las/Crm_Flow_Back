@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 
 import { cacheDel, lerComCache } from '#core/cache/cache.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
+import { lerTextosAutomaticos } from '#modules/nucleo/atendimento/configuracao/adapters/textos-automaticos.repository.js';
 import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
 
 import { ATENDIMENTO_FEATURES } from '../constants.js';
@@ -78,6 +79,20 @@ function personaDoContexto(gravada) {
 }
 
 /**
+ * Os três textos do dono (S1-C09, 0085); vazio ou sem linha = `null` (desligado).
+ *
+ * @param {Awaited<ReturnType<typeof lerTextosAutomaticos>>} gravados
+ * @returns {ContextoDoNegocio['mensagens']}
+ */
+function mensagensDoContexto(gravados) {
+  return {
+    boasVindas: gravados?.boasVindas || null,
+    foraDoHorario: gravados?.foraDoHorario || null,
+    encerramento: gravados?.inatividade || null,
+  };
+}
+
+/**
  * @param {ContextoDoNegocio['persona']} persona
  * @returns {Omit<
  *   ContextoDoNegocio,
@@ -85,15 +100,7 @@ function personaDoContexto(gravada) {
  * >}
  */
 function partesComPadrao(persona) {
-  // Pendência: mensagens (0085, S1-C09) ainda não têm tabela; a tarefa troca o padrão pela
-  // leitura dentro de `lerBaseDeConhecimento` e passa a chamar `invalidarContextoDoNegocio` ao
-  // gravar. Persona (0098, S1-G04), horário (0099, S1-G05) e instruções (0102, S1-G02) já vêm
-  // da leitura.
-  return {
-    persona,
-    horario: null,
-    mensagens: { boasVindas: null, foraDoHorario: null, encerramento: null },
-  };
+  return { persona, horario: null, mensagens: mensagensDoContexto(null) };
 }
 
 /** Contexto com a flag desligada: válido, vazio e com a persona padrão (nunca erro). */
@@ -148,9 +155,10 @@ function montarHorario(gravado, fuso, agora) {
  * @returns {Promise<ContextoEmCache>}
  */
 async function montarContexto(tenantId) {
-  const [base, horarioGravado] = await Promise.all([
+  const [base, horarioGravado, textos] = await Promise.all([
     lerBaseDeConhecimento(tenantId),
     lerHorarioGravado(tenantId),
+    lerTextosAutomaticos(tenantId),
   ]);
   const empresa = base.empresa ?? { nome: '', fuso: FUSO_HORARIO_PADRAO };
   const agora = new Date();
@@ -158,12 +166,14 @@ async function montarContexto(tenantId) {
   const camposMarcados = base.camposMarcados ?? [];
   const marcaDosCampos = camposMarcados.map((c) => `${c.chave}:${c.obrigatorio}`).join(',');
 
+  const marcaDosTextos = textos ? `|${new Date(textos.atualizadoEm ?? 0).toISOString()}` : '';
+
   return {
     versao: calcularVersao(
       base.atualizadoEm,
       base.faq.length,
       base.dadosFixos.length,
-      `${marcaDoHorario}|${marcaDosCampos}`,
+      `${marcaDoHorario}|${marcaDosCampos}${marcaDosTextos}`,
     ),
     geradoEm: agora.toISOString(),
     empresa,
@@ -173,6 +183,7 @@ async function montarContexto(tenantId) {
     camposMarcados,
     ...partesComPadrao(personaDoContexto(base.persona)),
     horario: montarHorario(horarioGravado, empresa.fuso, agora),
+    mensagens: mensagensDoContexto(textos),
   };
 }
 

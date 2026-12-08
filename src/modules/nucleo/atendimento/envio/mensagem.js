@@ -104,7 +104,7 @@ export function tipoGravado(mensagem) {
 
 /**
  * O texto que o inbox mostra (`mensagens.conteudo`): o texto, o corpo dos
- * botões e da lista ou a legenda. Template não tem: o texto final é da Meta.
+ * botões e da lista ou a legenda. Template não tem: o texto vem pronto do C10 (`textoRenderizado`).
  *
  * @param {MensagemDeSaida} mensagem
  * @returns {string | null}

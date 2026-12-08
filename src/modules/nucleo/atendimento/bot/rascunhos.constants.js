@@ -12,7 +12,12 @@ export const ESTADOS_DO_RASCUNHO = Object.freeze({
   EDITADO: 'editado',
   ASSUMIDO: 'assumido',
   OBSOLETO: 'obsoleto',
+  /** O prazo passou sem aprovação (S1-D02, 0081): continua esperando uma pessoa. */
+  VENCIDO: 'vencido',
 });
+
+/** Estados em que a pessoa ainda decide (um por conversa, índice da 0081). */
+export const ESTADOS_EM_ABERTO = Object.freeze(['pendente', 'vencido']);
 
 /** `rascunhos_bot.motivo` do rascunho obsoleto. */
 export const MOTIVOS_DO_RASCUNHO_OBSOLETO = Object.freeze({
