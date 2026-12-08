@@ -236,6 +236,30 @@ rodar('Textos automáticos (S1-C09) no banco (CRM_DB_TESTS=1)', { timeout: TIMEO
     ).toBe(false);
   });
 
+  it('inativas: o cliente respondeu (ou o atendente entrou) depois da listagem → não reserva', async () => {
+    const chave = await mensagem({ direcao: 'saida', tipoEnvio: 'ia', horasAtras: HORAS_ATRAS });
+    const [item] = await inativas();
+
+    expect(item).toMatchObject({ conversaId: conversa, ultimaMensagemId: chave });
+
+    // Corrida: a lista já saiu, e o cliente escreve antes da reserva.
+    await mensagem();
+    expect(await reservarEncerramento(tenantA, { conversaId: conversa, chave })).toBe(false);
+
+    // Novo silêncio na mesma conversa, mas o transbordo chega antes da reserva.
+    const outraChave = await mensagem({ direcao: 'saida', tipoEnvio: 'ia' });
+
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.conversas SET aguardando_humano_desde = CURRENT_TIMESTAMP, transbordo_gatilho = 'pedido_do_cliente',
+          transbordo_motivo = 'pedido_do_cliente'
+      WHERE tenant_id = ${tenantA}::uuid AND id = ${conversa}::uuid
+    `;
+
+    expect(await reservarEncerramento(tenantA, { conversaId: conversa, chave: outraChave })).toBe(
+      false,
+    );
+  });
+
   it('inativas: humano na conversa, transbordo pendente e pausa ficam de fora; a devolução volta', async () => {
     // Uma pessoa respondeu e depois saiu uma mensagem da IA: humano na conversa.
     await mensagem({ direcao: 'saida', tipoEnvio: 'manual', horasAtras: HORAS_ATRAS + 1 });

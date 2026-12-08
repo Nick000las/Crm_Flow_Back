@@ -160,11 +160,13 @@ rodar('Rodadas do bot (S1-C01) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
       DELETE FROM modulo_atendimento.pausas_bot WHERE tenant_id = ${tenantA}::uuid
     `;
 
-    // Nem o transbordo pendente do S1-D04 (0082), que agora fica na conversa.
+    // Nem o transbordo pendente do S1-D04 (0082), que agora fica na conversa. A conversa volta
+    // aberta, em autopilot e devolvida ao bot (a resposta manual de um teste não cala o outro).
     await prisma.$executeRaw`
       UPDATE modulo_atendimento.conversas
       SET aguardando_humano_desde = NULL, transbordo_gatilho = NULL, transbordo_motivo = NULL,
-          transbordo_termo = NULL
+          transbordo_termo = NULL, status = 'aberta', modo_ia = 'autopilot',
+          bot_devolvido_em = CURRENT_TIMESTAMP
       WHERE tenant_id = ${tenantA}::uuid
     `;
 
@@ -309,6 +311,133 @@ rodar('Rodadas do bot (S1-C01) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
 
     expect(rodada).toMatchObject({ estado: 'concluida', decisao: 'responder', entrega: 'envio' });
     expect(rodada.saida).not.toBeNull();
+  });
+
+  describe('a conversa saiu do bot enquanto a IA pensava: nada sai (corrida)', () => {
+    /** Grava uma saída humana (o atendente respondeu). */
+    const responderAMao = () =>
+      prisma.$executeRaw`
+        INSERT INTO modulo_atendimento.mensagens
+          (tenant_id, conversa_id, canal_id, direcao, tipo, tipo_envio, conteudo)
+        VALUES (${tenantA}::uuid, ${conversaA}::uuid, ${canalA}::uuid, 'saida', 'texto',
+                'manual', 'Oi, aqui é a Ana')
+      `;
+
+    const mudarConversa = (sql) =>
+      prisma.$executeRawUnsafe(
+        `UPDATE modulo_atendimento.conversas SET ${sql} WHERE tenant_id = $1::uuid`,
+        tenantA,
+      );
+
+    /** Outra rodada (de outra mensagem) pausou o bot pelo anti-loop. */
+    const pausarPorLoop = async () => {
+      const outra = await receber('Outra mensagem');
+
+      await prisma.$executeRaw`
+        INSERT INTO modulo_atendimento.pausas_bot (tenant_id, conversa_id, mensagem_id, motivo)
+        VALUES (${tenantA}::uuid, ${conversaA}::uuid, ${outra}::uuid, 'repeticao')
+      `;
+    };
+
+    const rascunhosDe = (mensagemId) =>
+      prisma.$queryRaw`
+        SELECT r.estado FROM modulo_atendimento.rascunhos_bot r
+        JOIN modulo_atendimento.rodadas_bot rb ON rb.tenant_id = r.tenant_id AND rb.id = r.rodada_id
+        WHERE rb.tenant_id = ${tenantA}::uuid AND rb.mensagem_id = ${mensagemId}::uuid
+      `;
+
+    it.each([
+      ['o atendente respondeu', responderAMao],
+      [
+        'a conversa transbordou',
+        () =>
+          mudarConversa(
+            `aguardando_humano_desde = now(), transbordo_gatilho = 'pedido_do_cliente',
+             transbordo_motivo = 'pedido_do_cliente'`,
+          ),
+      ],
+      ['o bot foi pausado', () => mudarConversa(`modo_ia = 'desativado'`)],
+      ['o modo virou shadow', () => mudarConversa(`modo_ia = 'shadow'`)],
+      ['a conversa foi resolvida', () => mudarConversa(`status = 'resolvida'`)],
+      ['o anti-loop pausou', pausarPorLoop],
+    ])('autopilot: %s → não envia, rodada `falhou` sem decisão', async (_caso, mudar) => {
+      const mensagemId = await receber(`Tem o modelo ${randomInt(LIMITE_ALEATORIO)}?`);
+
+      dubles.gerarRespostaIA.mockImplementationOnce(async () => {
+        await mudar();
+
+        return {
+          semIA: false,
+          texto: '{"decisao":"responder","resposta":"Das 9h às 18h."}',
+          modelo: 'gpt-4o-mini',
+          custoCentavos: 0,
+        };
+      });
+
+      await expect(responderMensagem({ tenantId: tenantA, mensagemId })).resolves.toEqual({
+        resultado: 'ignorada',
+        motivo: 'conversa_mudou',
+      });
+
+      expect(dubles.enviarMensagem).not.toHaveBeenCalled();
+
+      expect(await rodadasDe(mensagemId)).toEqual([
+        expect.objectContaining({ estado: 'falhou', decisao: null, entrega: null, saida: null }),
+      ]);
+    });
+
+    it('autopilot: transbordo com plano B e o atendente já na conversa → nenhuma mensagem', async () => {
+      const mensagemId = await receber('Qual o prazo de entrega para Recife?');
+
+      dubles.gerarRespostaIA.mockImplementationOnce(async () => {
+        await responderAMao();
+
+        return { semIA: true };
+      });
+
+      await expect(responderMensagem({ tenantId: tenantA, mensagemId })).resolves.toMatchObject({
+        resultado: 'ignorada',
+        motivo: 'conversa_mudou',
+      });
+
+      expect(dubles.enviarMensagem).not.toHaveBeenCalled();
+    });
+
+    it('shadow: o atendente respondeu → nenhum rascunho', async () => {
+      await mudarConversa(`modo_ia = 'shadow'`);
+
+      const mensagemId = await receber('Vocês entregam em Curitiba?');
+
+      dubles.gerarRespostaIA.mockImplementationOnce(async () => {
+        await responderAMao();
+
+        return {
+          semIA: false,
+          texto: '{"decisao":"responder","resposta":"Entregamos sim."}',
+          modelo: 'gpt-4o-mini',
+          custoCentavos: 0,
+        };
+      });
+
+      await expect(responderMensagem({ tenantId: tenantA, mensagemId })).resolves.toMatchObject({
+        resultado: 'ignorada',
+        motivo: 'conversa_mudou',
+      });
+
+      expect(await rascunhosDe(mensagemId)).toEqual([]);
+      expect(dubles.enviarMensagem).not.toHaveBeenCalled();
+    });
+
+    it('nada mudou: a mesma rodada envia (o controle dos casos acima)', async () => {
+      const mensagemId = await receber('Tem estacionamento?');
+
+      await expect(responderMensagem({ tenantId: tenantA, mensagemId })).resolves.toMatchObject({
+        resultado: 'concluida',
+        decisao: 'responder',
+      });
+
+      expect(dubles.enviarMensagem).toHaveBeenCalledTimes(UMA);
+    });
   });
 
   it('excluir a conversa leva as rodadas (retenção)', async () => {

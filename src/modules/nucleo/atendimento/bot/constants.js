@@ -10,6 +10,8 @@ export const FILA_DO_BOT = Object.freeze({
   JOB: 'responder-mensagem',
   /** `jobId` = `bot_<tenant>_<mensagem>` (o BullMQ não aceita `:`). */
   PREFIXO_DO_JOB: 'bot_',
+  /** Fim do `jobId` do pedido feito pela transcrição pronta do áudio. */
+  SUFIXO_DA_TRANSCRICAO: '_transcricao',
   /** Só a falha transitória da IA (ou do banco) repete; a rodada no banco garante uma resposta. */
   TENTATIVAS: 3,
   ESPERA_INICIAL_MS: 3_000,
@@ -60,6 +62,11 @@ export const MOTIVOS_DA_RODADA = Object.freeze({
   SEM_IA: 'sem_ia',
   IA_FALHOU: 'ia_falhou',
   CONTEXTO_INDISPONIVEL: 'contexto_indisponivel',
+  /**
+   * Enquanto a IA pensava, a conversa saiu do bot (humano, transbordo, pausa, modo trocado ou
+   * conversa resolvida): a rodada fica `falhou`, sem decisão e sem entrega.
+   */
+  CONVERSA_MUDOU: 'conversa_mudou',
 });
 
 /** Por que a mensagem não abriu rodada (só log e retorno; nada gravado). */

@@ -15,6 +15,7 @@ import {
   gravarMensagemDeEntrada,
   lerSaidasDoContato,
   ligarPessoaAoContato,
+  marcarSaidasAplicadas,
 } from '../adapters/entrada.repository.js';
 import { enfileirarMidia } from '../adapters/filas.repository.js';
 import { pedirRespostaDoBot } from '../bot/services/pedido.service.js';
@@ -34,6 +35,7 @@ import {
   PALAVRAS_DE_SAIDA,
   STATUS_DA_META,
   STATUS_DE_ENTREGA,
+  TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA,
   TIPOS_COM_MIDIA,
   TIPOS_DA_MENSAGEM,
   TIPOS_DA_META,
@@ -82,13 +84,23 @@ function codigoDoErro(erro) {
   return [name, code].filter((parte) => typeof parte === 'string' && parte).join('/') || 'erro';
 }
 
+/** Espaço, pontuação, símbolo, emoji e caracteres invisíveis nas pontas do texto. */
+const PONTAS_SEM_PALAVRA =
+  /^[\s\p{P}\p{S}\p{Cf}\p{Extended_Pictographic}]+|[\s\p{P}\p{S}\p{Cf}\p{Extended_Pictographic}]+$/gu;
+
 /**
- * Texto sem espaços nas pontas, sem acento e em maiúsculas.
+ * Texto sem acento, sem o que não é palavra nas pontas e em maiúsculas. O meio
+ * do texto não muda: frase continua frase.
  *
  * @param {string} texto
  */
 export function normalizarPalavra(texto) {
-  return texto.trim().normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+  // Os acentos saem antes: junto vão os seletores de variação dos emojis.
+  return texto
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(PONTAS_SEM_PALAVRA, '')
+    .toUpperCase();
 }
 
 /**
@@ -97,7 +109,11 @@ export function normalizarPalavra(texto) {
  * @param {unknown} texto
  */
 export function ehPalavraDeSaida(texto) {
-  return typeof texto === 'string' && PALAVRAS_DE_SAIDA.includes(normalizarPalavra(texto));
+  return (
+    typeof texto === 'string' &&
+    [...texto].length <= TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA &&
+    PALAVRAS_DE_SAIDA.includes(normalizarPalavra(texto))
+  );
 }
 
 /**
@@ -407,15 +423,16 @@ async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
 
 /**
  * Opt-out de marketing (C7) para as pessoas do contato, quando há palavra de
- * saída: a desta mensagem ou uma anterior do contato que ainda não foi
- * aplicada (S1-B04). Assim nenhum "PARAR" se perde: se o bot estava desligado
- * ou a pessoa ainda não existia, o texto fica gravado e é aplicado na próxima
- * mensagem em que houver pessoa e bot. Alvos: a pessoa ligada, ou, sem escolha
- * (`avisar`), todos os candidatos (D-C3-7).
+ * saída ainda não aplicada: a desta mensagem ou uma anterior do contato
+ * (S1-B04). Assim nenhum "PARAR" se perde: se o bot estava desligado, a pessoa
+ * ainda não existia ou o CRM falhou, a mensagem continua pendente e é aplicada
+ * na próxima em que houver pessoa e bot. Alvos: a pessoa ligada, ou, sem
+ * escolha (`avisar`), todos os candidatos (D-C3-7).
  *
- * Quem já está em opt-out (ou anonimizada) não recebe nova gravação, então a
- * mensagem repetida e as seguintes não mexem no CRM. O CRM mantém a data da
- * primeira vez de qualquer forma. A confirmação ao cliente fica para S1-B05.
+ * Aplicada em todos os alvos (gravada agora, ou já em opt-out ou anonimizada),
+ * a palavra é marcada e não vale de novo: se a equipe reverter o opt-out no
+ * CRM, só um novo pedido do cliente o grava. A marca vem depois da confirmação
+ * (S1-B05): se falhar, a repetição já encontra o opt-out e só marca.
  *
  * @param {Contexto} contexto
  * @param {{ contatoId: string, conversaId: string, alvos: string[], saidaAgora: boolean, mensagemId: string }} pedido
@@ -444,14 +461,16 @@ async function registrarSaidas(contexto, { contatoId, conversaId, alvos, saidaAg
     return;
   }
 
-  const saidas =
-    saidaAgora || (await lerSaidasDoContato(tenantId, contatoId)).some(ehPalavraDeSaida);
+  const pendentes = (await lerSaidasDoContato(tenantId, contatoId)).filter(({ conteudo }) =>
+    ehPalavraDeSaida(conteudo),
+  );
 
-  if (!saidas) {
+  if (pendentes.length === 0) {
     return;
   }
 
   let registrouAgora = false;
+  let falhou = false;
 
   for (const pessoaId of alvos) {
     try {
@@ -471,11 +490,20 @@ async function registrarSaidas(contexto, { contatoId, conversaId, alvos, saidaAg
       );
     } catch (erro) {
       tratarErroDoEfeito(erro, 'opt-out não registrado', contexto, mensagemId);
+
+      falhou = true;
     }
   }
 
   if (registrouAgora) {
     await confirmarOptOut(contexto, { conversaId, mensagemId });
+  }
+
+  if (!falhou) {
+    await marcarSaidasAplicadas(
+      tenantId,
+      pendentes.map(({ id }) => id),
+    );
   }
 }
 

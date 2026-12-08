@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
   lerArquivoDeSaida: vi.fn(),
   transcreverAudioIA: vi.fn(),
   avisarConversa: vi.fn(),
+  pedirRespostaDoBot: vi.fn(),
+}));
+
+vi.mock('../bot/services/pedido.service.js', () => ({
+  pedirRespostaDoBot: mocks.pedirRespostaDoBot,
 }));
 
 vi.mock('../inbox/tempo-real.publico.js', async (importOriginal) => ({
@@ -59,6 +64,7 @@ beforeEach(() => {
   mocks.transcreverAudioIA.mockResolvedValue({ semIA: false, texto: ' olá, tudo bem? ' });
   mocks.gravarTranscricao.mockResolvedValue(true);
   mocks.avisarConversa.mockResolvedValue(undefined);
+  mocks.pedirRespostaDoBot.mockResolvedValue(true);
 });
 
 describe('transcreverMensagem', () => {
@@ -208,5 +214,47 @@ describe('transcreverMensagem', () => {
 
     await expect(transcreverMensagem(JOB)).rejects.toBeInstanceOf(UnrecoverableError);
     expect(mocks.transcreverAudioIA).not.toHaveBeenCalled();
+  });
+});
+
+describe('a conclusão da transcrição pede a rodada do bot', () => {
+  const PEDIDO = { ...JOB, aposTranscricao: true };
+
+  it('texto gravado: pede a rodada da mensagem, depois de gravar', async () => {
+    await transcreverMensagem(JOB);
+
+    expect(mocks.pedirRespostaDoBot).toHaveBeenCalledTimes(1);
+    expect(mocks.pedirRespostaDoBot).toHaveBeenCalledWith(PEDIDO);
+
+    expect(mocks.gravarTranscricao.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.pedirRespostaDoBot.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('job refeito com o texto já gravado (caiu antes de pedir): pede de novo', async () => {
+    mocks.buscarMensagemParaTranscrever.mockResolvedValue({ ...PRONTA, transcricao: 'oi' });
+
+    await expect(transcreverMensagem(JOB)).resolves.toEqual({ resultado: 'ja_resolvida' });
+    expect(mocks.pedirRespostaDoBot).toHaveBeenCalledWith(PEDIDO);
+  });
+
+  it.each([
+    ['sem fala', () => mocks.transcreverAudioIA.mockResolvedValue({ texto: ' ' })],
+    ['sem IA', () => mocks.transcreverAudioIA.mockResolvedValue({ semIA: true })],
+    ['outra execução gravou', () => mocks.gravarTranscricao.mockResolvedValue(false)],
+    [
+      'saída com texto',
+      () =>
+        mocks.buscarMensagemParaTranscrever.mockResolvedValue({
+          ...PRONTA,
+          direcao: 'saida',
+          transcricao: 'oi',
+        }),
+    ],
+  ])('não pede: %s', async (_caso, preparar) => {
+    preparar();
+    await transcreverMensagem(JOB);
+
+    expect(mocks.pedirRespostaDoBot).not.toHaveBeenCalled();
   });
 });

@@ -188,10 +188,17 @@ export const ANTERIORES_DO_STATUS = Object.freeze({
 });
 
 /**
- * Palavras de saída (C7): o texto inteiro, sem espaços nas pontas, sem acento
- * e em maiúsculas, igual a uma delas grava o opt-out de marketing.
+ * Palavras de saída (C7): o texto inteiro, sem espaço, pontuação, símbolo e
+ * emoji nas pontas, sem acento e em maiúsculas, igual a uma delas grava o
+ * opt-out de marketing.
  */
 export const PALAVRAS_DE_SAIDA = Object.freeze(['PARAR', 'SAIR', 'STOP', 'CANCELAR']);
+
+/**
+ * Maior texto (em caracteres) que pode ser palavra de saída. Vale na detecção e na busca das
+ * pendentes no banco: o que se detecta é sempre o que se acha depois.
+ */
+export const TAMANHO_MAXIMO_DE_TEXTO_DE_SAIDA = 64;
 
 /** `origem` do opt-out gravado pelo canal (contrato C7 do CRM). */
 export const ORIGEM_DO_OPT_OUT = 'whatsapp';

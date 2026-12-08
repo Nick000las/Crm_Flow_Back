@@ -11,6 +11,7 @@ import {
   gravarTranscricao,
   marcarTranscricaoNaoFeita,
 } from '../adapters/transcricao.repository.js';
+import { pedirRespostaDoBot } from '../bot/services/pedido.service.js';
 import { lerArquivoDeSaida } from '../canais/arquivo-de-saida.js';
 import { TIPOS_DE_AVISO } from '../inbox/tempo-real.publico.js';
 import { LIMITE_DO_AUDIO, MOTIVOS_DA_TRANSCRICAO } from '../transcricao/constants.js';
@@ -24,6 +25,10 @@ import { transcreverAudioIA } from './ia.service.js';
  *
  * - Idempotente: mensagem com texto, sem arquivo, que não é áudio recebido ou
  *   já marcada com motivo não faz nada.
+ * - Texto gravado pede a rodada do bot da mensagem: a pedida na entrada
+ *   costuma rodar antes do texto existir e é ignorada (`sem_texto`). Job
+ *   refeito com o texto já gravado pede de novo. Quem garante uma resposta só
+ *   é a rodada (uma por mensagem), que também ignora a mensagem já superada.
  * - Lê os bytes pelo C5 com o ator `sistema` (liberado por `autorizarArquivo`).
  * - Passa por `transcreverAudioIA`: o teto é conferido antes do provedor e os
  *   minutos são registrados. Teto atingido (`semIA`) não é falha: não
@@ -103,14 +108,17 @@ export async function transcreverMensagem(
     return { resultado: 'mensagem_ausente' };
   }
 
-  const nadaAFazer =
-    mensagem.tipo !== TIPO_AUDIO ||
-    mensagem.direcao !== DIRECAO_ENTRADA ||
-    !mensagem.arquivoId ||
-    mensagem.transcricao !== null ||
-    mensagem.erroCodigo !== null;
+  const audioRecebido = mensagem.tipo === TIPO_AUDIO && mensagem.direcao === DIRECAO_ENTRADA;
+  const pedirRodada = () => pedirRespostaDoBot({ tenantId, mensagemId, aposTranscricao: true });
 
-  if (nadaAFazer) {
+  // O texto já está lá: se a execução anterior caiu antes de pedir a rodada, pede agora.
+  if (audioRecebido && mensagem.transcricao !== null) {
+    await pedirRodada();
+
+    return { resultado: 'ja_resolvida' };
+  }
+
+  if (!audioRecebido || !mensagem.arquivoId || mensagem.erroCodigo !== null) {
     return { resultado: 'ja_resolvida' };
   }
 
@@ -153,6 +161,7 @@ export async function transcreverMensagem(
 
     if (gravou) {
       await avisarSemFalhar(tenantId, mensagem.conversaId, TIPOS_DE_AVISO.CONVERSA);
+      await pedirRodada();
     }
 
     return { resultado: 'transcrita' };

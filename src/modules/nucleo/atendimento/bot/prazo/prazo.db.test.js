@@ -233,7 +233,7 @@ rodar('Prazo e auditoria do bot no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     await expect(listarRodadasAuditadas(tenantB, filtro)).resolves.toEqual([]);
   });
 
-  it('6. humano na conversa (template de uma pessoa) segura o envio pelo prazo; a devolução solta', async () => {
+  it('6. template de uma pessoa: humano na conversa e rascunho superado; nem a devolução o envia', async () => {
     const rascunho = await novoRascunho();
     const rascunhoId = /** @type {string} */ (rascunho?.id);
 
@@ -255,7 +255,7 @@ rodar('Prazo e auditoria do bot no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       (r) => r.id === rascunhoId,
     );
 
-    expect(vencido?.aguardandoHumano).toBe(true);
+    expect(vencido).toMatchObject({ aguardandoHumano: true, motivoSuperado: 'resposta_manual' });
 
     await expect(
       tomarParaEnvioPeloPrazo(tenantA, { rascunhoId, acao: 'enviar' }),
@@ -267,8 +267,9 @@ rodar('Prazo e auditoria do bot no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       WHERE tenant_id = ${tenantA}::uuid AND id = ${conversa}::uuid
     `;
 
-    await expect(tomarParaEnvioPeloPrazo(tenantA, { rascunhoId, acao: 'enviar' })).resolves.toEqual(
-      { texto: 'Das 9h às 18h.' },
-    );
+    // A pessoa já respondeu depois da pergunta (como a resposta manual): o rascunho não sai.
+    await expect(
+      tomarParaEnvioPeloPrazo(tenantA, { rascunhoId, acao: 'enviar' }),
+    ).resolves.toBeNull();
   });
 });

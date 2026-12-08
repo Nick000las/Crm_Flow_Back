@@ -36,7 +36,8 @@ import { INATIVIDADE } from '../textos/constants.js';
  *   pausa, com a janela de 24 h aberta e a última mensagem sendo do bot. Cliente sem resposta
  *   nunca é encerrado.
  * - Uma vez por silêncio (marca no banco, antes do envio). Envio recusado solta a marca e a
- *   conversa fica aberta.
+ *   conversa fica aberta. A marca só é gravada se a conversa ainda está como a listagem viu
+ *   (mesma última mensagem, bot sozinho): o cliente que respondeu nesse meio não é encerrado.
  * - Quem saiu do marketing (ou foi anonimizado) é encerrado sem mensagem; CRM fora, também.
  * - O cliente que escrever depois abre uma conversa nova.
  */
@@ -80,11 +81,15 @@ async function encerrar(tenantId, conversa, texto) {
     return false;
   }
 
+  // O CRM antes da reserva: a reserva confere de novo a conversa (o cliente pode ter escrito
+  // depois da listagem) e o envio sai logo depois dela.
+  const avisar = await podeAvisar(tenantId, pessoaId);
+
   if (!(await reservarEncerramento(tenantId, { conversaId, chave }))) {
     return false;
   }
 
-  if (await podeAvisar(tenantId, pessoaId)) {
+  if (avisar) {
     try {
       await enviarMensagem({
         tenantId,
