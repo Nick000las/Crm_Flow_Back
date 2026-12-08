@@ -5,15 +5,18 @@
  */
 import { semCerca } from '../decisao.js';
 import { LIMITES_DE_VENDAS, MOTIVOS_DA_PROPOSTA } from './constants.js';
+import { tagsPropostas } from './tags.js';
 
 /**
  * @typedef {{ chave: string, rotulo: string, tipo: string | null,
  *   opcoes: { chave: string, rotulo: string }[] | null }} CampoDaExtracao
- * @typedef {{ dados: Record<string, unknown>, leadQuente: boolean, resumoDoLead: string | null }} ExtrasDoModelo
+ * @typedef {import('./tags.js').TagDoBot} TagDoBot
+ * @typedef {{ dados: Record<string, unknown>, leadQuente: boolean, resumoDoLead: string | null,
+ *   tags: string[] }} ExtrasDoModelo  `tags`: chaves das tags propostas (S1-B09)
  * @typedef {{ chave: string, rotulo: string, valor: unknown, motivo: string }} PendenciaLocal
  */
 
-const SEM_EXTRAS = Object.freeze({ dados: {}, leadQuente: false, resumoDoLead: null });
+const SEM_EXTRAS = Object.freeze({ dados: {}, leadQuente: false, resumoDoLead: null, tags: [] });
 const TIPOS_SO_DIGITOS = new Set(['telefone', 'cpf', 'cnpj', 'cep']);
 
 /** @param {unknown} valor */
@@ -70,15 +73,17 @@ function valorProposto(campo, valor) {
 
 /**
  * Os extras do JSON do modelo: `dados` (só chaves da lista de campos propostos, a mesma que
- * foi no pedido), `leadQuente` e `resumoDoLead`. JSON ilegível ou sem extras: nada.
+ * foi no pedido), `leadQuente`, `resumoDoLead` e `tags` (só chaves das tags que foram no pedido,
+ * S1-B09). JSON ilegível ou sem extras: nada.
  *
  * @param {unknown} texto  a resposta crua do modelo
  * @param {CampoDaExtracao[]} campos
+ * @param {TagDoBot[]} [tags]
  * @returns {ExtrasDoModelo}
  */
-export function interpretarExtras(texto, campos) {
+export function interpretarExtras(texto, campos, tags = []) {
   if (typeof texto !== 'string') {
-    return { ...SEM_EXTRAS };
+    return { ...SEM_EXTRAS, tags: [] };
   }
 
   let json;
@@ -86,11 +91,11 @@ export function interpretarExtras(texto, campos) {
   try {
     json = JSON.parse(semCerca(texto));
   } catch {
-    return { ...SEM_EXTRAS };
+    return { ...SEM_EXTRAS, tags: [] };
   }
 
   if (!ehObjeto(json)) {
-    return { ...SEM_EXTRAS };
+    return { ...SEM_EXTRAS, tags: [] };
   }
 
   const porChave = new Map(campos.map((campo) => [campo.chave, campo]));
@@ -113,6 +118,7 @@ export function interpretarExtras(texto, campos) {
     dados,
     leadQuente,
     resumoDoLead: leadQuente && resumo ? resumo.slice(0, LIMITES_DE_VENDAS.RESUMO_MAX) : null,
+    tags: tagsPropostas(json.tags, tags),
   };
 }
 

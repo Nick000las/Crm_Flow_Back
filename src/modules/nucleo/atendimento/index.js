@@ -2,19 +2,16 @@
  * @file Definição e registro público do módulo de atendimento (rotas, webhooks, reconcile e anonimização).
  */
 import { registrarBot } from './bot/registro.js';
-import { registrarCanais } from './canais/registro.js';
+import { registrarCanais, registrarWebhooksDeCanais } from './canais/registro.js';
 import { registrarConfiguracao } from './configuracao/registro.js';
 import { registrarConhecimento } from './conhecimento/registro.js';
 import { ATENDIMENTO_FEATURES, MODULO_ATENDIMENTO } from './constants.js';
-import { registrarRotasDeCanais } from './controllers/canais.controller.js';
 import {
   registrarRotasAdminDeUsoIA,
   registrarRotasDeUsoIA,
 } from './controllers/uso-ia.controller.js';
-import { registrarWebhookDoWhatsapp } from './controllers/webhook.controller.js';
 import { registrarEnvio } from './envio/registro.js';
-import { registrarSocketsAtendimento } from './inbox/controllers/tempo-real.controller.js';
-import { registrarInbox } from './inbox/registro.js';
+import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
@@ -29,6 +26,10 @@ import { registrarTransbordo } from './transbordo/registro.js';
  * tem a medição, o teto mensal e as rotas de gestão e de MASTER. A
  * anonimização do titular (C4, B8) é o gancho `anonimizarTitular`.
  * Consumidores de evento vêm nos marcos seguintes.
+ *
+ * As rotas de cada pasta entram pelo `registro.js` dela. O uso de IA e os ganchos
+ * (`reconciliar`, `autorizarArquivo`, `anonimizarTitular`) são código da raiz do
+ * módulo, sem pasta dona: continuam importados direto aqui.
  *
  * @type {import('#core/types/module.js').Module}
  */
@@ -47,14 +48,13 @@ export const atendimentoModule = {
   // flag `atendimento.canal_whatsapp`; o uso de IA, a `atendimento.ia`. O
   // socket `/atendimento` (C12) faz a própria checagem na conexão.
   async registerRoutes(app) {
-    registrarSocketsAtendimento(app);
-    registrarRotasDeCanais(app);
+    registrarTempoRealDoInbox(app);
+    registrarCanais(app);
     registrarRotasDeUsoIA(app);
     registrarInbox(app);
     registrarTemplates(app);
     registrarConfiguracao(app);
     registrarConhecimento(app);
-    registrarCanais(app);
     registrarEnvio(app);
     registrarBot(app);
     registrarTransbordo(app);
@@ -65,6 +65,6 @@ export const atendimentoModule = {
   },
   // Sem login: a Meta se prova pela assinatura (`/webhooks/atendimento/whatsapp`).
   async registerWebhooks(app) {
-    registrarWebhookDoWhatsapp(app);
+    registrarWebhooksDeCanais(app);
   },
 };

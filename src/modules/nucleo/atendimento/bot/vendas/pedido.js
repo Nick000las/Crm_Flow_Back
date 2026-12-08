@@ -8,10 +8,12 @@ import { DECISOES_DO_BOT, PAPEIS_DA_IA } from '../constants.js';
 import { LIMITES_DE_VENDAS, MOTIVO_PRECO_FORA_DO_CATALOGO } from './constants.js';
 import { interpretarExtras } from './extracao.js';
 import { precosProibidos, textosQueAutorizamPreco } from './preco.js';
+import { linhasDasTags, pedidoDasTags } from './tags.js';
 
 /**
  * @typedef {import('./extracao.js').CampoDaExtracao} CampoDaExtracao
  * @typedef {import('./extracao.js').ExtrasDoModelo} ExtrasDoModelo
+ * @typedef {import('./tags.js').TagDoBot} TagDoBot
  * @typedef {{ campos?: Record<string, unknown> } | null} PessoaLida
  * @typedef {ExtrasDoModelo & { campos: CampoDaExtracao[], pessoa: PessoaLida }} VendasDaRodada
  */
@@ -56,12 +58,13 @@ function linhaDoCampo(campo, pessoa) {
 /**
  * O bloco de vendas do prompt de sistema. A lista de campos é a que o CRM liberou ao BOT para
  * editar (`listarCamposDaExtracao`) recortada pelo que o dono marcou (S1-G03): nada fora dela
- * é pedido ao modelo.
+ * é pedido ao modelo. As tags (S1-B09) são as ativas que o CRM deixa o BOT aplicar
+ * (`listarTagsDoBot`); sem elas, o bloco não fala de tag.
  *
- * @param {{ campos: CampoDaExtracao[], pessoa: PessoaLida }} entrada
+ * @param {{ campos: CampoDaExtracao[], pessoa: PessoaLida, tags?: TagDoBot[] }} entrada
  * @returns {string}
  */
-export function blocoDeVendas({ campos, pessoa }) {
+export function blocoDeVendas({ campos, pessoa, tags = [] }) {
   const linhas = [...QUALIFICACAO];
 
   if (campos.length > 0) {
@@ -74,6 +77,7 @@ export function blocoDeVendas({ campos, pessoa }) {
     );
   }
 
+  linhas.push(...linhasDasTags(tags));
   linhas.push('', 'No mesmo objeto JSON da resposta, acrescente quando houver:');
 
   if (campos.length > 0) {
@@ -83,7 +87,7 @@ export function blocoDeVendas({ campos, pessoa }) {
     );
   }
 
-  linhas.push(...LEAD_QUENTE);
+  linhas.push(...pedidoDasTags(tags), ...LEAD_QUENTE);
 
   return linhas.join('\n');
 }
@@ -92,7 +96,7 @@ export function blocoDeVendas({ campos, pessoa }) {
  * As mensagens do pedido com o bloco de vendas no fim da mensagem de sistema.
  *
  * @param {{ role: string, content: string }[]} mensagens
- * @param {{ campos: CampoDaExtracao[], pessoa: PessoaLida }} entrada
+ * @param {{ campos: CampoDaExtracao[], pessoa: PessoaLida, tags?: TagDoBot[] }} entrada
  */
 export function comPedidoDeVendas(mensagens, entrada) {
   return mensagens.map((mensagem, indice) =>
@@ -104,16 +108,19 @@ export function comPedidoDeVendas(mensagens, entrada) {
 
 /**
  * Confere a decisão já validada: resposta com preço fora do catálogo (ou sem o "a partir de")
- * não sai; vira transbordo com `preco_fora_do_catalogo`. Lê os extras (dados e lead quente),
- * que valem mesmo no transbordo: o que o cliente disse continua dito.
+ * não sai; vira transbordo com `preco_fora_do_catalogo`. Lê os extras (dados, tags e lead
+ * quente), que valem mesmo no transbordo: o que o cliente disse continua dito.
  *
  * @param {{ decisao: string, resposta: string | null }} validada
  * @param {{ texto: string, contexto: any, catalogo: any[], historico: any[],
- *   campos: CampoDaExtracao[], pessoa: PessoaLida }} entrada
+ *   campos: CampoDaExtracao[], pessoa: PessoaLida, tags?: TagDoBot[] }} entrada
  * @returns {{ decisao: string, resposta: string | null, motivo?: string, vendas: VendasDaRodada }}
  */
-export function conferirVendas(validada, { texto, contexto, catalogo, historico, campos, pessoa }) {
-  const vendas = { ...interpretarExtras(texto, campos), campos, pessoa };
+export function conferirVendas(
+  validada,
+  { texto, contexto, catalogo, historico, campos, pessoa, tags = [] },
+) {
+  const vendas = { ...interpretarExtras(texto, campos, tags), campos, pessoa };
   const proibidos =
     validada.decisao === DECISOES_DO_BOT.TRANSBORDAR
       ? []

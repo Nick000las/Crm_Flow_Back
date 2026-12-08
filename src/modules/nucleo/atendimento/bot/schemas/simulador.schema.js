@@ -1,6 +1,6 @@
 /**
- * @file Schema Zod do simulador (S1-G06): a conversa de teste e os dublês opcionais da pessoa e
- * do catálogo, com tamanhos limitados (tudo isto vai ao modelo e custa).
+ * @file Schema Zod do simulador (S1-G06): a conversa de teste e os dublês opcionais da pessoa, do
+ * catálogo e das tags (S1-B09), com tamanhos limitados (tudo isto vai ao modelo e custa).
  */
 import { z } from 'zod';
 
@@ -65,12 +65,21 @@ const itemDoCatalogoSchema = z
   })
   .strict();
 
+/** S1-B09: as tags que o dublê do CRM deixa o bot aplicar (no real, `listarTagsDoBot`). */
+const tagSchema = z
+  .object({
+    chave: z.string().trim().min(1).max(LIMITES.ROTULO_DA_TAG),
+    rotulo: z.string().trim().min(1).max(LIMITES.ROTULO_DA_TAG),
+  })
+  .strict();
+
 // `.strict()` recusa campo desconhecido (inclusive `tenantId`, que vem só do login).
 export const simuladorBodySchema = z
   .object({
     historico: historicoSchema,
     pessoa: pessoaSchema.optional(),
     catalogo: z.array(itemDoCatalogoSchema).max(LIMITES.ITENS_DO_CATALOGO).optional(),
+    tags: z.array(tagSchema).max(LIMITES.TAGS, `Envie no máximo ${LIMITES.TAGS} tags`).optional(),
     modoIa: z.enum([MODOS_DA_IA.SHADOW, MODOS_DA_IA.AUTOPILOT]).optional(),
   })
   .strict();

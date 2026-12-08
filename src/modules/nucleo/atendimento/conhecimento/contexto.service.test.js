@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheDel, encerrarCache } from '#core/cache/cache.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
+import { lerPromessasProibidas } from '#modules/nucleo/atendimento/configuracao/adapters/promessas.repository.js';
 import { lerTextosAutomaticos } from '#modules/nucleo/atendimento/configuracao/adapters/textos-automaticos.repository.js';
 
 import { lerBaseDeConhecimento } from './adapters/conhecimento.repository.js';
@@ -27,6 +28,10 @@ vi.mock(
   }),
 );
 
+vi.mock('#modules/nucleo/atendimento/configuracao/adapters/promessas.repository.js', () => ({
+  lerPromessasProibidas: vi.fn(),
+}));
+
 vi.mock('#core/cache/cache.js', async (importOriginal) => ({
   ...(await importOriginal()),
   cacheDel: vi.fn((await importOriginal()).cacheDel),
@@ -50,6 +55,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   vi.mocked(featureAtiva).mockResolvedValue(true);
   vi.mocked(lerTextosAutomaticos).mockResolvedValue(null);
+  vi.mocked(lerPromessasProibidas).mockResolvedValue([]);
   vi.mocked(camposQueOBotColeta).mockResolvedValue([]);
   vi.mocked(lerBaseDeConhecimento).mockResolvedValue(baseCom('Aceita pix?'));
 
@@ -108,6 +114,7 @@ describe('obterContextoDoNegocio', () => {
       empresa: { nome: 'Loja', fuso: 'America/Manaus' },
       persona: PERSONA_PADRAO,
       instrucoes: '',
+      promessasProibidas: [],
       horario: null,
       mensagens: { boasVindas: null, foraDoHorario: null, encerramento: null },
       faq: [{ id: 'f1', pergunta: 'Aceita pix?', resposta: 'Sim.' }],
@@ -116,6 +123,22 @@ describe('obterContextoDoNegocio', () => {
 
     expect(contexto.versao).toMatch(/^[0-9a-f]{12}$/);
     expect(new Date(contexto.geradoEm).toISOString()).toBe(contexto.geradoEm);
+  });
+
+  it('promessas proibidas do dono (S1-C07) entram no contexto e trocar um termo muda a versão', async () => {
+    vi.mocked(lerPromessasProibidas).mockResolvedValue(['frete grátis']);
+
+    const antes = await obterContextoDoNegocio(TENANT_A);
+
+    expect(antes.promessasProibidas).toEqual(['frete grátis']);
+
+    vi.mocked(lerPromessasProibidas).mockResolvedValue(['brinde']);
+    await invalidarContextoDoNegocio(TENANT_A);
+
+    const depois = await obterContextoDoNegocio(TENANT_A);
+
+    expect(depois.promessasProibidas).toEqual(['brinde']);
+    expect(depois.versao).not.toBe(antes.versao);
   });
 
   it('acerto: duas leituras seguidas fazem uma consulta ao banco', async () => {

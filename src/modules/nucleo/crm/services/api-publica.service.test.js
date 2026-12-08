@@ -179,6 +179,7 @@ describe('entrada', () => {
 
     expect(await identificarPessoa(ator, { telefone: '+55 11 98765-4321' })).toEqual({
       pessoaId: PESSOA,
+      situacao: 'ativa',
       duplicidade: { acao: 'informar', candidatos: [PESSOA, OUTRA] },
     });
 
@@ -196,6 +197,7 @@ describe('identificarOuCriarPessoa', () => {
     expect(await identificarOuCriarPessoa(ator, entrada)).toEqual({
       pessoaId: PESSOA,
       criada: true,
+      situacao: 'ativa',
     });
 
     // D-C3-1: criar pelo canal não exige `pessoa.criar`.
@@ -222,7 +224,7 @@ describe('identificarOuCriarPessoa', () => {
     // Criação: número sem o 9 (10 dígitos) vira o celular de 11 dígitos.
     expect(
       await identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+55 47 9100-0000' }),
-    ).toEqual({ pessoaId: PESSOA, criada: true });
+    ).toEqual({ pessoaId: PESSOA, criada: true, situacao: 'ativa' });
 
     expect(comTravaDoTelefone).toHaveBeenLastCalledWith(TENANT, '4791000000', expect.any(Function));
 
@@ -239,7 +241,7 @@ describe('identificarOuCriarPessoa', () => {
 
     expect(
       await identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+55 47 99100-0000' }),
-    ).toEqual({ pessoaId: PESSOA, criada: false });
+    ).toEqual({ pessoaId: PESSOA, criada: false, situacao: 'ativa' });
 
     expect(buscarPessoasPorChaveDeTelefone).toHaveBeenLastCalledWith(TENANT, '4791000000');
     expect(registrarNovoLead).not.toHaveBeenCalled();
@@ -297,6 +299,7 @@ describe('identificarOuCriarPessoa', () => {
     expect(await identificarOuCriarPessoa(ator, entrada)).toEqual({
       pessoaId: OUTRA,
       criada: false,
+      situacao: 'ativa',
       duplicidade: { acao: 'bloquear', candidatos: [OUTRA] },
     });
   });
@@ -307,6 +310,7 @@ describe('identificarOuCriarPessoa', () => {
     expect(await identificarOuCriarPessoa(ator, entrada)).toEqual({
       pessoaId: PESSOA,
       criada: false,
+      situacao: 'ativa',
       duplicidade: { acao: 'informar', candidatos: [PESSOA, OUTRA] },
     });
 
@@ -326,10 +330,67 @@ describe('identificarOuCriarPessoa', () => {
     expect(await identificarOuCriarPessoa(ator, entrada)).toEqual({
       pessoaId: PESSOA,
       criada: false,
+      situacao: 'ativa',
       duplicidade: { acao: 'informar', candidatos: [PESSOA, OUTRA] },
     });
 
     expect(featureAtiva).toHaveBeenCalledWith(TENANT, CRM_FEATURES.DUPLICIDADE);
+  });
+});
+
+describe('situacao na identificação (S1-B11, C3 v2)', () => {
+  const entrada = { canal: 'whatsapp', telefone: '+55 11 98765-4321' };
+
+  it('pessoa arquivada achada pelo telefone: `situacao: arquivada`, sem criar outra', async () => {
+    buscarPessoasPorChaveDeTelefone.mockResolvedValue([PESSOA]);
+    buscarSituacaoDaPessoa.mockResolvedValue({ ...ATIVA, arquivada: true });
+
+    expect(await identificarOuCriarPessoa(ator, entrada)).toEqual({
+      pessoaId: PESSOA,
+      criada: false,
+      situacao: 'arquivada',
+    });
+
+    expect(await identificarPessoa(ator, { telefone: entrada.telefone })).toEqual({
+      pessoaId: PESSOA,
+      situacao: 'arquivada',
+    });
+
+    expect(buscarSituacaoDaPessoa).toHaveBeenCalledWith(TENANT, PESSOA);
+    expect(registrarNovoLead).not.toHaveBeenCalled();
+  });
+
+  it('pessoa criada agora: `ativa`, sem ler a situação de novo', async () => {
+    registrarNovoLead.mockResolvedValue({ id: PESSOA });
+
+    expect(await identificarOuCriarPessoa(ator, entrada)).toMatchObject({ situacao: 'ativa' });
+    expect(buscarSituacaoDaPessoa).not.toHaveBeenCalled();
+  });
+
+  it('duplicidade sem escolha (`avisar`): sem `situacao`', async () => {
+    featureAtiva.mockResolvedValue(true);
+
+    obterRegras.mockResolvedValue({
+      regras: [{ campo: 'telefone', acao: ACOES_DUPLICIDADE.AVISAR, ativo: true }],
+    });
+
+    buscarPessoasPorChaveDeTelefone.mockResolvedValue([PESSOA, OUTRA]);
+
+    const resultado = await identificarOuCriarPessoa(ator, entrada);
+
+    expect(resultado).toEqual({
+      pessoaId: null,
+      criada: false,
+      duplicidade: { acao: 'avisar', candidatos: [PESSOA, OUTRA] },
+    });
+
+    expect(buscarSituacaoDaPessoa).not.toHaveBeenCalled();
+  });
+
+  it('sem pessoa com o telefone (só identificar): `{ pessoaId: null }`, sem `situacao`', async () => {
+    expect(await identificarPessoa(ator, { telefone: entrada.telefone })).toEqual({
+      pessoaId: null,
+    });
   });
 });
 

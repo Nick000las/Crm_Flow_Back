@@ -1,6 +1,6 @@
 /**
- * @file Promessas proibidas (S1-C07, SEG-04): monta a lista que vai ao prompt (padrão mais os
- * termos das instruções do dono) e confere o TEXTO DE SAÍDA do modelo, depois da resposta. O
+ * @file Promessas proibidas (S1-C07, SEG-04): monta a lista que vai ao prompt (padrão, mais a
+ * lista própria do dono e os termos das instruções) e confere o TEXTO DE SAÍDA do modelo, depois da resposta. O
  * prompt pede; o filtro garante. Funções puras.
  */
 import {
@@ -25,8 +25,8 @@ export function normalizar(texto) {
 }
 
 /**
- * Termos que o dono proibiu nas instruções (C11), em linhas como "Não prometa: a, b; c".
- * Parâmetro sem migration: a edição própria da lista é pendência (ver o doc do atendimento).
+ * Termos que o dono proibiu nas instruções (C11), em linhas como "Não prometa: a, b; c". Seguem
+ * valendo ao lado da lista própria (`promessas_proibidas`, 0103), ver `termosProibidosDoDono`.
  *
  * @param {string | null | undefined} instrucoes
  * @returns {string[]}  os termos como o dono escreveu (sem ponto final), sem repetidos
@@ -60,6 +60,31 @@ export function promessasDoDono(instrucoes) {
 }
 
 /**
+ * Tudo o que o dono proibiu: a lista própria (tela de configuração, S1-C07) e os termos das
+ * instruções, sem repetidos (sem diferenciar maiúscula e acento), na ordem: lista, instruções.
+ * Somado à lista padrão no prompt e no filtro de saída.
+ *
+ * @param {Pick<ContextoDoNegocio, 'instrucoes'> & { promessasProibidas?: string[] }} contexto
+ * @returns {string[]}
+ */
+export function termosProibidosDoDono(contexto) {
+  const termos = new Map();
+
+  for (const termo of [
+    ...(contexto.promessasProibidas ?? []),
+    ...promessasDoDono(contexto.instrucoes),
+  ]) {
+    const chave = normalizar(termo);
+
+    if (chave.length >= LIMITES_DAS_PROMESSAS_DO_DONO.CARACTERES_MIN && !termos.has(chave)) {
+      termos.set(chave, termo);
+    }
+  }
+
+  return [...termos.values()];
+}
+
+/**
  * O que a base prevê: FAQ, dados fixos e catálogo (as instruções não liberam promessa).
  *
  * @param {ContextoDoNegocio} contexto
@@ -82,7 +107,7 @@ function textoDaBase(contexto, catalogo) {
  * @returns {string[]}
  */
 export function linhasDasPromessas(contexto) {
-  const doDono = promessasDoDono(contexto.instrucoes);
+  const doDono = termosProibidosDoDono(contexto);
 
   return [
     '- Nunca prometa o que a base não prevê, em especial:',
@@ -107,7 +132,7 @@ export function promessaProibida(texto, { contexto, catalogo }) {
 
   const saida = normalizar(texto);
 
-  for (const termo of promessasDoDono(contexto.instrucoes)) {
+  for (const termo of termosProibidosDoDono(contexto)) {
     if (saida.includes(normalizar(termo))) {
       return PROMESSA_DO_DONO;
     }

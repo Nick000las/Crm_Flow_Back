@@ -17,6 +17,7 @@ import {
 } from '#modules/nucleo/atendimento/constants.js';
 import { enviarMensagem } from '#modules/nucleo/atendimento/envio/services/envio.service.js';
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
+import { resumirConversa } from '#modules/nucleo/atendimento/resumo-da-conversa/services/resumo-da-conversa.service.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 
 import {
@@ -40,6 +41,8 @@ import { INATIVIDADE } from '../textos/constants.js';
  *   (mesma última mensagem, bot sozinho): o cliente que respondeu nesse meio não é encerrado.
  * - Quem saiu do marketing (ou foi anonimizado) é encerrado sem mensagem; CRM fora, também.
  * - O cliente que escrever depois abre uma conversa nova.
+ * - Encerrada, a conversa é resumida na ficha da pessoa (S1-B10). O resumo nunca lança: falha
+ *   ou IA barrada não desfaz o encerramento.
  */
 
 const PREFIXO_DO_LOG = '[atendimento]';
@@ -109,6 +112,7 @@ async function encerrar(tenantId, conversa, texto) {
 
   if (encerrou) {
     await avisarSemFalhar(tenantId, conversaId, TIPOS_DE_AVISO.CONVERSA);
+    await resumirConversa(tenantId, conversaId);
   }
 
   return encerrou;

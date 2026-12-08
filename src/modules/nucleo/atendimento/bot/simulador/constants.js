@@ -19,6 +19,9 @@ export const LIMITES_DO_SIMULADOR = Object.freeze({
   ITENS_DO_CATALOGO: LIMITES_DA_RODADA.CATALOGO,
   NOME_DO_ITEM: 120,
   DESCRICAO_DO_ITEM: 500,
+  /** Tags do dublê (S1-B09): as que vão ao modelo. */
+  TAGS: 50,
+  ROTULO_DA_TAG: 60,
   CORPO_EM_BYTES: 262_144,
 });
 

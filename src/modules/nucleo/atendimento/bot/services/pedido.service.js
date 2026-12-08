@@ -6,12 +6,14 @@
  */
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { enfileirarRodadaDoBot } from '#modules/nucleo/atendimento/adapters/filas.repository.js';
+import { esperaParaAgruparMs } from '#modules/nucleo/atendimento/configuracao/services/espera.service.js';
 import { ATENDIMENTO_FEATURES } from '#modules/nucleo/atendimento/constants.js';
 
 /**
  * Com `atendimento.ia` desligada, nem enfileira. As outras regras (bot ligado, modo,
- * humano na conversa, janela) são conferidas no job, com o estado do momento. Nunca lança:
- * fila fora do ar só vai ao log (a mensagem já está no inbox para um humano responder).
+ * humano na conversa, janela) são conferidas no job, com o estado do momento. O job espera o
+ * tempo que o dono configurou para juntar as mensagens picadas (S1-C02; padrão 8 s). Nunca
+ * lança: fila fora do ar só vai ao log (a mensagem já está no inbox para um humano responder).
  *
  * @param {{ tenantId: string, mensagemId: string, aposTranscricao?: boolean }} pedido
  * @returns {Promise<boolean>} se o job foi posto na fila
@@ -22,9 +24,12 @@ export async function pedirRespostaDoBot({ tenantId, mensagemId, aposTranscricao
       return false;
     }
 
+    const esperaMs = await esperaParaAgruparMs(tenantId);
+
     await enfileirarRodadaDoBot({
       tenantId,
       mensagemId,
+      esperaMs,
       ...(aposTranscricao ? { aposTranscricao } : {}),
     });
 

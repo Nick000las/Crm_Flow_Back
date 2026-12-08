@@ -17,6 +17,8 @@ import {
   adicionarTags,
   atualizarCamposPessoa,
   garantirPessoaGravavelPeloBot,
+  identificarOuCriarPessoa,
+  identificarPessoa,
   lerContextoPessoa,
   registrarAtividade,
   registrarOptOut,
@@ -159,6 +161,49 @@ rodar('API pública: pessoa arquivada (S1-B11, CRM_DB_TESTS=1)', { timeout: TIME
     const contexto = await lerContextoPessoa(ator, pessoaId);
 
     expect(contexto.situacao).toBe('arquivada');
+  });
+
+  it('identificar pelo telefone acha a arquivada e devolve `situacao: arquivada` (sem criar outra)', async () => {
+    const { id: comTelefone } = await registrarNovoLead(
+      tenantId,
+      { nome: 'Bia Arquivada', telefone: '11977776666' },
+      donoId,
+      { papel: ROLES.DONO },
+    );
+
+    await prisma.$executeRaw`
+      UPDATE modulo_crm.leads SET archived_at = now()
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${comTelefone}::uuid
+    `;
+
+    expect(
+      await identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+5511977776666' }),
+    ).toEqual({ pessoaId: comTelefone, criada: false, situacao: 'arquivada' });
+
+    expect(await identificarPessoa(ator, { telefone: '+5511977776666' })).toEqual({
+      pessoaId: comTelefone,
+      situacao: 'arquivada',
+    });
+
+    const [{ total }] = await prisma.$queryRaw`
+      SELECT count(*)::int AS total FROM modulo_crm.leads
+      WHERE tenant_id = ${tenantId}::uuid AND dedup_telefone = '1177776666'
+    `;
+
+    expect(total).toBe(1);
+  });
+
+  it('identificar a pessoa ativa devolve `situacao: ativa`; a criada também', async () => {
+    const criada = await identificarOuCriarPessoa(ator, {
+      canal: 'whatsapp',
+      telefone: '+5511955554444',
+    });
+
+    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true, situacao: 'ativa' });
+
+    expect(
+      await identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone: '+5511955554444' }),
+    ).toEqual({ pessoaId: criada.pessoaId, criada: false, situacao: 'ativa' });
   });
 
   it('o opt-out passa: direito do titular', async () => {

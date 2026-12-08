@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   reservarEncerramento: vi.fn(),
   soltarEncerramento: vi.fn(),
   encerrarConversaInativa: vi.fn(),
+  resumirConversa: vi.fn(),
 }));
 
 vi.mock('#core/registry/modules.js', () => ({ obterApiPublica: mocks.obterApiPublica }));
@@ -44,6 +45,10 @@ vi.mock('../../envio/services/envio.service.js', () => ({ enviarMensagem: mocks.
 
 vi.mock('#modules/nucleo/atendimento/services/avisar-conversa.service.js', () => ({
   avisarSemFalhar: mocks.avisarSemFalhar,
+}));
+
+vi.mock('../../resumo-da-conversa/services/resumo-da-conversa.service.js', () => ({
+  resumirConversa: mocks.resumirConversa,
 }));
 
 vi.mock('../adapters/avisos-automaticos.repository.js', () => ({
@@ -98,6 +103,16 @@ describe('encerrarPorInatividade', () => {
     expect(mocks.encerrarConversaInativa).toHaveBeenCalledTimes(1);
   });
 
+  it('S1-B10: encerrada, a conversa é resumida na ficha; sem encerrar, não', async () => {
+    await encerrarPorInatividade();
+    expect(mocks.resumirConversa).toHaveBeenCalledWith('t1', 'c1');
+
+    mocks.resumirConversa.mockClear();
+    mocks.encerrarConversaInativa.mockResolvedValue(false);
+    await encerrarPorInatividade();
+    expect(mocks.resumirConversa).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['flag desligada', () => mocks.featureAtiva.mockResolvedValue(false)],
     ['sem texto', () => mocks.lerTextosAutomaticos.mockResolvedValue(null)],
@@ -109,6 +124,7 @@ describe('encerrarPorInatividade', () => {
     expect(await encerrarPorInatividade()).toEqual({ encerradas: 0, falhas: 0 });
     expect(mocks.enviarMensagem).not.toHaveBeenCalled();
     expect(mocks.encerrarConversaInativa).not.toHaveBeenCalled();
+    expect(mocks.resumirConversa).not.toHaveBeenCalled();
   });
 
   it.each(['opt_out', 'anonimizada'])('%s: encerra sem mensagem', async (motivo) => {

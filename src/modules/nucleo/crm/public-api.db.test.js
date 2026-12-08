@@ -213,6 +213,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'listarCamposDaExtracao',
         'listarCamposLegiveis',
         'listarCatalogo',
+        'listarTagsDoBot',
         'moverOportunidade',
         'obterDestinoOportunidade',
         'podeReceberMarketing',
@@ -237,7 +238,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       nome: 'Cliente Fictício',
     });
 
-    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true });
+    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true, situacao: 'ativa' });
 
     const [lead] = await prisma.$queryRaw`
       SELECT telefone, origem_registro FROM modulo_crm.leads WHERE id = ${criada.pessoaId}::uuid`;
@@ -249,6 +250,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     ).toEqual({
       pessoaId: criada.pessoaId,
       criada: false,
+      situacao: 'ativa',
     });
   });
 
@@ -260,18 +262,20 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       telefone: '+55 (11) 98765-4321',
     });
 
-    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true });
+    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true, situacao: 'ativa' });
     pessoaDoWhatsapp = criada.pessoaId;
 
     for (const telefone of ['11987654321', '1187654321']) {
       expect(await api.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone })).toEqual({
         pessoaId: pessoaDoWhatsapp,
         criada: false,
+        situacao: 'ativa',
       });
     }
 
     expect(await api.identificarPessoa(ator, { telefone: '(11) 8765-4321' })).toEqual({
       pessoaId: pessoaDoWhatsapp,
+      situacao: 'ativa',
     });
 
     const lead = await buscarLeadPorId(tenantId, pessoaDoWhatsapp);
@@ -295,7 +299,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       telefone: '+55 47 9100-0000',
     });
 
-    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true });
+    expect(criada).toEqual({ pessoaId: expect.any(String), criada: true, situacao: 'ativa' });
 
     const [lead] = await prisma.$queryRaw`
       SELECT telefone, dedup_telefone FROM modulo_crm.leads WHERE id = ${criada.pessoaId}::uuid`;
@@ -307,6 +311,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
       expect(await api.identificarOuCriarPessoa(ator, { canal: 'whatsapp', telefone })).toEqual({
         pessoaId: criada.pessoaId,
         criada: false,
+        situacao: 'ativa',
       });
     }
   });
@@ -340,11 +345,13 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     expect(await api.identificarOuCriarPessoa(ator, entrada)).toEqual({
       pessoaId: primeira,
       criada: false,
+      situacao: 'ativa',
       duplicidade: { acao: 'informar', candidatos },
     });
 
     expect(await api.identificarPessoa(ator, { telefone: entrada.telefone })).toEqual({
       pessoaId: primeira,
+      situacao: 'ativa',
       duplicidade: { acao: 'informar', candidatos },
     });
 
@@ -357,6 +364,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     expect(await api.identificarOuCriarPessoa(ator, entrada)).toEqual({
       pessoaId: primeira,
       criada: false,
+      situacao: 'ativa',
       duplicidade: { acao: 'bloquear', candidatos: [primeira, segunda] },
     });
 
@@ -558,6 +566,13 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     expect(primeira.aplicadas).toHaveLength(1);
 
     const [chave] = primeira.aplicadas;
+
+    // A lista que vai ao modelo (S1-B09) traz a tag ativa com a mesma chave.
+    expect((await api.listarTagsDoBot(ator)).tags).toContainEqual({
+      chave,
+      rotulo: 'Parceiro',
+    });
+
     const depois = await buscarLeadPorId(tenantId, pessoaDoWhatsapp);
 
     expect(depois.tags).toEqual([chave]);

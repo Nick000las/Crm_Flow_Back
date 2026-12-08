@@ -53,6 +53,7 @@ import {
   ORIGEM_DO_CANAL,
   ORIGENS_ATOR,
   SITUACOES_DA_PESSOA_NA_API,
+  TAGS_DO_BOT,
   TIPOS_FORA_DA_PROPOSTA,
   TIPOS_LISTA,
 } from '../constants.js';
@@ -288,9 +289,12 @@ function comMotivo(erro, details) {
  * anonimizada não contam. Com mais de uma, a mesma resposta de
  * `identificarOuCriarPessoa`: `duplicidade` com os candidatos.
  *
+ * `situacao` (C3 v2, S1-B11) acompanha o `pessoaId` escolhido: `ativa` ou
+ * `arquivada`. Sem pessoa escolhida, não vem.
+ *
  * @param {Ator} ator
  * @param {{ telefone: string }} entrada
- * @returns {Promise<{ pessoaId: string | null, duplicidade?: { acao: string, candidatos: string[] } }>}
+ * @returns {Promise<{ pessoaId: string | null, situacao?: 'ativa' | 'arquivada', duplicidade?: { acao: string, candidatos: string[] } }>}
  */
 export async function identificarPessoa(ator, entrada) {
   const { tenantId } = await validarAtor(ator);
@@ -298,12 +302,42 @@ export async function identificarPessoa(ator, entrada) {
   const existentes = await buscarPessoasPorChaveDeTelefone(tenantId, chave);
 
   if (existentes.length <= 1) {
-    return { pessoaId: existentes[PRIMEIRA] ?? null };
+    return comSituacao(tenantId, { pessoaId: existentes[PRIMEIRA] ?? null });
   }
 
   const { pessoaId, duplicidade } = await comVariasPessoas(tenantId, existentes);
 
-  return { pessoaId, duplicidade };
+  return comSituacao(tenantId, { pessoaId, duplicidade });
+}
+
+/**
+ * S1-B11 (C3 v2): a identificação devolve a `situacao` da pessoa escolhida, para o canal avisar
+ * o atendente quando a conversa cai numa pessoa arquivada. A busca pelo telefone já exclui a
+ * lixeira e a anonimizada, então sai `ativa` ou `arquivada`. Pessoa criada agora é `ativa`, sem
+ * nova leitura. Sem `pessoaId` (duplicidade `avisar`), o resultado sai como veio.
+ *
+ * @template {{ pessoaId: string | null, criada?: boolean }} R
+ * @param {string} tenantId
+ * @param {R} resultado
+ * @returns {Promise<R & { situacao?: 'ativa' | 'arquivada' }>}
+ */
+async function comSituacao(tenantId, resultado) {
+  if (!resultado.pessoaId) {
+    return resultado;
+  }
+
+  if (resultado.criada) {
+    return { ...resultado, situacao: SITUACOES_DA_PESSOA_NA_API.ATIVA };
+  }
+
+  const situacao = await buscarSituacaoDaPessoa(tenantId, resultado.pessoaId);
+
+  return {
+    ...resultado,
+    situacao: situacao?.arquivada
+      ? SITUACOES_DA_PESSOA_NA_API.ARQUIVADA
+      : SITUACOES_DA_PESSOA_NA_API.ATIVA,
+  };
 }
 
 /**
@@ -385,9 +419,13 @@ function duplicidadeDoErro(erro) {
  * mensagens do mesmo número ao mesmo tempo criam uma pessoa só. Trava ocupada
  * além do limite: 409.
  *
+ * Com `pessoaId`, a resposta traz `situacao` (`ativa` ou `arquivada`, C3 v2,
+ * S1-B11): a arquivada é achada e ligada, nunca recriada, e o canal avisa o
+ * atendente.
+ *
  * @param {Ator} ator
  * @param {{ canal: 'whatsapp' | 'instagram', telefone: string, handle?: string, nome?: string }} entrada
- * @returns {Promise<{ pessoaId: string | null, criada: boolean, duplicidade?: { acao: string, candidatos: string[] } }>}
+ * @returns {Promise<{ pessoaId: string | null, criada: boolean, situacao?: 'ativa' | 'arquivada', duplicidade?: { acao: string, candidatos: string[] } }>}
  */
 export async function identificarOuCriarPessoa(ator, entrada) {
   const { tenantId } = await validarAtor(ator);
@@ -402,7 +440,7 @@ export async function identificarOuCriarPessoa(ator, entrada) {
     throw erroDeConflito('telefone', MENSAGENS_API_PUBLICA.TELEFONE_OCUPADO);
   }
 
-  return resultado.valor;
+  return comSituacao(tenantId, resultado.valor);
 }
 
 /**
@@ -854,6 +892,43 @@ export async function aplicarTagsPeloBot(ator, pessoaId, entrada) {
   }
 
   return { aplicadas, ignoradas };
+}
+
+/**
+ * S1-B09 (CRM-05): as tags que o bot pode propor numa rodada, ou seja, as que
+ * `aplicarTagsPeloBot` gravaria hoje: ativas, com `tag.alterar` liberada e o
+ * campo Tags liberado para edição na coluna BOT (C2). Sem uma das duas, lista
+ * vazia: nada é proposto. Só o ator BOT; é metadado (sem dado de pessoa). A
+ * gravação confere tudo de novo. Até `TAGS_DO_BOT.MAXIMO`, na ordem da lista.
+ *
+ * @param {Ator} ator  papel BOT, origem `bot`
+ * @returns {Promise<{ tags: { chave: string, rotulo: string }[] }>}
+ */
+export async function listarTagsDoBot(ator) {
+  const valido = await validarAtor(ator);
+
+  garantirAtorBot(valido);
+
+  if (!(await podeExecutar(valido, ACOES_CRM.TAG_ALTERAR))) {
+    return { tags: [] };
+  }
+
+  const schema = await obterSchemaDoPapel(valido.tenantId, valido.papel);
+
+  if (schema.restritos?.has(TAGS_DO_BOT.CAMPO)) {
+    return { tags: [] };
+  }
+
+  const tags = /** @type {{ key: string, label: string, ativo: boolean }[]} */ (
+    schema.listas?.[TIPOS_LISTA.TAG] ?? []
+  );
+
+  return {
+    tags: tags
+      .filter((tag) => tag.ativo)
+      .slice(0, TAGS_DO_BOT.MAXIMO)
+      .map((tag) => ({ chave: tag.key, rotulo: tag.label })),
+  };
 }
 
 // ---------------------------------------------------------------------------

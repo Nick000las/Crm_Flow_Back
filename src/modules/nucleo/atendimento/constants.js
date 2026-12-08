@@ -93,6 +93,8 @@ export const STATUS_DE_ENTREGA = Object.freeze({
 export const DEPENDENCIAS_DO_CRM = Object.freeze({
   MODULO: 'crm',
   FEATURE_ASSISTENTE: 'crm.assistente',
+  /** O resumo da conversa vira atividade na ficha (S1-B10): sem a flag, nem gasta IA. */
+  FEATURE_ATIVIDADES: 'crm.atividades',
 });
 
 /**

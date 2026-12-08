@@ -187,16 +187,17 @@ export async function enfileirarTranscricao({ tenantId, mensagemId }) {
 /**
  * Rodada do bot de uma mensagem recebida (S1-C01). `jobId` = `bot_<tenant>_<mensagem>`: a
  * mesma mensagem não entra duas vezes enquanto o job existe; e, se entrar, a rodada no banco
- * (`rodadas_bot`, chave na mensagem) impede a segunda resposta. O job espera
- * `ESPERA_PARA_AGRUPAR_MS` para juntar as mensagens picadas (S1-C02).
+ * (`rodadas_bot`, chave na mensagem) impede a segunda resposta. O job espera `esperaMs` (a
+ * configuração do tenant, S1-C02; sem ela, `ESPERA_PARA_AGRUPAR_MS`) para juntar as mensagens
+ * picadas.
  *
  * O pedido da transcrição pronta (`aposTranscricao`) tem outro `jobId`: o job da entrada, já
  * concluído (e ignorado por falta de texto), ainda existe no Redis e o BullMQ descartaria um
  * pedido com o mesmo id.
  *
- * @param {{ tenantId: string, mensagemId: string, aposTranscricao?: boolean }} dados
+ * @param {{ tenantId: string, mensagemId: string, aposTranscricao?: boolean, esperaMs?: number }} dados
  */
-export async function enfileirarRodadaDoBot({ tenantId, mensagemId, aposTranscricao }) {
+export async function enfileirarRodadaDoBot({ tenantId, mensagemId, aposTranscricao, esperaMs }) {
   const sufixo = aposTranscricao ? FILA_DO_BOT.SUFIXO_DA_TRANSCRICAO : '';
 
   await comLimite(
@@ -205,7 +206,7 @@ export async function enfileirarRodadaDoBot({ tenantId, mensagemId, aposTranscri
       { tenantId, mensagemId },
       {
         jobId: `${FILA_DO_BOT.PREFIXO_DO_JOB}${tenantId}_${mensagemId}${sufixo}`,
-        delay: FILA_DO_BOT.ESPERA_PARA_AGRUPAR_MS,
+        delay: esperaMs ?? FILA_DO_BOT.ESPERA_PARA_AGRUPAR_MS,
         attempts: FILA_DO_BOT.TENTATIVAS,
         backoff: { type: 'exponential', delay: FILA_DO_BOT.ESPERA_INICIAL_MS },
         removeOnComplete: { count: FILA_DO_BOT.MANTER_CONCLUIDOS },

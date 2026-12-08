@@ -38,7 +38,7 @@ Cada tipo valida, grava em forma padronizada, converte na importação, filtra e
 | Básicos (11)             | Texto, Texto longo (até 10.000 caracteres), Número, Monetário (reais, até 2 casas), Data, Sim/Não, Seleção, Seleção múltipla, Telefone, E-mail e URL (http/https) |
 | Avançados (7, marco M11) | CPF, CNPJ (inclui o alfanumérico), CEP, Endereço (CEP, logradouro, número, complemento, bairro, cidade e UF), Usuário, Intervalo de datas e Hora                  |
 
-- **Telefone:** só dígitos, 10 ou 11, aceitando máscara e o DDI 55.
+- **Telefone:** só dígitos, 10 ou 11, aceitando máscara e o DDI 55 com ou sem `+`. Estrangeiro: com `+` e DDI diferente de 55, gravado em E.164 (de 8 a 15 dígitos).
 - **CPF, CNPJ e CEP:** gravados sem máscara e saem formatados no export.
 - **Usuário:** aponta para um usuário ativo da empresa.
 - **Intervalo de datas:** o início não pode ser depois do fim.

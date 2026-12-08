@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   buscarUsuarioBot: vi.fn(),
   avisarSemFalhar: vi.fn(),
   avisarSeRecusadaPorPessoaArquivada: vi.fn(),
+  avisarPessoaArquivada: vi.fn(),
+  aplicarTagsPeloBot: vi.fn(),
   lerResponsavelDaConversa: vi.fn(),
   gravarCamposPeloBot: vi.fn(),
   registrarOportunidadeDaAcao: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock('#modules/nucleo/atendimento/services/avisar-conversa.service.js', () =>
 }));
 
 vi.mock('#modules/nucleo/atendimento/services/avisar-pessoa-arquivada.service.js', () => ({
+  avisarPessoaArquivada: mocks.avisarPessoaArquivada,
   avisarSeRecusadaPorPessoaArquivada: mocks.avisarSeRecusadaPorPessoaArquivada,
 }));
 
@@ -104,7 +107,10 @@ beforeEach(() => {
     gravarCamposPeloBot: mocks.gravarCamposPeloBot,
     registrarOportunidadeDaAcao: mocks.registrarOportunidadeDaAcao,
     listarCamposDaExtracao: mocks.listarCamposDaExtracao,
+    aplicarTagsPeloBot: mocks.aplicarTagsPeloBot,
   });
+
+  mocks.aplicarTagsPeloBot.mockResolvedValue({ aplicadas: ['vip'], ignoradas: [] });
 });
 
 describe('lerCamposDaExtracao', () => {
@@ -338,5 +344,61 @@ describe('aplicarVendas: modo teste (simulador)', () => {
   it('nada extraído nem lead quente: `null`', async () => {
     expect(await aplicarVendas(pedido({ vendas: vendas() }))).toBeNull();
     expect(await aplicarVendas(pedido({ vendas: null }))).toBeNull();
+  });
+});
+
+describe('S1-B09: tags propostas na rodada', () => {
+  it('aplica pelo `aplicarTagsPeloBot` com o ator BOT e devolve só contagens', async () => {
+    const resultado = await aplicarVendas(pedido({ vendas: vendas({ tags: ['vip'] }) }));
+
+    expect(mocks.aplicarTagsPeloBot).toHaveBeenCalledWith(ATOR, PESSOA, { tags: ['vip'] });
+    expect(resultado.tags).toEqual({ resultado: 'aplicadas', aplicadas: 1, ignoradas: 0 });
+    expect(mocks.avisarSemFalhar).not.toHaveBeenCalled();
+  });
+
+  it('pessoa arquivada (`motivo`): nada gravado e o inbox é avisado', async () => {
+    mocks.aplicarTagsPeloBot.mockResolvedValue({ aplicadas: [], motivo: 'pessoa_arquivada' });
+
+    const resultado = await aplicarVendas(pedido({ vendas: vendas({ tags: ['vip'] }) }));
+
+    expect(resultado.tags).toEqual({ resultado: 'recusadas' });
+    expect(mocks.avisarPessoaArquivada).toHaveBeenCalledWith(TENANT, PESSOA);
+  });
+
+  it('sem `tag.alterar` (403): recusada e aviso de escrita negada; nunca lança', async () => {
+    mocks.aplicarTagsPeloBot.mockRejectedValue(
+      new AppError({ statusCode: HTTP_STATUS.FORBIDDEN, code: 'FORBIDDEN', message: 'x' }),
+    );
+
+    const resultado = await aplicarVendas(pedido({ vendas: vendas({ tags: ['vip'] }) }));
+
+    expect(resultado.tags).toEqual({ resultado: 'recusadas' });
+
+    expect(mocks.avisarSemFalhar).toHaveBeenCalledWith(TENANT, CONVERSA, 'aviso', {
+      codigo: 'escrita_negada',
+    });
+  });
+
+  it('conversa sem pessoa: não chama o CRM', async () => {
+    const resultado = await aplicarVendas(
+      pedido({ leadId: null, vendas: vendas({ tags: ['vip'] }) }),
+    );
+
+    expect(mocks.aplicarTagsPeloBot).not.toHaveBeenCalled();
+    expect(resultado.tags).toEqual({ resultado: 'sem_pessoa' });
+  });
+
+  it('modo teste: não grava; devolve o que aplicaria', async () => {
+    const resultado = await aplicarVendas(
+      pedido({ teste: true, vendas: vendas({ tags: ['vip'] }) }),
+    );
+
+    expect(mocks.aplicarTagsPeloBot).not.toHaveBeenCalled();
+    expect(resultado).toEqual({ tags: { resultado: 'simuladas', aplicaria: ['vip'] } });
+  });
+
+  it('sem tags propostas (nem dados nem lead quente): nada a fazer', async () => {
+    expect(await aplicarVendas(pedido({ vendas: vendas({ tags: [] }) }))).toBeNull();
+    expect(mocks.aplicarTagsPeloBot).not.toHaveBeenCalled();
   });
 });
