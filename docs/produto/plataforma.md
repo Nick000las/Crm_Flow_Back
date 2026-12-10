@@ -1,6 +1,6 @@
 # Plataforma
 
-> Estado em 30/11/2026. Fonte: código do back (`src/core/`, `src/api/`, `src/workers/`, `scripts/`).
+> Estado em 10/12/2026. Fonte: código do back (`src/core/`, `src/api/`, `src/workers/`, `scripts/`).
 
 ## O que é
 
@@ -240,6 +240,48 @@ A medição do uso de IA é do módulo Atendimento (detalhes em [Atendimento](at
 - **Provedor:** `IA_BASE_URL`, `IA_API_KEY` e `IA_MODELO` (opcionais no ambiente; sem elas, usar a IA responde 503). Tabela de preços versionada no código, câmbio fixo de R$ 6,00 por US$. O custo é guardado com 4 casas de centavo.
 - Fica de fora: embeddings e RAG e carteira recarregável (hoje só o teto). As respostas da IA e os modos ficam no módulo Atendimento.
 
+## Configuração por tenant (S2-A18)
+
+Camada do core para nenhuma regra do negócio ficar fixa no código: limites, modelos, textos e prazos que o dono pode mudar viram chaves de configuração da empresa, com padrão por segmento, histórico e "restaurar versão anterior". Código em `src/core/configuracao-tenant/`; cada módulo declara as próprias chaves em `Module.configuracoes` ([MODULE_CONTRACT](../../MODULE_CONTRACT.md)).
+
+**Estado**
+
+- Leitura com cache, gravação versionada, histórico e restauração: pronto. Migration `0106_core_configuracao_tenant` (tabelas `configuracao_tenant` e `configuracao_tenant_versao`).
+- Chaves registradas: `crm.funis.limite` e `crm.funis.modelos`. Por enquanto só declaradas: o CRM ainda usa a constante de 5 funis (troca no S2-017) e a criação de funil ainda não usa os modelos (S2-008).
+- Sem tela: o front de cada configuração usa as rotas abaixo.
+
+**Regras e limites**
+
+- Sem nada gravado, vale o padrão do segmento da empresa. O segmento sai do módulo vertical contratado (Tatuagem → `tatuagem`, Estética capilar → `clinica`), senão `generico`. Segmento sem padrão próprio usa o `generico`. Hoje só o `generico` está preenchido.
+- Cada chave tem esquema Zod com versão. Valor gravado numa versão antiga é migrado na leitura; valor que não passa mais no esquema cai no padrão (a tela não quebra).
+- Gravar valida pelo esquema (400 `VALIDATION_ERROR`, com o campo em `fields`, como `valor.0.etapas`) e cria uma versão nova (1, 2, 3...) no histórico, com o autor e a data, na mesma transação da linha atual. Gravações simultâneas viram versões seguidas.
+- `versaoAtual` (opcional) no corpo evita sobrescrever quem salvou antes: diferente da versão em vigor, 409 `RESOURCE_CONFLICT` "Outra pessoa salvou esta configuração enquanto você editava. Recarregue para ver a versão atual e refaça a sua mudança.", com `details.versaoAtual`.
+- Restaurar cria uma versão nova com o conteúdo da escolhida (`origem: restauracao`, `restauradaDe`). O histórico nunca é apagado nem alterado (o banco nem deixa o `app_tenant` fazer UPDATE ou DELETE nele). Versão que não existe: 404; que não vale mais com o esquema atual: 400 que pede uma mais recente.
+- Permissão: DONO e OPERADOR leem valor e histórico; só o DONO grava e restaura (OPERADOR: 403 "Só o dono da empresa altera esta configuração. Peça ao dono para fazer a mudança."). MASTER e token sem empresa: 403. O bot nunca grava; jobs gravam como `sistema` (sem autor).
+- O módulo dono da chave precisa estar contratado: senão 403 `MODULE_NOT_ENABLED`. Chave desconhecida: 404 `RESOURCE_NOT_FOUND`.
+- Cache de 30 s por empresa e chave (`#core/cache`), apagado a cada gravação.
+
+**Rotas**
+
+- `GET /configuracoes/:chave` (DONO e OPERADOR) → `{ chave, valor, fonte: 'tenant' | 'padrao', segmento, versao, versaoEsquema, atualizadoEm, atualizadoPor }`. `versao` 0 = nunca gravou.
+- `PUT /configuracoes/:chave` (só DONO), corpo `{ valor, versaoAtual? }` → o mesmo formato, já com a versão nova.
+- `GET /configuracoes/:chave/historico?limite=` (DONO e OPERADOR; padrão 50, até 100) → `[{ versao, versaoEsquema, valor, origem, restauradaDe, autor: { id, nome } | null, criadoEm }]`, da mais nova para a mais antiga. O valor sai como foi gravado.
+- `POST /configuracoes/:chave/restaurar` (só DONO), corpo `{ versao, versaoAtual? }` → o mesmo formato do GET.
+
+**Chaves registradas**
+
+| Chave               | Valor                                                                                                                                                                                                          | Padrão (`generico`)                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `crm.funis.limite`  | inteiro de 1 a 100                                                                                                                                                                                             | 5 (a constante atual do CRM)                                                                       |
+| `crm.funis.modelos` | 1 a 20 modelos `{ id, nome, tipo: 'vendas' \| 'atendimento', efeito, etapas }`; até 20 etapas `{ nome, cor, categoria, probabilidade, diasParaEsfriar }`, com ao menos uma aberta, uma de ganho e uma de perda | Vendas simples, Clínica com agendamento, Serviço com orçamento, Pós-venda e Em branco (ver S2-008) |
+
+Etapa de ganho tem sempre 100% e de perda 0%; só etapa aberta tem dias para esfriar (1 a 365).
+
+**Fica de fora**
+
+- Campo de segmento na empresa (hoje vem do módulo vertical). Sem data.
+- Tela geral de Configurações reunindo as chaves: cada tela usa a sua chave (seção 9 do plano da Sprint 2).
+
 ## Estado
 
 | Feature                               | Back    | Front                                                                  | Flag                                                     | Origem          |
@@ -267,6 +309,7 @@ A medição do uso de IA é do módulo Atendimento (detalhes em [Atendimento](at
 | Uso de IA e teto mensal               | pronto  | tela Uso de IA (`/atendimento/uso-ia`, DONO e MASTER); rotas do MASTER | `atendimento.ia` (sem `IA_*`, a IA responde 503)         | B7              |
 | Anonimização nos módulos (C4)         | pronto  | sem tela (rota da gestão e aviso no sino)                              | sempre ligado (a anonimização do CRM exige `crm.lgpd`)   | B8              |
 | Exclusão de empresa sem arquivo órfão | pronto  | sem handoff (503 novo no `DELETE /admin/tenants/:id`)                  | sempre ligado                                            | B8              |
+| Configuração por tenant               | pronto  | sem tela (rotas `/configuracoes/:chave`)                               | sempre ligado                                            | S2-A18          |
 
 Administração MASTER é parcial: faltam cobrança automática e exclusão com prazo. Filas e workers são parciais: os workers já estão no `compose.yaml`, mas ainda não no deploy de produção nem no CI.
 
@@ -367,6 +410,7 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 | Admin (MASTER)    | `POST` e `GET /admin/tenants`, `GET`, `PUT` e `DELETE /admin/tenants/:id`, `PUT /admin/tenants/:id/status`, `PUT /admin/tenants/:id/modules`, `DELETE /admin/tenants/:id/modules/:moduleKey`, `GET /admin/features`, `PUT /admin/tenants/:id/features`, `GET /admin/armazenamento`, `GET /admin/atendimento/uso-ia`, `PUT /admin/tenants/:tenantId/atendimento/teto-ia` |
 | Anonimização      | `GET /anonimizacoes/pendentes` (DONO e MASTER)                                                                                                                                                                                                                                                                                                                          |
 | Notificações      | `GET /notificacoes`, `POST /notificacoes/:id/lida`, `POST /notificacoes/lidas`                                                                                                                                                                                                                                                                                          |
+| Configurações     | `GET` e `PUT /configuracoes/:chave`, `GET /configuracoes/:chave/historico`, `POST /configuracoes/:chave/restaurar`                                                                                                                                                                                                                                                      |
 | Saúde             | `GET /health`                                                                                                                                                                                                                                                                                                                                                           |
 | Públicas          | `/public/*`, registradas por cada módulo (`registerPublicRoutes`)                                                                                                                                                                                                                                                                                                       |
 | Admin dos módulos | `/admin/*`, registradas por cada módulo (`registerAdminRoutes`): login e MASTER já aplicados pelo app (ex.: `/admin/atendimento/uso-ia`)                                                                                                                                                                                                                                |
@@ -374,7 +418,7 @@ Resolvidos no S0-01 (Sprint 0 do bot): o limite de tentativas no login e o `trus
 
 O contrato de cada rota vive nos controllers e nos schemas Zod, não neste documento.
 
-**Tabelas do núcleo:** `tenants`, `usuarios`, `codigos_verificacao`, `tenant_modules`, `tenant_module_features`, `notificacoes`, `evento_consumidor`, `evento_cursor`, `evento_falho`, `arquivos`, `armazenamento_uso`, `armazenamento_alerta`, `anonimizacao_pendente`, `audit_log`, mais tabelas de assinatura e cobrança sem uso ativo (`assinaturas`, `cobrancas`, `wallets`).
+**Tabelas do núcleo:** `tenants`, `usuarios`, `codigos_verificacao`, `tenant_modules`, `tenant_module_features`, `notificacoes`, `evento_consumidor`, `evento_cursor`, `evento_falho`, `arquivos`, `armazenamento_uso`, `armazenamento_alerta`, `anonimizacao_pendente`, `configuracao_tenant`, `configuracao_tenant_versao`, `audit_log`, mais tabelas de assinatura e cobrança sem uso ativo (`assinaturas`, `cobrancas`, `wallets`).
 
 **Flags:** `tenant_module_features` (uma linha por flag ligada). O catálogo vem do `featureFlags` de cada módulo. Funções centrais: `exigirFeature`, `garantirFeature` e `featureAtiva` em `src/core/tenant/feature-flags.js`; `aoLigarFeatures` e `reconciliar` em `src/core/tenant/reconcile.js`.
 
@@ -395,3 +439,5 @@ O contrato de cada rota vive nos controllers e nos schemas Zod, não neste docum
 **Armazenamento:** `src/core/armazenamento/armazenamento.js` (funções públicas e alerta), `armazenamento.repository.js` (SQL), `tipos.js` (varredura), `provedores/s3.js` (SDK S3 `@aws-sdk/client-s3` e `@aws-sdk/s3-request-presigner` 3.1169.0), `testing/s3-falso.js` (fake para testes), `constants.js`. Rota em `src/api/routes/admin-armazenamento.routes.js`. Testes: `armazenamento.test.js`, `tipos.test.js`, `provedores/s3.test.js`, `armazenamento.db.test.js` (`CRM_DB_TESTS=1`) e `armazenamento.smoke.test.js` (`STORAGE_SMOKE=1`).
 
 **Anonimização (C4):** `src/core/anonimizacao/anonimizacao.js` (`registrarPendencias`, `processarPendencias`, `listarPendencias`), `anonimizacao.repository.js` (SQL), `regras.js` (esperas, aviso e códigos, funções puras), `constants.js` (prazos e texto do aviso). Gancho no contrato do módulo (`anonimizarTitular`, `src/core/types/module.js`; `anonimizadoresDeTitular` em `src/core/registry/modules.js`). Rota em `src/api/routes/anonimizacoes.routes.js`; job em `src/workers/crm.worker.js`. Testes: `regras.test.js`, `anonimizacao.test.js`, `src/api/routes/anonimizacoes.routes.test.js` e `anonimizacao.db.test.js` (`CRM_DB_TESTS=1`); a exclusão de empresa com arquivos, em `src/core/tenant/exclusao-tenant.db.test.js`.
+
+**Configuração por tenant (S2-A18):** `src/core/configuracao-tenant/configuracao-tenant.service.js` (`lerConfiguracao`, `obterConfiguracao`, `salvarConfiguracao`, `listarHistorico`, `restaurarVersao` e as variantes `*DaEmpresa` da tela), `configuracao-tenant.repository.js` (SQL e trava por chave), `registro.js` (contrato das chaves, conferido por `assertModule`), `configuracao-tenant.schema.js` (envelope HTTP), `constants.js` (papéis, segmentos, cache e mensagens). Rota em `src/api/routes/configuracoes.routes.js`. Chaves do CRM em `src/modules/nucleo/crm/schemas/configuracoes-tenant.schema.js` e padrões em `constants/funis-modelos.js`. Testes: `registro.test.js`, `configuracao-tenant.service.test.js`, `configuracoes.routes.test.js`, `configuracoes-tenant.schema.test.js` e `configuracao-tenant.db.test.js` (`CRM_DB_TESTS=1`).

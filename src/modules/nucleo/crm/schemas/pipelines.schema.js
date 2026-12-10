@@ -62,3 +62,21 @@ export const atualizarPipelineBodySchema = z
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, 'Informe ao menos uma mudança');
+
+// POST /crm/configuracoes/pipelines/:id/status/:opcaoId/mover-negocios — destino do mesmo funil.
+// `campos.motivoPerda` é exigido pelo service quando o destino é perdido.
+export const moverNegociosBodySchema = z
+  .object({
+    destinoOpcaoId: id('Escolha a etapa de destino'),
+    campos: z
+      .object({
+        motivoPerda: z
+          .string({ invalid_type_error: 'Informe um motivo válido' })
+          .trim()
+          .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o motivo da perda')
+          .optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();

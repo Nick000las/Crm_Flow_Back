@@ -448,6 +448,84 @@ export function buscarOportunidadesAbertasDasPessoas(tenantId, leadIds, ocultos)
 }
 
 /**
+ * Uma página dos ids das oportunidades ativas (fora do arquivo e da lixeira) de uma etapa, em
+ * ordem de id, depois de `depoisDe`. Paginar por id, e não por posição, mantém o avanço quando
+ * uma oportunidade da página fica na etapa (falhou ao mover).
+ *
+ * @param {string} tenantId
+ * @param {{ pipelineId: string, status: string, depoisDe: string | null, limite: number }} pagina
+ * @returns {Promise<string[]>}
+ */
+export async function buscarIdsAtivosDaEtapa(tenantId, { pipelineId, status, depoisDe, limite }) {
+  const linhas = await getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        d.id::text
+      FROM
+        modulo_crm.crm_deal d
+      WHERE
+        d.tenant_id = ${tenantId}::uuid
+        AND d.pipeline_id = ${pipelineId}::uuid
+        AND d.status = ${status}
+        AND d.deleted_at IS NULL
+        AND d.archived_at IS NULL
+        AND (
+          ${depoisDe}::uuid IS NULL
+          OR d.id > ${depoisDe}::uuid
+        )
+      ORDER BY
+        d.id
+      LIMIT
+        ${limite}
+    `,
+  );
+
+  return linhas.map((linha) => linha.id);
+}
+
+/**
+ * Oportunidades de cada etapa de um pipeline, separadas em ativas e fora do quadro (arquivadas
+ * ou na lixeira, inclusive as que foram com a pessoa).
+ *
+ * @param {string} tenantId
+ * @param {string} pipelineId
+ * @returns {Promise<Map<string, { ativas: number, foraDoQuadro: number }>>}  por chave do status
+ */
+export async function contarOportunidadesPorEtapa(tenantId, pipelineId) {
+  const linhas = await getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        d.status AS key,
+        (
+          count(*) FILTER (
+            WHERE
+              d.deleted_at IS NULL
+              AND d.archived_at IS NULL
+          )
+        )::int AS ativas,
+        (
+          count(*) FILTER (
+            WHERE
+              d.deleted_at IS NOT NULL
+              OR d.archived_at IS NOT NULL
+          )
+        )::int AS "foraDoQuadro"
+      FROM
+        modulo_crm.crm_deal d
+      WHERE
+        d.tenant_id = ${tenantId}::uuid
+        AND d.pipeline_id = ${pipelineId}::uuid
+      GROUP BY
+        d.status
+    `,
+  );
+
+  return new Map(linhas.map(({ key, ativas, foraDoQuadro }) => [key, { ativas, foraDoQuadro }]));
+}
+
+/**
  * Grava a oportunidade e os efeitos dela. `tipoHistorico` omitido: criada junto
  * com o lead, a timeline já mostra "criado".
  *

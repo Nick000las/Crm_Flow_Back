@@ -76,7 +76,7 @@ import { criarRegra, editarRegra, listarRegras, removerRegra } from './regras.se
  * Exige as migrations até a 0023 aplicadas.
  */
 
-const PIPELINES_INICIAIS = ['Vendas', 'Atendimento'].length;
+const PIPELINES_INICIAIS = ['Vendas', 'Pós-venda'].length;
 
 const rodar =
   process.env.CRM_DB_TESTS === '1' && process.env.DATABASE_URL ? describe : describe.skip;

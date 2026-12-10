@@ -30,6 +30,7 @@ import { registrarRotasScore } from './controllers/score.controller.js';
 import { registrarRotasUsuarios } from './controllers/usuarios.controller.js';
 import { exigirVisibilidade } from './controllers/visibilidade.hook.js';
 import { apiPublicaDoCrm } from './public-api.js';
+import { CONFIGURACOES_DO_CRM } from './schemas/configuracoes-tenant.schema.js';
 import { aoLigarFeaturesDoCrm } from './services/assistente.service.js';
 import { fonteDeEventosDoCrm } from './services/eventos-fonte.service.js';
 import { provedorDePessoa } from './services/pessoa-entidade.service.js';
@@ -52,6 +53,9 @@ export const crmModule = {
   fonteDeEventos: fonteDeEventosDoCrm,
   // A porta do CRM para o atendimento (C3), por `obterApiPublica('crm')`.
   apiPublica: apiPublicaDoCrm,
+  // Chaves de configuração por tenant (S2-A18), lidas e gravadas por
+  // `#core/configuracao-tenant`: limite de funis e modelos de funil.
+  configuracoes: CONFIGURACOES_DO_CRM,
   // Sem login, sob `/public`: a página do link de formulário (FM3). Cada rota
   // descobre o tenant pelo token e confere módulo e flag.
   registerPublicRoutes(app) {

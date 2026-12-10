@@ -1,15 +1,12 @@
 /**
  * @file SERVICE: pipelines comerciais (M2.5). Todo tenant nasce com Vendas (padrão) e
- * Atendimento. O dono pode renomear ou desativar, e o reconcile não recria: Atendimento conta
+ * Pós-venda. O dono pode renomear ou desativar, e o reconcile não recria: o Pós-venda conta
  * como existente se houver qualquer pipeline `service`.
  */
 import { erroDeConflito, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 
-import {
-  buscarStatusDoPipeline,
-  contarUsos,
-  inserirOpcoes,
-} from '../adapters/crm-options.repository.js';
+import { contarOportunidadesPorEtapa } from '../adapters/crm-oportunidades.repository.js';
+import { buscarStatusDoPipeline, inserirOpcoes } from '../adapters/crm-options.repository.js';
 import {
   buscarPipelines,
   contarOportunidadesPorPipeline,
@@ -34,8 +31,8 @@ import { pipelinesOcultos } from './visibilidade-pipeline.service.js';
 
 /**
  * SERVICE: pipelines comerciais (M2.5). Todo tenant nasce com Vendas (padrão)
- * e Atendimento. O dono pode renomear ou desativar, e o reconcile não recria:
- * Atendimento conta como existente se houver qualquer pipeline `service`.
+ * e Pós-venda (tipo `service`). O dono pode renomear ou desativar, e o reconcile não recria:
+ * o Pós-venda conta como existente se houver qualquer pipeline `service`.
  */
 
 /**
@@ -105,7 +102,9 @@ function formatarPipeline(pipeline) {
 }
 
 /**
- * Configurações → Pipelines: cada pipeline com os status, os usos e a automação.
+ * Configurações → Pipelines: cada pipeline com os status, os usos e a automação. `usos` conta
+ * só as oportunidades ativas da etapa (as que o "Mover negócios para…" alcança);
+ * `usosForaDoQuadro`, as arquivadas e na lixeira, que ainda impedem excluir a etapa.
  *
  * @param {string} tenantId
  * @param {{ papel?: string }} [acesso]  pipeline oculto para o papel não aparece (D4)
@@ -122,13 +121,18 @@ export async function listarPipelines(tenantId, { papel } = {}) {
     visiveis.map(async (pipeline) => {
       const [status, usos] = await Promise.all([
         buscarStatusDoPipeline(tenantId, pipeline.id),
-        contarUsos(tenantId, TIPOS_LISTA.STATUS, pipeline.id),
+        contarOportunidadesPorEtapa(tenantId, pipeline.id),
       ]);
 
       return {
         ...formatarPipeline(pipeline),
         oportunidades: oportunidades.get(pipeline.id) ?? 0,
-        status: status.map((opcao) => ({ ...opcao, usos: usos.get(opcao.key) ?? 0 })),
+        status: status.map((opcao) => ({
+          ...opcao,
+          staleDays: opcao.staleDays ?? null,
+          usos: usos.get(opcao.key)?.ativas ?? 0,
+          usosForaDoQuadro: usos.get(opcao.key)?.foraDoQuadro ?? 0,
+        })),
       };
     }),
   );
@@ -152,7 +156,7 @@ export async function criarPipeline(tenantId, dados) {
   if (!criado) {
     throw erroDeValidacao(
       'pipeline',
-      `O limite é de ${PIPELINES.LIMITE_POR_TENANT} funis, incluindo Vendas e Atendimento`,
+      `O limite é de ${PIPELINES.LIMITE_POR_TENANT} funis, incluindo Vendas e Pós-venda`,
     );
   }
 

@@ -41,7 +41,7 @@ Documentação funcional por área (fonte de verdade de regras de negócio, flag
 - Mudanças relevantes no CRM gravam eventos na tabela outbox `crm_event` (apenas IDs/metadados) **na mesma transação** da mutação.
 - O quadro comercial integra com o Kanban via contrato de quadros de entidade (`crm.quadro_comercial` + `kanban_universal.quadros_entidade`), sem importar diretamente o módulo Kanban (use `#core/quadros` / contratos compartilhados).
 - `src/workers/crm.worker.js` processa rotinas assíncronas (importação `.xlsx`, purga da lixeira após 30 dias, resumo de esfriando, enriquecimento automático por CNPJ e snapshot semanal de forecast). Mantenha jobs idempotentes e com acesso a dados sempre via `getTenantClient` após descoberta de tenants.
-- `pnpm crm:reconcile` (`scripts/reconcile.js --modulo=crm`) semeia campos padrão, listas e pipelines Vendas/Atendimento. Alterações em metadados padrão do CRM devem permanecer idempotentes no reconcile.
+- `pnpm crm:reconcile` (`scripts/reconcile.js --modulo=crm`) semeia campos padrão, listas e pipelines Vendas/Pós-venda. Alterações em metadados padrão do CRM devem permanecer idempotentes no reconcile.
 - Formulários públicos (`/public`) respeitam rate limit e geração de link via `FORMS_TOKEN_KEY`; alterações em LGPD/anonimização devem preservar a consistência descrita em [crm-historico-arquivo-e-lgpd.md](../../../docs/produto/crm-historico-arquivo-e-lgpd.md).
 
 ## Validação

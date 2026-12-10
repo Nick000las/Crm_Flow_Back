@@ -21,6 +21,7 @@ const FIRST_RESULT_INDEX = 0;
  *   id: string, kind: string, key: string, label: string, color: string | null,
  *   position: number, category: string | null, ativo: boolean,
  *   probabilidadePadrao: number | null,
+ *   staleDays?: number | null,
  * }} OpcaoLista
  */
 
@@ -28,9 +29,17 @@ const FIRST_RESULT_INDEX = 0;
  * Colunas no formato da API. Texto fixo deste arquivo — único motivo pra
  * `Prisma.raw`. `probabilidadePadrao` só existe em status (FC1).
  */
-const RETORNO_OPCAO_SQL = Prisma.raw(
-  'id, kind, key, label, color, position, category, is_active AS ativo, default_probability::int AS "probabilidadePadrao"',
-);
+const COLUNAS_OPCAO_SQL =
+  'id, kind, key, label, color, position, category, is_active AS ativo, default_probability::int AS "probabilidadePadrao"';
+
+const RETORNO_OPCAO_SQL = Prisma.raw(COLUNAS_OPCAO_SQL);
+
+/**
+ * Leitura dos status de um pipeline: o retorno de `RETORNO_OPCAO_SQL` mais os dias para
+ * esfriar (`staleDays`, inteiro ou null). Separado porque as respostas de escrita não
+ * trazem `staleDays`; o editor de funil lê tudo numa chamada pela listagem de pipelines.
+ */
+const RETORNO_ETAPA_SQL = Prisma.raw(`${COLUNAS_OPCAO_SQL}, stale_days::int AS "staleDays"`);
 
 /**
  * Coluna do lead de uma lista com valor escalar. Só sai do mapa fechado
@@ -99,7 +108,7 @@ export function buscarStatusDoPipeline(tenantId, pipelineId) {
 export function statusDoPipeline(tx, tenantId, pipelineId) {
   return tx.$queryRaw`
     SELECT
-      ${RETORNO_OPCAO_SQL}
+      ${RETORNO_ETAPA_SQL}
     FROM
       modulo_crm.crm_option
     WHERE

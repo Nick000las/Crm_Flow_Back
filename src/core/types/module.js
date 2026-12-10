@@ -3,6 +3,8 @@
  * registrar cada módulo (`#api/server.js`), de modo que um módulo mal formado quebra no boot —
  * e não numa requisição em produção.
  */
+import { assertChavesDeConfiguracao } from '#core/configuracao-tenant/registro.js';
+
 /**
  * Contrato que TODO módulo deve implementar. Ver MODULE_CONTRACT.md na raiz.
  *
@@ -56,6 +58,9 @@
  * @property {AnonimizarTitular} [anonimizarTitular]  apaga o dado pessoal da
  *   pessoa anonimizada no CRM que o módulo guarda (C4, `#core/anonimizacao`).
  *   Chamado por job, uma vez por pessoa; precisa ser idempotente
+ * @property {import('#core/configuracao-tenant/registro.js').ChaveDeConfiguracao[]} [configuracoes]
+ *   chaves de configuração por tenant do módulo (S2-A18, `#core/configuracao-tenant`), cada
+ *   uma com id prefixado pela `key`, esquema Zod versionado e padrão por segmento
  */
 
 /**
@@ -342,6 +347,8 @@ export function assertModule(candidato) {
   }
 
   assertApiPublica(mod.key, mod.apiPublica);
+
+  assertChavesDeConfiguracao(mod.key, mod.configuracoes);
 
   if (mod.autorizarArquivo !== undefined && typeof mod.autorizarArquivo !== 'function') {
     throw new Error(

@@ -42,6 +42,7 @@ export * from './constants/distribuicao.js';
 export * from './constants/duplicidade.js';
 export * from './constants/forecast.js';
 export * from './constants/formularios.js';
+export * from './constants/funis-modelos.js';
 export * from './constants/historico.js';
 export * from './constants/inatividade.js';
 export * from './constants/layout.js';

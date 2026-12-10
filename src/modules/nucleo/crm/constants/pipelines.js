@@ -1,5 +1,5 @@
 /**
- * @file Lista inicial do pipeline Atendimento. O primeiro é onde o card nasce quando a venda é
+ * @file Lista inicial do pipeline de Pós-venda (tipo `service`). O primeiro é onde o card nasce quando a venda é
  * ganha (`auto_create_initial_status`). O dono edita em Configurações.
  */
 import { SUGESTAO_DIAS_ESFRIAR, SUGESTAO_DIAS_ESFRIAR_ATENDIMENTO } from './inatividade.js';
@@ -9,10 +9,10 @@ import { CATEGORIAS_STATUS } from './listas.js';
 export const TIPOS_PIPELINE = Object.freeze({ VENDAS: 'sales', ATENDIMENTO: 'service' });
 
 export const PIPELINES = Object.freeze({
-  /** Incluindo Vendas e Atendimento (D5). Fixo por enquanto, mas vai mudar. */
+  /** Incluindo Vendas e Pós-venda (D5). Fixo por enquanto, mas vai mudar. */
   LIMITE_POR_TENANT: 5,
   NOME_VENDAS: 'Vendas',
-  NOME_ATENDIMENTO: 'Atendimento',
+  NOME_ATENDIMENTO: 'Pós-venda',
   /** Quem assume o atendimento criado pela venda: o responsável pela pessoa. */
   DONO_DO_ATENDIMENTO: 'person_owner',
 });

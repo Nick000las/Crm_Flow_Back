@@ -200,6 +200,7 @@ Todo módulo exporta, do seu `index.js`, um objeto que satisfaz:
  * @property {ApiPublica} [apiPublica]      // funções que outro módulo chama, por obterApiPublica(key)
  * @property {AutorizarArquivo} [autorizarArquivo]  // quem lê os arquivos do módulo (C5)
  * @property {AnonimizarTitular} [anonimizarTitular]  // apaga o dado pessoal da pessoa anonimizada (C4)
+ * @property {ChaveDeConfiguracao[]} [configuracoes]  // chaves de configuração por tenant (S2-A18)
  */
 ```
 
@@ -428,6 +429,36 @@ anonimizarTitular({ tenantId, pessoaId }); // -> Promise<{ afetados: Record<stri
   que anonimiza ou roda o job registra os módulos (`registrarModulos`).
 - O exemplo é o do atendimento (`services/anonimizacao.service.js`). O CRM
   não tem o gancho: ele mesmo já anonimizou.
+
+### Configuração por tenant: `configuracoes`
+
+Regra do negócio que o dono pode mudar (limites, modelos, textos, prazos) não
+fica fixa no código: vira uma **chave de configuração** por tenant (S2-A18),
+declarada no campo opcional `configuracoes` e lida e gravada por
+`#core/configuracao-tenant`:
+
+```js
+{
+  id: 'crm.funis.limite',          // estável, prefixado pela key; é o que fica no banco
+  descricao: 'Quantos funis a empresa pode ter',
+  esquema: z.number().int().min(1), // Zod do valor na versão atual
+  versaoEsquema: 1,                 // sobe quando o formato muda
+  padroes: { generico: 5 },         // por segmento: generico (obrigatório), clinica, tatuagem
+  migrar: (valor, deVersao) => valor, // obrigatória a partir da versão 2
+}
+```
+
+- O módulo lê com `lerConfiguracao(tenantId, id)`: o valor do tenant (migrado
+  ao esquema atual) ou o padrão do segmento. Cache de 30 s, invalidado na
+  gravação. Valor gravado que não passa mais no esquema cai no padrão.
+- Gravar é `salvarConfiguracao(tenantId, id, valor, ator)`: valida pelo
+  esquema e grava nova versão no histórico e na linha atual, na mesma
+  transação. Só DONO (ou ator `sistema`); o bot nunca. Restaurar cria versão
+  nova com o conteúdo da antiga; o histórico nunca é apagado.
+- A tela usa as rotas do core `/configuracoes/:chave` (DONO e OPERADOR leem; só
+  DONO grava e restaura); o módulo dono da chave precisa estar contratado.
+- `assertModule` confere no boot: prefixo, esquema, versão, `migrar` e que todo
+  padrão passa no próprio esquema. Exemplo: `crm/schemas/configuracoes-tenant.schema.js`.
 
 ### Publicar eventos: `fonteDeEventos`
 

@@ -29,7 +29,7 @@ Use a tabela abaixo para carregar apenas a skill, a referência e os docs necess
 > **Índices automáticos**: consulte [codebase-index.md](references/codebase-index.md) (arquivos de `src/` e `scripts/`) e [db-index.md](references/db-index.md) (modelos Prisma e tabelas SQL por schema) antes de varrer o repositório. Ao adicionar, remover ou renomear arquivos ou migrations, atualize com `pnpm index:agents`.
 
 - `src/api/routes/` — rotas de plataforma (`auth`, `admin-tenants`, `notificacoes`, `health`) e bootstrap em `src/api/server.js`.
-- `src/core/` — infraestrutura compartilhada (`auth`, `cache`, `config`, `db`, `email`, `errors`, `notificacoes`, `quadros`, `queue`, `realtime`, `registry`, `tenant`, `types`).
+- `src/core/` — infraestrutura compartilhada (`auth`, `cache`, `config`, `configuracao-tenant`, `db`, `email`, `errors`, `notificacoes`, `quadros`, `queue`, `realtime`, `registry`, `tenant`, `types`). Regra do negócio editável pelo dono vira chave em `Module.configuracoes`, lida por `#core/configuracao-tenant` (S2-A18).
 - `src/shared/` — utilitários puros sem regras de produto.
 - `src/modules/nucleo/` — módulos ativos (`crm`, `kanban-universal`) e esqueletos (`agendamento`, `pagamento-inchat`).
 - `src/modules/verticais/` — verticais em esqueleto (`estetica-capilar`, `tatuagem`).
