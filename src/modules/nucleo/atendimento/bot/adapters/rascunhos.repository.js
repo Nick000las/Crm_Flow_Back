@@ -19,7 +19,8 @@ const EM_ABERTO = Prisma.join([...ESTADOS_EM_ABERTO]);
 
 /**
  * Motivo pelo qual o rascunho da rodada `rb` foi superado, ou NULL: o cliente escreveu depois da
- * mensagem que abriu a rodada (`nova_mensagem`), ou a equipe respondeu à mão (`resposta_manual`):
+ * mensagem que abriu a rodada e depois de a rodada abrir (`nova_mensagem`; o que chegou antes
+ * estava no histórico que a rodada leu, R-27), ou a equipe respondeu à mão (`resposta_manual`):
  * saída manual ou template enviado por uma pessoa (`usuario_id`), como em
  * `SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO`. Saída automática (boas-vindas, confirmação de opt-out) e
  * template de automação não superam.
@@ -46,7 +47,11 @@ export const MOTIVO_SUPERADO = Prisma.sql`
           AND n.usuario_id IS NOT NULL
         )
       )
-      AND (n.created_at, n.id) > (o.created_at, o.id)
+      AND (n.created_at, n.seq) > (o.created_at, o.seq)
+      AND (
+        n.direcao <> 'entrada'
+        OR n.created_at >= rb.created_at
+      )
   )
 `;
 

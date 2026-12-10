@@ -8,6 +8,7 @@ import {
   erroNaoEncontrado,
 } from '#core/errors/app-error.js';
 
+import { buscarTokenCifradoDoCanal } from '../adapters/canais.repository.js';
 import {
   atualizarCanal,
   buscarCanal,
@@ -15,12 +16,19 @@ import {
   listarCanais,
 } from '../adapters/canais-cadastro.repository.js';
 import { ESTADOS_DO_CANAL, SQLSTATE_UNICIDADE } from '../constants.js';
-import { cifrarTokenDoCanal } from './canal-token.service.js';
+import { MENSAGENS_DA_POSSE } from '../posse/constants.js';
+import { cifrarTokenDoCanal, decifrarTokenDoCanal } from './canal-token.service.js';
+import { conferirPosseDoNumero } from './posse-do-numero.service.js';
 
 /**
  * SERVICE: cadastro de canais do WhatsApp. O token entra em claro e vai
  * cifrado para o banco (`CANAL_TOKEN_KEY`); a resposta nunca o traz, só
  * `tokenConfigurado`. Nada vai para log aqui.
+ *
+ * Posse do número (R-30, decisão A): com token e WABA, o número é conferido
+ * na Meta (`posse-do-numero.service.js`) antes de gravar, na criação e na
+ * edição que muda `phoneNumberId`, `wabaId` ou token, e sempre que o canal
+ * passa a ativo. Canal sem token ou sem WABA pode ser salvo, mas só inativo.
  */
 
 const MENSAGEM_NAO_ENCONTRADO = 'Canal não encontrado';
@@ -104,24 +112,88 @@ export async function listarCanaisDoTenant(tenantId) {
  */
 export async function cadastrarCanal(tenantId, corpo) {
   const estado = corpo.estado ?? ESTADOS_DO_CANAL.INATIVO;
+  const wabaId = vazioViraNulo(corpo.wabaId);
 
   if (estado === ESTADOS_DO_CANAL.ATIVO && !corpo.token) {
     throw erroDeValidacao('estado', MENSAGEM_ATIVAR_SEM_TOKEN);
   }
 
+  if (estado === ESTADOS_DO_CANAL.ATIVO && !wabaId) {
+    throw erroDeValidacao('wabaId', MENSAGENS_DA_POSSE.WABA_PARA_ATIVAR);
+  }
+
+  // Cifra antes de conferir: sem `CANAL_TOKEN_KEY` o 503 sai sem chamar a Meta.
   const tokenCifrado = corpo.token ? cifrarTokenDoCanal(corpo.token) : null;
+  const conferido =
+    corpo.token && wabaId
+      ? await conferirPosseDoNumero({
+          tenantId,
+          phoneNumberId: corpo.phoneNumberId,
+          wabaId,
+          token: corpo.token,
+        })
+      : null;
+
   const canal = await gravarSemRepetirNumero(() =>
     inserirCanal(tenantId, {
       nome: corpo.nome,
       phoneNumberId: corpo.phoneNumberId,
-      numeroExibicao: vazioViraNulo(corpo.numeroExibicao),
-      wabaId: vazioViraNulo(corpo.wabaId),
+      numeroExibicao: vazioViraNulo(corpo.numeroExibicao) ?? conferido?.numeroExibicao ?? null,
+      wabaId,
       tokenCifrado,
       estado,
     }),
   );
 
   return paraResposta(canal);
+}
+
+/**
+ * O que a edição muda na identidade do canal e se ela pede a conferência na
+ * Meta. Token novo conta sempre como mudança (o guardado não é comparado).
+ *
+ * @param {import('../adapters/canais-cadastro.repository.js').CanalDoCadastro} atual
+ * @param {{ phoneNumberId?: string, wabaId?: string | null, token?: string | null }} corpo
+ * @param {{ estadoDepois: string, temTokenDepois: boolean }} depois
+ */
+function identidadeDaEdicao(atual, corpo, { estadoDepois, temTokenDepois }) {
+  const phoneNumberId = corpo.phoneNumberId ?? atual.phoneNumberId;
+  const wabaId = corpo.wabaId === undefined ? atual.wabaId : vazioViraNulo(corpo.wabaId);
+  const mudou =
+    phoneNumberId !== atual.phoneNumberId || wabaId !== atual.wabaId || Boolean(corpo.token);
+  const ativando =
+    estadoDepois === ESTADOS_DO_CANAL.ATIVO && atual.estado !== ESTADOS_DO_CANAL.ATIVO;
+  const exigeConferencia = (mudou || ativando) && estadoDepois === ESTADOS_DO_CANAL.ATIVO;
+
+  return {
+    phoneNumberId,
+    wabaId,
+    mudouNumero: phoneNumberId !== atual.phoneNumberId,
+    faltaWaba: exigeConferencia && !wabaId,
+    conferir: (mudou || ativando) && temTokenDepois && Boolean(wabaId),
+  };
+}
+
+/**
+ * O token para conferir: o que veio no corpo ou o já guardado, decifrado só
+ * para a chamada à Meta.
+ *
+ * @param {string} tenantId
+ * @param {string} canalId
+ * @param {string | null | undefined} tokenDoCorpo
+ */
+async function tokenParaConferir(tenantId, canalId, tokenDoCorpo) {
+  if (tokenDoCorpo) {
+    return tokenDoCorpo;
+  }
+
+  const guardado = await buscarTokenCifradoDoCanal(tenantId, canalId);
+
+  if (!guardado) {
+    throw erroDeValidacao('estado', MENSAGEM_ATIVAR_SEM_TOKEN);
+  }
+
+  return decifrarTokenDoCanal(guardado);
 }
 
 /**
@@ -151,6 +223,23 @@ export async function editarCanal(tenantId, canalId, corpo) {
     throw erroDeValidacao('estado', MENSAGEM_ATIVAR_SEM_TOKEN);
   }
 
+  const identidade = identidadeDaEdicao(atual, corpo, { estadoDepois, temTokenDepois });
+
+  if (identidade.faltaWaba) {
+    throw erroDeValidacao('wabaId', MENSAGENS_DA_POSSE.WABA_PARA_ATIVAR);
+  }
+
+  // Cifra antes de conferir: sem `CANAL_TOKEN_KEY` o 503 sai sem chamar a Meta.
+  const tokenCifradoNovo = corpo.token ? cifrarTokenDoCanal(corpo.token) : null;
+  const conferido = identidade.conferir
+    ? await conferirPosseDoNumero({
+        tenantId,
+        phoneNumberId: identidade.phoneNumberId,
+        wabaId: /** @type {string} */ (identidade.wabaId),
+        token: await tokenParaConferir(tenantId, canalId, corpo.token),
+      })
+    : null;
+
   /** @type {Parameters<typeof atualizarCanal>[2]} */
   const mudancas = {};
 
@@ -164,6 +253,9 @@ export async function editarCanal(tenantId, canalId, corpo) {
 
   if (corpo.numeroExibicao !== undefined) {
     mudancas.numeroExibicao = vazioViraNulo(corpo.numeroExibicao);
+  } else if (conferido?.numeroExibicao && (identidade.mudouNumero || !atual.numeroExibicao)) {
+    // Sem número de exibição digitado, fica o que a Meta mostrou.
+    mudancas.numeroExibicao = conferido.numeroExibicao;
   }
 
   if (corpo.wabaId !== undefined) {
@@ -176,8 +268,8 @@ export async function editarCanal(tenantId, canalId, corpo) {
 
   if (apagaToken) {
     mudancas.tokenCifrado = null;
-  } else if (corpo.token) {
-    mudancas.tokenCifrado = cifrarTokenDoCanal(corpo.token);
+  } else if (tokenCifradoNovo) {
+    mudancas.tokenCifrado = tokenCifradoNovo;
   }
 
   const canal = await gravarSemRepetirNumero(() => atualizarCanal(tenantId, canalId, mudancas));

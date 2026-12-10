@@ -1036,7 +1036,7 @@ rodar('Webhook do WhatsApp (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
 
     it('pessoa criada na primeira entrega: já liga e grava o opt-out; a repetida não duplica nem muda a data', async () => {
       const n = novaPessoa();
-      const value = textoDe(n, 'Cancelar', 'REF2');
+      const value = textoDe(n, 'Sair', 'REF2');
 
       expect(await processarEntrada(value)).toMatchObject({ gravadas: UMA });
 

@@ -140,7 +140,7 @@ function valueDeTexto(corpo) {
 }
 
 describe('palavra de saída (normalização)', () => {
-  it.each(['PARAR', 'parar', '  Parar  ', 'sair', 'Stop', 'cancelar', 'CANCELÁR', 'párar\n'])(
+  it.each(['PARAR', 'parar', '  Parar  ', 'sair', 'Stop', 'párar\n'])(
     '"%s" é palavra de saída',
     (texto) => {
       expect(ehPalavraDeSaida(texto)).toBe(true);
@@ -154,7 +154,7 @@ describe('palavra de saída (normalização)', () => {
     'Stop 🙏',
     '🛑 parar 🛑',
     '*Sair*',
-    '_cancelar_',
+    '_parar_',
     '"PARAR"',
     '... parar ...',
     'parar 👍🏽',
@@ -168,6 +168,10 @@ describe('palavra de saída (normalização)', () => {
     'parar agora',
     'quero sair',
     'quero cancelar o pedido',
+    'quero cancelar o agendamento',
+    'CANCELAR',
+    'cancelar',
+    'Cancelár',
     'Cancelar, não!',
     'pa.rar',
     'par🙏ar',

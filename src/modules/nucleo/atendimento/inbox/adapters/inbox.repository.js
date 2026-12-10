@@ -19,7 +19,8 @@ import { RECORTES_DA_LISTA } from '../constants.js';
  *
  * @typedef {{ todos: boolean, usuarioId: string | null, semDono: boolean }} RecorteDeResponsavel
  *
- * @typedef {{ em: string, id: string }} Posicao  o cursor já lido
+ * @typedef {{ em: string, id: string, seq?: string }} Posicao  o cursor já lido (`seq` só nas
+ *   mensagens, R-28)
  */
 
 const NOME_PADRAO_DO_ASSISTENTE = PERSONA_DO_ASSISTENTE_PADRAO.nomeAssistente;
@@ -97,7 +98,7 @@ function conversaDoInbox(tamanhoDoResumo) {
           AND m.conversa_id = v.id
         ORDER BY
           m.created_at DESC,
-          m.id DESC
+          m.seq DESC
         LIMIT
           1
       ) um ON TRUE
@@ -282,14 +283,45 @@ export function buscarConversaDoInbox(tenantId, conversaId, tamanhoDoResumo) {
   });
 }
 
-/** @param {Posicao | null} posicao */
-const condicaoDoCursorDaMensagem = (posicao) =>
+/**
+ * O `seq` da posição: o do cursor ou, no cursor anterior à 0105 (sem `seq`), o da mensagem do
+ * `id`. Mensagem que não existe mais: 0, que fica antes de todas no mesmo instante (a identity
+ * começa em 1), e a página segue pelo instante.
+ *
+ * @param {string} tenantId
+ * @param {Posicao} posicao
+ */
+const seqDaPosicao = (tenantId, posicao) =>
+  posicao.seq
+    ? Prisma.sql`${posicao.seq}::bigint`
+    : Prisma.sql`
+        COALESCE(
+          (
+            SELECT
+              c.seq
+            FROM
+              modulo_atendimento.mensagens c
+            WHERE
+              c.tenant_id = ${tenantId}::uuid
+              AND c.id = ${posicao.id}::uuid
+          ),
+          0
+        )
+      `;
+
+/**
+ * @param {string} tenantId
+ * @param {Posicao | null} posicao
+ */
+const condicaoDoCursorDaMensagem = (tenantId, posicao) =>
   posicao
-    ? Prisma.sql`(m.created_at, m.id) < (${posicao.em}::timestamp, ${posicao.id}::uuid)`
+    ? Prisma.sql`(m.created_at, m.seq) < (${posicao.em}::timestamp, ${seqDaPosicao(tenantId, posicao)})`
     : Prisma.sql`TRUE`;
 
 /**
- * Uma página das mensagens da conversa, da mais nova para a mais antiga (`created_at`, id).
+ * Uma página das mensagens da conversa, da mais nova para a mais antiga (`created_at`, `seq`).
+ * R-28: a mensagem recebida tem o instante da Meta, em segundos; no mesmo segundo quem desempata
+ * é a ordem de gravação (`seq`, 0105), não o `id` (uuid aleatório).
  * A mídia traz só o que o arquivo do C5 tem (MIME e estado; o nome, só o que o envio guardou).
  * `respondendoA` é o id interno da mensagem citada (o envio guarda o id da Meta).
  *
@@ -322,7 +354,8 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
         m.erro_codigo AS "erroCodigo",
         r.id::text AS "respondendoA",
         m.created_at AS "criadaEm",
-        to_char(m.created_at, ${FORMATO_DO_CURSOR}) AS "cursorEm"
+        to_char(m.created_at, ${FORMATO_DO_CURSOR}) AS "cursorEm",
+        m.seq::text AS seq
       FROM
         modulo_atendimento.mensagens m
         LEFT JOIN public.arquivos a ON a.tenant_id = m.tenant_id
@@ -336,10 +369,10 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
       WHERE
         m.tenant_id = ${tenantId}::uuid
         AND m.conversa_id = ${conversaId}::uuid
-        AND ${condicaoDoCursorDaMensagem(posicao)}
+        AND ${condicaoDoCursorDaMensagem(tenantId, posicao)}
       ORDER BY
         m.created_at DESC,
-        m.id DESC
+        m.seq DESC
       LIMIT
         ${quantos}
     `,

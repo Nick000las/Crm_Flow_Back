@@ -66,7 +66,11 @@ export const MOTIVOS_DO_LOOP = Object.freeze({
   REPETICAO: 'repeticao',
 });
 
-/** Limites do anti-loop. Respostas = rodadas que entregaram ao cliente (`entrega = 'envio'`). */
+/**
+ * Limites do anti-loop. Respostas = mensagens do bot entregues ao cliente: saída com
+ * `tipo_envio = 'ia'` não falhada, da rodada, do rascunho aprovado ou do prazo de aprovação
+ * (R-24). Saída manual de atendente não conta.
+ */
 export const LIMITES_DO_LOOP = Object.freeze({
   /** Janela curta: rajada típica de dois bots conversando. */
   JANELA_CURTA_SEGUNDOS: 5 * 60,

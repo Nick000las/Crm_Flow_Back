@@ -131,6 +131,7 @@ function linhaDaMensagem(extra = {}) {
     respondendoA: null,
     criadaEm: DATA,
     cursorEm: EM,
+    seq: '41',
     ...extra,
   };
 }
@@ -571,8 +572,8 @@ describe('listarMensagens', () => {
     expect(listarMensagensDaConversa).not.toHaveBeenCalled();
   });
 
-  it('página com cursor próprio das mensagens', async () => {
-    const ultima = linhaDaMensagem({ id: uuidDe('2') });
+  it('página com cursor próprio das mensagens, com o `seq` da última (R-28)', async () => {
+    const ultima = linhaDaMensagem({ id: uuidDe('2'), seq: '42' });
 
     listarMensagensDaConversa.mockResolvedValue([
       linhaDaMensagem({ id: uuidDe('1') }),
@@ -591,7 +592,7 @@ describe('listarMensagens', () => {
     expect(resultado.itens).toHaveLength(LIMITE);
 
     expect(resultado.proximoCursor).toBe(
-      escreverCursor(PAGINACAO_DO_INBOX.ORDEM_DAS_MENSAGENS, { em: EM, id: ultima.id }),
+      escreverCursor(PAGINACAO_DO_INBOX.ORDEM_DAS_MENSAGENS, { em: EM, id: ultima.id, seq: '42' }),
     );
   });
 
@@ -631,6 +632,7 @@ describe('listarMensagens', () => {
       erroMotivo: MOTIVOS_DO_ERRO.fora_da_janela,
       respondendoA: uuidDe('7'),
       criadaEm: DATA.toISOString(),
+      seq: '41',
     });
   });
 

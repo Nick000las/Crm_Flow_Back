@@ -195,15 +195,30 @@ export async function enfileirarTranscricao({ tenantId, mensagemId }) {
  * concluído (e ignorado por falta de texto), ainda existe no Redis e o BullMQ descartaria um
  * pedido com o mesmo id.
  *
- * @param {{ tenantId: string, mensagemId: string, aposTranscricao?: boolean, esperaMs?: number }} dados
+ * A rodada adiada à espera da transcrição (`adiamento`, R-27) também tem `jobId` próprio
+ * (`_aguarda_<n>`) e leva o número no job, para a rodada saber quantas vezes já esperou.
+ *
+ * @param {{ tenantId: string, mensagemId: string, aposTranscricao?: boolean, esperaMs?: number,
+ *   adiamento?: number }} dados
  */
-export async function enfileirarRodadaDoBot({ tenantId, mensagemId, aposTranscricao, esperaMs }) {
-  const sufixo = aposTranscricao ? FILA_DO_BOT.SUFIXO_DA_TRANSCRICAO : '';
+export async function enfileirarRodadaDoBot({
+  tenantId,
+  mensagemId,
+  aposTranscricao,
+  esperaMs,
+  adiamento,
+}) {
+  const adiada = Number.isInteger(adiamento) && /** @type {number} */ (adiamento) > 0;
+  const sufixo = adiada
+    ? `${FILA_DO_BOT.SUFIXO_DA_ESPERA}${adiamento}`
+    : aposTranscricao
+      ? FILA_DO_BOT.SUFIXO_DA_TRANSCRICAO
+      : '';
 
   await comLimite(
     obterFila(FILA_DO_BOT.NOME).add(
       FILA_DO_BOT.JOB,
-      { tenantId, mensagemId },
+      adiada ? { tenantId, mensagemId, adiamento } : { tenantId, mensagemId },
       {
         jobId: `${FILA_DO_BOT.PREFIXO_DO_JOB}${tenantId}_${mensagemId}${sufixo}`,
         delay: esperaMs ?? FILA_DO_BOT.ESPERA_PARA_AGRUPAR_MS,

@@ -33,6 +33,7 @@ import {
   ESTADOS_DO_RASCUNHO,
   ESTADOS_EM_ABERTO,
   PAPEIS_QUE_DECIDEM_RASCUNHO,
+  RASCUNHO_FORA_DA_FILA,
 } from '../rascunhos.constants.js';
 
 /**
@@ -47,6 +48,10 @@ import {
  *   rascunho), então o bot continua na conversa. Recusa antes de gravar (422 `JANELA_FECHADA`,
  *   400) devolve o rascunho a `pendente` e repassa o erro; falha inesperada deixa `enviando`
  *   (nunca reenvia às cegas).
+ * - Fila de envio fora (R-25): a mensagem gravada fica `falhou` (nada saiu, nem sairá: o job que
+ *   entrar depois encontra `falhou`). O rascunho volta a `pendente` (ou `vencido`), o inbox é
+ *   avisado e a resposta é 503 `QUEUE_UNAVAILABLE` com `details.codigo = 'fila_indisponivel'`.
+ *   Aprovar de novo grava outra mensagem; a posse do rascunho garante um envio só.
  * - O primeiro a aprovar ou assumir uma conversa sem dono passa a ser o responsável (D-C12-6).
  * - Assumir descarta o rascunho (nada sai); a pessoa responde pelo envio manual.
  *
@@ -57,6 +62,8 @@ import {
 const PREFIXO_DO_LOG = '[atendimento]';
 const CONVERSA_NAO_ENCONTRADA = 'Conversa não encontrada';
 const RASCUNHO_NAO_ENCONTRADO = 'Rascunho não encontrado';
+const MENSAGEM_DA_FILA_FORA =
+  'O envio não saiu: a fila de mensagens está fora. O rascunho continua pendente, tente de novo';
 
 const MENSAGENS_DO_CONFLITO = Object.freeze({
   [CONFLITOS_DO_RASCUNHO.JA_DECIDIDO]:
@@ -323,6 +330,36 @@ async function enviarTextoDoRascunho(leitor, { conversaId, rascunhoId, texto }) 
 }
 
 /**
+ * A fila recusou o job (R-25): nada saiu. O rascunho volta a ficar em aberto, o inbox é avisado
+ * e a pessoa recebe o 503 para tentar de novo.
+ *
+ * @param {Leitor} leitor
+ * @param {{ conversaId: string, rascunhoId: string, mensagemId: string }} pedido
+ * @returns {Promise<never>}
+ */
+async function recusarPorFilaFora(leitor, { conversaId, rascunhoId, mensagemId }) {
+  console.error(
+    `${PREFIXO_DO_LOG} rascunho ${rascunhoId} volta a pendente: mensagem ${mensagemId} fora da fila (tenant ${leitor.tenantId})`,
+  );
+
+  await devolverParaPendente(leitor.tenantId, rascunhoId);
+  await avisarSemFalhar(leitor.tenantId, conversaId, TIPOS_DE_AVISO.RASCUNHO, { rascunhoId });
+
+  const linha = await lerRascunho(leitor.tenantId, { conversaId, rascunhoId });
+
+  throw new AppError({
+    statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+    code: ERROR_CODES.QUEUE_UNAVAILABLE,
+    message: MENSAGEM_DA_FILA_FORA,
+    details: {
+      codigo: RASCUNHO_FORA_DA_FILA,
+      estado: linha?.estado ?? null,
+      mensagemId,
+    },
+  });
+}
+
+/**
  * Aprovar (sem `textoEditado`) ou editar e enviar.
  *
  * @param {Leitor} leitor
@@ -344,6 +381,10 @@ async function decidirEnvio(leitor, { conversaId, rascunhoId, textoEditado }) {
   }
 
   const envio = await enviarTextoDoRascunho(leitor, { conversaId, rascunhoId, texto: posse.texto });
+
+  if (envio.foraDaFila) {
+    return recusarPorFilaFora(leitor, { conversaId, rascunhoId, mensagemId: envio.mensagemId });
+  }
 
   await concluirEnvioDoRascunho(leitor.tenantId, {
     rascunhoId,

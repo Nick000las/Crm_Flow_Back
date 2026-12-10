@@ -43,6 +43,7 @@ import {
   CONVERSA_DE_TESTE,
   DECISOES_DO_BOT,
   ENTREGAS_DA_RODADA,
+  ESPERA_DA_TRANSCRICAO,
   ESTADOS_DA_RODADA,
   LIMITES_DA_RODADA,
   MOTIVOS_DA_RODADA,
@@ -68,6 +69,7 @@ import {
   transbordoAntesDaIA,
 } from './ganchos-do-bloco-d.service.js';
 import { registrarIntencao } from './intencao.service.js';
+import { adiarRespostaDoBot } from './pedido.service.js';
 import { avisarClienteSemIA, pedeAvisoSemIA, textoDoPlanoB } from './plano-b.service.js';
 import { aplicarTextosAutomaticos } from './textos-automaticos.service.js';
 
@@ -82,6 +84,12 @@ import { aplicarTextosAutomaticos } from './textos-automaticos.service.js';
  *   transbordo pendente) e a janela de 24 h aberta. Mensagem sem texto (figurinha, reação...)
  *   ou já seguida por outra com texto não abre rodada (a seguinte responde com o histórico
  *   todo). O job é atrasado para juntar as mensagens picadas (S1-C02).
+ * - Uma resposta por rajada, com o áudio (R-27): com áudio recente da conversa ainda sem
+ *   transcrição, a rodada se adia (`ESPERA_DA_TRANSCRICAO`) e confere de novo; passado o teto,
+ *   esgotados os adiamentos, com a falha da transcrição marcada ou com a fila fora, responde com
+ *   o que tem texto. Rodada de outra mensagem aberta depois que esta chegou já é a resposta da
+ *   rajada (`rajada_ja_respondida`); a tomada da rodada confere o mesmo sob a trava da conversa.
+ *   Vale para `shadow` e `autopilot`.
  * - A intenção que o modelo devolve vai para a conversa (S1-C03).
  * - A decisão vem do modelo em JSON validado. Resposta inválida, IA barrada (`semIA`) ou com
  *   falha definitiva: transbordo, nunca texto quebrado ao cliente. Falha transitória solta a
@@ -183,7 +191,39 @@ export function motivoParaIgnorar(situacao, agora) {
     return MOTIVOS_PARA_IGNORAR.MENSAGEM_SUPERADA;
   }
 
+  if (situacao.rajadaJaRespondida) {
+    return MOTIVOS_PARA_IGNORAR.RAJADA_JA_RESPONDIDA;
+  }
+
+  // Por último: é o único motivo que não cala a rodada de vez (ela se adia; R-27).
+  if (situacao.audioSemTranscricao) {
+    return MOTIVOS_PARA_IGNORAR.AGUARDANDO_TRANSCRICAO;
+  }
+
   return null;
+}
+
+/**
+ * A rodada espera a transcrição de um áudio da rajada (R-27): adia o job da mensagem se ainda
+ * cabe mais um adiamento. `true` adiou (a rodada termina aqui); `false` segue e responde com o
+ * que tem texto (adiamentos esgotados ou fila fora).
+ *
+ * @param {Portas} portas
+ * @param {{ tenantId: string, mensagemId: string, adiamento: unknown }} pedido
+ * @returns {Promise<boolean>}
+ */
+async function adiarPelaTranscricao(portas, { tenantId, mensagemId, adiamento }) {
+  const feitos = Number.isInteger(adiamento) ? /** @type {number} */ (adiamento) : 0;
+
+  if (feitos >= ESPERA_DA_TRANSCRICAO.MAX_ADIAMENTOS) {
+    console.info(
+      `${PREFIXO_DO_LOG} rodada sem esperar mais o áudio (adiamentos_esgotados): tenant ${tenantId}, mensagem ${mensagemId}`,
+    );
+
+    return false;
+  }
+
+  return portas.adiar({ tenantId, mensagemId, adiamento: feitos + 1 });
 }
 
 /** A API do CRM, se o módulo está registrado (C3). */
@@ -305,6 +345,7 @@ function portasReais() {
     avisarSemIA: avisarClienteSemIA,
     obsoletarRascunhos,
     transbordoAntesDaIA,
+    adiar: adiarRespostaDoBot,
   };
 }
 
@@ -385,6 +426,8 @@ function portasDeTeste(simulacao, agora) {
     obsoletarRascunhos: nada,
     transbordoAntesDaIA,
     textosAutomaticos: (pedido) => aplicarTextosAutomaticos({ ...pedido, teste: true }),
+    // A conversa simulada não tem áudio pendente; se tivesse, responde na hora.
+    adiar: async () => false,
   };
 
   return { portas, capturado };
@@ -426,6 +469,8 @@ function portasDeTeste(simulacao, agora) {
  * @property {(pedido: any) => Promise<any>} textosAutomaticos  S1-C09 e S1-D06
  * @property {(tenantId: string, situacao: SituacaoDaRodada) => Promise<void>} obsoletarRascunhos
  * @property {(tenantId: string, texto: string | null) => Promise<any>} transbordoAntesDaIA
+ * @property {(pedido: { tenantId: string, mensagemId: string, adiamento: number }) =>
+ *   Promise<boolean>} adiar  põe a rodada de novo na fila, à espera da transcrição (R-27)
  */
 
 /**
@@ -635,12 +680,13 @@ async function enviarResposta(portas, { tenantId, conversaId, rodadaId, texto })
 /**
  * Responde uma mensagem recebida: uma rodada, registrada e auditável.
  *
- * - Real (o job da fila `atendimento-bot`): `pedido = { tenantId, mensagemId }`.
+ * - Real (o job da fila `atendimento-bot`): `pedido = { tenantId, mensagemId }`, com
+ *   `adiamento` quando o job foi adiado à espera da transcrição (R-27).
  * - Modo teste (simulador): `opcoes.teste` com a conversa simulada; `mensagemId` não é usado.
  *   Devolve a decisão, o texto e o que teria sido enviado; não chama o envio nem o CRM e não
  *   grava rodada.
  *
- * @param {{ tenantId: string, mensagemId?: string }} pedido
+ * @param {{ tenantId: string, mensagemId?: string, adiamento?: number }} pedido
  * @param {{ tentativaFinal?: boolean, agora?: Date, teste?: SimulacaoDoBot }} [opcoes]
  * @returns {Promise<ResultadoDaRodada>}
  */
@@ -671,8 +717,9 @@ export async function responderMensagem(pedido, opcoes = {}) {
   await portas.obsoletarRascunhos(tenantId, situacao);
 
   const motivo = motivoParaIgnorar(situacao, agora);
+  const esperaAudio = motivo === MOTIVOS_PARA_IGNORAR.AGUARDANDO_TRANSCRICAO;
 
-  if (motivo) {
+  if (motivo && !esperaAudio) {
     return ignorar(motivo, ids);
   }
 
@@ -688,6 +735,13 @@ export async function responderMensagem(pedido, opcoes = {}) {
 
   if (await portas.pausado(tenantId, conversa.id)) {
     return ignorar(MOTIVO_BOT_PAUSADO_POR_LOOP, ids);
+  }
+
+  if (
+    esperaAudio &&
+    (await adiarPelaTranscricao(portas, { tenantId, mensagemId, adiamento: pedido.adiamento }))
+  ) {
+    return ignorar(MOTIVOS_PARA_IGNORAR.AGUARDANDO_TRANSCRICAO, ids);
   }
 
   const posse = await portas.tomarRodada(tenantId, { conversaId: conversa.id, mensagemId });

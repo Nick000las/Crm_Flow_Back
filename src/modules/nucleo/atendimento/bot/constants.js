@@ -26,6 +26,23 @@ export const FILA_DO_BOT = Object.freeze({
    * sem configuração ou com o banco fora, vale este.
    */
   ESPERA_PARA_AGRUPAR_MS: 8_000,
+  /** Fim do `jobId` da rodada adiada à espera da transcrição: `_aguarda_<n>` (R-27). */
+  SUFIXO_DA_ESPERA: '_aguarda_',
+});
+
+/**
+ * Texto e áudio na mesma rajada (R-27): a rodada não responde enquanto a conversa tem áudio
+ * recebido há pouco e ainda sem transcrição; ela se adia e confere de novo. Passado o teto (ou
+ * marcada a falha da transcrição), responde só com o que tem texto. O teto vale pela idade do
+ * áudio no banco; o número de adiamentos é a trava de segurança se o relógio não ajudar.
+ */
+export const ESPERA_DA_TRANSCRICAO = Object.freeze({
+  /** Idade máxima do áudio pendente que ainda segura a rodada. */
+  TETO_SEGUNDOS: 60,
+  /** Intervalo entre uma conferência e a seguinte. */
+  INTERVALO_MS: 5_000,
+  /** Adiamentos por mensagem, no máximo (o teto dividido pelo intervalo, com folga). */
+  MAX_ADIAMENTOS: 15,
 });
 
 /** `rodadas_bot.estado` (0077). */
@@ -82,6 +99,13 @@ export const MOTIVOS_PARA_IGNORAR = Object.freeze({
   CONVERSA_COM_HUMANO: 'conversa_com_humano',
   JANELA_FECHADA: 'janela_fechada',
   MENSAGEM_SUPERADA: 'mensagem_superada',
+  /**
+   * Outra rodada da conversa foi aberta depois que esta mensagem chegou (e leu o histórico com
+   * ela): a rajada já tem a sua resposta (R-27).
+   */
+  RAJADA_JA_RESPONDIDA: 'rajada_ja_respondida',
+  /** Há áudio recente sem transcrição: a rodada foi adiada para responder com ele (R-27). */
+  AGUARDANDO_TRANSCRICAO: 'aguardando_transcricao',
   RODADA_JA_FEITA: 'rodada_ja_feita',
 });
 

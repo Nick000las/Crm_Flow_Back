@@ -226,6 +226,54 @@ export function segurarEnvioRecusado(tenantId, rascunhoId) {
 }
 
 /**
+ * O envio pelo prazo gravou a mensagem, mas a fila não a aceitou (R-25): nada saiu. `enviando` →
+ * `pendente`, desfazendo a posse (`motivo`, `decidido_em` e `prazo_vencido_em`), para a próxima
+ * varredura tentar de novo com outra mensagem. Se nesse meio tempo nasceu outro rascunho em aberto
+ * na conversa, este fica obsoleto. Só muda quem continua `enviando`.
+ *
+ * @param {string} tenantId
+ * @param {string} rascunhoId
+ * @returns {Promise<boolean>}
+ */
+export function devolverAoPrazo(tenantId, rascunhoId) {
+  return getTenantClient(tenantId, async (tx) => {
+    const outroEmAberto = Prisma.sql`
+      EXISTS (
+        SELECT
+          1
+        FROM
+          modulo_atendimento.rascunhos_bot o
+        WHERE
+          o.tenant_id = r.tenant_id
+          AND o.conversa_id = r.conversa_id
+          AND o.id <> r.id
+          AND o.estado IN (${PENDENTE}, ${VENCIDO})
+      )
+    `;
+
+    const alteradas = await tx.$executeRaw`
+      UPDATE modulo_atendimento.rascunhos_bot r
+      SET
+        estado = CASE
+          WHEN ${outroEmAberto} THEN ${OBSOLETO}
+          ELSE ${PENDENTE}
+        END,
+        motivo = CASE
+          WHEN ${outroEmAberto} THEN 'substituido'
+        END,
+        decidido_em = NULL,
+        prazo_vencido_em = NULL
+      WHERE
+        r.tenant_id = ${tenantId}::uuid
+        AND r.id = ${rascunhoId}::uuid
+        AND r.estado = ${ENVIANDO}
+    `;
+
+    return alteradas > 0;
+  });
+}
+
+/**
  * `pendente` → `vencido`. Com `avisar`, reserva também o aviso ao cliente, uma vez por conversa
  * no período. Só quem muda a linha recebe resposta.
  *

@@ -93,6 +93,12 @@ export function encerrarPausa(tenantId, { conversaId, usuarioId }) {
  * últimas respostas do bot e o das mensagens recebidas na janela longa (com a atual). Os
  * textos só voltam a quem chamou; nunca vão a log.
  *
+ * Respostas entregues (R-24): as mensagens de saída do bot (`tipo_envio = 'ia'`) que não
+ * falharam, qualquer que seja o caminho (rodada em `autopilot`, rascunho aprovado por uma
+ * pessoa, envio pelo prazo de aprovação). Cada mensagem conta uma vez; a saída manual de um
+ * atendente, a automação (boas-vindas, plano B, inatividade) e o template não contam. A que
+ * ainda está na fila conta (vai sair).
+ *
  * @param {string} tenantId
  * @param {{
  *   conversaId: string, janelaCurtaSegundos: number, janelaLongaSegundos: number,
@@ -113,11 +119,14 @@ export function lerSinaisDeLoop(tenantId, pedido) {
           )::int AS curta,
           count(*)::int AS longa
         FROM
-          modulo_atendimento.rodadas_bot
+          modulo_atendimento.mensagens
         WHERE
           tenant_id = ${tenantId}::uuid
           AND conversa_id = ${conversaId}::uuid
-          AND entrega = 'envio'
+          AND direcao = 'saida'
+          AND tipo_envio = 'ia'
+          AND status_entrega <> 'falhou'
+          AND envio_estado IS DISTINCT FROM 'falhou'
           AND created_at >= CURRENT_TIMESTAMP - make_interval(secs => ${janelaLongaSegundos})
       `
     );
