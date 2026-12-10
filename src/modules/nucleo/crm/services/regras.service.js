@@ -155,11 +155,11 @@ function normalizarRegra({ kind, campoId, condicao, efeito }, { campos, listas }
     const categorias = [...new Set(condicao.categorias ?? [])];
 
     if (status.length + categorias.length === 0) {
-      throw erroDeValidacao('condicao', 'Escolha ao menos um status ou uma categoria');
+      throw erroDeValidacao('condicao', 'Escolha ao menos uma etapa ou uma categoria');
     }
 
     if (status.length > LIMITES_REGRAS.STATUS_POR_REGRA) {
-      throw erroDeValidacao('condicao', `Use no máximo ${LIMITES_REGRAS.STATUS_POR_REGRA} status`);
+      throw erroDeValidacao('condicao', `Use no máximo ${LIMITES_REGRAS.STATUS_POR_REGRA} etapas`);
     }
 
     const keys = new Set((listas[TIPOS_LISTA.STATUS] ?? []).map((opcao) => opcao.key));
@@ -172,7 +172,7 @@ function normalizarRegra({ kind, campoId, condicao, efeito }, { campos, listas }
     const categoriaInvalida = categorias.find((categoria) => !CATEGORIAS.has(categoria));
 
     if (categoriaInvalida) {
-      throw erroDeValidacao('condicao', `"${categoriaInvalida}" não é uma categoria de status`);
+      throw erroDeValidacao('condicao', `"${categoriaInvalida}" não é uma categoria de etapa`);
     }
 
     return { kind, campoId, condicao: { status, categorias }, efeito: { obrigatorio: true } };

@@ -29,9 +29,9 @@ const responsavelId = z
   .nullable()
   .optional();
 const status = z
-  .string({ required_error: 'Informe o status', invalid_type_error: 'Informe um status válido' })
+  .string({ required_error: 'Informe a etapa', invalid_type_error: 'Informe uma etapa válida' })
   .trim()
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o status');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a etapa');
 const motivoPerda = z
   .string({ invalid_type_error: 'Informe um motivo válido' })
   .nullable()
@@ -55,7 +55,7 @@ export const listarOportunidadesQuerySchema = z.object({
 // POST /crm/leads/:id/oportunidades — sem pipeline, o padrão; sem status, o primeiro aberto.
 export const criarOportunidadeBodySchema = z
   .object({
-    pipelineId: z.string().uuid('Id de pipeline inválido').optional(),
+    pipelineId: z.string().uuid('Id de funil inválido').optional(),
     status: status.optional(),
     titulo,
     valor,

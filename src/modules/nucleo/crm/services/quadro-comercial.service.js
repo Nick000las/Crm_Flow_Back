@@ -370,7 +370,7 @@ async function mover(
     throw new AppError({
       statusCode: HTTP_STATUS.BAD_REQUEST,
       code: ERROR_CODES.VALIDATION_ERROR,
-      message: 'O card só se move dentro do próprio pipeline',
+      message: 'O card só se move dentro do próprio funil',
     });
   }
 

@@ -712,7 +712,7 @@ export function converterLinha(
         erros.push({
           linha: linha.numero,
           coluna,
-          motivo: `Estágio "${bruto}" não é um status ativo`,
+          motivo: `Etapa "${bruto}" não é uma etapa ativa`,
         });
       }
 

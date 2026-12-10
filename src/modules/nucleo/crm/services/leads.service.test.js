@@ -860,7 +860,7 @@ describe('regras de obrigatoriedade (M8)', () => {
       atualizarLeadExistente('tenant-1', 'lead-1', { status: 'perdido' }),
     ).rejects.toMatchObject({
       statusCode: HTTP_STATUS.BAD_REQUEST,
-      fields: { motivoPerda: ['"Motivo da perda" é obrigatório quando o status é perdido'] },
+      fields: { motivoPerda: ['"Motivo da perda" é obrigatório quando a etapa é perdido'] },
     });
 
     expect(atualizarLead).not.toHaveBeenCalled();

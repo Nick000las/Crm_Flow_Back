@@ -43,7 +43,7 @@ export const ACOES_LIBERAVEIS_BOT = Object.freeze([
   { acao: ACOES_CRM.PESSOA_CRIAR, label: 'Criar pessoas' },
   { acao: ACOES_CRM.PESSOA_EDITAR, label: 'Editar pessoas' },
   { acao: ACOES_CRM.OPORTUNIDADE_CRIAR, label: 'Criar oportunidades' },
-  { acao: ACOES_CRM.OPORTUNIDADE_MOVER, label: 'Mover oportunidades entre status' },
+  { acao: ACOES_CRM.OPORTUNIDADE_MOVER, label: 'Mover oportunidades entre etapas' },
   { acao: ACOES_CRM.OPORTUNIDADE_GANHAR, label: 'Marcar oportunidade como ganha' },
   { acao: ACOES_CRM.OPORTUNIDADE_PERDER, label: 'Marcar oportunidade como perdida' },
   { acao: ACOES_CRM.ATIVIDADE_CRIAR, label: 'Registrar atividades' },

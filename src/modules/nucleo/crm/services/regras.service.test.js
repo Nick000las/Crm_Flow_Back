@@ -104,7 +104,7 @@ describe('criarRegra', () => {
     [
       'sem status nem categoria',
       { kind: 'required_from_status', campoId: 'f-empresa', condicao: {} },
-      'ao menos um status',
+      'ao menos uma etapa',
     ],
     [
       'status que não existe',

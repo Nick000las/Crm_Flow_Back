@@ -86,13 +86,13 @@ export async function salvarInatividade(tenantId, { status }, pipelineId) {
     const opcao = porKey.get(key);
 
     if (!opcao) {
-      throw erroDeValidacao(`status.${key}`, `Status "${key}" não existe`);
+      throw erroDeValidacao(`status.${key}`, `Etapa "${key}" não existe`);
     }
 
     if (dias !== null && opcao.category !== CATEGORIAS_STATUS.ABERTO) {
       throw erroDeValidacao(
         `status.${key}`,
-        `"${opcao.label}" é um status fechado (${opcao.category}) e não esfria`,
+        `"${opcao.label}" é uma etapa fechada (${opcao.category}) e não esfria`,
       );
     }
   }
@@ -165,7 +165,7 @@ export function montarNotificacoesDoDia(contagens, donos, data) {
       modulo: MODULO,
       tipo: TIPO,
       titulo: `Você tem ${leadsNoPlural(total)} esfriando`,
-      corpo: 'Leads sem interação há mais tempo que o limite do status.',
+      corpo: 'Leads sem interação há mais tempo que o limite da etapa.',
       dados: { rota: ROTA, filtro: { esfriando: true, usuarioResponsavelId: usuarioId }, total },
       chaveDedup: `${TIPO}:${data}`,
     });

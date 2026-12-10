@@ -17,16 +17,16 @@ const id = (mensagem) => z.string({ required_error: mensagem }).uuid(mensagem);
 
 const nome = z
   .string({
-    required_error: 'Informe o nome do pipeline',
+    required_error: 'Informe o nome do funil',
     invalid_type_error: 'Informe um nome válido',
   })
   .trim()
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome do pipeline');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome do funil');
 
-export const pipelineParamSchema = z.object({ id: id('Id de pipeline inválido') });
+export const pipelineParamSchema = z.object({ id: id('Id de funil inválido') });
 
 export const statusParamSchema = pipelineParamSchema.extend({
-  opcaoId: id('Id de status inválido'),
+  opcaoId: id('Id de etapa inválido'),
 });
 
 // POST /crm/configuracoes/pipelines
@@ -49,7 +49,7 @@ export const atualizarPipelineBodySchema = z
     automacao: z
       .object({
         ativa: z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' }).optional(),
-        origemId: id('Id de pipeline inválido').nullable().optional(),
+        origemId: id('Id de funil inválido').nullable().optional(),
         statusInicial: z.string().nullable().optional(),
         regraDoDono: enumDe(
           Object.values(REGRAS_DONO_ATENDIMENTO),

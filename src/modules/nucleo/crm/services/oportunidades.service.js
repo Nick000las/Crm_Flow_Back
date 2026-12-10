@@ -364,7 +364,7 @@ async function pipelineDeDestino(tenantId, pipelineId, papel) {
     : pipelines.find((item) => item.padrao);
 
   if (!pipeline || !pipeline.ativo) {
-    throw erroDeValidacao('pipelineId', 'Escolha um pipeline ativo');
+    throw erroDeValidacao('pipelineId', 'Escolha um funil ativo');
   }
 
   return pipeline;

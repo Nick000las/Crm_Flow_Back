@@ -69,8 +69,8 @@ export const MOTIVOS_SEM_MARKETING = Object.freeze({
  */
 export const CHAVES_FORA_DA_EDICAO_PELA_API = Object.freeze({
   tags: 'Use adicionarTags ou removerTags para alterar as tags',
-  status: 'Use moverOportunidade para mudar o status',
-  funilEstagioId: 'Use moverOportunidade para mudar o status',
+  status: 'Use moverOportunidade para mudar a etapa',
+  funilEstagioId: 'Use moverOportunidade para mudar a etapa',
   optOutMarketing: 'Use registrarOptOut para registrar o opt-out',
   ignorarDuplicados: 'O Assistente não ignora o aviso de duplicidade',
 });

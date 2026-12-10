@@ -37,7 +37,7 @@ const camposCamada1 = {
   // Listas configuráveis (M3): a opção válida depende do tenant, então só a
   // forma é checada aqui; `leads.service.js` confere contra `crm_option`.
   fonteLead: opcaoDeLista('Origem do lead inválida'),
-  status: opcaoDeLista('Status de lead inválido'),
+  status: opcaoDeLista('Etapa inválida'),
   tags: z
     .array(
       z

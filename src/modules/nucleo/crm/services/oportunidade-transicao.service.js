@@ -165,7 +165,7 @@ export function opcaoDoStatus(opcoes, status, statusAtual) {
   const opcao = opcoes.find((item) => item.key === status);
 
   if (!opcao || (!opcao.ativo && status !== statusAtual)) {
-    throw erroDeValidacao('status', `"${status}" não é uma opção de Status deste pipeline`);
+    throw erroDeValidacao('status', `"${status}" não é uma etapa deste funil`);
   }
 
   return opcao;
@@ -206,7 +206,7 @@ export function separarComerciais(dados) {
  */
 export function validarComerciais({ status, valor, probabilidadeFechamento }) {
   if (status === null) {
-    throw erroDeValidacao('status', 'O status não pode ser limpo');
+    throw erroDeValidacao('status', 'A etapa não pode ser limpa');
   }
 
   if (typeof valor === 'number' && (valor < 0 || valor > LIMITES_OPORTUNIDADE.VALOR_MAXIMO)) {
@@ -247,7 +247,7 @@ function opcaoPedida(opcoes, { status, funilEstagioId }, statusAtual) {
   const opcao = opcoes.find((item) => item.id === funilEstagioId);
 
   if (!opcao) {
-    throw erroDeValidacao('funilEstagioId', 'Escolha um estágio deste pipeline');
+    throw erroDeValidacao('funilEstagioId', 'Escolha uma etapa deste funil');
   }
 
   return opcaoDoStatus(opcoes, opcao.key, statusAtual);
@@ -273,7 +273,7 @@ export function novaOportunidadeDoLead(opcoes, comerciais) {
   const opcao = opcaoPedida(opcoes, comerciais) ?? primeiroStatusAberto(opcoes);
 
   if (!opcao) {
-    throw erroDeValidacao('status', 'Este pipeline não tem status aberto ativo');
+    throw erroDeValidacao('status', 'Este funil não tem etapa aberta ativa');
   }
 
   garantirDataDeConversao(comerciais.dataConversao, opcao.category);

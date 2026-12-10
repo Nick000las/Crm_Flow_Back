@@ -49,7 +49,7 @@ import { invalidarSchemaCampos, obterSchemaCampos } from './field-schema.service
 
 /** Nome da lista nas mensagens de erro. */
 const NOME_DA_LISTA = Object.freeze({
-  [TIPOS_LISTA.STATUS]: 'Status',
+  [TIPOS_LISTA.STATUS]: 'Etapa',
   [TIPOS_LISTA.FONTE_LEAD]: 'Origem',
   [TIPOS_LISTA.MOTIVO_PERDA]: 'Motivo da perda',
   [TIPOS_LISTA.TIPO_ATIVIDADE]: 'Tipo de atividade',
@@ -506,14 +506,14 @@ function garantirLabelLivre(opcoes, label, ignorarId) {
 function validarCategoria(kind, category, { obrigatoria }) {
   if (kind !== TIPOS_LISTA.STATUS) {
     if (category !== undefined) {
-      throw erroDeValidacao('category', 'Só a lista Status tem categoria');
+      throw erroDeValidacao('category', 'Só a lista de etapas tem categoria');
     }
 
     return;
   }
 
   if (obrigatoria && category === undefined) {
-    throw erroDeValidacao('category', 'Informe a categoria do status (aberto, ganho ou perdido)');
+    throw erroDeValidacao('category', 'Informe a categoria da etapa (aberto, ganho ou perdido)');
   }
 }
 
@@ -531,7 +531,7 @@ function validarProbabilidadePadrao(kind, categoria, probabilidade) {
   }
 
   if (kind !== TIPOS_LISTA.STATUS) {
-    throw erroDeValidacao('probabilidadePadrao', 'Só a lista Status tem probabilidade padrão');
+    throw erroDeValidacao('probabilidadePadrao', 'Só a lista de etapas tem probabilidade padrão');
   }
 
   const fixa = categoria ? PROBABILIDADE_PADRAO.FIXA[categoria] : undefined;
@@ -539,7 +539,7 @@ function validarProbabilidadePadrao(kind, categoria, probabilidade) {
   if (fixa !== undefined && probabilidade !== fixa) {
     throw erroDeValidacao(
       'probabilidadePadrao',
-      `Status da categoria "${categoria}" tem sempre ${fixa}% de probabilidade`,
+      `Etapa da categoria "${categoria}" tem sempre ${fixa}% de probabilidade`,
     );
   }
 }
@@ -573,11 +573,11 @@ function validarDiasParaEsfriar(kind, categoria, dias) {
   }
 
   if (kind !== TIPOS_LISTA.STATUS) {
-    throw erroDeValidacao('staleDays', 'Só a lista Status tem dias para esfriar');
+    throw erroDeValidacao('staleDays', 'Só a lista de etapas tem dias para esfriar');
   }
 
   if (categoria !== CATEGORIAS_STATUS.ABERTO) {
-    throw erroDeValidacao('staleDays', `Status da categoria "${categoria}" não esfria`);
+    throw erroDeValidacao('staleDays', `Etapa da categoria "${categoria}" não esfria`);
   }
 }
 
@@ -622,7 +622,7 @@ function garantirCategoriasObrigatorias(kind, opcoesDepois) {
     if (!opcoesDepois.some((opcao) => opcao.ativo && opcao.category === categoria)) {
       throw erroDeConflito(
         'category',
-        `É preciso manter ao menos um status ativo da categoria "${categoria}"`,
+        `É preciso manter ao menos uma etapa ativa da categoria "${categoria}"`,
       );
     }
   }

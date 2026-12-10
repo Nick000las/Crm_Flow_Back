@@ -236,7 +236,7 @@ rodar('campos do CRM no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_TESTE_LONGO_
         { nome: 'Lead B', email: 'b@smoke.test', status: 'negociacao' },
         usuarioId,
       ),
-    ).rejects.toThrow(/não é uma opção de Status/); // tenant novo: padrão da spec, sem "negociacao"
+    ).rejects.toThrow(/não é uma opção de Etapa/); // tenant novo: padrão da spec, sem "negociacao"
 
     const { id: leadId } = await registrarNovoLead(
       tenantId,

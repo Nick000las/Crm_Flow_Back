@@ -36,7 +36,7 @@ export const editarEmMassaBodySchema = z.object({
   alteracoes: z
     .object(
       {
-        status: opcaoDeLista('Status de lead inválido'),
+        status: opcaoDeLista('Etapa inválida'),
         fonteLead: opcaoDeLista('Origem do lead inválida'),
         usuarioResponsavelId: usuarioResponsavelIdSchema.nullable().optional(),
         tags: z.object({ adicionar: listaDeTags, remover: listaDeTags }).optional(),

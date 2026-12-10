@@ -40,7 +40,7 @@ Liberáveis: o dono libera uma a uma. Todas nascem desligadas para o Assistente.
 | `pessoa.criar`          | Criar pessoas                    |
 | `pessoa.editar`         | Editar pessoas                   |
 | `oportunidade.criar`    | Criar oportunidades              |
-| `oportunidade.mover`    | Mover oportunidades entre status |
+| `oportunidade.mover`    | Mover oportunidades entre etapas |
 | `oportunidade.ganhar`   | Marcar oportunidade como ganha   |
 | `oportunidade.perder`   | Marcar oportunidade como perdida |
 | `atividade.criar`       | Registrar atividades             |

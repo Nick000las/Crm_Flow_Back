@@ -19,7 +19,7 @@ const PADRAO_MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 const mes = (mensagem) =>
   z.string({ invalid_type_error: mensagem }).regex(PADRAO_MES, mensagem).optional();
 
-const pipelineId = z.string().uuid('Id de pipeline inválido').optional();
+const pipelineId = z.string().uuid('Id de funil inválido').optional();
 const responsavelId = z.string().uuid('Informe um responsável válido').optional();
 
 /**
@@ -50,7 +50,7 @@ export const forecastQuerySchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['agrupar'],
-        message: 'Escolha um pipeline para agrupar por status',
+        message: 'Escolha um funil para agrupar por etapa',
       });
     }
   });

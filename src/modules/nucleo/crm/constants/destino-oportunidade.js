@@ -51,9 +51,9 @@ export const MENSAGENS_DESTINO_OPORTUNIDADE = Object.freeze({
   DESTINO_NAO_CONFIGURADO:
     'O dono ainda não escolheu um pipeline e uma etapa válidos para esta ação do Assistente',
   ACAO_DESCONHECIDA: 'Ação sem destino configurável',
-  PIPELINE_INVALIDO: 'Escolha um pipeline ativo',
-  PIPELINE_OCULTO: 'O Assistente não vê este pipeline: torne-o visível ao operador',
-  ETAPA_INVALIDA: 'Escolha uma etapa aberta e ativa deste pipeline',
+  PIPELINE_INVALIDO: 'Escolha um funil ativo',
+  PIPELINE_OCULTO: 'O Assistente não vê este funil: torne-o visível ao operador',
+  ETAPA_INVALIDA: 'Escolha uma etapa aberta e ativa deste funil',
   SEGUNDA_VENDA_OCUPADA:
     'Outra conversa está registrando a oportunidade desta pessoa. Tente de novo.',
 });
