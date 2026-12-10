@@ -22,6 +22,10 @@ import {
   forgotPassword,
   recoverPassword,
 } from '#core/auth/login/controllers/password-recovery.controller.js';
+import {
+  getPreferencias,
+  putPreferencias,
+} from '#core/auth/login/controllers/preferencias.controller.js';
 import { authenticateHook } from '#core/auth/rbac.js';
 
 /**
@@ -65,6 +69,10 @@ export function registerAuthRoutes(app) {
   app.get('/auth/me', { preHandler: authenticateHook }, getAuthenticatedUser);
 
   app.get('/auth/settings', { preHandler: authenticateHook }, getUserSettings);
+
+  // Preferências de interface (menu lateral): sempre as do usuário do token.
+  app.get('/auth/preferencias', { preHandler: authenticateHook }, getPreferencias);
+  app.put('/auth/preferencias', { preHandler: authenticateHook }, putPreferencias);
 
   app.post('/auth/logout', { preHandler: authenticateHook }, logout);
 }

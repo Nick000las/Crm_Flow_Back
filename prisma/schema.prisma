@@ -41,17 +41,20 @@ model Tenant {
 }
 
 model Usuario {
-  id        String    @id @default(uuid()) @db.Uuid
-  tenantId  String    @map("tenant_id") @db.Uuid
-  nome      String    @db.VarChar
-  email     String    @db.VarChar
-  senhaHash String?   @map("senha_hash") @db.VarChar
-  role      String    @default("OPERADOR") @db.VarChar
-  mfaAtivo  Boolean   @default(false) @map("mfa_ativo")
-  presenca  String?   @default("offline") @db.VarChar
-  ativo     Boolean   @default(true)
-  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
-  updatedAt DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  nome         String    @db.VarChar
+  email        String    @db.VarChar
+  senhaHash    String?   @map("senha_hash") @db.VarChar
+  role         String    @default("OPERADOR") @db.VarChar
+  mfaAtivo     Boolean   @default(false) @map("mfa_ativo")
+  presenca     String?   @default("offline") @db.VarChar
+  ativo        Boolean   @default(true)
+  // Preferências de interface (menu recolhido, grupos abertos). '{}' = nunca
+  // salvou; os padrões vêm do service de preferências (migration 0101).
+  preferencias Json      @default("{}") @db.JsonB
+  createdAt    DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt    DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
 
   tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   codigosVerificacao CodigoVerificacao[]
