@@ -154,7 +154,7 @@ describe('campos comerciais de /crm/leads', () => {
   });
 
   it('recusa o que a oportunidade não guarda', () => {
-    expect(() => validarComerciais({ status: null })).toThrow('não pode ser limpo');
+    expect(() => validarComerciais({ status: null })).toThrow('não pode ser limpa');
     expect(() => validarComerciais({ valor: -1 })).toThrow('valor');
 
     expect(() => validarComerciais({ probabilidadeFechamento: ACIMA_DO_LIMITE })).toThrow(
@@ -175,7 +175,7 @@ describe('campos comerciais de /crm/leads', () => {
   });
 
   it('pipeline sem status aberto ativo é erro, não oportunidade sem status', () => {
-    expect(() => novaOportunidadeDoLead([], {})).toThrow('status aberto');
+    expect(() => novaOportunidadeDoLead([], {})).toThrow('etapa aberta');
   });
 
   it('o estágio é o id da opção; vindo os dois, vale o status', () => {
@@ -185,7 +185,7 @@ describe('campos comerciais de /crm/leads', () => {
       novaOportunidadeDoLead(OPCOES, { funilEstagioId: 'id-ganho', status: 'novo' }).status,
     ).toBe('novo');
 
-    expect(() => novaOportunidadeDoLead(OPCOES, { funilEstagioId: 'outro' })).toThrow('estágio');
+    expect(() => novaOportunidadeDoLead(OPCOES, { funilEstagioId: 'outro' })).toThrow('uma etapa');
   });
 
   it('data de conversão só em oportunidade ganha', () => {

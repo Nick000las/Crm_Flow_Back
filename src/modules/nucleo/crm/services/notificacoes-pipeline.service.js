@@ -14,7 +14,7 @@ function nomeDoLead(nome) {
 
 /** @param {string | null | undefined} nome */
 function nomeDoPipeline(nome) {
-  return nome?.trim() || 'Pipeline';
+  return nome?.trim() || 'Funil';
 }
 
 /** @param {unknown} valor */

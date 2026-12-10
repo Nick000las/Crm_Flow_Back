@@ -200,7 +200,7 @@ export const CAMPOS_CAMADA_1 = Object.freeze([
   },
   {
     chave: 'status',
-    label: 'Status',
+    label: 'Etapa',
     tipo: 'selecao',
     obrigatorio: false,
     ordem: 4,

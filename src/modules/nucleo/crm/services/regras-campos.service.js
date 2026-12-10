@@ -245,7 +245,7 @@ export function motivoDaRegra(regra, labelDoStatus = {}) {
       ...categorias.map((categoria) => CATEGORIA_NA_FRASE[categoria] ?? categoria),
     ];
 
-    return `quando o status é ${partes.join(' ou ')}`;
+    return `quando a etapa é ${partes.join(' ou ')}`;
   }
 
   const { campo } = /** @type {{ campo: CampoDaRegra }} */ (regra.condicao);

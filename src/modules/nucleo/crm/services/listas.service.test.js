@@ -152,7 +152,7 @@ describe('criarOpcao', () => {
         label: 'Sumiu',
         category: CATEGORIAS_STATUS.PERDIDO,
       }),
-    ).rejects.toMatchObject({ fields: { category: [expect.stringContaining('Status')] } });
+    ).rejects.toMatchObject({ fields: { category: [expect.stringContaining('etapas')] } });
   });
 });
 
@@ -367,7 +367,7 @@ describe('excluirOpcao', () => {
 describe('resolverOpcoesDoLead', () => {
   it('opção que não existe na lista → 400 no campo', async () => {
     await expect(resolverOpcoesDoLead(listas, { status: 'inventado' })).rejects.toMatchObject({
-      fields: { status: [expect.stringContaining('não é uma opção de Status')] },
+      fields: { status: [expect.stringContaining('não é uma opção de Etapa')] },
     });
   });
 

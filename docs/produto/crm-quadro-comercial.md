@@ -37,7 +37,7 @@ Cada coluna mostra quantos cards tem e a soma dos valores, já respeitando o fil
 
 Arrastar chama o mesmo service único de status da ficha, sem regra própria.
 
-- O card só se move dentro do próprio pipeline.
+- O card só se move dentro do próprio funil.
 - Quem pode editar o campo Status pode arrastar; não existe regra por coluna. O card diz se pode ser movido: pessoa anonimizada, oportunidade arquivada e papel sem permissão de Status travam.
 - Regra de obrigatoriedade (por exemplo, motivo da perda ao ir para Perdido) devolve `CAMPOS_OBRIGATORIOS` com a lista do que falta. A tela abre o formulário "Falta preencher para mover" e repete o mover com o motivo e a probabilidade em `campos`. As regras só valem com `crm.regras` ligada.
 - Se outra pessoa mexeu antes, o mover grava e devolve `conflito: true`.

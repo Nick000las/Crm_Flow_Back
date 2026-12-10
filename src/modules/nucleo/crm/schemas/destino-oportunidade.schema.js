@@ -23,7 +23,7 @@ export const acaoDoDestinoParamSchema = z
 /** PUT `/crm/configuracoes/assistente/destinos/:acao`: `{ pipelineId, statusKey }`. */
 export const salvarDestinoBodySchema = z
   .object({
-    pipelineId: z.string({ required_error: 'Informe o pipeline' }).uuid('Id de pipeline inválido'),
+    pipelineId: z.string({ required_error: 'Informe o funil' }).uuid('Id de funil inválido'),
     statusKey: z
       .string({ required_error: 'Informe a etapa', invalid_type_error: 'Informe a etapa' })
       .trim()

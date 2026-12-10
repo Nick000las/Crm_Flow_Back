@@ -34,8 +34,8 @@ Erros (todos no envelope padrão):
 
 | Status                  | Quando                                       | O que vem                                                                                        |
 | ----------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 400 VALIDATION_ERROR    | `pipelineId` que não é UUID                  | Mensagem "Id de pipeline inválido" (em `error.fields`)                                           |
-| 404 RESOURCE_NOT_FOUND  | Pipeline inexistente ou de outra empresa     | Mensagem "Pipeline não encontrado"                                                               |
+| 400 VALIDATION_ERROR    | `pipelineId` que não é UUID                  | Mensagem "Id de funil inválido" (em `error.fields`)                                              |
+| 404 RESOURCE_NOT_FOUND  | Pipeline inexistente ou de outra empresa     | Mensagem "Funil não encontrado"                                                                  |
 | 400 VALIDATION_ERROR    | Chave de status que não existe no pipeline   | `error.fields["status.<key>"]` = `["Status \"<key>\" não existe"]`                               |
 | 400 VALIDATION_ERROR    | Dias num status fechado (ganho ou perdido)   | `error.fields["status.<key>"]` = `["\"<Nome>\" é um status fechado (<categoria>) e não esfria"]` |
 | 400 VALIDATION_ERROR    | Dias que não são inteiro, ou fora de 1 a 365 | Mensagem de validação do campo (em `error.fields`)                                               |
@@ -52,7 +52,7 @@ Rota: `PUT /crm/configuracoes/pipelines/:id/status/:opcaoId`.
 Corpo: `{ "staleDays": 5 }`, `{ "staleDays": null }` ou outros campos da edição (nome, cor, categoria, etc.). É parcial: envie só o que mudou.
 
 - `staleDays` aceita de 1 a 365 (inteiro) ou `null` (desliga). Só vale para status com categoria `aberto`.
-- Status `ganho` ou `perdido` com número dá 400 (`error.fields.staleDays`, "Status da categoria \"<categoria>\" não esfria"). Com `null`, passa.
+- Status `ganho` ou `perdido` com número dá 400 (`error.fields.staleDays`, "Etapa da categoria \"<categoria>\" não esfria"). Com `null`, passa.
 - Mostre o campo de dias só quando a categoria do status for `aberto`. Se o usuário trocar a categoria para ganho ou perdido, envie `staleDays: null` no mesmo PUT.
 - **Gravar dias exige a flag `crm.inatividade`.** Com `staleDays` no corpo (inclusive `null`) e a flag desligada, o PUT responde 403 `FEATURE_NOT_ENABLED` (`error.details.featureKey` = `"crm.inatividade"`) e não grava nada. Sem `staleDays` no corpo, a flag não importa e os outros campos salvam normalmente. Só mostre o campo de dias se a flag estiver ligada.
 - **A resposta deste PUT não traz `staleDays`.** Não tente atualizar o campo com o retorno dele. Depois de salvar, releia os dias por `GET /crm/configuracoes/inatividade?pipelineId=`.

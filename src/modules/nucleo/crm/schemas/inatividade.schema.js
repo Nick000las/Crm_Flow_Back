@@ -18,7 +18,7 @@ export const diasParaEsfriarSchema = z
 
 /** `?pipelineId=` do GET e do PUT; sem ele, o pipeline padrão. */
 export const inatividadeQuerySchema = z.object({
-  pipelineId: z.string().uuid('Id de pipeline inválido').optional(),
+  pipelineId: z.string().uuid('Id de funil inválido').optional(),
 });
 
 /** PUT /crm/configuracoes/inatividade — `{ status: { <key>: dias | null } }`. */
@@ -26,6 +26,6 @@ export const salvarInatividadeBodySchema = z
   .object({
     status: z
       .record(z.string().min(1), diasParaEsfriarSchema)
-      .refine((mapa) => Object.keys(mapa).length > 0, 'Informe ao menos um status'),
+      .refine((mapa) => Object.keys(mapa).length > 0, 'Informe ao menos uma etapa'),
   })
   .strict();

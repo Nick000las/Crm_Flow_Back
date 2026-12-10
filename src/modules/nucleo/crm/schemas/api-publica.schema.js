@@ -121,7 +121,7 @@ export const aplicarTagsSchema = z.object({ tags: tagsSchema }).strict();
 export const criarOportunidadeSchema = criarOportunidadeBodySchema
   .pick({ titulo: true, valor: true })
   .extend({
-    pipelineId: uuid('Informe o pipeline'),
+    pipelineId: uuid('Informe o funil'),
     statusKey: criarOportunidadeBodySchema.shape.status,
   })
   .strict();

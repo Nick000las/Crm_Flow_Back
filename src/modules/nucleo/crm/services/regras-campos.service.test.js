@@ -72,7 +72,7 @@ describe('validarRegras', () => {
     ).toEqual([
       {
         campo: 'motivoPerda',
-        mensagem: '"Motivo da perda" é obrigatório quando o status é perdido',
+        mensagem: '"Motivo da perda" é obrigatório quando a etapa é perdido',
       },
     ]);
 
@@ -112,7 +112,7 @@ describe('validarRegras', () => {
       { labelDoStatus: { perdido_preco: 'Perdido: preço' } },
     );
 
-    expect(erro.mensagem).toContain('quando o status é Perdido: preço');
+    expect(erro.mensagem).toContain('quando a etapa é Perdido: preço');
   });
 });
 

@@ -152,7 +152,7 @@ export async function criarPipeline(tenantId, dados) {
   if (!criado) {
     throw erroDeValidacao(
       'pipeline',
-      `O limite é de ${PIPELINES.LIMITE_POR_TENANT} pipelines, incluindo Vendas e Atendimento`,
+      `O limite é de ${PIPELINES.LIMITE_POR_TENANT} funis, incluindo Vendas e Atendimento`,
     );
   }
 
@@ -168,7 +168,7 @@ async function pipelineExistente(tenantId, id) {
   const pipeline = pipelines.find((item) => item.id === id);
 
   if (!pipeline) {
-    throw erroNaoEncontrado('Pipeline não encontrado');
+    throw erroNaoEncontrado('Funil não encontrado');
   }
 
   return { pipeline, pipelines };
@@ -187,14 +187,14 @@ async function validarAutomacao(tenantId, id, pipelines, automacao) {
   const origem = pipelines.find((item) => item.id === automacao.origemId);
 
   if (!origem || !origem.ativo || origem.tipo !== TIPOS_PIPELINE.VENDAS) {
-    throw erroDeValidacao('automacao.origemId', 'Escolha um pipeline de vendas ativo');
+    throw erroDeValidacao('automacao.origemId', 'Escolha um funil de vendas ativo');
   }
 
   const status = await buscarStatusDoPipeline(tenantId, id);
   const inicial = status.find((opcao) => opcao.key === automacao.statusInicial);
 
   if (!inicial || !inicial.ativo || inicial.category !== CATEGORIAS_STATUS.ABERTO) {
-    throw erroDeValidacao('automacao.statusInicial', 'Escolha um status aberto deste pipeline');
+    throw erroDeValidacao('automacao.statusInicial', 'Escolha uma etapa aberta deste funil');
   }
 
   if (automacao.regraDoDono !== REGRAS_DONO_ATENDIMENTO.USUARIO) {
@@ -225,11 +225,11 @@ export async function atualizarPipeline(
   const { pipeline, pipelines } = await pipelineExistente(tenantId, id);
 
   if (pipeline.padrao && ativo === false) {
-    throw erroDeConflito('ativo', 'O pipeline padrão não pode ser desativado');
+    throw erroDeConflito('ativo', 'O funil padrão não pode ser desativado');
   }
 
   if (pipeline.tipo !== TIPOS_PIPELINE.ATENDIMENTO && Object.keys(automacao).length > 0) {
-    throw erroDeValidacao('automacao', 'Só pipeline de atendimento tem automação');
+    throw erroDeValidacao('automacao', 'Só funil de atendimento tem automação');
   }
 
   const atual = formatarPipeline(pipeline).automacao;
@@ -251,7 +251,7 @@ export async function atualizarPipeline(
   });
 
   if (!salvo) {
-    throw erroNaoEncontrado('Pipeline não encontrado');
+    throw erroNaoEncontrado('Funil não encontrado');
   }
 
   return formatarPipeline(salvo);
@@ -259,9 +259,9 @@ export async function atualizarPipeline(
 
 /** Por que um pipeline não pode ser apagado. */
 const BLOQUEIOS_DE_EXCLUSAO = Object.freeze({
-  padrao: 'O pipeline padrão não pode ser excluído',
-  em_uso: 'Este pipeline tem oportunidades: desative em vez de excluir',
-  origem: 'Outro pipeline nasce deste: mude a automação dele antes',
+  padrao: 'O funil padrão não pode ser excluído',
+  em_uso: 'Este funil tem oportunidades: desative em vez de excluir',
+  origem: 'Outro funil nasce deste: mude a automação dele antes',
 });
 
 /**
@@ -273,7 +273,7 @@ export async function excluirPipeline(tenantId, id) {
   const resultado = await excluirPipelineRepository(tenantId, id);
 
   if (resultado === 'nao_encontrado') {
-    throw erroNaoEncontrado('Pipeline não encontrado');
+    throw erroNaoEncontrado('Funil não encontrado');
   }
 
   if (resultado !== 'removido') {

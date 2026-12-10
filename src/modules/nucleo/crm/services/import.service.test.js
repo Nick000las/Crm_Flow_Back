@@ -354,7 +354,7 @@ describe('validarImportacao', () => {
         'E-mail inválido em "E-mail": "email-ruim"',
         '"talvez" não é uma opção de "Status"',
         '"Última interação" espera uma data (dd/mm/aaaa)',
-        'Estágio "Inexistente" não é um status ativo',
+        'Etapa "Inexistente" não é uma etapa ativa',
       ]),
     );
 
