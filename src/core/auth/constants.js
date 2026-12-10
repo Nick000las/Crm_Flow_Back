@@ -88,3 +88,15 @@ export const PASSWORD_RECOVERY = Object.freeze({
 });
 
 export const JWT_SECRET_MIN_LENGTH = 32;
+
+/**
+ * Preferências de interface do usuário (S2-019 e S2-020). `PADRAO` é o que a
+ * API devolve para quem nunca salvou e completa o que faltar no que foi salvo.
+ */
+export const PREFERENCIAS_INTERFACE = Object.freeze({
+  MAX_GRUPOS_ABERTOS: 30,
+  MAX_TAMANHO_GRUPO: 40,
+  PADRAO: Object.freeze({
+    menu: Object.freeze({ recolhido: false, gruposAbertos: Object.freeze([]) }),
+  }),
+});
