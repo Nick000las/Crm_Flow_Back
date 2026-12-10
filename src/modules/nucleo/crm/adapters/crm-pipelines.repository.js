@@ -14,6 +14,10 @@ import { getTenantClient } from '#core/db/tenantClient.js';
  *   automacao_origem_id: string | null, automacao_status_inicial: string | null,
  *   automacao_regra_dono: string, automacao_dono_id: string | null, visivel_operador: boolean,
  * }} Pipeline
+ * @typedef {{
+ *   key: string, label: string, color: string, category: string,
+ *   staleDays?: number | null, probabilidadePadrao?: number | null,
+ * }} StatusInicial
  */
 
 const RETORNO_PIPELINE_SQL = Prisma.raw(
@@ -129,8 +133,10 @@ export function inserirPipelineDeAtendimento(tenantId, dados) {
  * @param {string} tenantId
  * @param {{ nome: string, tipo: string }} dados
  * @param {number} limite
- * @param {readonly { key: string, label: string, color: string, category: string, staleDays?: number | null }[]} status
- *   lista inicial, na mesma transação: pipeline sem status não funciona
+ * @param {StatusInicial[] | ((chavesEmUso: Set<string>) => StatusInicial[])} status
+ *   lista inicial, na mesma transação: pipeline sem status não funciona. Em função, recebe as
+ *   chaves de status já usadas no tenant, lidas sob o lock, para o service derivar chaves que
+ *   não colidam com as de outro funil
  * @returns {Promise<Pipeline | undefined>} `undefined` se o limite já foi atingido
  */
 export function inserirPipelineDentroDoLimite(tenantId, { nome, tipo }, limite, status) {
@@ -164,9 +170,23 @@ export function inserirPipelineDentroDoLimite(tenantId, { nome, tipo }, limite, 
       return undefined;
     }
 
+    const lista =
+      typeof status === 'function' ? status(await buscarChavesDeStatus(tx, tenantId)) : status;
+
     await tx.$executeRaw`
       INSERT INTO
-        modulo_crm.crm_option (tenant_id, kind, pipeline_id, key, label, color, category, stale_days, position)
+        modulo_crm.crm_option (
+          tenant_id,
+          kind,
+          pipeline_id,
+          key,
+          label,
+          color,
+          category,
+          stale_days,
+          default_probability,
+          position
+        )
       SELECT
         ${tenantId}::uuid,
         'status',
@@ -176,19 +196,42 @@ export function inserirPipelineDentroDoLimite(tenantId, { nome, tipo }, limite, 
         o.color,
         o.category,
         o.stale_days,
+        o.probabilidade,
         o.posicao - 1
       FROM
         unnest(
-          ${status.map((opcao) => opcao.key)}::VARCHAR[],
-          ${status.map((opcao) => opcao.label)}::VARCHAR[],
-          ${status.map((opcao) => opcao.color)}::VARCHAR[],
-          ${status.map((opcao) => opcao.category)}::VARCHAR[],
-          ${status.map((opcao) => opcao.staleDays ?? null)}::INT[]
-        ) WITH ORDINALITY AS o (key, label, color, category, stale_days, posicao)
+          ${lista.map((opcao) => opcao.key)}::VARCHAR[],
+          ${lista.map((opcao) => opcao.label)}::VARCHAR[],
+          ${lista.map((opcao) => opcao.color)}::VARCHAR[],
+          ${lista.map((opcao) => opcao.category)}::VARCHAR[],
+          ${lista.map((opcao) => opcao.staleDays ?? null)}::INT[],
+          ${lista.map((opcao) => opcao.probabilidadePadrao ?? null)}::SMALLINT[]
+        ) WITH ORDINALITY AS o (key, label, color, category, stale_days, probabilidade, posicao)
     `;
 
     return criado;
   });
+}
+
+/**
+ * Chaves de status de todos os funis do tenant (ativos ou não), dentro da transação.
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @returns {Promise<Set<string>>}
+ */
+async function buscarChavesDeStatus(tx, tenantId) {
+  const linhas = await tx.$queryRaw`
+    SELECT DISTINCT
+      key
+    FROM
+      modulo_crm.crm_option
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND kind = 'status'
+  `;
+
+  return new Set(linhas.map((linha) => linha.key));
 }
 
 /** Criar e excluir disputam a contagem: um pedido por tenant de cada vez. */

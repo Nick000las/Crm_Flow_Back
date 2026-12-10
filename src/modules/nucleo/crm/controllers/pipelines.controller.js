@@ -28,6 +28,7 @@ import {
   criarStatus,
   excluirPipeline,
   excluirStatus,
+  listarModelosDeFunil,
   listarPipelines,
   reordenarStatus,
 } from '../services/pipelines.service.js';
@@ -43,6 +44,13 @@ import {
  */
 export function registrarRotasPipelines(app) {
   const apenasGestao = { preHandler: requireRole(PAPEIS_GESTAO) };
+
+  // Antes das rotas com `:id`: o caminho fixo `modelos` nunca é lido como id de funil.
+  app.get('/crm/configuracoes/pipelines/modelos', async (req, reply) => {
+    const { tenantId } = req.tenantContext;
+
+    return sendSuccess(reply, await listarModelosDeFunil(tenantId));
+  });
 
   app.get('/crm/configuracoes/pipelines', async (req, reply) => {
     const { tenantId, role } = req.tenantContext;

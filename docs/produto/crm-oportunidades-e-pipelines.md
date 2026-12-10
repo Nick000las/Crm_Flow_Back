@@ -121,7 +121,8 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 
 **Pipelines**
 
-- Máximo de 5 por negócio (Vendas e Pós-venda incluídos). A constante é fixa no código, com a nota de que "vai mudar".
+- O limite de funis vem da configuração do tenant (`crm.funis.limite`, padrão 5, Vendas e Pós-venda e desativados incluídos) e muda sem deploy. A trava em corrida continua: dois pedidos simultâneos não passam juntos da última vaga. A mensagem de limite diz o número lido e que o plano permite mudar.
+- Criar funil aceita `{ nome, modeloId }` (modelo da chave `crm.funis.modelos`) ou, por compatibilidade, `{ nome, tipo }`; os dois juntos ou nenhum dão 400, e `modeloId` desconhecido dá 400 listando os modelos existentes. Pelo modelo, o funil nasce com as etapas na ordem do modelo, com cor, categoria, probabilidade (ganho 100, perdido 0) e dias para esfriar (só etapa aberta); o `tipo` vem do modelo. A chave de cada etapa é o nome sem acento e nunca repete uma chave já usada em qualquer funil do tenant (vira `novo_2`, `ganho_2`...), para não herdar regra de campo obrigatório de outro funil.
 - Só DONO e MASTER criam, editam e excluem pipelines e status. Todos os papéis leem (a ficha precisa deles).
 - Cada pipeline tem de manter ao menos um status ativo nas categorias aberto, ganho e perdido (regra das listas, valendo por pipeline). Status com oportunidades não muda de categoria até elas serem movidas.
 - Automação só existe em pipeline do tipo Atendimento. Para ligá-la: origem de Vendas ativa, status inicial aberto e ativo, e, com usuário fixo, um usuário ativo.
@@ -179,18 +180,21 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 
 **Rotas**
 
-| Método e caminho                                                                                            | Uso                                                     |
-| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `GET`, `POST /crm/leads/:id/oportunidades`                                                                  | Listar (`?situacao=lixeira`) e criar                    |
-| `PUT /crm/oportunidades/:id`                                                                                | Editar dados                                            |
-| `PATCH /crm/oportunidades/:id/status`                                                                       | Mudar status, ganhar, perder, reabrir                   |
-| `POST /crm/oportunidades/:id/arquivar`, `desarquivar`, `excluir`, `restaurar`                               | Situação                                                |
-| `GET`, `POST /crm/configuracoes/pipelines`                                                                  | Listar e criar pipelines                                |
-| `PUT`, `DELETE /crm/configuracoes/pipelines/:id`                                                            | Editar (nome, ativo, visibilidade, automação) e excluir |
-| `POST /crm/configuracoes/pipelines/:id/status`, `PUT .../status/ordem`, `PUT`, `DELETE .../status/:opcaoId` | Status do pipeline                                      |
-| `POST /crm/configuracoes/pipelines/:id/status/:opcaoId/mover-negocios`                                      | Mover os negócios ativos da etapa para outra            |
+| Método e caminho                                                                                            | Uso                                                            |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `GET`, `POST /crm/leads/:id/oportunidades`                                                                  | Listar (`?situacao=lixeira`) e criar                           |
+| `PUT /crm/oportunidades/:id`                                                                                | Editar dados                                                   |
+| `PATCH /crm/oportunidades/:id/status`                                                                       | Mudar status, ganhar, perder, reabrir                          |
+| `POST /crm/oportunidades/:id/arquivar`, `desarquivar`, `excluir`, `restaurar`                               | Situação                                                       |
+| `GET`, `POST /crm/configuracoes/pipelines`                                                                  | Listar e criar pipelines                                       |
+| `GET /crm/configuracoes/pipelines/modelos`                                                                  | Limite, funis usados e modelos de funil (todos os papéis leem) |
+| `PUT`, `DELETE /crm/configuracoes/pipelines/:id`                                                            | Editar (nome, ativo, visibilidade, automação) e excluir        |
+| `POST /crm/configuracoes/pipelines/:id/status`, `PUT .../status/ordem`, `PUT`, `DELETE .../status/:opcaoId` | Status do pipeline                                             |
+| `POST /crm/configuracoes/pipelines/:id/status/:opcaoId/mover-negocios`                                      | Mover os negócios ativos da etapa para outra                   |
 
 Contrato do mover (`mover-negocios.service.js`): corpo `{ destinoOpcaoId, campos?: { motivoPerda } }`; resposta `{ movidos, ignorados, falhas: [{ oportunidadeId, motivo, codigo, campos? }] }`, em que `ignorados` são os arquivados e na lixeira da etapa. Funil ou etapa de origem inexistente é 404; destino de outro funil, desativado ou igual à origem, ou perdido sem motivo, é 400.
+
+Contrato dos modelos: `GET /crm/configuracoes/pipelines/modelos` responde `{ limite, usados, modelos: [{ id, nome, efeito, tipo, etapas: [{ nome, cor, categoria, probabilidade, diasParaEsfriar }] }] }`; `usados` conta todos os funis do tenant.
 
 Contratos (corpos e respostas) vivem no código: `controllers/oportunidades.controller.js`, `controllers/pipelines.controller.js` e os schemas Zod em `schemas/oportunidades.schema.js` e `schemas/pipelines.schema.js`.
 

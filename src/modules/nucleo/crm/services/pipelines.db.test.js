@@ -2,9 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { MODULES } from '#api/modules.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
+import { registrarModulos } from '#core/registry/modules.js';
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
+import { assertModule } from '#core/types/module.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { buscarDiasPorStatus } from '../adapters/crm-inatividade.repository.js';
@@ -45,6 +48,8 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
     (await buscarOpcoesDoTenant(tenantId)).filter((opcao) => opcao.kind === TIPOS_LISTA.STATUS);
 
   beforeAll(async () => {
+    registrarModulos(MODULES.map(assertModule));
+
     await prisma.tenant.create({
       data: {
         id: tenantId,
