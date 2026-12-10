@@ -1,10 +1,10 @@
 # Oportunidades e pipelines
 
-> Estado em 21/11/2026. Fonte: código do back (`src/modules/nucleo/crm/`).
+> Estado em 10/12/2026. Fonte: código do back (`src/modules/nucleo/crm/`).
 
 ## O que é
 
-A oportunidade é a venda (ou o atendimento) de uma pessoa: tem status, valor, previsão de fechamento, responsável e histórico. Uma pessoa pode ter várias oportunidades, cada uma em um pipeline. O pipeline é o funil: uma lista de status em ordem, que o dono edita. Todo negócio nasce com **Vendas** e **Atendimento**, e o dono pode criar outros, até 5 no total. O que a pessoa "é" para o negócio (lead, em negociação ou cliente) sai das oportunidades dela.
+A oportunidade é a venda (ou o atendimento) de uma pessoa: tem status, valor, previsão de fechamento, responsável e histórico. Uma pessoa pode ter várias oportunidades, cada uma em um pipeline. O pipeline é o funil: uma lista de status em ordem, que o dono edita. Todo negócio nasce com **Vendas** e **Pós-venda**, e o dono pode criar outros, até 5 no total. O que a pessoa "é" para o negócio (lead, em negociação ou cliente) sai das oportunidades dela.
 
 ## Features
 
@@ -35,17 +35,31 @@ A tabela de leads traz quatro colunas opcionais calculadas a cada leitura, sem g
 
 ### Pipelines
 
-Configurações → Pipelines. Cada pipeline tem nome, tipo (Vendas ou Atendimento), ativo e visibilidade para o operador. Leitura para qualquer papel; escrita só da gestão.
+Configurações → Pipelines. Cada pipeline tem nome, tipo (Vendas ou Atendimento; o funil de fábrica do tipo Atendimento se chama Pós-venda), ativo e visibilidade para o operador. Leitura para qualquer papel; escrita só da gestão.
 
-- Limite de 5 por negócio, contando Vendas e Atendimento.
+- Limite de 5 por negócio, contando Vendas e Pós-venda.
 - O pipeline padrão (Vendas) não pode ser desativado nem excluído.
 - Pipeline com oportunidades não pode ser excluído: desative. Desativar não mexe nas oportunidades que já estão nele, só impede criar novas.
 - Pipeline que é origem da automação de outro não pode ser excluído.
-- Pipeline novo de Vendas nasce com Novo, Ganho e Perdido. Atendimento nasce com Aguardando início, Em atendimento, Concluído e Cancelado.
+- Pipeline novo de Vendas nasce com Novo, Ganho e Perdido. Pós-venda nasce com Aguardando início, Em atendimento, Concluído e Cancelado.
 
 ### Status e categorias
 
 Os status são por pipeline, cada um com nome, cor, ordem e uma categoria: `aberto`, `ganho` ou `perdido`. Regras e relatórios usam a categoria, não o nome, e por isso o dono pode renomear "Perdido". A chave do status é imutável. Status em uso é desativado, não excluído. O dono ainda pode reordenar, criar e editar status, e a probabilidade padrão de cada um (ver [Forecast](crm-forecast.md)).
+
+Na listagem, `usos` conta só as oportunidades **ativas** da etapa (as do quadro); as arquivadas e as que estão na lixeira vêm à parte em `usosForaDoQuadro`. Até a S2-009, `usos` somava as duas. Excluir a etapa continua bloqueado se houver qualquer uma das duas: a arquivada pode voltar e precisa da etapa.
+
+A listagem de pipelines (`GET /crm/configuracoes/pipelines`) traz, em cada etapa, `staleDays`: os dias para esfriar, inteiro de 1 a 365, ou `null` quando estão desligados ou a categoria não esfria. Vem junto de `probabilidadePadrao` e `usos`, e os campos que já existiam não mudaram. Assim o editor de funil lê etapa, probabilidade e dias numa chamada só. A escrita não mudou: os dias continuam sendo gravados pelos caminhos de status e de inatividade (ver [qualidade e produtividade](crm-qualidade-e-produtividade.md)), e as respostas de escrita de status não trazem `staleDays`.
+
+### Mover negócios para outra etapa
+
+No editor de funil, ao desativar uma etapa em uso, o dono pode esvaziá-la: "Mover negócios para…" leva todos os negócios **ativos** da etapa para outra etapa **ativa do mesmo funil**. Só DONO e MASTER.
+
+- Cada negócio passa pelo mesmo caminho do quadro (o service único), na sua própria transação: regras de obrigatoriedade do destino, histórico ("Movido de X para Y"), eventos do outbox, atendimento automático (ao mover para ganho) e avisos ao responsável valem igual.
+- Arquivados e os que estão na lixeira ficam fora: não são movidos nem geram evento, e voltam para a etapa onde estavam se forem restaurados.
+- Destino perdido pede o motivo da perda uma vez, e ele vai para todos os movidos. Sem ele, 400 antes de mexer em qualquer negócio.
+- Um negócio que falha (campo obrigatório ausente, pessoa anonimizada, alguém o moveu no meio do caminho) não para os outros: vai para o relatório com o motivo. Rodar de novo só move o que sobrou na etapa.
+- O trabalho é feito em pedaços de 100, todos na mesma chamada. Cada negócio leva dezenas de milissegundos, então uma etapa com milhares de negócios demora (cerca de 1 minuto para mil).
 
 ### Mudar status, ganhar, perder e reabrir
 
@@ -63,7 +77,7 @@ O campo "Motivo da perda" nasce ligado em todo negócio, e a regra do sistema "m
 
 ### Atendimento automático
 
-O pipeline de Atendimento pode nascer sozinho de uma venda ganha. O dono liga a automação e escolhe: de qual pipeline de Vendas vem, em qual status aberto o card nasce e quem assume (o responsável da pessoa, um usuário fixo ou ninguém). Repetir o ganho não duplica o card. Se o status escolhido foi desativado, vale o primeiro aberto do pipeline. Reabrir a venda marca os atendimentos que nasceram dela com "origem reaberta".
+O pipeline de Pós-venda (tipo Atendimento) pode nascer sozinho de uma venda ganha. O dono liga a automação e escolhe: de qual pipeline de Vendas vem, em qual status aberto o card nasce e quem assume (o responsável da pessoa, um usuário fixo ou ninguém). Repetir o ganho não duplica o card. Se o status escolhido foi desativado, vale o primeiro aberto do pipeline. Reabrir a venda marca os atendimentos que nasceram dela com "origem reaberta".
 
 ### Oportunidade criada pelo Assistente
 
@@ -101,12 +115,13 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | Atendimento automático            | pronto | handoff entregue | sempre ligado          | M2.5     |
 | Visibilidade por pipeline         | pronto | handoff entregue | sempre ligado          | M3       |
 | Eventos (outbox)                  | pronto | não se aplica    | sempre ligado          | M2.5, M5 |
+| Mover negócios para outra etapa   | pronto | a fazer (T10)    | sempre ligado          | S2-009   |
 
 ## Regras e limites
 
 **Pipelines**
 
-- Máximo de 5 por negócio (Vendas e Atendimento incluídos). A constante é fixa no código, com a nota de que "vai mudar".
+- Máximo de 5 por negócio (Vendas e Pós-venda incluídos). A constante é fixa no código, com a nota de que "vai mudar".
 - Só DONO e MASTER criam, editam e excluem pipelines e status. Todos os papéis leem (a ficha precisa deles).
 - Cada pipeline tem de manter ao menos um status ativo nas categorias aberto, ganho e perdido (regra das listas, valendo por pipeline). Status com oportunidades não muda de categoria até elas serem movidas.
 - Automação só existe em pipeline do tipo Atendimento. Para ligá-la: origem de Vendas ativa, status inicial aberto e ativo, e, com usuário fixo, um usuário ativo.
@@ -173,6 +188,9 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | `GET`, `POST /crm/configuracoes/pipelines`                                                                  | Listar e criar pipelines                                |
 | `PUT`, `DELETE /crm/configuracoes/pipelines/:id`                                                            | Editar (nome, ativo, visibilidade, automação) e excluir |
 | `POST /crm/configuracoes/pipelines/:id/status`, `PUT .../status/ordem`, `PUT`, `DELETE .../status/:opcaoId` | Status do pipeline                                      |
+| `POST /crm/configuracoes/pipelines/:id/status/:opcaoId/mover-negocios`                                      | Mover os negócios ativos da etapa para outra            |
+
+Contrato do mover (`mover-negocios.service.js`): corpo `{ destinoOpcaoId, campos?: { motivoPerda } }`; resposta `{ movidos, ignorados, falhas: [{ oportunidadeId, motivo, codigo, campos? }] }`, em que `ignorados` são os arquivados e na lixeira da etapa. Funil ou etapa de origem inexistente é 404; destino de outro funil, desativado ou igual à origem, ou perdido sem motivo, é 400.
 
 Contratos (corpos e respostas) vivem no código: `controllers/oportunidades.controller.js`, `controllers/pipelines.controller.js` e os schemas Zod em `schemas/oportunidades.schema.js` e `schemas/pipelines.schema.js`.
 
@@ -192,8 +210,8 @@ Contratos (corpos e respostas) vivem no código: `controllers/oportunidades.cont
 - Contagem, paginação e filtros usam a mesma fonte; a lista segue a data de criação, e o id desempata para estabilizar páginas.
 - Com pipeline oculto para o papel (D4), `fonteLeadsVisivel(ocultos)` devolve os campos comerciais nulos já na leitura, e `condicaoPessoaVisivel` decide se a pessoa aparece.
 - A inatividade (lead esfriando) resolve o status levando em conta o pipeline, e os dias são configurados por pipeline (`?pipelineId=`; ver [qualidade e produtividade](crm-qualidade-e-produtividade.md)). Pipeline novo nasce com dias sugeridos nos status em aberto.
-- Listas de status e de motivos de perda contam usos em todas as oportunidades do tenant, inclusive as não principais, para proteger contra excluir opção em uso.
+- Listas de status e de motivos de perda contam usos em todas as oportunidades do tenant, inclusive as não principais, arquivadas e na lixeira, para proteger contra excluir opção em uso. Só o `usos` da listagem de pipelines separa as ativas (`contarOportunidadesPorEtapa`).
 - Toda escrita comercial passa pelo service único de oportunidade, inclusive a que chega por `/crm/leads`. Campos comerciais não voltam a ser colunas do contato.
 - No quadro e no forecast a leitura é diferente de propósito: lê a própria oportunidade, não a principal.
 
-Operação: `pnpm crm:reconcile` cria Vendas e Atendimento, o campo Valor e demais itens de base, e precisa rodar no deploy. Ver [Quadro comercial](crm-quadro-comercial.md) para o que consome os eventos, e [Forecast](crm-forecast.md) para probabilidade.
+Operação: `pnpm crm:reconcile` cria Vendas e Pós-venda, o campo Valor e demais itens de base, e precisa rodar no deploy. Ver [Quadro comercial](crm-quadro-comercial.md) para o que consome os eventos, e [Forecast](crm-forecast.md) para probabilidade.

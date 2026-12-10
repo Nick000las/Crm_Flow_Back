@@ -16,9 +16,11 @@ import {
 import {
   atualizarPipelineBodySchema,
   criarPipelineBodySchema,
+  moverNegociosBodySchema,
   pipelineParamSchema,
   statusParamSchema,
 } from '../schemas/pipelines.schema.js';
+import { moverNegociosDaEtapa } from '../services/mover-negocios.service.js';
 import {
   atualizarPipeline,
   atualizarStatus,
@@ -93,6 +95,25 @@ export function registrarRotasPipelines(app) {
 
     return sendSuccess(reply, await atualizarStatus(tenantId, id, opcaoId, mudancas));
   });
+
+  // "Mover negócios para…" do editor de funil: só as ativas; relatório por oportunidade.
+  app.post(
+    '/crm/configuracoes/pipelines/:id/status/:opcaoId/mover-negocios',
+    apenasGestao,
+    async (req, reply) => {
+      const { tenantId, userId, role } = req.tenantContext;
+      const { id, opcaoId } = statusParamSchema.parse(req.params);
+      const { destinoOpcaoId, campos } = moverNegociosBodySchema.parse(req.body);
+      const resultado = await moverNegociosDaEtapa(
+        tenantId,
+        { pipelineId: id, opcaoId, destinoOpcaoId, campos },
+        userId,
+        { papel: role },
+      );
+
+      return sendSuccess(reply, resultado);
+    },
+  );
 
   app.delete(
     '/crm/configuracoes/pipelines/:id/status/:opcaoId',

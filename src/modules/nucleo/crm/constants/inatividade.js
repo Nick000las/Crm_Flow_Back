@@ -22,7 +22,7 @@ export const SUGESTAO_DIAS_ESFRIAR = Object.freeze({
 });
 
 /**
- * Sugestões dos status do pipeline Atendimento, que não têm equivalente em
+ * Sugestões dos status do pipeline de Pós-venda, que não têm equivalente em
  * Vendas. `aguardando` espera o início como o `novo` de Vendas (1 dia);
  * `em_atendimento` é trabalho em andamento como o `qualificado` (5 dias).
  * Concluído e cancelado são fechados e ficam desligados.

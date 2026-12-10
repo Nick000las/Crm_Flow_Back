@@ -127,6 +127,12 @@ export const CAMPOS_COMERCIAIS = Object.freeze([
   'dataConversao',
 ]);
 
+/**
+ * "Mover negócios para…" (S2-009, T7): o editor de funil esvazia uma etapa em pedaços desse
+ * tamanho, cada oportunidade na sua própria transação.
+ */
+export const MOVER_NEGOCIOS = Object.freeze({ LOTE: 100 });
+
 /** Limites de `crm_deal`: `amount NUMERIC(14, 2)` e `probability_override` de 0 a 100. */
 export const LIMITES_OPORTUNIDADE = Object.freeze({
   VALOR_MAXIMO: 999_999_999_999.99,

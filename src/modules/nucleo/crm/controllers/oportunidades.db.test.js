@@ -269,6 +269,42 @@ rodar('API de pipelines e oportunidades (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
       });
     });
 
+    it('cada etapa traz staleDays (configurado ou null) sem mudar os campos antigos', async () => {
+      const DIAS_CONFIGURADOS = 7;
+
+      await prisma.$executeRaw`
+        UPDATE modulo_crm.crm_option
+        SET stale_days = ${DIAS_CONFIGURADOS}
+        WHERE tenant_id = ${tenantId}::uuid
+          AND pipeline_id = ${vendas.id}::uuid
+          AND kind = 'status'
+          AND key = 'novo'
+      `;
+
+      const [padrao] = await pipelines();
+      const etapa = (chave) => padrao.status.find((opcao) => opcao.key === chave);
+
+      expect(etapa('novo').staleDays).toBe(DIAS_CONFIGURADOS);
+      expect(etapa('ganho').staleDays).toBeNull();
+
+      expect(Object.keys(etapa('novo')).sort()).toEqual(
+        [
+          'ativo',
+          'category',
+          'color',
+          'id',
+          'key',
+          'kind',
+          'label',
+          'position',
+          'probabilidadePadrao',
+          'staleDays',
+          'usos',
+          'usosForaDoQuadro',
+        ].sort(),
+      );
+    });
+
     it('pipeline novo nasce com uma lista que funciona', async () => {
       const novo = await criar('sales');
       const leadId = await novoLead();

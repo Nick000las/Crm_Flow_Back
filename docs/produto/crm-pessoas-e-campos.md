@@ -246,7 +246,7 @@ O dono decide, campo a campo, o que o operador faz: editar, só ver ou nem ver.
 | Opções de seleção do personalizado usando as listas         | Uma lista só para gerir, com cor e desativação, em vez de opções soltas | Mudança no modelo do campo              | M               |
 | Papéis além do operador com permissão por campo             | Equipes com mais de um perfil comum                                     | Definição de novos papéis (plataforma)  | M               |
 | Campo personalizado na oportunidade                         | Dados de negócio por venda, não só por pessoa                           | `custom_fields` na oportunidade         | G               |
-| Campo por pipeline                                          | Vendas e Atendimento com campos diferentes                              | `entity` no campo e layout por pipeline | G               |
+| Campo por pipeline                                          | Vendas e Pós-venda com campos diferentes                                | `entity` no campo e layout por pipeline | G               |
 | Restringir arquivar, excluir e atividades por papel         | Operador sem poder de excluir                                           | Papel conferido nessas rotas            | P               |
 
 ## Mapa técnico

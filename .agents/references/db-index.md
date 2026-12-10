@@ -20,7 +20,7 @@
 
 ## Tabelas Ativas por Schema (`prisma/migrations/`)
 
-### `public` (20)
+### `public` (22)
 
 - `public.anonimizacao_pendente` — origem: `0055_core_anonimizacao_pendente`
 - `public.armazenamento_alerta` — origem: `0054_core_arquivos`
@@ -30,6 +30,8 @@
 - `public.audit_log` — origem: `0001_init`
 - `public.cobrancas` — origem: `0001_init`
 - `public.codigos_verificacao` — origem: `0002_invited_user_activation`
+- `public.configuracao_tenant` — origem: `0106_core_configuracao_tenant`
+- `public.configuracao_tenant_versao` — origem: `0106_core_configuracao_tenant`
 - `public.evento_consumidor` — origem: `0050_core_eventos_cursor`
 - `public.evento_cursor` — origem: `0050_core_eventos_cursor`
 - `public.evento_falho` — origem: `0050_core_eventos_cursor`
