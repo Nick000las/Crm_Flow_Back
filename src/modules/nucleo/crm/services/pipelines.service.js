@@ -3,7 +3,9 @@
  * Pós-venda. O dono pode renomear ou desativar, e o reconcile não recria: o Pós-venda conta
  * como existente se houver qualquer pipeline `service`.
  */
+import { lerConfiguracao } from '#core/configuracao-tenant/configuracao-tenant.service.js';
 import { erroDeConflito, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
+import { slugify } from '#shared/text/slugify.js';
 
 import { contarOportunidadesPorEtapa } from '../adapters/crm-oportunidades.repository.js';
 import { buscarStatusDoPipeline, inserirOpcoes } from '../adapters/crm-options.repository.js';
@@ -19,14 +21,23 @@ import {
 import { buscarUsuarioAtivoDoTenant } from '../adapters/usuarios.repository.js';
 import {
   CATEGORIAS_STATUS,
+  CHAVES_CONFIG_CRM,
   PIPELINES,
+  PROBABILIDADE_PADRAO,
   REGRAS_DONO_ATENDIMENTO,
   STATUS_DE_VENDAS_NOVO,
   STATUS_DO_ATENDIMENTO,
   TIPOS_LISTA,
+  TIPOS_MODELO_FUNIL,
   TIPOS_PIPELINE,
 } from '../constants.js';
-import { atualizarOpcao, criarOpcao, excluirOpcao, reordenarLista } from './listas.service.js';
+import {
+  atualizarOpcao,
+  chaveUnica,
+  criarOpcao,
+  excluirOpcao,
+  reordenarLista,
+} from './listas.service.js';
 import { pipelinesOcultos } from './visibilidade-pipeline.service.js';
 
 /**
@@ -138,29 +149,149 @@ export async function listarPipelines(tenantId, { papel } = {}) {
   );
 }
 
+const TIPO_DO_MODELO = Object.freeze({
+  [TIPOS_MODELO_FUNIL.VENDAS]: TIPOS_PIPELINE.VENDAS,
+  [TIPOS_MODELO_FUNIL.ATENDIMENTO]: TIPOS_PIPELINE.ATENDIMENTO,
+});
+
+const CHAVE_DE_ETAPA_PADRAO = 'etapa';
+
 /**
- * Nasce com uma lista inicial de status. Pipeline de atendimento nasce com a
- * automação desligada: o dono escolhe de qual venda ele vem.
+ * @typedef {import('../constants.js').MODELOS_FUNIL_PADRAO[number]} ModeloDeFunil
+ */
+
+/** @param {string} tenantId @returns {Promise<ModeloDeFunil[]>} */
+async function lerModelos(tenantId) {
+  return /** @type {ModeloDeFunil[]} */ (
+    await lerConfiguracao(tenantId, CHAVES_CONFIG_CRM.MODELOS_FUNIL)
+  );
+}
+
+/** @param {string} tenantId @returns {Promise<number>} */
+async function lerLimite(tenantId) {
+  return /** @type {number} */ (await lerConfiguracao(tenantId, CHAVES_CONFIG_CRM.LIMITE_FUNIS));
+}
+
+/**
+ * Modelos de funil do tenant e o limite de funis (S2-008, S2-017), para o diálogo "Novo funil".
+ * `usados` conta todos os funis, desativados inclusive: é a mesma conta do limite.
  *
  * @param {string} tenantId
- * @param {{ nome: string, tipo: string }} dados
+ */
+export async function listarModelosDeFunil(tenantId) {
+  const [limite, modelos, pipelines] = await Promise.all([
+    lerLimite(tenantId),
+    lerModelos(tenantId),
+    buscarPipelines(tenantId),
+  ]);
+
+  return {
+    limite,
+    usados: pipelines.length,
+    modelos: modelos.map(({ id, nome, efeito, tipo, etapas }) => ({
+      id,
+      nome,
+      efeito,
+      tipo,
+      etapas: etapas.map(({ nome: etapa, cor, categoria, probabilidade, diasParaEsfriar }) => ({
+        nome: etapa,
+        cor,
+        categoria,
+        probabilidade,
+        diasParaEsfriar,
+      })),
+    })),
+  };
+}
+
+/**
+ * Etapas do modelo como status do funil novo, na ordem do modelo. A chave vem do nome (slug) e
+ * nunca repete uma chave já usada em qualquer funil do tenant: regra de campo obrigatório e
+ * probabilidade por chave são do tenant, e uma chave repetida herdaria a regra de outro funil.
+ * Ganho sempre 100 e perdido 0; só etapa aberta esfria.
+ *
+ * @param {ModeloDeFunil} modelo
+ * @param {Set<string>} chavesEmUso
+ * @returns {import('../adapters/crm-pipelines.repository.js').StatusInicial[]}
+ */
+export function montarStatusDoModelo(modelo, chavesEmUso) {
+  const usadas = new Set(chavesEmUso);
+
+  return modelo.etapas.map((etapa) => {
+    const key = chaveUnica(slugify(etapa.nome) || CHAVE_DE_ETAPA_PADRAO, usadas);
+    const aberta = etapa.categoria === CATEGORIAS_STATUS.ABERTO;
+
+    usadas.add(key);
+
+    return {
+      key,
+      label: etapa.nome,
+      color: etapa.cor,
+      category: etapa.categoria,
+      staleDays: aberta ? etapa.diasParaEsfriar : null,
+      probabilidadePadrao: aberta
+        ? etapa.probabilidade
+        : PROBABILIDADE_PADRAO.FIXA[etapa.categoria],
+    };
+  });
+}
+
+/**
+ * @param {string} tenantId
+ * @param {string} modeloId
+ */
+async function acharModelo(tenantId, modeloId) {
+  const modelos = await lerModelos(tenantId);
+  const modelo = modelos.find((item) => item.id === modeloId);
+
+  if (!modelo) {
+    const existentes = modelos.map((item) => item.id).join(', ');
+
+    throw erroDeValidacao(
+      'modeloId',
+      `Modelo de funil "${modeloId}" não existe. Modelos disponíveis: ${existentes}`,
+    );
+  }
+
+  return modelo;
+}
+
+/**
+ * Nasce com uma lista inicial de status: a do modelo escolhido (`modeloId`) ou, pela rota
+ * antiga, a do `tipo`. Pipeline de atendimento nasce com a automação desligada: o dono escolhe
+ * de qual venda ele vem. O limite vem da configuração do tenant (`crm.funis.limite`).
+ *
+ * @param {string} tenantId
+ * @param {{ nome: string, tipo?: string, modeloId?: string }} dados
  */
 export async function criarPipeline(tenantId, dados) {
+  const modelo = dados.modeloId ? await acharModelo(tenantId, dados.modeloId) : null;
+  const limite = await lerLimite(tenantId);
+  const tipo = modelo ? TIPO_DO_MODELO[modelo.tipo] : dados.tipo;
+  const status = modelo
+    ? (chavesEmUso) => montarStatusDoModelo(modelo, chavesEmUso)
+    : statusDoTipo(tipo);
+
   const criado = await inserirPipelineDentroDoLimite(
     tenantId,
-    dados,
-    PIPELINES.LIMITE_POR_TENANT,
-    dados.tipo === TIPOS_PIPELINE.ATENDIMENTO ? STATUS_DO_ATENDIMENTO : STATUS_DE_VENDAS_NOVO,
+    { nome: dados.nome, tipo },
+    limite,
+    status,
   );
 
   if (!criado) {
     throw erroDeValidacao(
       'pipeline',
-      `O limite é de ${PIPELINES.LIMITE_POR_TENANT} funis, incluindo Vendas e Pós-venda`,
+      `O limite desta empresa é de ${limite} funis, contando os desativados. O plano permite mudar esse limite: peça ao suporte para ampliar`,
     );
   }
 
   return formatarPipeline(criado);
+}
+
+/** @param {string | undefined} tipo */
+function statusDoTipo(tipo) {
+  return tipo === TIPOS_PIPELINE.ATENDIMENTO ? STATUS_DO_ATENDIMENTO : STATUS_DE_VENDAS_NOVO;
 }
 
 /**
