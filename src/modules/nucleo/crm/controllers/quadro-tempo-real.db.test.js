@@ -117,6 +117,32 @@ rodar('quadro em tempo real (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
     throw new Error(`Nenhum aviso do card ${entidadeId}`);
   };
 
+  /**
+   * O consumidor `quadro` nasce na primeira rodada do despacho (a cada 1 s, com socket
+   * conectado) e só entrega eventos de depois do `inicio_txid` dele. Num banco novo, como o do
+   * CI, o primeiro card criado antes dessa rodada nunca vira aviso. Por isso o teste espera o
+   * consumidor existir, com tempo limite, antes de gravar qualquer coisa.
+   */
+  const esperarConsumidorDoQuadro = async () => {
+    const limite = Date.now() + ESPERA_DO_EVENTO_MS;
+
+    while (Date.now() < limite) {
+      const [{ total }] = await prisma.$queryRaw`
+        SELECT COUNT(*)::int AS total
+        FROM public.evento_consumidor
+        WHERE nome = ${DESPACHO_DE_EVENTOS.CONSUMIDOR}
+      `;
+
+      if (total > 0) {
+        return;
+      }
+
+      await setTimeout(INTERVALO_DE_ESPERA_MS);
+    }
+
+    throw new Error('O consumidor do quadro não foi registrado pelo despacho.');
+  };
+
   beforeAll(async () => {
     await prisma.tenant.create({
       data: {
@@ -174,6 +200,7 @@ rodar('quadro em tempo real (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
     socket.on('quadro:changed', (evento) => recebidos.push(evento));
     await assistir(socket, vendas.id);
     await assistir(socket, atendimento.id);
+    await esperarConsumidorDoQuadro();
   });
 
   beforeEach(() => {

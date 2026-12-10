@@ -206,11 +206,12 @@ async function rodarPrazosDeAprovacao() {
   tratandoPrazos = true;
 
   try {
-    const { enviado, avisado, segurado, obsoleto, falhas } = await aplicarPrazosDeAprovacao();
+    const { enviado, avisado, segurado, obsoleto, adiado, falhas } =
+      await aplicarPrazosDeAprovacao();
 
-    if (enviado + avisado + segurado + obsoleto + falhas > 0) {
+    if (enviado + avisado + segurado + obsoleto + adiado + falhas > 0) {
       console.info(
-        `[atendimento] prazo de aprovação: ${enviado} enviado(s), ${avisado} avisado(s), ${segurado} segurado(s), ${obsoleto} obsoleto(s), ${falhas} falha(s)`,
+        `[atendimento] prazo de aprovação: ${enviado} enviado(s), ${avisado} avisado(s), ${segurado} segurado(s), ${obsoleto} obsoleto(s), ${adiado} adiado(s) pela fila fora, ${falhas} falha(s)`,
       );
     }
   } catch (erro) {

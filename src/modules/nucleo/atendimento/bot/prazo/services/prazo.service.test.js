@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   segurarEnvioRecusado: vi.fn(),
   marcarVencido: vi.fn(),
   desfazerAvisoDoPrazo: vi.fn(),
+  devolverAoPrazo: vi.fn(),
   concluirEnvioDoRascunho: vi.fn(),
   marcarObsoleto: vi.fn(),
   enviarMensagem: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('../adapters/prazo.repository.js', () => ({
   segurarEnvioRecusado: mocks.segurarEnvioRecusado,
   marcarVencido: mocks.marcarVencido,
   desfazerAvisoDoPrazo: mocks.desfazerAvisoDoPrazo,
+  devolverAoPrazo: mocks.devolverAoPrazo,
 }));
 
 vi.mock('#modules/nucleo/atendimento/bot/adapters/rascunhos.repository.js', () => ({
@@ -80,6 +82,7 @@ const RASCUNHO = '00000000-0000-4000-8000-0000000000f1';
 const SAIDA = '00000000-0000-4000-8000-0000000000f2';
 const AGORA = new Date('2026-12-08T12:00:00Z');
 const PRAZO = 30;
+const DUAS_TENTATIVAS = 2;
 const MINIMO = 5;
 const MAXIMO = 1_440;
 
@@ -289,6 +292,38 @@ describe('o que fazer quando o prazo vence', () => {
 
     await expect(tratar()).resolves.toEqual(['segurado']);
     expect(mocks.segurarEnvioRecusado).toHaveBeenCalledWith(TENANT, RASCUNHO);
+  });
+
+  it('R-25: fila fora no envio: nada é concluído, o rascunho volta a pendente e o próximo ciclo envia', async () => {
+    comAcao('enviar');
+
+    mocks.enviarMensagem.mockResolvedValueOnce({
+      mensagemId: SAIDA,
+      envioEstado: 'falhou',
+      erroCodigo: 'rede',
+      foraDaFila: true,
+    });
+
+    await expect(tratar()).resolves.toEqual(['adiado']);
+
+    expect(mocks.devolverAoPrazo).toHaveBeenCalledWith(TENANT, RASCUNHO);
+    expect(mocks.concluirEnvioDoRascunho).not.toHaveBeenCalled();
+    expect(mocks.segurarEnvioRecusado).not.toHaveBeenCalled();
+    expect(mocks.avisarSemFalhar).toHaveBeenCalledTimes(1);
+
+    // A fila voltou: o próximo ciclo toma a posse de novo e conclui com a mensagem nova.
+    await expect(tratar()).resolves.toEqual(['enviado']);
+
+    expect(mocks.enviarMensagem).toHaveBeenCalledTimes(DUAS_TENTATIVAS);
+    expect(mocks.concluirEnvioDoRascunho).toHaveBeenCalledTimes(1);
+  });
+
+  it('R-25: fila fora no aviso: solta a reserva e só segura', async () => {
+    comAcao('avisar');
+    mocks.enviarMensagem.mockResolvedValue({ mensagemId: SAIDA, foraDaFila: true });
+
+    await expect(tratar()).resolves.toEqual(['segurado']);
+    expect(mocks.desfazerAvisoDoPrazo).toHaveBeenCalledWith(TENANT, RASCUNHO);
   });
 
   it('falha inesperada no envio: fica em envio, nunca reenvia', async () => {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { pedirRespostaDoBot } from './pedido.service.js';
+import { ESPERA_DA_TRANSCRICAO } from '../constants.js';
+import { adiarRespostaDoBot, pedirRespostaDoBot } from './pedido.service.js';
 
 const mocks = vi.hoisted(() => ({
   featureAtiva: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('../../configuracao/services/espera.service.js', () => ({
 }));
 
 const ESPERA_DO_TENANT_MS = 15_000;
+const ADIAMENTO = 2;
 
 const PEDIDO = {
   tenantId: '00000000-0000-4000-8000-000000000001',
@@ -74,6 +76,25 @@ describe('pedirRespostaDoBot', () => {
     mocks.enfileirarRodadaDoBot.mockRejectedValue(new Error('redis fora'));
 
     await expect(pedirRespostaDoBot(PEDIDO)).resolves.toBe(false);
+    expect(vi.mocked(console.warn).mock.calls[0][0]).toContain('fila_indisponivel');
+  });
+});
+
+describe('adiarRespostaDoBot (R-27)', () => {
+  it('põe a rodada de novo na fila, depois do intervalo, com o número do adiamento', async () => {
+    await expect(adiarRespostaDoBot({ ...PEDIDO, adiamento: ADIAMENTO })).resolves.toBe(true);
+
+    expect(mocks.enfileirarRodadaDoBot).toHaveBeenCalledWith({
+      ...PEDIDO,
+      esperaMs: ESPERA_DA_TRANSCRICAO.INTERVALO_MS,
+      adiamento: ADIAMENTO,
+    });
+  });
+
+  it('fila fora do ar: não lança, devolve false e só loga ids', async () => {
+    mocks.enfileirarRodadaDoBot.mockRejectedValue(new Error('redis fora'));
+
+    await expect(adiarRespostaDoBot({ ...PEDIDO, adiamento: 1 })).resolves.toBe(false);
     expect(vi.mocked(console.warn).mock.calls[0][0]).toContain('fila_indisponivel');
   });
 });

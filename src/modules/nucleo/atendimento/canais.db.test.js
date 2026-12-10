@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '#api/app.js';
 import { encerrarCache } from '#core/cache/cache.js';
+import { WHATSAPP_GRAPH_URL_PADRAO } from '#core/config/env.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
@@ -12,6 +13,7 @@ import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { ATENDIMENTO_FEATURES, ESTADOS_DO_CANAL, MODULO_ATENDIMENTO } from './constants.js';
+import { MENSAGENS_DA_POSSE } from './posse/constants.js';
 import { decifrarTokenDoCanal } from './services/canal-token.service.js';
 
 /**
@@ -20,6 +22,9 @@ import { decifrarTokenDoCanal } from './services/canal-token.service.js';
  *
  * GRAVA no banco de `DATABASE_URL` (tenants SMOKE, apagados no fim): só roda
  * com `CRM_DB_TESTS=1`. Exige a 0070.
+ *
+ * A Graph da Meta (posse do número, R-30) é simulada trocando `globalThis.fetch`
+ * só para o host de `WHATSAPP_GRAPH_URL`: nenhuma chamada sai para a rede.
  */
 const rodar =
   process.env.CRM_DB_TESTS === '1' && process.env.DATABASE_URL ? describe : describe.skip;
@@ -33,14 +38,80 @@ const CHAVE_DE_TESTE = Buffer.alloc(TAMANHO_DA_CHAVE, BYTE_DA_CHAVE).toString('b
 const TOKEN = 'EAAG-token-de-teste-do-canal-0001';
 const OUTRO_TOKEN = 'EAAG-token-de-teste-do-canal-0002';
 const LIMITE_ALEATORIO = 1_000_000_000;
+const TOKEN_DE_OUTRA_EMPRESA = 'EAAG-token-de-teste-do-canal-0003';
 const UMA_LINHA = 1;
 const NENHUMA_LINHA = 0;
+const WABA_A = '123456789';
+const WABA_DE_OUTRA_EMPRESA = '987654321';
+const EXIBICAO_DA_META = '+55 11 4000-0001';
+const CODIGO_META_PERMISSAO = 200;
+const CODIGO_META_PARAMETRO = 100;
 
 /** Número da Meta fictício, só dígitos e único por chamada. */
 const numeroNovo = () => `99${Date.now()}${randomInt(LIMITE_ALEATORIO)}`;
 
+/**
+ * Graph falsa: cada token enxerga só os números listados; cada WABA tem os seus. `fora` simula
+ * a Meta fora do ar (500). Guarda os caminhos chamados, para conferir quando a Meta é chamada.
+ */
+function criarGraphFalsa() {
+  const graph = {
+    fora: false,
+    /** @type {Map<string, string[]>} */
+    tokens: new Map(),
+    /** @type {Map<string, string[]>} */
+    wabas: new Map(),
+    /** @type {string[]} */
+    chamadas: [],
+  };
+  const host = new globalThis.URL(process.env.WHATSAPP_GRAPH_URL || WHATSAPP_GRAPH_URL_PADRAO).host;
+  const fetchDeVerdade = globalThis.fetch;
+  const json = (status, corpo) =>
+    new globalThis.Response(JSON.stringify(corpo), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  graph.fetch = async (url, opcoes) => {
+    const endereco = new globalThis.URL(String(url));
+
+    if (endereco.host !== host) {
+      return fetchDeVerdade(url, opcoes);
+    }
+
+    graph.chamadas.push(endereco.pathname);
+
+    if (graph.fora) {
+      return json(HTTP_STATUS.INTERNAL_SERVER_ERROR, {});
+    }
+
+    const token = String(opcoes?.headers?.authorization ?? '').replace('Bearer ', '');
+    const visiveis = graph.tokens.get(token) ?? [];
+    const [, , id, lista] = endereco.pathname.split('/');
+
+    if (lista === 'phone_numbers') {
+      const numeros = graph.wabas.get(id);
+
+      return numeros && numeros.some((numero) => visiveis.includes(numero))
+        ? json(HTTP_STATUS.OK, { data: numeros.map((numero) => ({ id: numero })) })
+        : json(HTTP_STATUS.FORBIDDEN, {
+            error: { code: CODIGO_META_PERMISSAO, message: 'sem acesso' },
+          });
+    }
+
+    return visiveis.includes(id)
+      ? json(HTTP_STATUS.OK, { id, display_phone_number: EXIBICAO_DA_META, verified_name: 'X' })
+      : json(HTTP_STATUS.BAD_REQUEST, {
+          error: { code: CODIGO_META_PARAMETRO, message: 'objeto de terceiro' },
+        });
+  };
+
+  return graph;
+}
+
 rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
   const prisma = getAdminClient();
+  const graph = criarGraphFalsa();
   const tenantA = randomUUID();
   const tenantB = randomUUID();
   const donoA = randomUUID();
@@ -107,6 +178,15 @@ rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
 
   beforeAll(async () => {
     vi.stubEnv('CANAL_TOKEN_KEY', CHAVE_DE_TESTE);
+    // O serviço de posse lê a URL da Graph por `loadEnv()`, que valida o ambiente inteiro, e o CI
+    // usa segredos JWT curtos demais para essa validação. Só o teste ganha segredos válidos.
+    vi.stubEnv('JWT_SECRET', 'local-test-secret-access-only-0123456789');
+    vi.stubEnv('JWT_REFRESH_SECRET', 'local-test-secret-refresh-only-0123456789');
+    vi.stubGlobal('fetch', graph.fetch);
+    // Os dois tokens do A enxergam os números do A; o da outra empresa só o seu.
+    graph.tokens.set(TOKEN, [numeroA, numeroA2]);
+    graph.tokens.set(OUTRO_TOKEN, [numeroA, numeroA2]);
+    graph.wabas.set(WABA_A, [numeroA, numeroA2]);
     await criarTenant(tenantA, 'SMOKE canais A');
     await criarTenant(tenantB, 'SMOKE canais B');
 
@@ -144,6 +224,7 @@ rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
     const restantes = await prisma.tenant.count({ where: { id: { in: [tenantA, tenantB] } } });
 
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     await app?.close();
     await encerrarCache();
     expect(restantes).toBe(NENHUMA_LINHA);
@@ -154,7 +235,7 @@ rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
       nome: 'Vendas',
       phoneNumberId: numeroA,
       numeroExibicao: '+55 11 99999-0000',
-      wabaId: '123456789',
+      wabaId: WABA_A,
     });
 
     expect(resposta.status, resposta.bruto).toBe(HTTP_STATUS.CREATED);
@@ -164,7 +245,7 @@ rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
       nome: 'Vendas',
       numeroExibicao: '+55 11 99999-0000',
       phoneNumberId: numeroA,
-      wabaId: '123456789',
+      wabaId: WABA_A,
       estado: ESTADOS_DO_CANAL.INATIVO,
       tokenConfigurado: false,
     });
@@ -258,18 +339,34 @@ rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
     expect((await lerLinha(tenantA, canalA)).estado).toBe(ESTADOS_DO_CANAL.INATIVO);
   });
 
-  it('6. cria já ativo quando o token vem no mesmo corpo; MASTER também cadastra', async () => {
+  it('6. cria já ativo com token e WABA conferidos; MASTER também cadastra', async () => {
+    const semWaba = await comoDonoA('POST', URL, {
+      nome: 'Sem WABA',
+      phoneNumberId: numeroNovo(),
+      token: TOKEN,
+      estado: 'ativo',
+    });
+
+    expect(semWaba.status).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(semWaba.corpo.error.fields.wabaId).toEqual([MENSAGENS_DA_POSSE.WABA_PARA_ATIVAR]);
+
     const resposta = await chamar(
       'POST',
       URL,
-      { nome: 'Suporte', phoneNumberId: numeroA2, token: TOKEN, estado: 'ativo' },
+      { nome: 'Suporte', phoneNumberId: numeroA2, wabaId: WABA_A, token: TOKEN, estado: 'ativo' },
       tenantA,
       masterA,
       ROLES.MASTER,
     );
 
     expect(resposta.status, resposta.bruto).toBe(HTTP_STATUS.CREATED);
-    expect(resposta.dados).toMatchObject({ estado: 'ativo', tokenConfigurado: true });
+
+    // Sem número de exibição digitado, fica o que a Meta mostrou.
+    expect(resposta.dados).toMatchObject({
+      estado: 'ativo',
+      tokenConfigurado: true,
+      numeroExibicao: EXIBICAO_DA_META,
+    });
   });
 
   it('7. o phoneNumberId pode mudar; número já usado em qualquer tenant é 409 sem pista', async () => {
@@ -413,5 +510,122 @@ rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
     const nomes = (await comoDonoA('GET', URL)).dados.map((canal) => canal.nome);
 
     expect(nomes).not.toContain('Sem chave');
+  });
+
+  it('13. token que não enxerga o número: 400 em fields.token, nada gravado, token fora da resposta', async () => {
+    const numero = numeroNovo();
+    const resposta = await comoDonoA('POST', URL, {
+      nome: 'Alheio',
+      phoneNumberId: numero,
+      wabaId: WABA_A,
+      token: TOKEN,
+    });
+
+    expect(resposta.status).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(resposta.corpo.error.code).toBe(ERROR_CODES.CANAL_POSSE_NAO_CONFIRMADA);
+
+    expect(resposta.corpo.error.fields).toEqual({
+      token: [MENSAGENS_DA_POSSE.TOKEN_NAO_ENXERGA_NUMERO],
+    });
+
+    expect(resposta.bruto).not.toContain(TOKEN);
+    expect(resposta.bruto).not.toContain('objeto de terceiro');
+
+    const linhas = await prisma.$queryRaw`
+      SELECT id FROM modulo_atendimento.canais WHERE phone_number_id = ${numero}
+    `;
+
+    expect(linhas).toHaveLength(NENHUMA_LINHA);
+  });
+
+  it('14. número fora do WABA informado: 400 em fields.wabaId', async () => {
+    const numero = numeroNovo();
+
+    // O teste 9 desligou a flag do B; religa para os testes do B daqui em diante.
+    await prisma.tenantModuleFeature.create({
+      data: {
+        tenantId: tenantB,
+        moduleKey: MODULO_ATENDIMENTO,
+        featureKey: ATENDIMENTO_FEATURES.CANAL_WHATSAPP,
+      },
+    });
+
+    await invalidarFeatures(tenantB);
+
+    graph.tokens.set(TOKEN_DE_OUTRA_EMPRESA, [numero]);
+    graph.wabas.set(WABA_DE_OUTRA_EMPRESA, [numero]);
+
+    // O token enxerga o número, mas o WABA dado é o do A (onde o número não está).
+    const resposta = await comoDonoB('POST', URL, {
+      nome: 'WABA trocado',
+      phoneNumberId: numero,
+      wabaId: WABA_A,
+      token: TOKEN_DE_OUTRA_EMPRESA,
+    });
+
+    expect(resposta.status).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(resposta.corpo.error.code).toBe(ERROR_CODES.CANAL_POSSE_NAO_CONFIRMADA);
+    expect(Object.keys(resposta.corpo.error.fields)).toEqual(['wabaId']);
+  });
+
+  it('15. Meta fora do ar: 503 sem gravar', async () => {
+    const numero = numeroNovo();
+
+    graph.tokens.set(TOKEN, [numeroA, numeroA2, numero]);
+    graph.fora = true;
+
+    try {
+      const resposta = await comoDonoA('POST', URL, {
+        nome: 'Meta fora',
+        phoneNumberId: numero,
+        wabaId: WABA_A,
+        token: TOKEN,
+      });
+
+      expect(resposta.status).toBe(HTTP_STATUS.SERVICE_UNAVAILABLE);
+      expect(resposta.corpo.error.code).toBe(ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE);
+      expect(resposta.corpo.error.message).toBe(MENSAGENS_DA_POSSE.META_FORA);
+      expect(resposta.corpo.error.details).toEqual({ motivo: 'meta_indisponivel' });
+    } finally {
+      graph.fora = false;
+    }
+
+    const nomes = (await comoDonoA('GET', URL)).dados.map((canal) => canal.nome);
+
+    expect(nomes).not.toContain('Meta fora');
+  });
+
+  it('16. edição que não muda IDs nem token não chama a Meta', async () => {
+    const lista = await comoDonoA('GET', URL);
+    const suporte = lista.dados.find((canal) => canal.phoneNumberId === numeroA2);
+    const antes = graph.chamadas.length;
+    const resposta = await comoDonoA('PUT', `${URL}/${suporte.id}`, {
+      nome: 'Suporte 2',
+      phoneNumberId: numeroA2,
+      wabaId: WABA_A,
+      estado: 'ativo',
+    });
+
+    expect(resposta.status, resposta.bruto).toBe(HTTP_STATUS.OK);
+    expect(graph.chamadas.length).toBe(antes);
+  });
+
+  it('17. o B tenta cadastrar o número do A com token que a Meta aceita: 409 da UNIQUE, sem pista', async () => {
+    graph.tokens.set(TOKEN_DE_OUTRA_EMPRESA, [numeroA2]);
+    graph.wabas.set(WABA_DE_OUTRA_EMPRESA, [numeroA2]);
+
+    const resposta = await comoDonoB('POST', URL, {
+      nome: 'Cópia do A',
+      phoneNumberId: numeroA2,
+      wabaId: WABA_DE_OUTRA_EMPRESA,
+      token: TOKEN_DE_OUTRA_EMPRESA,
+    });
+
+    expect(resposta.status).toBe(HTTP_STATUS.CONFLICT);
+    expect(resposta.corpo.error.code).toBe(ERROR_CODES.RESOURCE_CONFLICT);
+    expect(resposta.corpo.error.fields.phoneNumberId).toEqual(['Este número já está cadastrado.']);
+    expect(resposta.bruto).not.toContain(tenantA);
+    expect(resposta.bruto).not.toContain('SMOKE');
+    expect(resposta.bruto).not.toContain(TOKEN_DE_OUTRA_EMPRESA);
   });
 });

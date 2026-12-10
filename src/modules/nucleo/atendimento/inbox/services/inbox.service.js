@@ -331,7 +331,9 @@ function pagina(linhas, limite, ordem) {
 
   return {
     itens,
-    proximoCursor: temMais ? escreverCursor(ordem, { em: ultima.cursorEm, id: ultima.id }) : null,
+    proximoCursor: temMais
+      ? escreverCursor(ordem, { em: ultima.cursorEm, id: ultima.id, seq: ultima.seq })
+      : null,
   };
 }
 
@@ -490,6 +492,8 @@ function mensagemDaResposta(linha) {
     erroMotivo: motivoDoErro(linha.erroCodigo),
     respondendoA: linha.respondendoA ?? null,
     criadaEm: iso(linha.criadaEm),
+    // R-28: ordem de gravação (BIGINT em texto); desempata `criadaEm` igual.
+    seq: linha.seq ?? null,
   };
 }
 

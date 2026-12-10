@@ -29,6 +29,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import {
   desfazerAvisoDoPrazo,
+  devolverAoPrazo,
   gravarConfigDoPrazo,
   lerConfigDoPrazo,
   listarRascunhosVencidos,
@@ -54,11 +55,14 @@ import {
  * - Rascunho superado (cliente escreveu, equipe respondeu) vira `obsoleto` e nunca sai.
  * - Enviar usa a mesma troca condicional da aprovação: nunca duas vezes. Recusa antes de gravar
  *   segura (`vencido`); falha inesperada deixa `enviando` (nunca reenvia às cegas).
+ * - Fila de envio fora (R-25): a mensagem gravada fica `falhou` (nada saiu) e o rascunho volta a
+ *   `pendente` (`adiado`): a próxima varredura toma a posse de novo e grava outra mensagem. A
+ *   posse condicional e o `falhou` da anterior garantem que o cliente recebe uma vez só.
  * - O texto é o gravado na rodada, já mascarado (S1-C11).
  * - Log só com ids e códigos.
  *
  * @typedef {import('../adapters/prazo.repository.js').RascunhoVencido} RascunhoVencido
- * @typedef {'obsoleto' | 'segurado' | 'enviado' | 'avisado' | 'ignorado'} DesfechoDoPrazo
+ * @typedef {'obsoleto' | 'segurado' | 'enviado' | 'avisado' | 'adiado' | 'ignorado'} DesfechoDoPrazo
  */
 
 const PREFIXO_DO_LOG = '[atendimento:prazo]';
@@ -198,6 +202,18 @@ async function enviarPeloPrazo(tenantId, rascunho) {
     return 'segurado';
   }
 
+  if (envio.foraDaFila) {
+    // R-25: a mensagem ficou `falhou` e nada saiu. Volta a `pendente`; a próxima varredura tenta.
+    console.warn(
+      `${PREFIXO_DO_LOG} rascunho ${rascunho.id} adiado: mensagem ${envio.mensagemId} fora da fila (tenant ${tenantId})`,
+    );
+
+    await devolverAoPrazo(tenantId, rascunho.id);
+    await avisarInbox(tenantId, rascunho);
+
+    return 'adiado';
+  }
+
   await concluirEnvioDoRascunho(tenantId, {
     rascunhoId: rascunho.id,
     estado: ESTADOS_DO_RASCUNHO.APROVADO,
@@ -235,13 +251,20 @@ async function segurar(tenantId, rascunho, avisar) {
   }
 
   try {
-    await enviarMensagem({
+    const aviso = await enviarMensagem({
       tenantId,
       conversaId: rascunho.conversaId,
       mensagem: { tipo: 'texto', texto: AVISO_DO_PRAZO },
       tipoEnvio: TIPOS_DE_ENVIO.AUTOMACAO,
       usuarioId: null,
     });
+
+    if (aviso?.foraDaFila) {
+      // R-25: o aviso não saiu; solta a reserva (o rascunho segue `vencido`).
+      await desfazerAvisoDoPrazo(tenantId, rascunho.id);
+
+      return 'segurado';
+    }
 
     return 'avisado';
   } catch (erro) {
@@ -324,7 +347,15 @@ export async function tratarPrazosDoTenant(tenantId, agora = new Date()) {
  * @returns {Promise<Record<DesfechoDoPrazo | 'falhas', number>>}
  */
 export async function aplicarPrazosDeAprovacao({ agora = new Date() } = {}) {
-  const total = { obsoleto: 0, segurado: 0, enviado: 0, avisado: 0, ignorado: 0, falhas: 0 };
+  const total = {
+    obsoleto: 0,
+    segurado: 0,
+    enviado: 0,
+    avisado: 0,
+    adiado: 0,
+    ignorado: 0,
+    falhas: 0,
+  };
 
   for (const { tenantId } of await listarTenantsAtivosDoModulo(MODULO_ATENDIMENTO)) {
     try {

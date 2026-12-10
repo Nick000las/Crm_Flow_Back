@@ -28,7 +28,9 @@ import { transcreverAudioIA } from './ia.service.js';
  * - Texto gravado pede a rodada do bot da mensagem: a pedida na entrada
  *   costuma rodar antes do texto existir e é ignorada (`sem_texto`). Job
  *   refeito com o texto já gravado pede de novo. Quem garante uma resposta só
- *   é a rodada (uma por mensagem), que também ignora a mensagem já superada.
+ *   é a rodada (uma por mensagem), que também ignora a mensagem já superada
+ *   e a rajada já respondida (R-27: o texto que chegou junto espera este
+ *   áudio até o teto e, se cansou de esperar, a rodada dele é a da rajada).
  * - Lê os bytes pelo C5 com o ator `sistema` (liberado por `autorizarArquivo`).
  * - Passa por `transcreverAudioIA`: o teto é conferido antes do provedor e os
  *   minutos são registrados. Teto atingido (`semIA`) não é falha: não

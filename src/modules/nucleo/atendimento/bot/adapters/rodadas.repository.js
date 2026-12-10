@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
 
-import { MOTIVOS_DA_RODADA, TIPOS_EXTERNOS_DA_META } from '../constants.js';
+import { ESPERA_DA_TRANSCRICAO, MOTIVOS_DA_RODADA, TIPOS_EXTERNOS_DA_META } from '../constants.js';
 import {
   MODO_IA_EM_VIGOR,
   SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO,
@@ -28,6 +28,8 @@ import {
  *   ultimaDecisao: string | null,
  *   transbordoPendente?: boolean,
  *   haEntradaMaisNova: boolean,
+ *   audioSemTranscricao?: boolean,
+ *   rajadaJaRespondida?: boolean,
  * }} SituacaoDaRodada
  */
 
@@ -39,6 +41,12 @@ import {
  * cliente com texto depois desta? (Figurinha, reação ou mídia sem legenda não abrem rodada,
  * então não podem calar a pergunta anterior.) O modo é o em vigor: pausa com prazo vencido
  * (0083) já vale como o modo de antes.
+ *
+ * Rajada de texto e áudio (R-27): `audioSemTranscricao` diz se a conversa tem outro áudio
+ * recebido há menos de `ESPERA_DA_TRANSCRICAO.TETO_SEGUNDOS`, sem transcrição e sem falha
+ * marcada (a rodada espera por ele). `rajadaJaRespondida` diz se outra rodada da conversa foi
+ * aberta depois que esta mensagem chegou: ela leu o histórico com esta mensagem e é a resposta
+ * da rajada.
  *
  * @param {string} tenantId
  * @param {string} mensagemId
@@ -86,9 +94,35 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
               e.tenant_id = v.tenant_id
               AND e.conversa_id = v.id
               AND e.direcao = 'entrada'
-              AND (e.created_at, e.id) > (m.created_at, m.id)
+              AND (e.created_at, e.seq) > (m.created_at, m.seq)
               AND COALESCE(NULLIF(btrim(e.conteudo), ''), NULLIF(btrim(e.transcricao), '')) IS NOT NULL
-          ) AS "haEntradaMaisNova"
+          ) AS "haEntradaMaisNova",
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.mensagens a
+            WHERE
+              a.tenant_id = v.tenant_id
+              AND a.conversa_id = v.id
+              AND a.id <> m.id
+              AND a.direcao = 'entrada'
+              AND a.tipo = 'audio'
+              AND NULLIF(btrim(a.transcricao), '') IS NULL
+              AND a.erro_codigo IS NULL
+              AND a.created_at >= CURRENT_TIMESTAMP - make_interval(secs => ${ESPERA_DA_TRANSCRICAO.TETO_SEGUNDOS})
+          ) AS "audioSemTranscricao",
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.rodadas_bot o
+            WHERE
+              o.tenant_id = v.tenant_id
+              AND o.conversa_id = v.id
+              AND o.mensagem_id <> m.id
+              AND o.created_at > m.created_at
+          ) AS "rajadaJaRespondida"
         FROM
           modulo_atendimento.mensagens m
           JOIN modulo_atendimento.conversas v ON v.tenant_id = m.tenant_id
@@ -125,6 +159,8 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
       ultimaDecisao: linha.ultimaDecisao ?? null,
       transbordoPendente: linha.transbordoPendente === true,
       haEntradaMaisNova: linha.haEntradaMaisNova === true,
+      audioSemTranscricao: linha.audioSemTranscricao === true,
+      rajadaJaRespondida: linha.rajadaJaRespondida === true,
     };
   });
 }
@@ -185,18 +221,55 @@ export function lerHistorico(tenantId, { conversaId, limite }) {
  * Rodada decidida, enviando, concluída ou com posse viva: `null` (não faz nada). Um comando
  * só, então duas execuções simultâneas nunca ficam as duas com a posse.
  *
+ * Uma resposta por rajada (R-27): a rodada nova só abre se nenhuma outra da conversa foi aberta
+ * depois que esta mensagem chegou (essa já leu o histórico com ela). A trava da conversa
+ * (`pg_advisory_xact_lock` de `rodada:<tenant>:<conversa>`) faz a conferência e a gravação
+ * valerem juntas: o texto que cansou de esperar e o áudio que acabou de ser transcrito nunca
+ * abrem as duas. A retomada da própria rodada não é barrada.
+ *
  * @param {string} tenantId
  * @param {{ conversaId: string, mensagemId: string, posseSegundos: number }} pedido
  * @returns {Promise<{ id: string, tentativas: number } | null>}
  */
 export function tomarRodada(tenantId, { conversaId, mensagemId, posseSegundos }) {
   return getTenantClient(tenantId, async (tx) => {
+    await tx.$executeRaw`
+      SELECT
+        pg_advisory_xact_lock(hashtextextended (${`rodada:${tenantId}:${conversaId}`}, 0))
+    `;
+
     const linhas = /** @type {{ id: string, tentativas: number }[]} */ (
       await tx.$queryRaw`
         INSERT INTO
           modulo_atendimento.rodadas_bot (tenant_id, conversa_id, mensagem_id, tentativa_em)
-        VALUES
-          (${tenantId}::uuid, ${conversaId}::uuid, ${mensagemId}::uuid, CURRENT_TIMESTAMP)
+        SELECT
+          ${tenantId}::uuid,
+          ${conversaId}::uuid,
+          ${mensagemId}::uuid,
+          CURRENT_TIMESTAMP
+        WHERE
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.rodadas_bot p
+            WHERE
+              p.tenant_id = ${tenantId}::uuid
+              AND p.mensagem_id = ${mensagemId}::uuid
+          )
+          OR NOT EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.rodadas_bot o
+              JOIN modulo_atendimento.mensagens m ON m.tenant_id = o.tenant_id
+              AND m.id = ${mensagemId}::uuid
+            WHERE
+              o.tenant_id = ${tenantId}::uuid
+              AND o.conversa_id = ${conversaId}::uuid
+              AND o.mensagem_id <> ${mensagemId}::uuid
+              AND o.created_at > m.created_at
+          )
         ON CONFLICT (tenant_id, mensagem_id) DO UPDATE
         SET
           tentativas = modulo_atendimento.rodadas_bot.tentativas + 1,

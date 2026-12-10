@@ -47,6 +47,9 @@ export const ERROR_CODES = Object.freeze({
   MARKETING_RECUSADO: 'MARKETING_RECUSADO',
   // Atendimento (S1-E05): a mídia da mensagem já saiu pela retenção (ou foi excluída); 410.
   MIDIA_EXPIRADA: 'MIDIA_EXPIRADA',
+  // Atendimento (R-30): a Meta não confirmou que o token enxerga o número ou que o número é do
+  // WABA informado; 400 com `fields.token` ou `fields.wabaId`.
+  CANAL_POSSE_NAO_CONFIRMADA: 'CANAL_POSSE_NAO_CONFIRMADA',
   // CRM (M7): lead parecido já existe. WARNING = pode salvar confirmando
   // (`ignorarDuplicados: true`); BLOCKED = não pode.
   DUPLICATE_WARNING: 'DUPLICATE_WARNING',

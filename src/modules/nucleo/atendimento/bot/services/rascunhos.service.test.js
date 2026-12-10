@@ -61,6 +61,7 @@ const RODADA = '00000000-0000-4000-8000-0000000000d1';
 const RASCUNHO = '00000000-0000-4000-8000-0000000000e1';
 const SAIDA = '00000000-0000-4000-8000-0000000000f1';
 const CRIADO = new Date('2026-12-07T12:00:00Z');
+const DUAS_TENTATIVAS = 2;
 
 const OPERADOR = { tenantId: TENANT, userId: EU, role: 'OPERADOR' };
 const DONO = { tenantId: TENANT, userId: EU, role: 'DONO' };
@@ -202,6 +203,42 @@ describe('aprovar (SOM-02)', () => {
 
     await expect(aprovarRascunho(OPERADOR, CONVERSA, RASCUNHO)).rejects.toThrow('banco fora');
     expect(mocks.devolverParaPendente).not.toHaveBeenCalled();
+  });
+
+  it('R-25: fila de envio fora: 503 `QUEUE_UNAVAILABLE`, rascunho volta a pendente e nada é concluído', async () => {
+    mocks.enviarMensagem.mockResolvedValueOnce({
+      ...ENVIO,
+      envioEstado: 'falhou',
+      statusEntrega: 'falhou',
+      erroCodigo: 'rede',
+      foraDaFila: true,
+    });
+
+    mocks.lerRascunho.mockResolvedValueOnce(linha({ estado: 'pendente' }));
+
+    await expect(aprovarRascunho(OPERADOR, CONVERSA, RASCUNHO)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+      code: 'QUEUE_UNAVAILABLE',
+      message:
+        'O envio não saiu: a fila de mensagens está fora. O rascunho continua pendente, tente de novo',
+      details: { codigo: 'fila_indisponivel', estado: 'pendente', mensagemId: SAIDA },
+    });
+
+    expect(mocks.devolverParaPendente).toHaveBeenCalledWith(TENANT, RASCUNHO);
+    expect(mocks.concluirEnvioDoRascunho).not.toHaveBeenCalled();
+    expect(mocks.atribuirConversa).not.toHaveBeenCalled();
+
+    expect(mocks.avisarSemFalhar).toHaveBeenCalledWith(TENANT, CONVERSA, 'rascunho', {
+      rascunhoId: RASCUNHO,
+    });
+
+    // A fila voltou: aprovar de novo envia e conclui uma vez.
+    await expect(aprovarRascunho(OPERADOR, CONVERSA, RASCUNHO)).resolves.toMatchObject({
+      rascunho: { estado: 'aprovado' },
+    });
+
+    expect(mocks.enviarMensagem).toHaveBeenCalledTimes(DUAS_TENTATIVAS);
+    expect(mocks.concluirEnvioDoRascunho).toHaveBeenCalledTimes(1);
   });
 
   it('conversa com dono: não reatribui', async () => {

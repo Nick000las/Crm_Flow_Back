@@ -85,4 +85,28 @@ describe('enfileirarRodadaDoBot', () => {
     expect(configurada[1]).toEqual({ tenantId: TENANT, mensagemId: MENSAGEM });
     expect(padrao[2].delay).toBe(FILA_DO_BOT.ESPERA_PARA_AGRUPAR_MS);
   });
+
+  it('R-27: a rodada adiada tem jobId próprio por adiamento e leva o número no job', async () => {
+    const INTERVALO_MS = 5_000;
+    const SEGUNDO = 2;
+
+    mocks.add.mockClear();
+
+    await enfileirarRodadaDoBot({
+      tenantId: TENANT,
+      mensagemId: MENSAGEM,
+      esperaMs: INTERVALO_MS,
+      adiamento: 1,
+    });
+
+    await enfileirarRodadaDoBot({ tenantId: TENANT, mensagemId: MENSAGEM, adiamento: SEGUNDO });
+
+    const [primeiro, segundo] = mocks.add.mock.calls;
+
+    expect(primeiro[2].jobId).toBe(`bot_${TENANT}_${MENSAGEM}_aguarda_1`);
+    expect(primeiro[1]).toEqual({ tenantId: TENANT, mensagemId: MENSAGEM, adiamento: 1 });
+    expect(primeiro[2].delay).toBe(INTERVALO_MS);
+    expect(segundo[2].jobId).toBe(`bot_${TENANT}_${MENSAGEM}_aguarda_2`);
+    expect(segundo[2].jobId).not.toContain(':');
+  });
 });

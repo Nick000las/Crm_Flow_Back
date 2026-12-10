@@ -203,7 +203,7 @@ rodar('Leituras do inbox (S1-E01) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT
       em: T.MAIS_ANTIGA,
     });
 
-    // Duas no mesmo instante: o id desempata.
+    // Duas no mesmo instante: a ordem de gravação (`seq`, R-28) desempata.
     mensagens.empateA = await criarMensagem(tenantA, canalA, conversas.maisNova, {
       direcao: 'saida',
       usuarioId: operador1,
@@ -355,12 +355,11 @@ rodar('Leituras do inbox (S1-E01) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT
       cursor = pagina.proximoCursor ?? undefined;
     } while (cursor);
 
-    const [empateMaior, empateMenor] = [mensagens.empateA, mensagens.empateB].sort().reverse();
-
+    // R-28: no mesmo instante, a gravada depois vem antes (da mais nova para a mais antiga).
     expect(itens.map((item) => item.id)).toEqual([
       mensagens.documento,
-      empateMaior,
-      empateMenor,
+      mensagens.empateB,
+      mensagens.empateA,
       mensagens.cliente,
     ]);
 

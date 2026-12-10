@@ -23,6 +23,19 @@ describe('cursor do inbox', () => {
     expect(lerCursor(cursor, ORDEM_DAS_CONVERSAS)).toEqual({ em: EM, id: ID });
   });
 
+  it('mensagens (R-28): leva o `seq`; o cursor antigo, sem `seq`, continua valendo', () => {
+    const cursor = escreverCursor(ORDEM_DAS_MENSAGENS, { em: EM, id: ID, seq: '9007199254740993' });
+    const antigo = codificar({ o: ORDEM_DAS_MENSAGENS, em: EM, id: ID });
+
+    expect(lerCursor(cursor, ORDEM_DAS_MENSAGENS)).toEqual({
+      em: EM,
+      id: ID,
+      seq: '9007199254740993',
+    });
+
+    expect(lerCursor(antigo, ORDEM_DAS_MENSAGENS)).toEqual({ em: EM, id: ID });
+  });
+
   it('sem cursor: primeira página', () => {
     expect(lerCursor(undefined, ORDEM_DAS_CONVERSAS)).toBeNull();
   });
@@ -46,6 +59,18 @@ describe('cursor do inbox', () => {
     ['campo a mais', codificar({ o: ORDEM_DAS_CONVERSAS, em: EM, id: ID, x: 1 })],
   ])('%s: 400', (_caso, cursor) => {
     expect(() => lerCursor(cursor, ORDEM_DAS_CONVERSAS)).toThrow(
+      expect.objectContaining({ statusCode: HTTP_STATUS.BAD_REQUEST }),
+    );
+  });
+
+  it.each([
+    ['seq que não é número', '1; --'],
+    ['seq numérico (não texto)', 1],
+    ['seq zero', '0'],
+  ])('mensagens, %s: 400', (_caso, seq) => {
+    const cursor = codificar({ o: ORDEM_DAS_MENSAGENS, em: EM, id: ID, seq });
+
+    expect(() => lerCursor(cursor, ORDEM_DAS_MENSAGENS)).toThrow(
       expect.objectContaining({ statusCode: HTTP_STATUS.BAD_REQUEST }),
     );
   });

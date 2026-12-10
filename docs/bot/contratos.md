@@ -268,7 +268,7 @@ podeUsarIA(tenantId) // -> { permitido: boolean, motivo?: 'teto_mensal' }
 **Implementação (B3, B6):**
 
 - `podeReceberMarketing` e `registrarOptOut` na API pública (B3), com a data da primeira vez mantida.
-- Palavra de saída (B6): mensagem cujo texto inteiro, sem acento e em maiúsculas, é PARAR, SAIR, STOP ou CANCELAR, de contato ligado a pessoa, grava o opt-out. **A confirmação ao cliente ainda não sai**: a Sprint 0 não envia mensagens (fica para a Sprint 1). A mensagem repetida refaz o opt-out se ele tiver falhado.
+- Palavra de saída (B6): mensagem cujo texto inteiro, sem acento e em maiúsculas, é PARAR, SAIR ou STOP ("CANCELAR" saiu da lista por decisão do dono em 10/12/2026), de contato ligado a pessoa, grava o opt-out. **A confirmação ao cliente ainda não sai**: a Sprint 0 não envia mensagens (fica para a Sprint 1). A mensagem repetida refaz o opt-out se ele tiver falhado.
 - Testes: (1) e (3) passam; (2) passa na parte de gravar, e a confirmação fica pendente.
 
 ---
@@ -289,7 +289,7 @@ podeUsarIA(tenantId) // -> { permitido: boolean, motivo?: 'teto_mensal' }
 
 - Código: gancho `Module.registerWebhooks`, escopo `/webhooks` em `src/api/app.js` (fora do `/public`), rotas `GET` e `POST /webhooks/atendimento/whatsapp`, worker `atendimento.worker.js` (filas `atendimento-entrada` e `atendimento-midia`), migration `0072`.
 - Decisões: um app da Meta da plataforma (`WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN` no ambiente); limite de 1200 req/min por IP e corpo até 1 MB; assinatura sobre o corpo cru, com comparação em tempo constante; 200 depois de enfileirar (Redis fora: 503, e a Meta reenvia); canal inativo, módulo ou flag desligados: descarta como número desconhecido.
-- Gravação: idempotente pelo id da Meta, com os passos seguintes (ligar a pessoa, opt-out, pedir a mídia) refeitos na mensagem repetida; a mensagem entra na conversa não resolvida do contato; o status de entrega nunca regride; mídia com 3 tentativas. Cadastro de canais em `/atendimento/canais` (DONO e MASTER, token cifrado com `CANAL_TOKEN_KEY`).
+- Gravação: idempotente pelo id da Meta, com os passos seguintes (ligar a pessoa, opt-out, pedir a mídia) refeitos na mensagem repetida; a mensagem entra na conversa não resolvida do contato; o status de entrega nunca regride; mídia com 3 tentativas. Cadastro de canais em `/atendimento/canais` (DONO e MASTER, token cifrado com `CANAL_TOKEN_KEY`); com token e WABA, o número é conferido na Graph API antes de gravar (R-30: o token enxerga o número e o número está no WABA), e ativar exige essa conferência. Detalhes em `docs/produto/atendimento.md`, Cadastro de canais.
 - Os 4 testes de aceite passam. Falta o teste com a Meta real (app, número de teste e URL pública).
 
 ---

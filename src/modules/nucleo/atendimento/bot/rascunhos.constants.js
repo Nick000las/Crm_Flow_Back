@@ -39,6 +39,12 @@ export const CONFLITOS_DO_RASCUNHO = Object.freeze({
   SEM_TEXTO: 'rascunho_sem_texto',
 });
 
+/**
+ * `details.codigo` do 503 (`QUEUE_UNAVAILABLE`) de aprovar ou editar quando a fila de envio está
+ * fora (R-25): nada saiu e o rascunho volta a ficar em aberto. É o `erro_externo` da mensagem.
+ */
+export const RASCUNHO_FORA_DA_FILA = 'fila_indisponivel';
+
 /** Ler o rascunho: a equipe do inbox. Agir (aprovar, editar, assumir): DONO e OPERADOR. */
 export const PAPEIS_QUE_DECIDEM_RASCUNHO = Object.freeze([ROLES.DONO, ROLES.OPERADOR]);
 

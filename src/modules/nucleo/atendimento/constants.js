@@ -194,7 +194,7 @@ export const ANTERIORES_DO_STATUS = Object.freeze({
  * emoji nas pontas, sem acento e em maiúsculas, igual a uma delas grava o
  * opt-out de marketing.
  */
-export const PALAVRAS_DE_SAIDA = Object.freeze(['PARAR', 'SAIR', 'STOP', 'CANCELAR']);
+export const PALAVRAS_DE_SAIDA = Object.freeze(['PARAR', 'SAIR', 'STOP']);
 
 /**
  * Maior texto (em caracteres) que pode ser palavra de saída. Vale na detecção e na busca das

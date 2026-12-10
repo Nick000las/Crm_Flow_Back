@@ -467,12 +467,19 @@ export async function processarEnvio({ tenantId, mensagemId }) {
  * atendente reenviar. Se o job chegou a entrar mesmo assim, ele encontra a
  * mensagem `falhou` e não envia.
  *
+ * R-25: só nesse caso (a fila recusou e a mensagem ficou `falhou` aqui) o
+ * resultado traz `foraDaFila: true`, para quem decide algo pelo envio (o
+ * rascunho do modo sombra, o prazo de aprovação) saber que NADA saiu e não
+ * concluir a decisão. Se a troca para `falhou` não aconteceu (o job entrou e o
+ * worker já tomou posse), a mensagem segue o envio normal e não há a marca.
+ *
  * @param {Parameters<typeof registrarMensagemDeSaida>[0]} pedido
- * @returns {Promise<ResultadoDoEnvio>}
+ * @returns {Promise<ResultadoDoEnvio & { foraDaFila?: true }>}
  */
 export async function enviarMensagem(pedido) {
   const { tenantId } = pedido;
   const { mensagemId, conversaId } = await registrarMensagemDeSaida(pedido);
+  let foraDaFila = false;
 
   try {
     await enfileirarEnvio({ tenantId, mensagemId });
@@ -481,15 +488,17 @@ export async function enviarMensagem(pedido) {
       `${PREFIXO_DO_LOG} mensagem ${mensagemId} (tenant ${tenantId}) fora da fila: ${CODIGOS_DA_FILA.FILA_INDISPONIVEL}`,
     );
 
-    const falhou = await falharEnvioPendente(tenantId, mensagemId, {
+    foraDaFila = await falharEnvioPendente(tenantId, mensagemId, {
       erroCodigo: CODIGOS_DA_FILA.REDE,
       erroExterno: CODIGOS_DA_FILA.FILA_INDISPONIVEL,
     });
 
-    if (falhou) {
+    if (foraDaFila) {
       await avisarSemFalhar(tenantId, conversaId, TIPOS_DE_AVISO.STATUS, { mensagemId });
     }
   }
 
-  return resultadoGravado(tenantId, mensagemId);
+  const resultado = await resultadoGravado(tenantId, mensagemId);
+
+  return foraDaFila ? { ...resultado, foraDaFila: true } : resultado;
 }

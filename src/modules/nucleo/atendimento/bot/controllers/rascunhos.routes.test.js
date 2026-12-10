@@ -4,8 +4,10 @@
 import Fastify from 'fastify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AppError } from '#core/errors/app-error.js';
 import { registerErrorHandlers } from '#core/errors/error-handler.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { registrarBot } from '../registro.js';
 import {
@@ -111,6 +113,31 @@ describe('rotas do rascunho', () => {
 
     expect(editarRascunho).toHaveBeenCalledWith(LEITOR, CONVERSA, RASCUNHO, {
       texto: 'Abrimos às 9h.',
+    });
+  });
+
+  it('R-25: fila de envio fora chega ao front como 503 QUEUE_UNAVAILABLE com os detalhes', async () => {
+    const mensagem =
+      'O envio não saiu: a fila de mensagens está fora. O rascunho continua pendente, tente de novo';
+    const details = { codigo: 'fila_indisponivel', estado: 'pendente', mensagemId: RASCUNHO };
+
+    vi.mocked(aprovarRascunho).mockRejectedValue(
+      new AppError({
+        statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+        code: ERROR_CODES.QUEUE_UNAVAILABLE,
+        message: mensagem,
+        details,
+      }),
+    );
+
+    const resposta = await app.inject({ method: 'POST', url: `${BASE}/aprovar`, payload: {} });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.SERVICE_UNAVAILABLE);
+
+    expect(resposta.json()).toMatchObject({
+      statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+      data: null,
+      error: { code: 'QUEUE_UNAVAILABLE', message: mensagem, details },
     });
   });
 

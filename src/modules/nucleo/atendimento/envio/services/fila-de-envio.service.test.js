@@ -387,6 +387,7 @@ describe('enviarMensagem: grava e põe na fila', () => {
     });
 
     expect(resultado.envioEstado).toBe(ESTADOS_DO_ENVIO.PENDENTE);
+    expect(resultado).not.toHaveProperty('foraDaFila');
     expect(adaptador.enviar).not.toHaveBeenCalled();
   });
 
@@ -399,6 +400,7 @@ describe('enviarMensagem: grava e põe na fila', () => {
       envioEstado: ESTADOS_DO_ENVIO.FALHOU,
       statusEntrega: STATUS_DE_ENTREGA.FALHOU,
       erroCodigo: CODIGOS_DA_FILA.REDE,
+      foraDaFila: true,
     });
 
     expect(linha(resultado.mensagemId).erroExterno).toBe(CODIGOS_DA_FILA.FILA_INDISPONIVEL);
