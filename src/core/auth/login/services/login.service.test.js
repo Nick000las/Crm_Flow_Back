@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pendenciasLegais } from '#core/legal/portao-legal.js';
 import { listarFeaturesAtivas } from '#core/tenant/feature-flags.js';
 import { listarModulosAtivos } from '#core/tenant/module-access.js';
 import { statusDoTenant } from '#core/tenant/status-acesso.js';
@@ -54,15 +55,35 @@ describe('getSessionUser', () => {
     listarModulosAtivos.mockResolvedValue(['crm']);
     listarFeaturesAtivas.mockResolvedValue(['crm.layout']);
     statusDoTenant.mockResolvedValue(TENANT_STATUS.ACTIVE);
+    pendenciasLegais.mockResolvedValue({ pendentes: [], aguardandoDono: false });
 
     await expect(getSessionUser(tenantContext)).resolves.toEqual({
       ...tenantContext,
       modulosAtivos: ['crm'],
       featuresAtivas: ['crm.layout'],
       tenantStatus: TENANT_STATUS.ACTIVE,
+      legal: { pendentes: [], aguardandoDono: false },
     });
 
     expect(listarFeaturesAtivas).toHaveBeenCalledWith('t-1');
+  });
+
+  // M2 (dono, 11/12): o front sabe pelo /auth/me se mostra só a tela de aceite.
+  it('devolve os aceites legais pendentes do usuário', async () => {
+    const tenantContext = { tenantId: 't-1', userId: 'u-1', role: 'OPERADOR' };
+    const legal = {
+      pendentes: [
+        { documentoId: 'd-1', tipo: 'termos_uso', quemAceita: 'dono', podeAceitar: false },
+      ],
+      aguardandoDono: true,
+    };
+
+    listarModulosAtivos.mockResolvedValue([]);
+    listarFeaturesAtivas.mockResolvedValue([]);
+    pendenciasLegais.mockResolvedValue(legal);
+
+    await expect(getSessionUser(tenantContext)).resolves.toMatchObject({ legal });
+    expect(pendenciasLegais).toHaveBeenCalledWith(tenantContext);
   });
 });
 

@@ -5,7 +5,11 @@ import Fastify from 'fastify';
 import { io as conectarCliente } from 'socket.io-client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AppError } from '#core/errors/app-error.js';
+import { exigirAceitesLegais } from '#core/legal/portao-legal.js';
 import { registerRealtime } from '#core/realtime/socket-server.js';
+import { HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 vi.mock('../adapters/tempo-real.repository.js', () => ({
   buscarResponsavelDaConversa: vi.fn(),
@@ -194,6 +198,25 @@ describe('socket /atendimento: conexão', () => {
     await expect(conectar(instancia, sumido)).rejects.toMatchObject({
       data: { code: 'FORBIDDEN' },
     });
+  });
+
+  // M2 (dono, 11/12): bloqueio total até aceitar, o socket incluído.
+  it('com aceite legal pendente, recusa com ACEITE_LEGAL_PENDENTE', async () => {
+    exigirAceitesLegais.mockRejectedValueOnce(
+      new AppError({
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: ERROR_CODES.ACEITE_LEGAL_PENDENTE,
+        message: 'Há documentos para aceitar antes de continuar',
+      }),
+    );
+
+    await expect(conectar(instancia, usuarios.dono)).rejects.toMatchObject({
+      data: { code: ERROR_CODES.ACEITE_LEGAL_PENDENTE },
+    });
+
+    expect(exigirAceitesLegais).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: tenantA, role: 'DONO' }),
+    );
   });
 
   it('falha do banco na conexão vira REALTIME_UNAVAILABLE', async () => {

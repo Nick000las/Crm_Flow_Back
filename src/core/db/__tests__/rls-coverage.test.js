@@ -55,6 +55,11 @@ describeWithDatabase('Cobertura de RLS multi-tenant', () => {
     // por isso `alvo_tenant_id` sem FK e o `app_tenant` sem GRANT.
     { schema: 'public', tabela: 'tenant_alteracoes' },
     { schema: 'public', tabela: 'cobrancas_arquivadas' },
+    // M2: versões dos documentos legais e os aceites (migration 0107). Só o
+    // core lê e escreve, pelo admin; o aceite sobrevive à exclusão do tenant
+    // (prova), por isso `alvo_tenant_id` sem FK e o `app_tenant` sem GRANT.
+    { schema: 'public', tabela: 'documentos_legais' },
+    { schema: 'public', tabela: 'aceites_legais' },
   ];
 
   it.each(TABELAS_GLOBAIS)(

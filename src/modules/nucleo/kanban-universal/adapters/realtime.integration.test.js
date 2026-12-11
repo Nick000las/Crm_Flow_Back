@@ -7,7 +7,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '#api/app.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
+import { AppError } from '#core/errors/app-error.js';
+import { exigirAceitesLegais } from '#core/legal/portao-legal.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 // Com socket aberto, esta instância drenaria o outbox dos testes do CRM, que rodam em paralelo.
 vi.mock('../services/quadro-eventos.service.js', () => ({
@@ -172,6 +175,23 @@ integration('Socket.IO com PostgreSQL e Redis entre duas instâncias', () => {
   async function watch(socket, boardId) {
     return socket.timeout(EVENT_TIMEOUT_MS).emitWithAck('kanban:watch', { boardId });
   }
+
+  // M2 (dono, 11/12): bloqueio total até aceitar, o socket incluído.
+  it('rejeita com ACEITE_LEGAL_PENDENTE quem tem aceite legal pendente', async () => {
+    exigirAceitesLegais.mockRejectedValueOnce(
+      new AppError({
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: ERROR_CODES.ACEITE_LEGAL_PENDENTE,
+        message: 'Há documentos para aceitar antes de continuar',
+      }),
+    );
+
+    const socket = connect(firstUrl, token(ownerId, tenantId, 'DONO'));
+    const error = waitFor(socket, 'connect_error');
+
+    socket.connect();
+    expect((await error).data.code).toBe(ERROR_CODES.ACEITE_LEGAL_PENDENTE);
+  });
 
   it('rejeita conexões sem sessão e sessões expiradas', async () => {
     for (const accessToken of [undefined, token(ownerId, tenantId, 'DONO', { expiresIn: -1 })]) {

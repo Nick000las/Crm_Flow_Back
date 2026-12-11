@@ -255,26 +255,64 @@ O dono moveu a fase 2 do Asaas (assinatura, webhook, Pix Automático, régua) pa
 
 **Decisões do dono:** o aceite é gravado por usuário e por versão; versão nova pede aceite de novo.
 
-**Decisões pendentes**
-- Quais papéis precisam aceitar: só DONO, ou todos os usuários?
-- Enquanto não aceita, o usuário fica bloqueado por completo ou só vê um aviso?
-- Quais documentos entram: termos, privacidade, DPA, subprocessadores, termos de IA?
-- Onde fica o texto: no banco (publicado pelo MASTER) ou servido pelo front?
-- Os primeiros clientes manuais também precisam aceitar?
-- Alinhar os prazos do rascunho legal (hoje 5, 15 e 60 dias) com a régua decidida para o M9 (carência de 3 dias, suspensão no 15º dia, e cancelamento da assinatura em vez de apagar dados).
+**Decisões do dono, rodada 2 (11/12):** o portão do M2 está fechado.
+- **Documentos:** termos de uso, política de privacidade, DPA (com a lista de subprocessadores como anexo: mudou a lista, é versão nova do DPA) e termos de IA.
+- **Quem aceita:**
+  - a privacidade cada usuário aceita por si, seja DONO ou OPERADOR;
+  - os contratos (termos, DPA, termos de IA) um DONO aceita pelo tenant, e esse aceite vale para os outros DONOs e para os OPERADORes.
+- **Bloqueio:**
+  - total até aceitar: 403 em toda rota autenticada, menos a sessão, o logout e as rotas do aceite;
+  - o OPERADOR fica bloqueado até um DONO aceitar os contratos;
+  - o MASTER é isento;
+  - bot, webhook e jobs continuam rodando.
+- **Texto:** fica no banco, publicado pelo MASTER. A publicação escolhe a data de vigência, agora ou futura.
+- **Clientes existentes:** também aceitam, no próximo acesso.
+- **Registro do aceite:** grava IP e user-agent.
+- **Prova:** o aceite sobrevive à exclusão do tenant. Fica numa tabela de plataforma, só o MASTER lê, com cópia do nome do tenant e do e-mail.
 
-**Desenho**
-- Tabela global `documentos_legais`: tipo, versão, conteúdo ou URL, `vigente_desde`, imutável depois de publicada.
-- Tabela `aceites_legais`: tenant, usuário, documento, versão, IP, data, com RLS.
-- Rotas MASTER para publicar uma versão; rotas do usuário para listar o que está pendente e aceitar.
-- O `/auth/me` devolve os documentos pendentes.
+**Pendente com o dono, fora do código:** alinhar os prazos do rascunho legal (hoje 5, 15 e 60 dias) com a régua decidida para o M9 (carência de 3 dias, suspensão no 15º dia, e cancelamento da assinatura em vez de apagar dados) antes de publicar os textos.
 
-**Aceite**
-- [ ] Publicar uma versão nova faz o usuário passar a ter aceite pendente.
-- [ ] O aceite é idempotente e grava o IP.
-- [ ] Um tenant não lê os aceites de outro.
-- [ ] O bloqueio segue o que o dono decidir.
-- [ ] Um documento publicado não pode ser editado.
+**Desenho (entregue)**
+- **Migration `0107_documentos_legais`:**
+  - tabela global `documentos_legais`: tipo, versão por tipo, texto, SHA-256 do texto, `vigente_desde`, autor com cópia do e-mail; append-only;
+  - tabela global `aceites_legais`: documento e tipo (FK composta), `alvo_tenant_id` sem FK, cópia do nome do tenant, usuário com cópia do e-mail, papel, IP, user-agent e data; append-only;
+  - um aceite por versão: do tenant nos contratos, do usuário na privacidade (índices únicos parciais);
+  - sem GRANT ao `app_tenant`.
+- **`src/core/legal/`:**
+  - `documentos-legais.js`: publicar, listar, ler, agendados;
+  - `aceites-legais.js`: aceitar, listar por tenant;
+  - `portao-legal.js`: pendências por papel, o portão e o cache de 30 s.
+- **Portão:**
+  - roda dentro de `authenticateHook`;
+  - a rota que responde mesmo com pendência marca `config: ROTA_SEM_ACEITE_LEGAL` (`/me`, `/auth/me`, `/auth/logout` e `/legal/*`).
+- **Rotas:**
+  - tenant: `GET /legal/pendencias`, `GET /legal/documentos/:id`, `POST /legal/aceites`;
+  - MASTER: `POST` e `GET /admin/documentos-legais`, `GET /admin/documentos-legais/:id`, `GET /admin/tenants/:id/aceites-legais`.
+- O `/auth/me` (e `/me`, `/auth/session`) devolve `legal: { pendentes, aguardandoDono }`.
+
+**Aceite (11/12/2026, com evidência)**
+- [x] Publicar uma versão nova faz o usuário passar a ter aceite pendente (em até 30 s, pelo cache; o aceite libera na hora). Testes de banco "versão nova pede aceite de novo" e "versão futura não pede aceite antes da data".
+- [x] O aceite é idempotente e grava o IP e o user-agent. Testes de banco "grava IP, user-agent…; repetir não duplica" (com clique duplo simultâneo) e "aceite sem IP nem user-agent".
+- [x] Um tenant não lê os aceites de outro. Teste de banco "o aceite de um tenant não vale para outro"; tabelas sem GRANT ao `app_tenant` (teste de privilégio e `rls-coverage`).
+- [x] O bloqueio segue o que o dono decidiu. Teste de banco "bloqueio total pela API" (403 nas rotas, `/auth/me` e o aceite livres, libera depois do aceite; MASTER isento); `portao-legal.test.js` (regras por papel); `legal.routes.test.js` (rotas livres); sockets `/atendimento` (teste unitário) e `/kanban` (teste de integração, roda com `RUN_KANBAN_INTEGRATION=1`).
+- [x] Um documento publicado não pode ser editado. Teste de banco "documento publicado não muda nem some (append-only)".
+
+**Evidência**
+
+| Item | Evidência |
+| --- | --- |
+| Testes antes da lógica | Vermelho com stubs: 31 falhas unitárias e 17 de banco pelo motivo esperado (rota ausente, "não implementado"). |
+| Banco (Neon, `CRM_DB_TESTS=1`) | `legal.db.test.js` 19 de 19; com `rls-coverage`, `tenant-fk-coverage` e `tenant-isolation`: 46 de 46. Migration 0107 aplicada. A limpeza não deixa linhas (conferido: 0 documentos, 0 aceites, triggers ligados). |
+| Suíte completa | `npx vitest run` depois das correções da revisão: 251 arquivos, 3447 testes, saída 0. `test:lint`: 35 de 36. A falha (`.agents/skills/flow-backend/SKILL.md` "sem frontmatter") vem das quebras de linha CRLF da cópia de trabalho no Windows; o arquivo não foi tocado no M2. |
+| Lint | ESLint e Prettier sem erro nos arquivos do marco. (Um erro de formatação de SQL em `password-recovery.repository.js` já existia e não é do M2.) |
+| Revisão Sonnet, rodada 1 | Sem crítico. Aplicados: #1 alto (sockets fora do bloqueio) e o cast de IP e user-agent nulos. #3 (IP atrás de proxy) documentado no handoff: `TRUST_PROXY` no deploy. Recusados ou aceitos como risco: #4 (teste de cobertura de rotas não enxerga hooks de escopo; o portão está no ponto único de autenticação), #5 (Redis fora: duas consultas por requisição, como o acesso a módulos), #7 (TRUNCATE: o `app_tenant` não tem privilégio), #8 (só o core escreve, sob trava), #9 e #10 (até 30 s de UX, sem brecha), #11 e #12. #2 e #6 ficaram para o dono (abaixo). |
+| Revisão Sonnet, rodada 2 | Um achado baixo (socket do kanban sem teste), aplicado. |
+
+**Para o dono decidir (da revisão)**
+- **Versão agendada com data errada:** uma versão publicada com vigência futura por engano (ex.: 2030) não pode ser apagada e trava novas publicações do tipo até a data (409). Opções: permitir revogar uma versão agendada antes de valer, ou limitar a vigência futura (ex.: 90 dias).
+- **Texto de versão agendada:** hoje qualquer usuário logado lê o texto de uma versão agendada (é o aviso antecipado). Mantém, ou só o MASTER lê antes da data?
+
+Handoff: `docs/negocio/handoff-front-m2.md`.
 
 ### M3: onboarding (checklist de primeiro valor)
 

@@ -78,6 +78,10 @@ O marco entrega o conjunto mínimo de documentos que o cliente aceita antes de p
 
 **Pronto quando:** os documentos estão publicados, o aceite fica gravado por tenant e o advogado revisou a versão final.
 
+- [x] Aceite gravado por tenant (e por usuário na privacidade), com versão, data, IP e user-agent; bloqueio até aceitar. Back pronto em 11/12/2026 (plano: docs/negocio/plano-sprint-negocio.md, M2).
+- [ ] Documentos publicados: faltam os textos.
+- [ ] Revisão do advogado na versão final.
+
 ## Marco 3 — Onboarding e suporte
 
 O marco entrega um caminho curto do cadastro ao primeiro valor e um suporte com meta de resposta que a equipe consegue cumprir.
@@ -353,7 +357,7 @@ Estas são as perguntas que travam os marcos; marque as que forem respondidas.
 
 - [ ] Quem redige e quem revisa os documentos?
 - [ ] Quais subprocessadores a Matiz usa e onde ficam os dados?
-- [ ] Os documentos valem já para os primeiros clientes manuais?
+- [x] Os documentos valem já para os primeiros clientes manuais? — Decidido (11/12): sim, eles aceitam no próximo acesso.
 
 **Marcos 3 e 4 — Onboarding, suporte e operação**
 

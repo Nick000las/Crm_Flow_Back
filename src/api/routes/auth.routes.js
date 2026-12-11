@@ -23,6 +23,7 @@ import {
   recoverPassword,
 } from '#core/auth/login/controllers/password-recovery.controller.js';
 import { authenticateHook } from '#core/auth/rbac.js';
+import { ROTA_SEM_ACEITE_LEGAL } from '#core/legal/portao-legal.js';
 
 /**
  * @param {import('fastify').FastifyInstance} app
@@ -30,9 +31,12 @@ import { authenticateHook } from '#core/auth/rbac.js';
 export function registerAuthRoutes(app) {
   app.get('/auth/session', restoreCurrentSession);
 
+  // Sessão e logout respondem com aceite legal pendente (M2): o front precisa
+  // da sessão para mostrar a tela de aceite, e de sair.
   app.get(
     '/me',
     {
+      config: ROTA_SEM_ACEITE_LEGAL,
       preHandler: async (request, reply) => {
         if (request.headers.authorization) {
           return authenticateHook(request, reply);
@@ -62,9 +66,13 @@ export function registerAuthRoutes(app) {
 
   app.delete('/auth/mfa', { preHandler: authenticateHook }, disableMfa);
 
-  app.get('/auth/me', { preHandler: authenticateHook }, getAuthenticatedUser);
+  app.get(
+    '/auth/me',
+    { preHandler: authenticateHook, config: ROTA_SEM_ACEITE_LEGAL },
+    getAuthenticatedUser,
+  );
 
   app.get('/auth/settings', { preHandler: authenticateHook }, getUserSettings);
 
-  app.post('/auth/logout', { preHandler: authenticateHook }, logout);
+  app.post('/auth/logout', { preHandler: authenticateHook, config: ROTA_SEM_ACEITE_LEGAL }, logout);
 }

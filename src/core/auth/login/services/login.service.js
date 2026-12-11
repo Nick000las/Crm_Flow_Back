@@ -10,6 +10,7 @@ import bcrypt from 'bcryptjs';
 import { LOGIN_MFA, PASSWORD_ACTIVATION, PASSWORD_POLICY } from '#core/auth/constants.js';
 import { sendLoginMfaCode, sendPasswordActivationCode } from '#core/email/smtp.js';
 import { AppError } from '#core/errors/app-error.js';
+import { pendenciasLegais } from '#core/legal/portao-legal.js';
 import { listarFeaturesAtivas } from '#core/tenant/feature-flags.js';
 import { listarModulosAtivos } from '#core/tenant/module-access.js';
 import { exigirAcessoDoUsuario, statusDoTenant } from '#core/tenant/status-acesso.js';
@@ -330,7 +331,8 @@ export async function getUserContext({ userId }) {
 /**
  * Usuário da sessão (`/auth/me`): o `TenantContext` do token mais os
  * módulos contratados, as feature flags ligadas e o status do tenant
- * (`tenantStatus`, M1). Nenhum deles viaja no JWT de propósito — mudam por
+ * (`tenantStatus`, M1), mais os aceites legais pendentes (`legal`, M2: com
+ * pendência, o front mostra só a tela de aceite). Nenhum deles viaja no JWT de propósito — mudam por
  * ação do MASTER e o token duraria com o valor velho. É só pra UX (menu,
  * aviso de `past_due`): quem bloqueia de verdade é `exigirModuloAtivo`/
  * `exigirFeature` em cada rota e o login/refresh para o status.
@@ -338,13 +340,14 @@ export async function getUserContext({ userId }) {
  * @param {import('#core/types/module.js').TenantContext} tenantContext
  */
 export async function getSessionUser(tenantContext) {
-  const [modulosAtivos, featuresAtivas, tenantStatus] = await Promise.all([
+  const [modulosAtivos, featuresAtivas, tenantStatus, legal] = await Promise.all([
     listarModulosAtivos(tenantContext.tenantId),
     listarFeaturesAtivas(tenantContext.tenantId),
     statusDoTenant(tenantContext.tenantId),
+    pendenciasLegais(tenantContext),
   ]);
 
-  return { ...tenantContext, modulosAtivos, featuresAtivas, tenantStatus };
+  return { ...tenantContext, modulosAtivos, featuresAtivas, tenantStatus, legal };
 }
 
 /**

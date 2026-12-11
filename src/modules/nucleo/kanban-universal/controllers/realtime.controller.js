@@ -7,6 +7,9 @@
 import { randomUUID } from 'node:crypto';
 import { clearInterval, clearTimeout, setInterval, setTimeout } from 'node:timers';
 
+import { exigirAceitesLegais } from '#core/legal/portao-legal.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { DESPACHO_DE_QUADROS } from '../constants.js';
 import {
   quadroWatchSchema,
@@ -94,9 +97,15 @@ export function registrarSocketsKanban(app) {
     }
 
     try {
+      // Bloqueio total do M2: com aceite legal pendente, o socket também não conecta.
+      await exigirAceitesLegais(payload);
       socket.data.context = await autenticarConexao(payload);
       next();
     } catch (error) {
+      if (error.code === ERROR_CODES.ACEITE_LEGAL_PENDENTE) {
+        return next(socketError(error.code, error.message));
+      }
+
       next(
         socketError(
           error.code === 'FORBIDDEN' ? 'FORBIDDEN' : 'REALTIME_UNAVAILABLE',

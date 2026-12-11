@@ -208,6 +208,46 @@ model CobrancaArquivada {
   @@map("cobrancas_arquivadas")
 }
 
+// Documentos legais versionados (M2, migration 0107): o MASTER publica, a
+// versão nunca muda (trigger append-only), vale a mais recente já vigente.
+model DocumentoLegal {
+  id                String        @id @default(uuid()) @db.Uuid
+  tipo              String        @db.VarChar(20)
+  versao            Int
+  conteudo          String
+  conteudoSha256    String        @map("conteudo_sha256") @db.Char(64)
+  vigenteDesde      DateTime      @map("vigente_desde") @db.Timestamptz(6)
+  publicadoPor      String?       @map("publicado_por") @db.Uuid
+  publicadoPorEmail String?       @map("publicado_por_email") @db.VarChar(255)
+  criadoEm          DateTime      @default(now()) @map("criado_em") @db.Timestamptz(6)
+  aceites           AceiteLegal[]
+
+  @@unique([tipo, versao], map: "uq_documentos_legais_tipo_versao")
+  @@unique([id, tipo], map: "uq_documentos_legais_id_tipo")
+  @@map("documentos_legais")
+}
+
+// Aceites (M2, migration 0107): append-only, sem FK para tenant e usuário (a
+// prova sobrevive à exclusão). Os índices únicos parciais (um aceite por
+// versão: do tenant nos contratos, do usuário na privacidade) só existem no SQL.
+model AceiteLegal {
+  id           String         @id @default(uuid()) @db.Uuid
+  documentoId  String         @map("documento_id") @db.Uuid
+  tipo         String         @db.VarChar(20)
+  alvoTenantId String         @map("alvo_tenant_id") @db.Uuid
+  tenantNome   String         @map("tenant_nome") @db.VarChar(255)
+  usuarioId    String         @map("usuario_id") @db.Uuid
+  usuarioEmail String         @map("usuario_email") @db.VarChar(255)
+  papel        String         @db.VarChar(20)
+  ip           String?        @db.VarChar(64)
+  userAgent    String?        @map("user_agent") @db.VarChar(512)
+  aceitoEm     DateTime       @default(now()) @map("aceito_em") @db.Timestamptz(6)
+  documento    DocumentoLegal @relation(fields: [documentoId, tipo], references: [id, tipo], onDelete: NoAction, onUpdate: NoAction, map: "fk_aceites_legais_documento")
+
+  @@index([alvoTenantId, aceitoEm(sort: Desc)], map: "idx_aceites_legais_alvo")
+  @@map("aceites_legais")
+}
+
 model PaymentWebhookEvent {
   id           String    @id @default(uuid()) @db.Uuid
   gateway      String    @db.VarChar

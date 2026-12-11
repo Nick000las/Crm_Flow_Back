@@ -5,6 +5,9 @@
  */
 import { clearTimeout, setTimeout } from 'node:timers';
 
+import { exigirAceitesLegais } from '#core/legal/portao-legal.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { ERROS_DO_SOCKET, SOCKET_DO_ATENDIMENTO } from '../constants.js';
 import { identidadeDoSocketSchema } from '../schemas/tempo-real.schema.js';
 import {
@@ -47,9 +50,15 @@ function autenticarSockets(app, namespace) {
     }
 
     try {
+      // Bloqueio total do M2: com aceite legal pendente, o socket também não conecta.
+      await exigirAceitesLegais(identidade);
       socket.data.context = await autenticarConexao(identidade);
       next();
     } catch (error) {
+      if (error.code === ERROR_CODES.ACEITE_LEGAL_PENDENTE) {
+        return next(erroDoSocket(error.code, error.message));
+      }
+
       next(
         erroDoSocket(
           error.code === ERROS_DO_SOCKET.PROIBIDO

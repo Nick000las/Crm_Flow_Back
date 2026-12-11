@@ -33,6 +33,10 @@ export const ERROR_CODES = Object.freeze({
   // no MFA, na ativação de senha e no refresh. O front mostra a tela de bloqueio pelo código.
   TENANT_SUSPENSO: 'TENANT_SUSPENSO',
   TENANT_CANCELADO: 'TENANT_CANCELADO',
+  // M2 (sprint de negócio): há documento legal vigente sem aceite; 403 em toda rota
+  // autenticada, menos /me, /auth/me, /auth/logout e /legal/*. `details` diz o que falta
+  // e se o usuário espera o DONO (`aguardandoDono`). O front mostra só a tela de aceite.
+  ACEITE_LEGAL_PENDENTE: 'ACEITE_LEGAL_PENDENTE',
   FEATURE_NOT_ENABLED: 'FEATURE_NOT_ENABLED',
   EMAIL_UNAVAILABLE: 'EMAIL_UNAVAILABLE',
   QUEUE_UNAVAILABLE: 'QUEUE_UNAVAILABLE',

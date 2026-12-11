@@ -38,6 +38,19 @@ export const FORMA_PAGAMENTO = Object.freeze({
   OUTRO: 'outro',
 });
 
+/**
+ * Documentos legais (M2, decisão do dono em 11/12). A privacidade cada
+ * usuário aceita por si; os outros são contratos que um DONO aceita pelo
+ * tenant. A lista de subprocessadores é anexo do DPA: mudou, é versão nova
+ * do DPA.
+ */
+export const DOCUMENTO_LEGAL = Object.freeze({
+  TERMOS_USO: 'termos_uso',
+  PRIVACIDADE: 'privacidade',
+  DPA: 'dpa',
+  TERMOS_IA: 'termos_ia',
+});
+
 /** Limites do motivo de uma alteração do tenant (decisão do dono, M1). */
 export const MOTIVO_ALTERACAO_TENANT = Object.freeze({
   MIN: 10,
