@@ -174,6 +174,7 @@
 - `src/modules/nucleo/crm/services/notificacoes-pipeline.service.js` — Notificações in-app (sino) para eventos dos pipelines comercial e de atendimento.
 - `src/modules/nucleo/crm/services/oportunidade-transicao.service.js` — SERVICE (puro): o que muda quando uma oportunidade troca de status. Ganhar, perder e reabrir são o mesmo caminho: quem define é a categoria…
 - `src/modules/nucleo/crm/services/oportunidades.service.js` — SERVICE: a única porta para mudar uma oportunidade (M2.5, F3).
+- `src/modules/nucleo/crm/services/painel-oportunidade.service.js` — SERVICE: o painel do negócio (S2-013, `GET /crm/oportunidades/:id`).
 - `src/modules/nucleo/crm/services/permissoes.service.js` — SERVICE: permissão por campo (M13).
 - `src/modules/nucleo/crm/services/pessoa-entidade.service.js` — SERVICE: a pessoa como entidade que outro módulo referencia sem copiar dado (contrato `ProvedorDeEntidade`, M6).
 - `src/modules/nucleo/crm/services/pipelines.service.js` — SERVICE: pipelines comerciais (M2.5). Todo tenant nasce com Vendas (padrão) e Pós-venda. O dono pode renomear ou desativar, e o reconcile n…

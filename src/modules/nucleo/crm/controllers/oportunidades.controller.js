@@ -25,6 +25,7 @@ import {
   moverOportunidadeParaOutroFunil,
   mudarStatusDaOportunidade,
 } from '../services/oportunidades.service.js';
+import { buscarPainelDaOportunidade } from '../services/painel-oportunidade.service.js';
 
 /**
  * CONTROLLER: aba Oportunidades da ficha (M2.5, F6). HTTP fino. O papel do token
@@ -40,6 +41,14 @@ export function registrarRotasOportunidades(app) {
     const consulta = listarOportunidadesDaListaQuerySchema.parse(req.query);
 
     return sendSuccess(reply, await listarOportunidades(tenantId, consulta, { papel: role }));
+  });
+
+  // S2-013: o painel do negócio. Funil oculto, lixeira e outro tenant são 404 (hook de visibilidade).
+  app.get('/crm/oportunidades/:id', async (req, reply) => {
+    const { tenantId, role } = req.tenantContext;
+    const { id } = oportunidadeParamSchema.parse(req.params);
+
+    return sendSuccess(reply, await buscarPainelDaOportunidade(tenantId, id, { papel: role }));
   });
 
   app.get('/crm/leads/:id/oportunidades', async (req, reply) => {

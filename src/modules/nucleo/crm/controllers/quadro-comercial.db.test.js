@@ -715,6 +715,96 @@ rodar('quadro comercial (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
       expect((await buscar('novo', filtros)).itens).toHaveLength(0);
     });
 
+    describe('categoriaDaEtapa (S2-014)', () => {
+      const resumo = (coluna, filtros) =>
+        ok(chamar('POST', `${quadro(vendas.id)}/resumo`, { colunaRef: coluna, filtros }));
+
+      it('sem a chave, o comportamento é o de hoje: cards, contagem e soma de cada coluna', async () => {
+        const marca = randomUUID();
+        const aberto = await novoLead({ nome: `Cat ${marca}`, valor: VALOR });
+        const fechado = await novoLead({ nome: `Cat ${marca}`, valor: OUTRO_VALOR });
+        const [negocio] = await oportunidades(fechado);
+
+        await ok(mover(vendas.id, negocio.id, 'ganho'));
+
+        const filtros = { busca: marca };
+
+        expect((await buscar('novo', filtros)).itens.map((card) => card.leadId)).toEqual([aberto]);
+
+        expect((await buscar('ganho', filtros)).itens.map((card) => card.leadId)).toEqual([
+          fechado,
+        ]);
+
+        expect(await resumo('novo', filtros)).toEqual({ total: 1, soma: VALOR });
+        expect(await resumo('ganho', filtros)).toEqual({ total: 1, soma: OUTRO_VALOR });
+
+        // Lista vazia de categorias nunca vale como "sem a chave".
+        const vazia = await chamar('POST', `${quadro(vendas.id)}/resumo`, {
+          colunaRef: 'novo',
+          filtros: { ...filtros, categoriaDaEtapa: [] },
+        });
+
+        expect(vazia.status).toBe(HTTP_STATUS.BAD_REQUEST);
+      });
+
+      it('limita cards, resumo e releitura às etapas da categoria', async () => {
+        const marca = randomUUID();
+
+        await novoLead({ nome: `Fim ${marca}`, valor: VALOR });
+
+        const fechado = await novoLead({ nome: `Fim ${marca}`, valor: OUTRO_VALOR });
+        const [negocio] = await oportunidades(fechado);
+
+        await ok(mover(vendas.id, negocio.id, 'ganho'));
+
+        const soGanhos = { busca: marca, categoriaDaEtapa: ['ganho'] };
+        const soAbertos = { busca: marca, categoriaDaEtapa: ['aberto'] };
+        const fechados = { busca: marca, categoriaDaEtapa: ['ganho', 'perdido'] };
+
+        expect((await buscar('ganho', soGanhos)).itens.map((card) => card.leadId)).toEqual([
+          fechado,
+        ]);
+
+        expect((await buscar('novo', soGanhos)).itens).toHaveLength(0);
+        expect((await buscar('ganho', soAbertos)).itens).toHaveLength(0);
+        expect((await buscar('novo', soAbertos)).itens).toHaveLength(1);
+        expect(await resumo('ganho', fechados)).toEqual({ total: 1, soma: OUTRO_VALOR });
+        expect(await resumo('novo', fechados)).toEqual({ total: 0, soma: 0 });
+
+        const relidos = await ok(
+          chamar('POST', `${quadro(vendas.id)}/cards/por-ids`, {
+            ids: [negocio.id],
+            filtros: soAbertos,
+          }),
+        );
+
+        expect(relidos.itens ?? relidos).toEqual([]);
+      });
+
+      it('mover com a categoria no filtro diz que o card saiu dele', async () => {
+        const marca = randomUUID();
+        const leadId = await novoLead({ nome: `Sai ${marca}` });
+        const [negocio] = await oportunidades(leadId);
+        const resposta = await ok(
+          chamar('PATCH', `${quadro(vendas.id)}/cards/${negocio.id}/mover`, {
+            colunaDestino: 'ganho',
+            filtros: { busca: marca, categoriaDaEtapa: ['aberto'] },
+          }),
+        );
+
+        expect(resposta.saiuDoFiltro).toBe(true);
+      });
+
+      it('categoria desconhecida é 400', async () => {
+        const resposta = await chamar('POST', `${quadro(vendas.id)}/resumo`, {
+          colunaRef: 'novo',
+          filtros: { categoriaDaEtapa: ['inexistente'] },
+        });
+
+        expect(resposta.status).toBe(HTTP_STATUS.BAD_REQUEST);
+      });
+    });
+
     it('responsável é o da oportunidade', async () => {
       const marca = randomUUID();
       const leadId = await novoLead({ nome: `Dono ${marca}`, usuarioResponsavelId: donoId });

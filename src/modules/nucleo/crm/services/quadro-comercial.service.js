@@ -3,6 +3,8 @@
  */
 import { Buffer } from 'node:buffer';
 
+import { Prisma } from '@prisma/client';
+
 import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -94,20 +96,25 @@ async function pipelineDoQuadro({ tenantId, role }, quadroRef) {
   return pipeline;
 }
 
+/** @param {string[]} categorias */
+const condicaoDaCategoriaDaEtapa = (categorias) =>
+  Prisma.sql`l.status_category = ANY(${categorias}::text[])`;
+
 /**
  * @param {string} tenantId
  * @param {unknown} filtros  o corpo salvo numa view, ou o da tabela
  * @param {string} papel
  */
 async function condicoesDoQuadro(tenantId, filtros, papel) {
-  const { condicoes } = await prepararFiltro(
-    tenantId,
-    filtroDoQuadroSchema.parse(filtros ?? {}),
-    papel,
-    { colunaResponsavel: RESPONSAVEL_DO_CARD },
-  );
+  const { categoriaDaEtapa, ...filtroDaTabela } = filtroDoQuadroSchema.parse(filtros ?? {});
+  const { condicoes } = await prepararFiltro(tenantId, filtroDaTabela, papel, {
+    colunaResponsavel: RESPONSAVEL_DO_CARD,
+  });
 
-  return condicoes;
+  // S2-014: a categoria vem da etapa em que o card está (ganho/perdido/aberto).
+  return categoriaDaEtapa
+    ? [...condicoes, condicaoDaCategoriaDaEtapa(categoriaDaEtapa)]
+    : condicoes;
 }
 
 /**
