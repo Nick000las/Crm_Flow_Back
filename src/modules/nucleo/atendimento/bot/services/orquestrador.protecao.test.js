@@ -97,6 +97,7 @@ vi.mock('#core/notificacoes/notificacoes.js', () => ({
 }));
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
+vi.mock('#core/tenant/status-acesso.js', () => ({ tenantLiberado: async () => true }));
 vi.mock('#core/tenant/module-access.js', () => ({ moduloAtivo: mocks.moduloAtivo }));
 vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: async () => BOT }));
 

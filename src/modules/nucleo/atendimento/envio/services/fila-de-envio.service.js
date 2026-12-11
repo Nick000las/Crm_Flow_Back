@@ -4,6 +4,7 @@
  */
 import { DelayedError, UnrecoverableError } from 'bullmq';
 
+import { tenantLiberado } from '#core/tenant/status-acesso.js';
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 
@@ -177,6 +178,31 @@ async function resolverIncerto(job, token, envio) {
 }
 
 /**
+ * A mensagem pendente de um tenant bloqueado vira `falhou` (M1), com aviso à conversa.
+ *
+ * @param {string} tenantId
+ * @param {string} mensagemId
+ * @param {string} conversaId
+ * @returns {Promise<RelatorioDoEnvio>}
+ */
+async function falharPorTenantBloqueado(tenantId, mensagemId, conversaId) {
+  const falhou = await falharEnvioPendente(tenantId, mensagemId, {
+    erroCodigo: CODIGOS_DA_FILA.TENANT_BLOQUEADO,
+    erroExterno: null,
+  });
+
+  if (falhou) {
+    await avisarSemFalhar(tenantId, conversaId, TIPOS_DE_AVISO.STATUS, { mensagemId });
+  }
+
+  console.warn(
+    `${PREFIXO_DO_LOG} mensagem ${mensagemId} (tenant ${tenantId}): ${CODIGOS_DA_FILA.TENANT_BLOQUEADO}`,
+  );
+
+  return { resultado: 'falhou' };
+}
+
+/**
  * Falha transitória: pausa o número se a Meta pediu, e repete (ou desiste na
  * última tentativa).
  *
@@ -244,6 +270,12 @@ export function criarProcessadorDoEnvio({ limite }) {
 
     if (envio.envioEstado !== ESTADOS_DO_ENVIO.PENDENTE) {
       return { resultado: 'falhou' };
+    }
+
+    // M1: tenant suspenso ou cancelado não envia, nem o que já estava na fila. Falha
+    // definitiva: depois de reativar, o atendente reenvia se quiser.
+    if (!(await tenantLiberado(tenantId))) {
+      return falharPorTenantBloqueado(tenantId, mensagemId, envio.conversaId);
     }
 
     // Ordem na conversa (S1-A04): a anterior ainda em andamento segura esta. Antes do limite, para

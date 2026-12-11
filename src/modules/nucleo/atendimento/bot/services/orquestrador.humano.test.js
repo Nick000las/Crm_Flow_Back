@@ -62,6 +62,7 @@ vi.mock('../../conhecimento/contexto.publico.js', () => ({
 vi.mock('../../envio/services/envio.service.js', () => ({ enviarMensagem: mocks.enviarMensagem }));
 vi.mock('../../services/ia.service.js', () => ({ gerarRespostaIA: mocks.gerarRespostaIA }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
+vi.mock('#core/tenant/status-acesso.js', () => ({ tenantLiberado: async () => true }));
 vi.mock('#core/registry/modules.js', () => ({ obterApiPublica: mocks.obterApiPublica }));
 vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: vi.fn(async () => null) }));
 

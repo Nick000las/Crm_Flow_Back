@@ -12,6 +12,7 @@ import { sendLoginMfaCode, sendPasswordActivationCode } from '#core/email/smtp.j
 import { AppError } from '#core/errors/app-error.js';
 import { listarFeaturesAtivas } from '#core/tenant/feature-flags.js';
 import { listarModulosAtivos } from '#core/tenant/module-access.js';
+import { exigirAcessoDoUsuario, statusDoTenant } from '#core/tenant/status-acesso.js';
 import { ROLES_VALIDOS } from '#core/types/module.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
@@ -42,6 +43,10 @@ export async function identifyEmail({ email, emailConfig }) {
   if (usuario.senhaHash) {
     return { nextStep: 'password' };
   }
+
+  // Convite de tenant bloqueado não recebe código (M1). Quem já tem senha só
+  // descobre o status depois de acertá-la.
+  exigirAcessoDoUsuario(usuario);
 
   const now = new Date();
   const code = String(
@@ -105,6 +110,9 @@ export async function authenticateWithPassword({ email, senha, emailConfig }) {
     throw unauthorizedError(ERROR_CODES.AUTH_INVALID_CREDENTIALS, 'E-mail ou senha inválidos');
   }
 
+  // Depois da senha e antes do MFA: tenant bloqueado não gera código (M1).
+  exigirAcessoDoUsuario(usuario);
+
   if (usuario.mfaAtivo) {
     return requestLoginMfaCode(usuario, emailConfig);
   }
@@ -164,6 +172,8 @@ export async function resendLoginMfaCode({ userId, emailConfig }) {
       'Sessão de verificação inválida ou expirada',
     );
   }
+
+  exigirAcessoDoUsuario(usuario);
 
   return requestLoginMfaCode(usuario, emailConfig);
 }
@@ -245,6 +255,8 @@ export async function verifyLoginMfaCode({ userId, mfaCodeId, verificationCode }
     throw unauthorizedError(ERROR_CODES.AUTH_USER_INACTIVE, 'Usuário inativo');
   }
 
+  exigirAcessoDoUsuario(usuario);
+
   return toTenantContext(usuario);
 }
 
@@ -282,6 +294,9 @@ export async function activatePassword({ userId, activationCodeId, senha }) {
       throw unauthorizedError(ERROR_CODES.AUTH_USER_INACTIVE, 'Usuário inativo');
     }
 
+    // Dentro da transação: tenant bloqueado desfaz o consumo do código e a senha (M1).
+    exigirAcessoDoUsuario(usuarioAtual);
+
     return usuarioAtual;
   });
 
@@ -302,6 +317,9 @@ export async function getUserContext({ userId }) {
     );
   }
 
+  // O refresh é onde a sessão aberta cai: até 15 min depois da suspensão (M1).
+  exigirAcessoDoUsuario(usuario);
+
   return {
     tenantId: usuario.tenantId,
     userId: usuario.id,
@@ -311,20 +329,22 @@ export async function getUserContext({ userId }) {
 
 /**
  * Usuário da sessão (`/auth/me`): o `TenantContext` do token mais os
- * módulos contratados e as feature flags ligadas do tenant. Nenhum dos
- * dois viaja no JWT de propósito — mudam por ação do MASTER e o token
- * duraria com a lista velha. É só pra UX (esconder menu): quem bloqueia de
- * verdade é `exigirModuloAtivo`/`exigirFeature` em cada rota.
+ * módulos contratados, as feature flags ligadas e o status do tenant
+ * (`tenantStatus`, M1). Nenhum deles viaja no JWT de propósito — mudam por
+ * ação do MASTER e o token duraria com o valor velho. É só pra UX (menu,
+ * aviso de `past_due`): quem bloqueia de verdade é `exigirModuloAtivo`/
+ * `exigirFeature` em cada rota e o login/refresh para o status.
  *
  * @param {import('#core/types/module.js').TenantContext} tenantContext
  */
 export async function getSessionUser(tenantContext) {
-  const [modulosAtivos, featuresAtivas] = await Promise.all([
+  const [modulosAtivos, featuresAtivas, tenantStatus] = await Promise.all([
     listarModulosAtivos(tenantContext.tenantId),
     listarFeaturesAtivas(tenantContext.tenantId),
+    statusDoTenant(tenantContext.tenantId),
   ]);
 
-  return { ...tenantContext, modulosAtivos, featuresAtivas };
+  return { ...tenantContext, modulosAtivos, featuresAtivas, tenantStatus };
 }
 
 /**

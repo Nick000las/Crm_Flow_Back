@@ -12,6 +12,8 @@
 - `public.tenant_module_features` (Prisma: `TenantModuleFeature`) — id, tenantId, moduleKey, featureKey, enabledAt
 - `public.assinaturas` (Prisma: `Assinatura`) — id, tenantId, gateway, gatewaySubscriptionId, metodo, valorMensalCentavos, diaCobranca, ativa, …
 - `public.cobrancas` (Prisma: `Cobranca`) — id, tenantId, assinaturaId, valorCentavos, status, gatewayChargeId, vencimento, pagoEm, …
+- `public.tenant_alteracoes` (Prisma: `TenantAlteracao`) — id, alvoTenantId, campo, de, para, motivo, autorUsuarioId, autorEmail, …
+- `public.cobrancas_arquivadas` (Prisma: `CobrancaArquivada`) — id, alvoTenantId, tenantNome, valorCentavos, status, origem, forma, gatewayChargeId, …
 - `public.payment_webhook_events` (Prisma: `PaymentWebhookEvent`) — id, gateway, eventId, eventType, payload, processado, processadoEm, createdAt
 - `public.wallets` (Prisma: `Wallet`) — id, tenantId, saldoCentavos, autoRecarga, autoRecargaValorCentavos, limiteAlertaPct, createdAt, updatedAt
 - `public.wallet_ledger` (Prisma: `WalletLedger`) — id, tenantId, walletId, tipo, valorCentavos, descricao, referenciaExterna, createdAt
@@ -20,7 +22,7 @@
 
 ## Tabelas Ativas por Schema (`prisma/migrations/`)
 
-### `public` (20)
+### `public` (22)
 
 - `public.anonimizacao_pendente` — origem: `0055_core_anonimizacao_pendente`
 - `public.armazenamento_alerta` — origem: `0054_core_arquivos`
@@ -29,6 +31,7 @@
 - `public.assinaturas` — origem: `0001_init`
 - `public.audit_log` — origem: `0001_init`
 - `public.cobrancas` — origem: `0001_init`
+- `public.cobrancas_arquivadas` — origem: `0106_cobrancas_arquivadas`
 - `public.codigos_verificacao` — origem: `0002_invited_user_activation`
 - `public.evento_consumidor` — origem: `0050_core_eventos_cursor`
 - `public.evento_cursor` — origem: `0050_core_eventos_cursor`
@@ -36,6 +39,7 @@
 - `public.notificacoes` — origem: `0023_crm_inatividade`
 - `public.payment_webhook_events` — origem: `0001_init`
 - `public.quality_rating_history` — origem: `0001_init`
+- `public.tenant_alteracoes` — origem: `0105_tenant_cobranca`
 - `public.tenant_module_features` — origem: `0001_init`
 - `public.tenant_modules` — origem: `0001_init`
 - `public.tenants` — origem: `0001_init`

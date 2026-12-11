@@ -8,7 +8,13 @@ import { modulosRegistrados, validarModuleKeys } from '#core/registry/modules.js
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
 import { avisarFeaturesLigadas, reconciliarModulos } from '#core/tenant/reconcile.js';
-import { HTTP_STATUS } from '#shared/constants/index.js';
+import { invalidarStatusDoTenant } from '#core/tenant/status-acesso.js';
+import {
+  buscarTenantOuFalhar,
+  erroTenantNaoEncontrado,
+  travarTenantOuFalhar,
+} from '#core/tenant/tenant-existente.js';
+import { HTTP_STATUS, TENANT_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 /**
@@ -37,27 +43,28 @@ function validarFeatureKeys(featureKeys) {
   }
 }
 
-/** @param {string} tenantId */
-function erroTenantNaoEncontrado(tenantId) {
-  return new AppError({
-    statusCode: HTTP_STATUS.NOT_FOUND,
-    code: ERROR_CODES.RESOURCE_NOT_FOUND,
-    message: `Tenant com ID "${tenantId}" não encontrado`,
-  });
-}
-
 /**
- * @param {import('@prisma/client').PrismaClient | import('@prisma/client').Prisma.TransactionClient} prisma
- * @param {string} tenantId
+ * Uma linha do histórico de plataforma (M1): o que mudou, de quê para quê,
+ * o motivo e quem trocou, com o e-mail do momento.
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {{ tenantId: string, campo: 'status' | 'origem_cobranca', de: string, para: string,
+ *   motivo: string, autorId: string }} alteracao
  */
-async function buscarTenantOuFalhar(prisma, tenantId) {
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+async function registrarAlteracao(tx, { tenantId, campo, de, para, motivo, autorId }) {
+  const autor = await tx.usuario.findUnique({ where: { id: autorId }, select: { email: true } });
 
-  if (!tenant) {
-    throw erroTenantNaoEncontrado(tenantId);
-  }
-
-  return tenant;
+  await tx.tenantAlteracao.create({
+    data: {
+      alvoTenantId: tenantId,
+      campo,
+      de,
+      para,
+      motivo,
+      autorUsuarioId: autorId,
+      autorEmail: autor?.email ?? null,
+    },
+  });
 }
 
 /**
@@ -105,6 +112,8 @@ export class TenantManagement {
         dataRegion: true,
         retencaoConversaMeses: true,
         fusoHorario: true,
+        origemCobranca: true,
+        statusAlteradoEm: true,
         modulosAtivos: { select: { moduleKey: true, enabledAt: true, disabledAt: true } },
         featureFlags: { select: { featureKey: true }, orderBy: { featureKey: 'asc' } },
       },
@@ -142,13 +151,97 @@ export class TenantManagement {
     return prisma.tenant.update({ where: { id: tenantId }, data });
   }
 
-  /** @param {string} tenantId @param {string} status */
-  static async atualizarStatusTenant(tenantId, status) {
-    const prisma = getAdminClient();
+  /**
+   * Troca o status (M1): qualquer status para qualquer outro, com motivo, numa
+   * transação com o histórico. Trocar para o status atual é 409 (a UI já
+   * impede; decisão do dono, 10/12). `cancelado_em` acompanha o status (os
+   * jobs filtram por ele): entrar em `cancelado` preenche, sair limpa. O cache do status é invalidado depois do commit, e a
+   * troca vale na hora para webhook e bot; o login confere a cada entrada.
+   *
+   * @param {string} tenantId
+   * @param {{ status: string, motivo: string, autorId: string }} troca
+   */
+  static async atualizarStatusTenant(tenantId, { status, motivo, autorId }) {
+    const agora = new Date();
 
-    await buscarTenantOuFalhar(prisma, tenantId);
+    const tenant = await getAdminClient().$transaction(async (tx) => {
+      const atual = await travarTenantOuFalhar(tx, tenantId);
 
-    return prisma.tenant.update({ where: { id: tenantId }, data: { status } });
+      if (atual.status === status) {
+        throw new AppError({
+          statusCode: HTTP_STATUS.CONFLICT,
+          code: ERROR_CODES.RESOURCE_CONFLICT,
+          message: `O tenant já está com o status "${status}"`,
+        });
+      }
+
+      const canceladoEm = status === TENANT_STATUS.CANCELADO ? agora : null;
+
+      await registrarAlteracao(tx, {
+        tenantId,
+        campo: 'status',
+        de: atual.status,
+        para: status,
+        motivo,
+        autorId,
+      });
+
+      return tx.tenant.update({
+        where: { id: tenantId },
+        data: { status, canceladoEm, statusAlteradoEm: agora },
+      });
+    });
+
+    await invalidarStatusDoTenant(tenantId);
+
+    return tenant;
+  }
+
+  /**
+   * Troca quem cobra o tenant (`manual` | `asaas`, M1), com motivo e histórico.
+   *
+   * @param {string} tenantId
+   * @param {{ origemCobranca: string, motivo: string, autorId: string }} troca
+   */
+  static async atualizarOrigemCobranca(tenantId, { origemCobranca, motivo, autorId }) {
+    return getAdminClient().$transaction(async (tx) => {
+      const atual = await travarTenantOuFalhar(tx, tenantId);
+
+      await registrarAlteracao(tx, {
+        tenantId,
+        campo: 'origem_cobranca',
+        de: atual.origemCobranca,
+        para: origemCobranca,
+        motivo,
+        autorId,
+      });
+
+      return tx.tenant.update({ where: { id: tenantId }, data: { origemCobranca } });
+    });
+  }
+
+  /**
+   * Histórico de status e de origem da cobrança, do mais novo ao mais antigo.
+   * Não exige o tenant: o histórico de um tenant excluído continua legível.
+   *
+   * @param {string} tenantId
+   */
+  static async listarAlteracoes(tenantId) {
+    const linhas = await getAdminClient().tenantAlteracao.findMany({
+      where: { alvoTenantId: tenantId },
+      orderBy: { criadoEm: 'desc' },
+    });
+
+    return linhas.map((linha) => ({
+      id: linha.id,
+      campo: linha.campo,
+      de: linha.de,
+      para: linha.para,
+      motivo: linha.motivo,
+      autorId: linha.autorUsuarioId,
+      autorEmail: linha.autorEmail,
+      criadoEm: linha.criadoEm,
+    }));
   }
 
   /**

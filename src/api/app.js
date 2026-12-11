@@ -12,6 +12,7 @@ import { registerAdminArmazenamentoRoutes } from '#api/routes/admin-armazenament
 import { registerAdminTenantRoutes } from '#api/routes/admin-tenants.routes.js';
 import { registerAnonimizacoesRoutes } from '#api/routes/anonimizacoes.routes.js';
 import { registerAuthRoutes } from '#api/routes/auth.routes.js';
+import { registerContaRoutes } from '#api/routes/conta.routes.js';
 import { registerHealthRoutes } from '#api/routes/health.routes.js';
 import { registerNotificacoesRoutes } from '#api/routes/notificacoes.routes.js';
 import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
@@ -131,6 +132,7 @@ export async function buildApp(options = {}) {
   registerAdminTenantRoutes(app);
   registerAdminArmazenamentoRoutes(app);
   registerNotificacoesRoutes(app);
+  registerContaRoutes(app);
   registerAnonimizacoesRoutes(app);
 
   await registrarRotasDeAdmin(app, modules);

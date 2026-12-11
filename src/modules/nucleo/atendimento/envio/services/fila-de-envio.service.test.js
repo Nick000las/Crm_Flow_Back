@@ -191,7 +191,10 @@ const mocks = vi.hoisted(() => ({
   buscarConversaParaEnvio: vi.fn(),
   enfileirarEnvio: vi.fn(),
   avisarConversa: vi.fn(),
+  tenantLiberado: vi.fn(),
 }));
+
+vi.mock('#core/tenant/status-acesso.js', () => ({ tenantLiberado: mocks.tenantLiberado }));
 
 vi.mock('#modules/nucleo/atendimento/inbox/tempo-real.publico.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -359,6 +362,7 @@ beforeEach(() => {
 
   mocks.enfileirarEnvio.mockResolvedValue(undefined);
   mocks.avisarConversa.mockResolvedValue(undefined);
+  mocks.tenantLiberado.mockResolvedValue(true);
 
   limite = criarLimiteDeTaxa(criarRedisFalso(banco.relogio));
   processar = criarProcessadorDoEnvio({ limite });
@@ -452,6 +456,31 @@ describe('teste 2 do sprint: o mesmo job duas vezes não manda duas mensagens', 
     expect(repetida.moveToDelayed).toHaveBeenCalled();
     expect(adaptador.enviar).toHaveBeenCalledTimes(UMA);
     expect(linha(mensagemId).envioEstado).toBe(ESTADOS_DO_ENVIO.ENVIANDO);
+  });
+});
+
+/**
+ * M1 (sprint de negócio, decisão do dono em 10/12): com o tenant suspenso ou
+ * cancelado nada sai, nem a mensagem que já estava na fila antes da
+ * suspensão. Ela vira `falhou` com `tenant_bloqueado`, sem repetir.
+ */
+describe('tenant bloqueado (M1)', () => {
+  it('o job pendente não chama o adaptador e a mensagem fica falhou com tenant_bloqueado', async () => {
+    const mensagemId = await gravar();
+
+    mocks.tenantLiberado.mockResolvedValue(false);
+
+    const { relatorio, erro } = await rodar(jobDe(mensagemId));
+
+    expect(erro).toBeUndefined();
+    expect(relatorio).toEqual({ resultado: 'falhou' });
+    expect(mocks.tenantLiberado).toHaveBeenCalledWith(TENANT);
+    expect(adaptador.enviar).not.toHaveBeenCalled();
+
+    expect(linha(mensagemId)).toMatchObject({
+      envioEstado: ESTADOS_DO_ENVIO.FALHOU,
+      erroCodigo: CODIGOS_DA_FILA.TENANT_BLOQUEADO,
+    });
   });
 });
 

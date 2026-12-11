@@ -5,6 +5,7 @@ import { AppError } from '#core/errors/app-error.js';
 import { obterApiPublica } from '#core/registry/modules.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
+import { tenantLiberado } from '#core/tenant/status-acesso.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { ROLES } from '#shared/constants/index.js';
 import { uuidSchema } from '#shared/validators/index.js';
@@ -312,6 +313,8 @@ function apiDoCrm() {
 function criarContexto(tenantId, canalId) {
   /** @type {Promise<boolean> | null} */
   let midiaLigada = null;
+  /** @type {Promise<boolean> | null} */
+  let liberado = null;
   /** @type {Promise<import('#core/types/module.js').Ator | null> | null} */
   let atorBot = null;
 
@@ -319,6 +322,8 @@ function criarContexto(tenantId, canalId) {
     tenantId,
     canalId,
     midiaLigada: () => (midiaLigada ??= featureAtiva(tenantId, ATENDIMENTO_FEATURES.MIDIA)),
+    // M1: tenant suspenso ou cancelado grava a mensagem, mas nada sai (bot e confirmação).
+    liberado: () => (liberado ??= tenantLiberado(tenantId)),
     atorBot: () =>
       (atorBot ??= buscarUsuarioBot(tenantId).then((usuarioId) =>
         usuarioId
@@ -495,7 +500,7 @@ async function registrarSaidas(contexto, { contatoId, conversaId, alvos, saidaAg
     }
   }
 
-  if (registrouAgora) {
+  if (registrouAgora && (await contexto.liberado())) {
     await confirmarOptOut(contexto, { conversaId, mensagemId });
   }
 
@@ -609,7 +614,7 @@ async function receberMensagem(contexto, mensagem) {
 
   // Rodada do bot (S1-C01), por fila, depois de gravar e de ligar a pessoa. Só a mensagem
   // nova (a repetida já teve o pedido) e nunca a palavra de saída (já tem a confirmação).
-  if (gravada.inserida && !saidaAgora) {
+  if (gravada.inserida && !saidaAgora && (await contexto.liberado())) {
     await pedirRespostaDoBot({ tenantId, mensagemId: gravada.mensagemId });
   }
 

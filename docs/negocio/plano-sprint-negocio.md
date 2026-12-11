@@ -1,0 +1,493 @@
+# Sprint de negócio da Matiz: plano em marcos (derivado)
+
+Derivado de `docs/Matiz — sprint de negócio marcos, escopo e pontos em aberto.md` (documento do dono). Os checkboxes de aceite são marcados aqui e no documento original, com a evidência na tabela de fechamento de cada marco.
+
+## Contexto
+
+O dono escreveu `docs/Matiz — sprint de negócio marcos, escopo e pontos em aberto.md`. Tem 8 marcos; o marco 4 (Operação) fica fora desta sprint. Este documento traz quatro coisas:
+
+1. a avaliação do plano contra o código atual: o que já existe, o que conflita e o que pode melhorar;
+2. o plano reorganizado em marcos com critérios de aceite;
+3. o processo de cada marco: testes antes da lógica, um revisor Sonnet com no máximo 2 rodadas e handoff ao front;
+4. as decisões de negócio que ainda faltam, uma lista por marco. Nenhum marco começa com decisão em aberto.
+
+Regras deste trabalho:
+- não rodo `git add`, `commit` nem `stash`; `diff`, `status` e `log` são permitidos;
+- só mexo no back; o front recebe um handoff;
+- regra de negócio quem decide é o dono, eu não assumo nada.
+
+---
+
+## 1. Avaliação do plano contra o código
+
+### Marco 1: cobrança e status
+
+| Situação | Item |
+| --- | --- |
+| Já existe | `tenants.status` com CHECK `trial, active, past_due, suspenso, cancelado` (`prisma/migrations/0001_init/migration.sql:74`), espelhado em `TENANT_STATUS` (`src/shared/constants/index.js:18`). |
+| Já existe | Rota `PUT /admin/tenants/:id/status`, só para MASTER (`src/api/routes/admin-tenants.routes.js:108`), que chama `TenantManagement.atualizarStatusTenant` (`src/core/tenant/management.js:146`). |
+| Já existe | Tabelas `assinaturas`, `cobrancas` e `payment_webhook_events` (com deduplicação por `UNIQUE(gateway, event_id)`) criadas em `0001_init:154-214`, mas sem nenhum código que as use. `cobrancas.assinatura_id` aceita nulo, então a tabela serve para o pagamento manual. |
+| Já existe | Painel admin protegido por `requireRole(['MASTER'])`. O MASTER é um usuário que fica no tenant `plataforma-interna` (`scripts/create-master.js`). |
+| Conflito | O status hoje **não bloqueia nada**. Login, refresh, API, webhook do WhatsApp, bot e jobs ignoram o status. A única exceção é o formulário público do CRM (`crm-form-public.repository.js:41`). |
+| Conflito | Os jobs filtram por `cancelado_em`, não por `status`, e a troca de status não preenche `cancelado_em`. Por isso, marcar "cancelado" hoje não para nenhum job. |
+| Conflito | A troca de status é um update cru: não confere transição, não guarda autor nem motivo, não grava auditoria. |
+| Conflito | O `audit_log` tem `tenant_id NOT NULL` com `ON DELETE CASCADE`, então o histórico some quando o tenant é apagado. Não serve para histórico de status. |
+| Conflito | O tenant tem permissão de escrita em `assinaturas` e `cobrancas` (`0006_regrant_app_tenant`). |
+| Conflito | Os nomes `active` e `past_due` diferem do plano. Decidido: **manter** os nomes atuais. |
+| Melhoria | Bloqueio: um hook no login e no refresh, mais uma checagem no webhook e no bot. Seguir o padrão de cache de `exigirModuloAtivo` (`src/core/tenant/module-access.js:115`). O MASTER fica isento. |
+| Melhoria | A tabela de pontos de bloqueio precisa ser explícita e testada caso a caso. |
+
+### Marco 2: legal
+
+- **Não existe nada:** nenhum campo de termos, versão ou aceite.
+- **Melhoria:** o código não redige nem revisa os textos. O back entrega o versionamento dos documentos, o registro do aceite por usuário e versão, e o bloqueio enquanto a versão vigente não foi aceita.
+- **Melhoria:** o plano cita uma lista de subprocessadores. Já existe um levantamento parecido em `docs/bot/s1-c13-seg13.md`, que trata da política de treino dos provedores de IA, e ele pode alimentar essa lista.
+
+### Marco 3: onboarding
+
+- **Não existe:** nenhum checklist nem marco de "primeiro valor".
+- **Sinais que já existem:**
+  - `modulo_atendimento.canais.estado = 'ativo'` mostra que o WhatsApp está conectado;
+  - `crm_deal` e `mensagens` mostram que há leads e respostas.
+- **Conflito:** "funil configurado" não pode ser "existe um pipeline", porque o reconcile do CRM sempre cria o pipeline padrão (`crm/services/reconcile.service.js:9`). O critério precisa ser outro, e quem o define é o dono.
+- **Melhoria:** calcular o checklist a partir dos dados, sem tabela de progresso manual, e expor o resultado no `/auth/me`, que já devolve módulos e flags (`login.service.js:319`).
+
+### Marco 5: exportação
+
+| Situação | Item |
+| --- | --- |
+| Já existe | `POST /crm/export` em xlsx ou csv, até 10 mil linhas, só para pessoas, liberado para DONO e MASTER (`src/modules/nucleo/crm/controllers/import-export.controller.js:77`, `services/export.service.js:87`). |
+| Já existe | A ação `EXPORTAR` está no catálogo `crm/constants/acoes.js` e no conjunto `ACOES_SO_GESTAO`. |
+| Não existe | Exportação de oportunidades, de tarefas (`crm_activity`) e de cards do Kanban. Não há entidade "empresa": a empresa é só um campo do lead. |
+| Não existe | Registro de quem exportou. |
+| Conflito sério | `exportarLeads` chama a busca **sem o papel** do usuário (`export.service.js:124`), o que equivale a "vê tudo". Se a exportação for liberada para um OPERADOR, ele recebe campos sensíveis e pipelines que não pode ver. Corrigir isso é pré-requisito de qualquer permissão separada de exportação. |
+| Conflito | Os papéis são fixos (`MASTER`, `DONO`, `OPERADOR`, `BOT`), vão dentro do JWT, e não existe concessão por usuário. Uma "permissão de exportação" precisa de um lugar para ser guardada. |
+| Melhoria | Gravar a exportação no `audit_log` com filtro e colunas, sem os dados. |
+
+### Marco 6: e-mail e lembretes
+
+- **O que existe:**
+  - SMTP global por nodemailer, com remetente fixo `SMTP_USER` (`src/core/email/smtp.js`);
+  - o transporte está montado em 3 lugares, e não há Reply-To nem configuração de e-mail por tenant;
+  - não há endereço de entrada nem envio de e-mail a contatos.
+- **Opt-out:** existe só `leads.marketing_opt_out_at` (`0028_crm_lgpd`), um opt-out único que só o envio de template de marketing do WhatsApp consulta. Não há token nem link de descadastro.
+- **Lembretes:**
+  - o módulo `agendamento` é um stub, então não há agendamento sobre o qual lembrar;
+  - o envio de WhatsApp (`atendimento/envio/services/envio.service.js`) exige uma conversa já existente e a janela de 24 horas, ou um template aprovado.
+- **Melhoria:** unir os três transportes num remetente único `enviarEmail({from, replyTo, ...})`, com uma variável de ambiente para o remetente e outra para o domínio.
+
+### Marco 7: financeiro base
+
+- **Não existe:** lançamentos, contas a pagar e a receber, conciliação. As tabelas `wallets` e `wallet_ledger` são do consumo da plataforma, não do financeiro do cliente.
+- **Conflito:** dinheiro está em formatos misturados. A maioria usa centavos inteiros (`0090_crm_catalogo` diz "nunca ponto flutuante"), mas `crm_deal.amount` usa `NUMERIC(14,2)`. O núcleo novo deve usar centavos inteiros.
+- **Conflito:** o plano quer que cada pagamento de assinatura gere um lançamento no tenant da Matiz. Isso cruza tenants, e o RLS impede: precisa de código de sistema com o cliente admin. O tenant `plataforma-interna` hoje só abriga o MASTER e não usa módulos.
+- **Melhoria:** versionar as regras seguindo o precedente `crm_form` + `crm_form_version` (rascunho mais versões imutáveis, `0043_crm_formularios`), acrescentando uma ação de restaurar.
+
+### Marco 8: tradutor de regras
+
+- **Conflito de referências:**
+  - S2-A18, S2-A02, S2-A16 e C15 **não estão definidos** em nenhum documento;
+  - no repositório, C13 significa SEG-13 (política de treino dos provedores, `docs/bot/s1-c13-seg13.md`), não um registro de ferramentas;
+  - só o C6 existe (`docs/bot/contratos.md:225`).
+- **Infraestrutura de IA:**
+  - o provider é OpenAI-compatível via `fetch` (`atendimento/adapters/ia-openai-compat.provider.js`), sem `response_format` nem `tools`;
+  - o JSON sai por prompt e é conferido com zod (`bot/decisao.js:188`);
+  - `zod-to-json-schema` não está instalado;
+  - o C6 (`uso_ia`) mede e limita o consumo, mas não cobra, e fica dentro do atendimento (`contratos.md:673` decidiu não movê-lo para o core). O tradutor está em outro módulo, então será preciso mover o C6 para o core ou chamá-lo pela API pública do atendimento.
+- **Alertas:** as `notificacoes` (`0023`) têm só sino e deduplicação. Faltam prioridade, canal, resumo e limite de repetição.
+- **Precedentes de registro:** `src/core/registry/modules.js` e `src/core/quadros/registro.js`, onde o registro é congelado e um registro malformado falha na partida. O registro de tipos de regra deve seguir esse padrão.
+
+### Marco 9: módulo SaaS de cobrança e assinaturas (novo, 10/12)
+
+Fonte: a versão nova do documento do dono (`docs/Matiz — … em aberto (1).md`) e a pesquisa de mercado (Claude Doc "Matiz — pesquisa de mercado: módulo de cobrança e assinaturas para SaaS").
+
+| Situação | Item |
+| --- | --- |
+| Já existe | Máquina de estados do tenant, histórico e pagamento manual (M1): `TenantManagement.atualizarStatusTenant`, `tenant_alteracoes`, `public.cobrancas` com `origem = manual`, `cobrancas_arquivadas`. |
+| Já existe | Tabelas da 0001 sem uso: `assinaturas` (gateway, método, valor mensal, dia), `payment_webhook_events` (deduplicação `UNIQUE(gateway, event_id)`). |
+| Já existe | Outbox com consumo por cursor (C1, `src/core/eventos/eventos.js`: `registrarConsumidor`, `processarConsumidor`, `reprocessarFalhos`). Cada módulo tem a sua tabela outbox, publicada na transação da mudança, como em `crm/adapters/crm-outbox.repository.js` `publicarEvento`. |
+| Já existe | Precedente de versionamento: `crm_form` + `crm_form_version` (0043). Precedente de aviso de duplicado: `crm/services/duplicidade.service.js`. Precedente de módulo: `src/modules/nucleo/*` + `src/core/registry/modules.js`. |
+| Conflito | O documento diz que **"o código de conexão com o Asaas já existe"**. **Não existe**: o M1.2 nunca foi implementado, e no código só há a constante `ORIGEM_COBRANCA.ASAAS`. O adapter, o webhook e o sandbox são trabalho do M9. |
+| Conflito | Dependências que ainda não existem: o núcleo de lançamentos (M7), a régua com canal e templates (M6) e a camada S2-A18 (sem definição; ver M8). O M9 não começa antes do M7 e do M6, e as regras configuráveis precisam de um lugar até o S2-A18 existir. |
+| Conflito | O módulo mora no tenant `plataforma-interna`, sob RLS desse tenant, mas cada "cliente" dele é outro tenant da plataforma. O vínculo cliente → tenant é uma referência entre tenants. Os dois sentidos precisam de código de sistema, porque o RLS não permite que um tenant enxergue o outro: <br>- **plataforma → módulo:** tenant criado vira cliente; <br>- **módulo → plataforma:** inadimplência vira suspensão. |
+| Conflito | "O módulo nunca suspende nada sozinho": o consumidor da plataforma chama `atualizarStatusTenant`. Hoje essa função exige `autorId`, e o histórico guarda o e-mail do autor; ela precisa aceitar um autor "sistema" (a coluna `autor_usuario_id` já aceita nulo, desde a 0105). |
+| Conflito | "O pagamento manual do M1 passa a ser um lançamento do módulo." Hoje ele é uma linha de `public.cobrancas` lançada pelo Master. Ou a rota do Master passa a gravar pelo módulo, ou as duas convivem com uma ponte. É decisão do dono. |
+| Conflito | O C1 é um outbox **interno**. "Eventos assinados" e "API para comprador" pedem webhook de saída com HMAC e retentativa, que não existe. Hoje só há HMAC de entrada (Meta, `atendimento/services/webhook.service.js`). |
+| Conflito | Quem opera a tela do módulo: no `plataforma-interna` só existe MASTER, e os módulos hoje são para DONO e OPERADOR. |
+| Melhoria | Calculadoras puras e testadas antes (rateio, próxima data de cobrança, faixas de atraso e métricas), separadas do I/O, no mesmo estilo de `uso-ia.calculo.js`. |
+| Melhoria | Webhook do Asaas no padrão do webhook da Meta: token conferido, gravação idempotente em `payment_webhook_events` e processamento na fila (BullMQ), sem trabalho síncrono. |
+| Melhoria | Pix Automático só entra depois de conferir prazos e tentativas no guia do Banco Central (a pesquisa diz que não leu esse guia). |
+
+---
+
+## 2. Processo de cada marco
+
+1. **Portão:** a seção "Decisões pendentes" do marco está toda respondida pelo dono; se não estiver, o marco não começa.
+2. **Testes primeiro:** escrevo os testes a partir dos critérios de aceite, rodo, e eles **precisam falhar** pelo motivo certo. Guardo o resultado como evidência. Depois implemento. Não mexo num teste para fazê-lo passar; se um teste estiver errado, corrijo justificando contra o critério.
+3. **Tabela nova:** `tenant_id` com FK `ON DELETE CASCADE`, RLS com `USING` e `WITH CHECK`, e `GRANT` explícito, seguindo `MODULE_CONTRACT.md` §5. Tabela global vai para `TABLES_GLOBAIS`, sem grant. Passa em `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation`.
+4. **Verde:** `pnpm check` (lint, test:lint e testes) mais os testes de banco do marco.
+5. **Revisão:** lanço um agente Sonnet revisor com o prompt abaixo. Corrijo o que procede e relanço só se houver correção relevante: **no máximo 2 rodadas**. O que eu recusar vai com justificativa no relatório.
+6. **Checkpoints:** a tabela item → evidência → estado, com os itens marcados no plano derivado e no documento original do dono. O que não tiver prova fica `[ ]`, com o motivo.
+7. **Handoff ao front:** `docs/negocio/handoff-front-mN.md` (mesmo formato de `docs/bot/handoff-front-b*.md`), com rotas, payloads, códigos de erro, estados e o que a UI precisa mostrar. Um resumo vai na resposta.
+8. **Commit:** é com o dono. Eu só reporto `git status` e `git diff --stat`.
+9. **Agentes:** uso subagentes só quando eles cortam o consumo de tokens de forma clara, por exemplo numa varredura ampla que devolve só a conclusão, ou em tarefas independentes em paralelo. O agente revisor do passo 5 continua como está.
+10. **Reuso:** antes de escrever código, procuro uma função ou padrão que já exista e o reaproveito, sem duplicar nem deixar código morto. Ao trocar uma implementação, removo a antiga. A qualidade do código não pode cair por causa do reuso.
+
+### Prompt do revisor (Sonnet; troco `{...}` a cada marco)
+
+> Você é revisor sênior de segurança e correção de um backend Node ESM com Fastify, Prisma e SQL cru, sobre Postgres com RLS por tenant (`app.current_tenant`). As regras do projeto estão em `MODULE_CONTRACT.md` e `docs/padrao-de-codigo.md`. Revise **apenas** as mudanças do marco {N}: rode `git diff` e `git status`, porque há arquivos novos não rastreados. NÃO altere arquivos e NÃO rode comandos git que escrevam.
+> Critérios de aceite do marco: {lista}. Regras de negócio decididas: {lista}.
+> Procure, com arquivo:linha e um cenário concreto de falha:
+> 1. Bugs de lógica, e se cada critério de aceite é realmente cumprido, não só testado.
+> 2. Vazamento entre tenants: query sem RLS, uso de `getAdminClient` onde não devia, tabela sem policy ou com `GRANT` excessivo, `WITH CHECK` ausente.
+> 3. Autorização: rota sem `requireRole` ou com papel errado, MASTER bloqueado indevidamente, OPERADOR que escapa de restrição de campo ou pipeline.
+> 4. Casos de borda: corrida entre requisições concorrentes, idempotência (webhook repetido, clique duplo), fuso horário, valores em centavos e arredondamento, listas vazias, nulos, limites de tamanho, cache desatualizado após mudança.
+> 5. Injeção (SQL cru com interpolação, CSV formula injection em exportações), dados pessoais em log, segredos no código.
+> 6. Testes que passam por construção: mocks que espelham a implementação, asserts fracos, caminho de erro sem teste.
+> 7. Migração: reversibilidade, dados existentes, CHECKs, índices, triggers append-only.
+> Devolva uma lista ordenada por severidade (crítico, alto, médio, baixo). Cada item traz: título, arquivo:linha, cenário de falha, correção sugerida. Não liste estilo. Se não achar nada numa categoria, diga isso explicitamente.
+
+---
+
+## 3. Marcos de implementação
+
+A ordem é 1 (feito) → 2 → 3 → 5 → 6 → 7 → 9, com o 8 em paralelo ao 9 (decisão do dono, 10/12). O M9 depende do M1, do núcleo do M7, da régua do M6 e da camada S2-A18. O plano derivado vai para `docs/negocio/plano-sprint-negocio.md`, e os checkboxes também são marcados no documento original.
+
+### M1: status do tenant, bloqueio e pagamento manual
+
+**Decisões do dono (10/12)**
+- **Bloqueio:** `suspenso` e `cancelado` bloqueiam tudo. `trial`, `active` e `past_due` têm acesso normal.
+- **Transições:** qualquer status pode ir para qualquer outro, com motivo obrigatório.
+- **Histórico:** fica numa tabela de plataforma, só para MASTER, e sobrevive à exclusão do tenant.
+- **Pagamento manual:** o tenant também vê os seus pagamentos, só para leitura.
+- **Nomes:** ficam `active` e `past_due`.
+- **cancelado_em:** é sincronizado com o status. Entrar em `cancelado` preenche, sair limpa.
+- **Webhook com o tenant suspenso:** grava a mensagem, mas o bot não roda e nada é enviado.
+- **Jobs:** com o tenant suspenso, **todos** param.
+- **Sessão:** só o login e o refresh checam o status, então um token aberto vale até 15 minutos.
+- **Erro:** `403` com o código `TENANT_SUSPENSO` ou `TENANT_CANCELADO`.
+
+**Decisões do dono, rodada 2 (10/12):** o portão do M1 está fechado.
+- Só o DONO vê os pagamentos. OPERADOR recebe 403.
+- O motivo tem de 10 a 500 caracteres.
+- A forma de pagamento é obrigatória, de uma lista fixa: `pix`, `boleto`, `transferencia`, `cartao`, `outro`.
+- `origem_cobranca` é trocada pelo painel, com motivo obrigatório e registro no histórico. O histórico ganha a coluna `campo` (`status` ou `origem_cobranca`) e a rota `PUT /admin/tenants/:id/origem-cobranca`.
+- Critérios de aceite a mais:
+  - [x] o OPERADOR recebe 403 na rota de pagamentos;
+  - [x] motivo com 9 ou 501 caracteres devolve 400;
+  - [x] forma de pagamento fora da lista devolve 400;
+  - [x] a troca de origem grava o histórico.
+
+**Desenho**
+- **Migration `0105_tenant_cobranca`:**
+  - `tenants.origem_cobranca` com CHECK `manual` ou `asaas`, padrão `manual`;
+  - `tenants.status_alterado_em`;
+  - tabela global `public.tenant_status_historico`: `tenant_id` sem FK, `de`, `para`, `motivo` NOT NULL, `autor_usuario_id`, `autor_email` (cópia no momento), `criado_em`, com trigger append-only, sem grant ao tenant, e incluída em `TABLES_GLOBAIS`;
+  - `cobrancas` ganha `origem`, `observacao` e `registrado_por`;
+  - o tenant perde INSERT, UPDATE e DELETE em `cobrancas` e `assinaturas` e fica com SELECT.
+- **`atualizarStatusTenant`:** passa a fazer tudo numa transação: o novo status, `status_alterado_em`, a sincronização de `cancelado_em`, o histórico e a invalidação do cache de status.
+- **`src/core/tenant/status-acesso.js`:** `statusDoTenant(tenantId)` com cache e a função `tenantBloqueado(status)`.
+- **Aplicação do bloqueio:**
+  - no login, no MFA e no refresh (`login.service.js`), com MASTER isento;
+  - no webhook do WhatsApp, que grava sem disparar o bot;
+  - no orquestrador do bot e no envio, que não rodam;
+  - em `listarTenantsAtivosDoModulo` e nos cerca de 9 jobs que filtram por `cancelado_em`, que passam a excluir também `suspenso`.
+- **Rotas:**
+  - admin: `PUT /admin/tenants/:id/status` agora exige `{status, motivo}`;
+  - admin: `GET /admin/tenants/:id/status/historico`;
+  - admin: `POST` e `GET /admin/tenants/:id/pagamentos`;
+  - tenant: `GET` dos pagamentos do próprio tenant (o caminho segue `docs/padrao-de-codigo.md`);
+  - o `/auth/me` passa a devolver `tenant.status`.
+
+**Critérios de aceite (testes escritos antes)**
+- [x] Trocar o status sem motivo devolve 400. Com motivo, grava o histórico com autor, data, de e para.
+- [x] O histórico continua existindo depois de `DELETE /admin/tenants/:id`.
+- [x] Um tenant `suspenso` recebe `403 TENANT_SUSPENSO` no login, no MFA e no refresh. Um `cancelado` recebe `TENANT_CANCELADO`. Os status `trial`, `active` e `past_due` entram normalmente.
+- [x] O MASTER continua entrando no painel e consegue reativar o tenant.
+- [x] Mensagem que chega pelo webhook para um tenant suspenso é gravada, o bot não roda e nada é enfileirado para envio.
+- [x] Os jobs de manutenção (lixeira, retenção, forecast, lead parado, timers do bot) não processam tenants `suspenso` nem `cancelado`.
+- [x] Entrar em `cancelado` preenche `cancelado_em`; sair limpa.
+- [x] Nenhum dado é apagado ao suspender: as contagens de leads, conversas e cards são as mesmas antes e depois.
+- [x] O MASTER lança um pagamento manual. O tenant lê o pagamento e recebe erro se tentar escrever; outro tenant não o vê.
+- [x] `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam.
+
+**Pronto quando** o operador troca o status pelo painel, lança um pagamento manual, e o tenant suspenso fica bloqueado sem perder dados (critério do documento do dono).
+
+**Fechamento do M1 (10/12/2026)**
+
+| Critério | Evidência | Estado |
+| --- | --- | --- |
+| Sem motivo → 400; com motivo, histórico com autor, data, de, para | `admin-tenants.routes.test.js` "status do tenant com motivo (M1)"; `cobranca-status.db.test.js` "grava campo, de, para, motivo, autor e data" | ok |
+| Histórico sobrevive ao DELETE do tenant | `cobranca-status.db.test.js` "o histórico continua depois da exclusão"; trigger append-only testado | ok |
+| Suspenso/cancelado → 403 no login, MFA, ativação e refresh; trial/active/past_due entram | `login.service.test.js` "tenant bloqueado no login (M1)", 13 casos; a revisão conferiu que todo ponto que emite token passa pelo portão | ok |
+| MASTER entra e reativa | `status-acesso.test.js` e `login.service.test.js` (MASTER com tenant suspenso entra); rotas admin sem portão de status | ok |
+| Webhook de suspenso grava, sem bot e sem envio | `entrada.service.test.js` "M1: tenant bloqueado"; `orquestrador.service.test.js` "tenant bloqueado (M1)"; `fila-de-envio.service.test.js` "tenant bloqueado (M1)" (fila já existente) | ok |
+| Jobs não processam suspenso (cancelado segue a regra anterior) | `cobranca-status.db.test.js` "listas de tenants dos jobs pulam suspenso"; e-mail do Kanban com o mesmo filtro | ok, com exceções abertas (ver abaixo) |
+| `cancelado_em` acompanha o status | `cobranca-status.db.test.js` "cancelado preenche cancelado_em; sair limpa"; `management.test.js` "entrar em cancelado preenche a data" | ok |
+| Nada é apagado ao suspender | `cobranca-status.db.test.js` "suspender e reativar não apaga nenhum dado" (leads, usuários, módulos) | ok |
+| Pagamento manual: MASTER lança; DONO lê sem observação; tenant não escreve; outro tenant não vê | `cobranca-status.db.test.js` (6 testes, inclusive GRANT por coluna e INSERT/UPDATE negados); `admin-tenants.routes.test.js` "pagamento manual (M1)" | ok |
+| OPERADOR 403; motivo fora de 10–500 → 400; forma fora da lista → 400; troca de origem grava histórico | `admin-tenants.routes.test.js`; `cobranca-status.db.test.js` "troca de origem da cobrança grava no histórico" | ok |
+| `test:rls-coverage`, `test:fk-coverage`, `test:tenant-isolation` | os 3 passaram no Neon com a 0105 aplicada | ok |
+
+**Ajustes do M1 (decisões do dono, 10/12/2026)**
+
+| Decisão | Evidência | Estado |
+| --- | --- | --- |
+| Trocar para o mesmo status → erro (a UI impede; a API responde 409 `RESOURCE_CONFLICT`, sem gravar histórico) | `management.test.js` "trocar para o status atual → 409"; `cobranca-status.db.test.js` "duas trocas iguais ao mesmo tempo" | ok |
+| Pagamento duplicado pede confirmação: mesmo vencimento e valor → 409 `DUPLICATE_WARNING` com os existentes; `ignorarDuplicados: true` grava (mecânica do lead duplicado do CRM). Clique duplo simultâneo grava um só (trava da linha do tenant) | `cobranca-status.db.test.js` "pagamento igual…", "outro valor ou outro vencimento…", "clique duplo ao mesmo tempo…"; `admin-tenants.routes.test.js` "ignorarDuplicados…" | ok |
+| Data do pagamento (padrão de mercado): não pode ser futura (dia de hoje em São Paulo); antes ou depois do vencimento vale | `admin-tenants.routes.test.js` "data de pagamento no futuro → 400", "pago hoje → 201", "pago depois do vencimento → 201"; `validators/index.test.js` e o teste de relógio fixo "às 22h30 em São Paulo…" (virada do dia) | ok |
+| Pagamentos ficam depois da exclusão do tenant: trigger da migration 0106 copia para `cobrancas_arquivadas` (plataforma, append-only, sem GRANT ao tenant, com o nome do tenant) | `cobranca-status.db.test.js` "excluir o tenant arquiva os pagamentos, que ficam append-only"; `rls-coverage` com a tabela em `TABELAS_GLOBAIS`; `has_table_privilege` falso para o `app_tenant` nas duas tabelas de plataforma; `tenant-fk-coverage` passa | ok |
+
+Revisão Sonnet: 2 rodadas, nada crítico nem alto. Aplicado: lock `FOR NO KEY UPDATE` (não segura os INSERTs do tenant), checagem de privilégio e os dois testes de concorrência e fuso. Aceito: os testes de banco deixam linhas `SMOKE …` em `cobrancas_arquivadas` (append-only); as análises filtram `tenant_nome NOT LIKE 'SMOKE%'`.
+
+**Ficou para decisão do dono:**
+- Jobs que continuam com o tenant suspenso: a limpeza do log de eventos, as pendências de anonimização (LGPD), a entrega aos consumidores de eventos (quadro comercial), a mídia e a transcrição (que gasta IA) do que chega pelo webhook.
+- Trocar a origem da cobrança para a mesma origem (`manual` → `manual`): hoje grava no histórico. Segue a regra do status (409)?
+
+**Riscos aceitos pela regra "o token vale até 15 min":**
+- Com o token ainda válido, o atendente consegue marcar a conversa como lida na Meta e o admin consegue sincronizar templates.
+- `GET /me` com o access token já devolve 403 na hora, porque revalida no banco.
+### M1.2: removido
+
+O dono moveu a fase 2 do Asaas (assinatura, webhook, Pix Automático, régua) para o **M9**. O M1 fica como foi entregue (10/12/2026), com os ajustes do mesmo dia.
+
+### M2: legal (aceite por usuário e por versão)
+
+**Decisões do dono:** o aceite é gravado por usuário e por versão; versão nova pede aceite de novo.
+
+**Decisões pendentes**
+- Quais papéis precisam aceitar: só DONO, ou todos os usuários?
+- Enquanto não aceita, o usuário fica bloqueado por completo ou só vê um aviso?
+- Quais documentos entram: termos, privacidade, DPA, subprocessadores, termos de IA?
+- Onde fica o texto: no banco (publicado pelo MASTER) ou servido pelo front?
+- Os primeiros clientes manuais também precisam aceitar?
+- Alinhar os prazos do rascunho legal (hoje 5, 15 e 60 dias) com a régua decidida para o M9 (carência de 3 dias, suspensão no 15º dia, e cancelamento da assinatura em vez de apagar dados).
+
+**Desenho**
+- Tabela global `documentos_legais`: tipo, versão, conteúdo ou URL, `vigente_desde`, imutável depois de publicada.
+- Tabela `aceites_legais`: tenant, usuário, documento, versão, IP, data, com RLS.
+- Rotas MASTER para publicar uma versão; rotas do usuário para listar o que está pendente e aceitar.
+- O `/auth/me` devolve os documentos pendentes.
+
+**Aceite**
+- [ ] Publicar uma versão nova faz o usuário passar a ter aceite pendente.
+- [ ] O aceite é idempotente e grava o IP.
+- [ ] Um tenant não lê os aceites de outro.
+- [ ] O bloqueio segue o que o dono decidir.
+- [ ] Um documento publicado não pode ser editado.
+
+### M3: onboarding (checklist de primeiro valor)
+
+**Decisões pendentes**
+- A definição de "primeiro valor" é a sugerida (WhatsApp conectado, funil configurado e primeiro lead respondido)?
+- O que conta como "funil configurado", já que o pipeline padrão sempre existe? Por exemplo: pipeline editado, etapas renomeadas, ou nada disso.
+- O que conta como "lead respondido": primeira mensagem de saída humana, ou do bot também?
+- A data em que o tenant atingiu o primeiro valor fica gravada para métrica? Ela seria usada na aba Master do M7.
+- Os dados de suporte (canal, horário, meta) aparecem no produto? Se sim, configurados pelo MASTER?
+
+**Desenho:** `src/core/onboarding/`, com o checklist calculado a partir de consultas feitas pela API pública de cada módulo (`obterApiPublica`). O resultado sai em `GET /onboarding` e é resumido no `/auth/me`.
+
+**Aceite**
+- [ ] Cada item do checklist muda de estado de acordo com um dado real, com um teste por item.
+- [ ] Um tenant sem o módulo não quebra: o item correspondente aparece como "não se aplica".
+- [ ] A data do primeiro valor é gravada uma vez só.
+
+### M5: exportação
+
+**Decisões pendentes**
+- Quais tipos entram agora: pessoas (já existe), oportunidades, tarefas, cards do Kanban? E empresas, que hoje não existem como entidade?
+- Como é concedida a permissão de exportação: por usuário, por papel, ou um papel novo? Quem concede: o DONO ou o MASTER?
+- Um OPERADOR com essa permissão exporta só o que ele já vê (campos e pipelines)? A sugestão técnica é sim.
+- Quanto tempo os dados ficam disponíveis depois do cancelamento?
+- O pacote completo do tenant entra agora ou fica para depois?
+- O formato fica em xlsx e csv, mantendo o limite atual de 10 mil linhas?
+
+**Pré-requisito técnico:** passar o papel do usuário a `buscarLeadsFiltrados` e `listarCamposDoTenant` na exportação. Hoje a exportação ignora o papel (`export.service.js:124`).
+
+**Aceite**
+- [ ] Cada tipo decidido é exportado.
+- [ ] A exportação respeita os campos e pipelines visíveis do usuário.
+- [ ] Cada exportação grava um `audit_log` com usuário, tipo, filtro, colunas e quantidade, sem os dados.
+- [ ] Um usuário sem a permissão recebe 403.
+- [ ] Células que começam com `=`, `+`, `-` ou `@` são neutralizadas no CSV.
+
+### M6: e-mail e lembretes
+
+**Decisões do dono:** os e-mails da plataforma saem pelo e-mail da Matiz; os lembretes do tenant usam o caminho C (domínio da Matiz, com o nome do tenant e o Reply-To dele); o canal é escolhido por lembrete.
+
+**Decisões pendentes**
+- O lembrete pode usar os dois canais ao mesmo tempo, ou só um?
+- Se a mensagem falhar, o lembrete cai para o e-mail?
+- Qual domínio e qual provedor transacional? Isso pode ficar como variável de ambiente, como no Asaas.
+- Lembrete sobre o quê? Não há agendamento (o módulo está vazio). Lembrete de tarefa do CRM (`crm_activity.agendada_para`)? De vencimento do financeiro (M7)?
+- O opt-out de e-mail é por canal (separado do opt-out de marketing atual) e tem link de descadastro?
+- O endereço de entrada por tenant entra agora? Ele depende de o provedor ter recebimento de e-mail.
+- Fora da janela de 24 horas, o lembrete por WhatsApp exige template aprovado. Quem escolhe o template: o tenant, ou um template padrão?
+
+**Desenho básico, independente das respostas:**
+- unir os 3 transportes de `smtp.js` em `enviarEmail({from, replyTo, para, ...})`;
+- novas variáveis de ambiente para o remetente e o domínio;
+- opt-out por canal;
+- `lembretes` com canal, antecedência e modelo, mais um job de disparo idempotente.
+
+**Aceite (depende das decisões)**
+- [ ] O e-mail da plataforma sai com o remetente configurado.
+- [ ] O lembrete sai com o nome do tenant e o Reply-To do tenant.
+- [ ] Um contato com opt-out não recebe.
+- [ ] O disparo é idempotente quando o job é repetido.
+- [ ] O lembrete por WhatsApp respeita a janela de 24 horas ou usa template.
+
+### M7: financeiro base
+
+**Decisões pendentes**
+- **Onde fica:** módulo novo `nucleo/financeiro`, contratável e com toggle por tenant, ou core?
+- **Categorias:** fixas, criadas pelo tenant, ou um padrão por vertical?
+- **Formas de pagamento:** quais?
+- **Lançamentos:**
+  - existe parcelamento ou recorrência de lançamento?
+  - a baixa pode ser parcial?
+  - é possível estornar uma baixa?
+- **Conciliação:**
+  - OFX e CSV entram agora? Qual layout de CSV?
+  - qual tolerância de data e valor para sugerir um par?
+- **Métricas da aba Master:** quais entram primeiro?
+- **Nota fiscal:** o cliente emite pelo módulo, ou só a Matiz?
+- **Matiz como tenant:** o `plataforma-interna` passa a usar o módulo, e cada pagamento de assinatura gera um lançamento lá, feito por código de sistema?
+- **Regras de vertical:** dependem do M8 e da definição do S2-A18.
+
+**Aceite (núcleo):**
+- [ ] Contas a pagar e a receber em centavos inteiros.
+- [ ] Baixa idempotente.
+- [ ] Fluxo de caixa por período, respeitando o fuso do tenant.
+- [ ] A conciliação sugere pares, e o que sobra aparece como pendência.
+- [ ] Um tenant não vê os lançamentos de outro.
+- [ ] Um pagamento manual do M1 gera um lançamento no tenant da Matiz, se o dono decidir assim.
+
+### M8: tradutor de regras e assistente
+
+**Pré-requisito:** o dono define, ou aponta onde estão, S2-A18, S2-A02, S2-A16 e C15, e renomeia o "C13 registro de ferramentas", porque no repositório C13 já é o SEG-13. Sem isso o marco não tem escopo verificável.
+
+**Decisões pendentes**
+- Interface: chat, formulário ou os dois?
+- O custo por regra entra no plano ou é medido e cobrado? A cobrança pelo C6 não existe hoje.
+- Quem confirma uma regra que mexe com dinheiro?
+- Uma regra alterada recalcula o passado?
+- A tela "o que o assistente configura hoje" entra?
+- Quais são as prioridades padrão dos alertas e quais alertas vêm ligados em cada vertical?
+- O C6 passa para o core, ou continua no atendimento com o tradutor chamando-o pela API pública?
+- Qual modelo e provedor usar? O provider atual não usa saída estruturada.
+
+**Desenho**
+- O registro de tipos de regra segue o padrão de `src/core/registry/modules.js`: congelado e validado na partida.
+- Cada tipo de regra tem um esquema zod, uma calculadora determinística e um texto de prévia.
+- O provider ganha `response_format: json_schema`, com fallback para a conferência por zod que já existe.
+- O versionamento segue o padrão `crm_form_version` e ganha a ação de restaurar.
+
+**Aceite (do documento do dono)**
+- [ ] A regra de repasse descrita em português vira uma prévia com exemplo numérico.
+- [ ] A regra só é ativada depois da confirmação.
+- [ ] O cálculo real dá o mesmo resultado do exemplo.
+- [ ] É possível restaurar a versão anterior.
+- [ ] Quando falta um dado, o assistente pergunta em vez de assumir.
+- [ ] Um tipo não registrado vira uma demanda registrada.
+
+### M9: módulo SaaS de cobrança e assinaturas
+
+**Decisões do dono (documento novo, 10/12)**
+- É um marco separado. A fase 2 do Asaas sai do M1 e vem para cá.
+- Depende do M1, do núcleo do M7 e do S2-A18. O M8 anda em paralelo.
+- Só Asaas, sem adaptador para outros gateways, sem venda inicial.
+- Master e módulo ficam separados: o módulo vê só o tenant da Matiz, e o Master troca status e faz ajuste manual. A ponte é por eventos do C1.
+- As políticas de cobrança são configuração do tenant, nunca código por cliente.
+- O módulo nunca suspende: ele emite o evento, e o consumidor da plataforma aplica a máquina de estados do M1.
+- O cliente manual migra com assinatura nova a partir do próximo vencimento, sem importar histórico.
+- Ficam fora: cobrança por uso, split, multimoeda, imposto internacional, Merchant of Record, outros gateways, CAC e payback.
+
+**Decisões do dono, rodada 2 (10/12)**
+- **Carência e régua (padrão, cada tenant pode mudar):**
+  - carência de 3 dias depois do vencimento;
+  - aviso no vencimento, no 3º e no 7º dia;
+  - suspensão no 15º dia.
+  - O rascunho legal (5, 15 e 60 dias) será alinhado a esses números no M2.
+- **"Exclusão" na régua** quer dizer cancelar a assinatura, nunca apagar dados. Apagar dados é só por pedido do cliente ou por prazo legal (M2).
+- **Regras configuráveis da v1:**
+  - carência;
+  - número de tentativas de cartão;
+  - ação ao fim da régua (avisar, marcar ou suspender);
+  - rateio ligado ou desligado;
+  - efeito de upgrade e downgrade (imediato ou no fim do ciclo);
+  - cancelamento (imediato ou no fim do período pago).
+- **O que não é regra:** trial, ciclo, dia de vencimento e formas de pagamento são atributos do plano no catálogo.
+- **Ficam para depois:** desconto por contrato, canal e texto da régua, e quando emitir a nota.
+- **Onde ficam as regras:** configuração versionada dentro do módulo, movida para o S2-A18 quando ele existir. O M9 não espera o S2-A18.
+- **Regra que mexe com dinheiro:**
+  - só o DONO do tenant confirma, vendo uma prévia do efeito;
+  - a regra vale só dali em diante, sem recalcular o passado (versionamento e grandfathering).
+- **Nota fiscal:** só a Matiz emite agora.
+- **Pagamento manual do M1:** passa a gravar no módulo, sem duas fontes. O que já está em `public.cobrancas` fica só como histórico de leitura.
+- **Quem opera a tela do módulo:**
+  - usuários DONO e OPERADOR do tenant da Matiz, com permissões por ação (C2, no padrão de `crm/constants/acoes.js`);
+  - o MASTER fica só com a ação de plataforma, que é trocar o status.
+- **Reembolso:** total e parcial, com motivo e log, só pelo DONO.
+- **Webhook de saída assinado e API pública:** ficam para quando houver comprador real. Os eventos internos já nascem no formato que seria exposto depois.
+
+**Ainda em aberto (portão de cada sub-marco)**
+- **Fórmulas das métricas:** a proposta do dono está registrada e será revisada antes do M9.7; até lá, não é decisão. A proposta:
+  - **MRR:** assinaturas ativas, com o anual dividido por 12, sem trial; inadimplente continua no MRR, mas aparece separado;
+  - **churn de clientes:** cancelados no mês ÷ ativos no início do mês;
+  - **NRR:** (MRR inicial + expansão − contração − churn) ÷ MRR inicial;
+  - **inadimplência:** vencido e não pago ÷ faturado no período;
+  - **LTV:** ARPA ÷ churn mensal de clientes.
+- **Antes do M9.3** (pesquisa minha, trazida para o dono confirmar):
+  - se o Asaas aceita estorno parcial pela API;
+  - as regras do Pix Automático no guia do Banco Central.
+- **Ordem:** o M9 começa depois do M7 (lançamentos) e do M6 (régua e templates).
+
+**Desenho**
+- Módulo `src/modules/nucleo/assinaturas/`, no schema `modulo_assinaturas` (RLS, FK e GRANT pelo `MODULE_CONTRACT.md` §5), contratado só pelo `plataforma-interna`, com outbox própria registrada no C1.
+- Cliente com referência ao tenant da plataforma; plano versionado com limites; add-on; cupom; assinatura com estados (trial, ativa, pausada, cancelamento agendado, cancelada, inadimplente).
+- Calculadoras puras: rateio, próxima cobrança, faixas de atraso e métricas.
+- Adapter Asaas via `fetch` com `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN` e `ASAAS_AMBIENTE`. Sem as variáveis, o módulo fica desligado: as rotas respondem 503, e a partida segue sem erro.
+- Webhook público do Asaas com conferência de token, gravação idempotente em `payment_webhook_events` e processamento na fila.
+- Cada cobrança vira um lançamento a receber do M7, com baixa automática.
+- Régua em job do BullMQ, com o canal e os templates do M6.
+- Eventos `assinatura.criada`, `assinatura.paga`, `assinatura.inadimplente` e `assinatura.cancelada`. O consumidor de plataforma `plataforma-status` chama `atualizarStatusTenant` com autor "sistema" e motivo padrão.
+- No sentido inverso, o provisionamento de tenant (`src/core/tenant/provisioning.js`) cria o cliente pela API pública do módulo (`obterApiPublica`).
+- Ações manuais (desconto, adiar, reembolsar) gravadas no `audit_log`. O reembolso pode ser total ou parcial, com motivo, e só o DONO faz.
+- Regras configuráveis como configuração versionada do módulo (rascunho e versões imutáveis, padrão `crm_form_version`). Para ativar uma regra, o DONO confirma vendo uma prévia, e a regra vale a partir da ativação.
+- A rota de pagamento manual do Master (M1) passa a gravar no módulo; `public.cobrancas` fica só para leitura do histórico.
+
+**Sub-marcos (cada um passa pelo processo da seção 2: testes antes, revisor Sonnet em até 2 rodadas, handoff)**
+
+| Sub-marco | Entrega | Aceite |
+| --- | --- | --- |
+| M9.1 Base | módulo, cliente, plano versionado, add-on, cupom; tenant criado vira cliente | [ ] editar um plano cria uma versão nova, e a assinatura existente segue na versão dela; [ ] um tenant novo vira cliente uma vez só (evento repetido não duplica); [ ] outro tenant não lê nada do módulo |
+| M9.2 Ciclo | estados da assinatura; troca de plano com rateio; pausa; cancelamento no fim do período; renovação | [ ] o rateio bate com uma tabela de casos escrita antes (centavos, sem ponto flutuante); [ ] o efeito imediato ou no fim do ciclo segue a regra do tenant; [ ] renovar no relógio simulado é idempotente |
+| M9.3 Asaas | adapter, webhook, Pix, boleto, cartão, nova tentativa, Pix Automático; cobrança vira lançamento do M7 | [ ] o mesmo evento 2 vezes gera uma baixa só; [ ] token inválido dá 401; [ ] sem variáveis de ambiente, 503 e a partida não quebra; [ ] a baixa cria o lançamento a receber; os testes usam respostas gravadas do sandbox |
+| M9.4 Régua e ponte | régua configurável; eventos do C1; consumidor que suspende pelo M1 | [ ] no relógio simulado, carência e régua disparam nos dias configurados; [ ] mudar a carência de um tenant muda o comportamento sem código; [ ] o módulo emite o evento, a plataforma suspende e grava o histórico com autor "sistema"; [ ] o módulo não chama `atualizarStatusTenant` direto |
+| M9.5 Fiscal | fatura, nota de crédito, NFS-e pelo Asaas quando a cobrança é paga | [ ] cobrança paga dispara a emissão uma vez só; [ ] o reembolso gera nota de crédito |
+| M9.6 Operação | painel com desconto, adiar e reembolsar (total ou parcial); regras versionadas com prévia e confirmação do DONO; auditoria. A API pública e o webhook de saída ficam para quando houver comprador | [ ] cada ação manual grava no `audit_log` quem, quando, o quê e o motivo; [ ] o OPERADOR não reembolsa nem confirma regra (403); [ ] uma regra nova não muda cobrança já gerada |
+| M9.7 Métricas | MRR, ARR, churn de clientes e de receita, NRR, ARPA, LTV; inadimplência por faixa, com o que a régua recuperou | [ ] cada métrica confere com um conjunto de dados fixo e o resultado calculado à mão; [ ] a aba de métricas do Master lê do módulo |
+| M9.8 Migração | o cliente manual ganha assinatura a partir do próximo vencimento; o pagamento manual do Master passa a gravar no módulo | [ ] a migração não importa histórico, e a primeira cobrança cai no próximo vencimento; [ ] o tenant migrado passa a ter `origem_cobranca = asaas`, com o histórico do M1 |
+
+**Pronto quando** (documento do dono) a Matiz cobra os próprios clientes pelo módulo, o atraso vira evento e a plataforma suspende pelo M1, MRR e inadimplência aparecem na tela do módulo, e mudar a carência de um tenant muda o comportamento sem mexer em código.
+
+**Documentos:** a versão nova do documento do dono (`… (1).md`) traz as marcações do M1. O arquivo antigo continua no repositório; o dono decide qual dos dois fica.
+
+---
+
+## 4. Verificação
+
+- **Em cada marco:**
+  - os testes novos falham antes da implementação (evidência guardada);
+  - `pnpm check` passa;
+  - os testes `*.db.test.js` do marco passam com `DATABASE_URL`;
+  - `pnpm test:rls-coverage`, `pnpm test:fk-coverage` e `pnpm test:tenant-isolation` passam.
+- **M1, ponta a ponta com o servidor local (`pnpm dev`):**
+  1. criar um tenant e um DONO;
+  2. suspender o tenant pela rota admin com motivo;
+  3. confirmar que o login do DONO devolve `403 TENANT_SUSPENSO`;
+  4. simular o webhook e conferir que a mensagem foi gravada e não há envio na fila;
+  5. reativar o tenant e confirmar que o login volta e que os dados estão intactos;
+  6. lançar um pagamento manual e lê-lo pela rota do tenant.
+- **Fechamento:** tabela item → evidência → estado, os checkboxes marcados nos dois documentos, a revisão Sonnet (no máximo 2 rodadas) e o handoff `docs/negocio/handoff-front-mN.md`.

@@ -10,7 +10,10 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { listarCatalogoFeatures, TenantManagement } from './management.js';
 
 const mockTx = {
-  tenant: { findUnique: vi.fn() },
+  $queryRaw: vi.fn(),
+  tenant: { findUnique: vi.fn(), update: vi.fn() },
+  usuario: { findUnique: vi.fn() },
+  tenantAlteracao: { create: vi.fn() },
   tenantModule: {
     findMany: vi.fn(),
     deleteMany: vi.fn(),
@@ -156,28 +159,78 @@ describe('TenantManagement.atualizarTenant', () => {
 });
 
 describe('TenantManagement.atualizarStatusTenant', () => {
-  beforeEach(() => vi.clearAllMocks());
+  const TROCA = { status: 'suspenso', motivo: 'Inadimplência confirmada', autorId: 'u-master' };
 
-  it('rejeita com 404 quando o tenant não existe', async () => {
-    mockPrisma.tenant.findUnique.mockResolvedValue(null);
-
-    await expect(TenantManagement.atualizarStatusTenant(tenantId, 'active')).rejects.toMatchObject({
-      statusCode: HTTP_STATUS.NOT_FOUND,
-    });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTx.$queryRaw.mockResolvedValue([]);
+    mockTx.usuario.findUnique.mockResolvedValue({ email: 'master@matiz.com' });
+    mockTx.tenantAlteracao.create.mockResolvedValue({});
   });
 
-  it('atualiza o status do tenant', async () => {
-    mockPrisma.tenant.findUnique.mockResolvedValue({ id: tenantId });
-    mockPrisma.tenant.update.mockResolvedValue({ id: tenantId, status: 'active' });
+  it('rejeita com 404 quando o tenant não existe, sem gravar histórico', async () => {
+    mockTx.tenant.findUnique.mockResolvedValue(null);
 
-    const resultado = await TenantManagement.atualizarStatusTenant(tenantId, 'active');
-
-    expect(mockPrisma.tenant.update).toHaveBeenCalledWith({
-      where: { id: tenantId },
-      data: { status: 'active' },
+    await expect(TenantManagement.atualizarStatusTenant(tenantId, TROCA)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.NOT_FOUND,
     });
 
-    expect(resultado.status).toBe('active');
+    expect(mockTx.tenantAlteracao.create).not.toHaveBeenCalled();
+    expect(mockTx.tenant.update).not.toHaveBeenCalled();
+  });
+
+  it('grava o histórico com de, para, motivo e autor, e troca o status na mesma transação', async () => {
+    mockTx.tenant.findUnique.mockResolvedValue({
+      id: tenantId,
+      status: 'active',
+      canceladoEm: null,
+    });
+
+    mockTx.tenant.update.mockResolvedValue({ id: tenantId, status: 'suspenso' });
+
+    const resultado = await TenantManagement.atualizarStatusTenant(tenantId, TROCA);
+
+    expect(mockTx.tenantAlteracao.create).toHaveBeenCalledWith({
+      data: {
+        alvoTenantId: tenantId,
+        campo: 'status',
+        de: 'active',
+        para: 'suspenso',
+        motivo: TROCA.motivo,
+        autorUsuarioId: 'u-master',
+        autorEmail: 'master@matiz.com',
+      },
+    });
+
+    expect(mockTx.tenant.update.mock.calls[0][0].data).toMatchObject({
+      status: 'suspenso',
+      canceladoEm: null,
+    });
+
+    expect(resultado.status).toBe('suspenso');
+  });
+
+  // Ajuste do M1 (dono, 10/12): trocar para o mesmo status é erro; a UI já
+  // impede, e a API responde 409 se alguém tentar direto.
+  it('trocar para o status atual → 409, sem histórico nem update', async () => {
+    mockTx.tenant.findUnique.mockResolvedValue({ id: tenantId, status: 'suspenso' });
+
+    await expect(TenantManagement.atualizarStatusTenant(tenantId, TROCA)).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.CONFLICT,
+      code: 'RESOURCE_CONFLICT',
+    });
+
+    expect(mockTx.tenantAlteracao.create).not.toHaveBeenCalled();
+    expect(mockTx.tenant.update).not.toHaveBeenCalled();
+  });
+
+  it('entrar em cancelado preenche a data de cancelamento', async () => {
+    mockTx.tenant.findUnique.mockResolvedValue({ id: tenantId, status: 'suspenso' });
+    mockTx.tenant.update.mockResolvedValue({ id: tenantId });
+
+    await TenantManagement.atualizarStatusTenant(tenantId, { ...TROCA, status: 'cancelado' });
+
+    expect(mockTx.tenant.update.mock.calls[0][0].data.canceladoEm).toBeInstanceOf(Date);
   });
 });
 

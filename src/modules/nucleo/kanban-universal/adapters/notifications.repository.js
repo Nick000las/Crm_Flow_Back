@@ -3,6 +3,7 @@
  * armazenamento nesta camada.
  */
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
+import { STATUS_BLOQUEADOS } from '#core/tenant/status-acesso.js';
 
 const TENANT_BATCH = 50;
 const EMAIL_BATCH = 10;
@@ -25,7 +26,8 @@ export function listarEmpresasParaEmail(after) {
         ${after}::uuid IS NULL
         OR tm.tenant_id > ${after}::uuid
       )
-      AND t.status IN ('active', 'trial')
+      -- M1: suspenso e cancelado não recebem; trial, active e past_due sim.
+      AND NOT (t.status = ANY (${[...STATUS_BLOQUEADOS]}::TEXT[]))
     ORDER BY
       tm.tenant_id
     LIMIT

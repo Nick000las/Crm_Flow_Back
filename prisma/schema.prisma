@@ -23,18 +23,21 @@ model Tenant {
   retencaoConversaMeses Int?      @default(18) @map("retencao_conversa_meses")
   fusoHorario           String    @default("America/Sao_Paulo") @map("fuso_horario") @db.VarChar
   canceladoEm           DateTime? @map("cancelado_em") @db.Timestamp(6)
+  // M1 (migration 0105): quem cobra (`manual` | `asaas`) e quando o status mudou.
+  origemCobranca        String    @default("manual") @map("origem_cobranca") @db.VarChar(20)
+  statusAlteradoEm      DateTime? @map("status_alterado_em") @db.Timestamptz(6)
   createdAt             DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt             DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
 
-  usuarios          Usuario[]
-  modulosAtivos     TenantModule[]
-  featureFlags      TenantModuleFeature[]
-  assinaturas       Assinatura[]
-  cobrancas         Cobranca[]
-  wallets           Wallet[]
-  walletLedger      WalletLedger[]
-  qualityRatings    QualityRatingHistory[]
-  auditLogs         AuditLog[]
+  usuarios           Usuario[]
+  modulosAtivos      TenantModule[]
+  featureFlags       TenantModuleFeature[]
+  assinaturas        Assinatura[]
+  cobrancas          Cobranca[]
+  wallets            Wallet[]
+  walletLedger       WalletLedger[]
+  qualityRatings     QualityRatingHistory[]
+  auditLogs          AuditLog[]
   codigosVerificacao CodigoVerificacao[]
 
   @@map("tenants")
@@ -148,6 +151,12 @@ model Cobranca {
   gatewayChargeId String?   @map("gateway_charge_id") @db.VarChar
   vencimento      DateTime  @db.Date
   pagoEm          DateTime? @map("pago_em") @db.Timestamp(6)
+  // M1 (migration 0105): pagamento manual. O tenant lê a linha sem
+  // `observacao` nem `registradoPor` (GRANT por coluna).
+  origem          String    @default("manual") @db.VarChar(20)
+  forma           String?   @db.VarChar(20)
+  observacao      String?   @db.VarChar(1000)
+  registradoPor   String?   @map("registrado_por") @db.Uuid
   createdAt       DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt       DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
 
@@ -156,7 +165,47 @@ model Cobranca {
 
   @@index([tenantId], map: "idx_cobrancas_tenant")
   @@index([tenantId, status], map: "idx_cobrancas_tenant_status")
+  @@index([tenantId, vencimento(sort: Desc)], map: "idx_cobrancas_tenant_vencimento")
   @@map("cobrancas")
+}
+
+// M1 (migration 0105): histórico de status e de origem da cobrança. Tabela de
+// plataforma, append-only, sem FK para o tenant: sobrevive à exclusão dele.
+model TenantAlteracao {
+  id             String   @id @default(uuid()) @db.Uuid
+  alvoTenantId   String   @map("alvo_tenant_id") @db.Uuid
+  campo          String   @db.VarChar(30)
+  de             String   @db.VarChar(30)
+  para           String   @db.VarChar(30)
+  motivo         String   @db.VarChar(500)
+  autorUsuarioId String?  @map("autor_usuario_id") @db.Uuid
+  autorEmail     String?  @map("autor_email") @db.VarChar(255)
+  criadoEm       DateTime @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  @@index([alvoTenantId, criadoEm(sort: Desc)], map: "idx_tenant_alteracoes_alvo")
+  @@map("tenant_alteracoes")
+}
+
+// Cobranças de tenants excluídos (migration 0106): o trigger de exclusão do
+// tenant copia aqui, append-only, só o admin lê.
+model CobrancaArquivada {
+  id              String    @id @db.Uuid
+  alvoTenantId    String    @map("alvo_tenant_id") @db.Uuid
+  tenantNome      String    @map("tenant_nome") @db.VarChar
+  valorCentavos   Int       @map("valor_centavos")
+  status          String    @db.VarChar
+  origem          String    @db.VarChar(20)
+  forma           String?   @db.VarChar(20)
+  gatewayChargeId String?   @map("gateway_charge_id") @db.VarChar
+  vencimento      DateTime  @db.Date
+  pagoEm          DateTime? @map("pago_em") @db.Timestamp(6)
+  observacao      String?   @db.VarChar(1000)
+  registradoPor   String?   @map("registrado_por") @db.Uuid
+  criadoEm        DateTime? @map("criado_em") @db.Timestamp(6)
+  arquivadoEm     DateTime  @default(now()) @map("arquivado_em") @db.Timestamptz(6)
+
+  @@index([alvoTenantId], map: "idx_cobrancas_arquivadas_alvo")
+  @@map("cobrancas_arquivadas")
 }
 
 model PaymentWebhookEvent {

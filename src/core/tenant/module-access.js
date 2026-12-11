@@ -5,7 +5,8 @@
 import { cacheDel, lerComCache } from '#core/cache/cache.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
-import { HTTP_STATUS } from '#shared/constants/index.js';
+import { STATUS_BLOQUEADOS } from '#core/tenant/status-acesso.js';
+import { HTTP_STATUS, TENANT_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 /**
@@ -54,12 +55,15 @@ export function listarModulosAtivos(tenantId) {
  * manutenção que precisa rodar mesmo depois do cancelamento (ex.: a purga
  * da lixeira do CRM, que é prazo de retenção). Sem cache: roda em worker.
  *
+ * Tenant `suspenso` fica de fora (M1, decisão do dono em 10/12: a suspensão
+ * congela o tenant inteiro, até os jobs de retenção, até reativar).
+ *
  * @param {string} moduleKey
  * @returns {Promise<string[]>}
  */
 export async function listarTenantsDoModulo(moduleKey) {
   const linhas = await getAdminClient().tenantModule.findMany({
-    where: { moduleKey },
+    where: { moduleKey, tenant: { status: { not: TENANT_STATUS.SUSPENSO } } },
     select: { tenantId: true },
     orderBy: { tenantId: 'asc' },
   });
@@ -68,16 +72,21 @@ export async function listarTenantsDoModulo(moduleKey) {
 }
 
 /**
- * Tenants com o módulo ativo (não desligado, tenant não cancelado), com o
- * fuso de cada um — pra job que fala com o usuário no horário local dele
- * (ex.: o resumo diário do CRM às 8h). Sem cache: roda em worker.
+ * Tenants com o módulo ativo (não desligado, tenant nem cancelado nem
+ * suspenso, M1), com o fuso de cada um — pra job que fala com o usuário no
+ * horário local dele (ex.: o resumo diário do CRM às 8h). Sem cache: roda
+ * em worker.
  *
  * @param {string} moduleKey
  * @returns {Promise<{ tenantId: string, fusoHorario: string }[]>}
  */
 export async function listarTenantsAtivosDoModulo(moduleKey) {
   const linhas = await getAdminClient().tenantModule.findMany({
-    where: { moduleKey, disabledAt: null, tenant: { canceladoEm: null } },
+    where: {
+      moduleKey,
+      disabledAt: null,
+      tenant: { canceladoEm: null, status: { notIn: [...STATUS_BLOQUEADOS] } },
+    },
     select: { tenantId: true, tenant: { select: { fusoHorario: true } } },
     orderBy: { tenantId: 'asc' },
   });

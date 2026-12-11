@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   avisarClienteSemIA: vi.fn(),
   obsoletarRascunhos: vi.fn(),
   transbordoAntesDaIA: vi.fn(),
+  tenantLiberado: vi.fn(),
 }));
 
 vi.mock('../adapters/rodadas.repository.js', () => ({
@@ -58,6 +59,7 @@ vi.mock('../../conhecimento/contexto.publico.js', () => ({
 vi.mock('../../envio/services/envio.service.js', () => ({ enviarMensagem: mocks.enviarMensagem }));
 vi.mock('../../services/ia.service.js', () => ({ gerarRespostaIA: mocks.gerarRespostaIA }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
+vi.mock('#core/tenant/status-acesso.js', () => ({ tenantLiberado: mocks.tenantLiberado }));
 vi.mock('#core/registry/modules.js', () => ({ obterApiPublica: mocks.obterApiPublica }));
 vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: mocks.buscarUsuarioBot }));
 
@@ -173,6 +175,7 @@ beforeEach(() => {
   mocks.haHumanoNoHorario.mockReturnValue({ disponivel: true, proximaAbertura: null });
   mocks.enviarMensagem.mockResolvedValue({ mensagemId: SAIDA });
   mocks.featureAtiva.mockResolvedValue(true);
+  mocks.tenantLiberado.mockResolvedValue(true);
   mocks.buscarUsuarioBot.mockResolvedValue(BOT);
   mocks.lerContextoPessoa.mockResolvedValue({ campos: { nome: 'Maria' }, situacao: 'ativa' });
   mocks.listarCatalogo.mockResolvedValue({ itens: [], truncado: false });
@@ -791,5 +794,35 @@ describe('responderMensagem: regras de resposta (S1-C07, S1-C08) no job real', (
         },
       }),
     );
+  });
+});
+
+/**
+ * M1 (sprint de negócio, decisão do dono em 10/12): com o tenant suspenso ou
+ * cancelado, a mensagem fica gravada, mas o bot não roda: nem IA, nem
+ * rodada, nem envio. Vale também para o job posto na fila antes da suspensão.
+ */
+describe('tenant bloqueado (M1)', () => {
+  it('ignora a rodada sem tocar na IA, na rodada ou no envio', async () => {
+    mocks.tenantLiberado.mockResolvedValue(false);
+
+    const resultado = await responderMensagem(JOB, { agora: AGORA });
+
+    expect(resultado).toEqual({
+      resultado: 'ignorada',
+      motivo: MOTIVOS_PARA_IGNORAR.TENANT_BLOQUEADO,
+    });
+
+    expect(mocks.tenantLiberado).toHaveBeenCalledWith(TENANT);
+    expect(mocks.tomarRodada).not.toHaveBeenCalled();
+    expect(mocks.gerarRespostaIA).not.toHaveBeenCalled();
+    expect(mocks.enviarMensagem).not.toHaveBeenCalled();
+    expect(mocks.obsoletarRascunhos).not.toHaveBeenCalled();
+  });
+
+  it('com o tenant liberado, segue a rodada normal', async () => {
+    await responderMensagem(JOB, { agora: AGORA });
+
+    expect(mocks.tomarRodada).toHaveBeenCalled();
   });
 });

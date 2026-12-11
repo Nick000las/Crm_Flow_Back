@@ -5,11 +5,19 @@
 import { z } from 'zod';
 
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
+import { listarPagamentosAdmin, registrarPagamentoManual } from '#core/tenant/cobranca.js';
 import { listarCatalogoFeatures, TenantManagement } from '#core/tenant/management.js';
 import { provisionarTenant } from '#core/tenant/provisioning.js';
-import { HTTP_STATUS, TENANT_STATUS } from '#shared/constants/index.js';
+import {
+  FORMA_PAGAMENTO,
+  FUSO_HORARIO_PADRAO,
+  HTTP_STATUS,
+  MOTIVO_ALTERACAO_TENANT,
+  ORIGEM_COBRANCA,
+  TENANT_STATUS,
+} from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
-import { fusoHorarioSchema } from '#shared/validators/index.js';
+import { diaCivilNoFuso, diaIsoSchema, fusoHorarioSchema } from '#shared/validators/index.js';
 
 const criarTenantBodySchema = z.object({
   nome: z.string().min(1),
@@ -47,8 +55,48 @@ const atualizarTenantBodySchema = z
   })
   .strict();
 
+// M1: toda troca de status ou de origem da cobrança leva motivo (decisão do dono, 10/12).
+const motivoSchema = z
+  .string()
+  .trim()
+  .min(
+    MOTIVO_ALTERACAO_TENANT.MIN,
+    `O motivo precisa de ${MOTIVO_ALTERACAO_TENANT.MIN} caracteres ou mais`,
+  )
+  .max(
+    MOTIVO_ALTERACAO_TENANT.MAX,
+    `O motivo pode ter até ${MOTIVO_ALTERACAO_TENANT.MAX} caracteres`,
+  );
+
 const atualizarStatusBodySchema = z.object({
   status: z.enum(Object.values(TENANT_STATUS)),
+  motivo: motivoSchema,
+});
+
+const atualizarOrigemBodySchema = z.object({
+  origemCobranca: z.enum(Object.values(ORIGEM_COBRANCA)),
+  motivo: motivoSchema,
+});
+
+const OBSERVACAO_MAX = 1000;
+// `cobrancas.valor_centavos` é INTEGER (0001): acima disso o banco recusaria com 500.
+const VALOR_CENTAVOS_MAX = 2_147_483_647;
+
+// Ajustes do M1 (dono, 10/12, padrão de mercado): o pagamento registra um
+// fato, então não pode ter data futura (o "hoje" é o dia civil da
+// plataforma); pago antes ou depois do vencimento vale. `ignorarDuplicados`:
+// o MASTER viu o aviso de possível duplicado (409 DUPLICATE_WARNING) e
+// confirmou, como no lead do CRM.
+const pagamentoManualBodySchema = z.object({
+  valorCentavos: z.number().int().positive().max(VALOR_CENTAVOS_MAX),
+  pagoEm: diaIsoSchema.refine(
+    (dia) => dia <= diaCivilNoFuso(new Date(), FUSO_HORARIO_PADRAO),
+    'A data do pagamento não pode estar no futuro',
+  ),
+  vencimento: diaIsoSchema,
+  forma: z.enum(Object.values(FORMA_PAGAMENTO)),
+  observacao: z.string().trim().max(OBSERVACAO_MAX).optional(),
+  ignorarDuplicados: z.boolean().optional(),
 });
 
 // Lista vazia é válida: desliga todas as flags do tenant (kill switch).
@@ -107,10 +155,49 @@ export function registerAdminTenantRoutes(app) {
 
   app.put('/admin/tenants/:id/status', protegida, async (req, reply) => {
     const { id } = idParamSchema.parse(req.params);
-    const { status } = atualizarStatusBodySchema.parse(req.body);
-    const tenant = await TenantManagement.atualizarStatusTenant(id, status);
+    const { status, motivo } = atualizarStatusBodySchema.parse(req.body);
+    const tenant = await TenantManagement.atualizarStatusTenant(id, {
+      status,
+      motivo,
+      autorId: req.tenantContext.userId,
+    });
 
     return sendSuccess(reply, tenant);
+  });
+
+  app.put('/admin/tenants/:id/origem-cobranca', protegida, async (req, reply) => {
+    const { id } = idParamSchema.parse(req.params);
+    const { origemCobranca, motivo } = atualizarOrigemBodySchema.parse(req.body);
+    const tenant = await TenantManagement.atualizarOrigemCobranca(id, {
+      origemCobranca,
+      motivo,
+      autorId: req.tenantContext.userId,
+    });
+
+    return sendSuccess(reply, tenant);
+  });
+
+  app.get('/admin/tenants/:id/alteracoes', protegida, async (req, reply) => {
+    const { id } = idParamSchema.parse(req.params);
+
+    return sendSuccess(reply, await TenantManagement.listarAlteracoes(id));
+  });
+
+  app.post('/admin/tenants/:id/pagamentos', protegida, async (req, reply) => {
+    const { id } = idParamSchema.parse(req.params);
+    const pagamento = pagamentoManualBodySchema.parse(req.body);
+    const criado = await registrarPagamentoManual(id, {
+      ...pagamento,
+      autorId: req.tenantContext.userId,
+    });
+
+    return sendSuccess(reply, criado, HTTP_STATUS.CREATED);
+  });
+
+  app.get('/admin/tenants/:id/pagamentos', protegida, async (req, reply) => {
+    const { id } = idParamSchema.parse(req.params);
+
+    return sendSuccess(reply, await listarPagamentosAdmin(id));
   });
 
   app.put('/admin/tenants/:id/modules', protegida, async (req, reply) => {

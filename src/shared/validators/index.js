@@ -122,6 +122,41 @@ export function normalizarFusoHorario(fuso) {
   }
 }
 
+const PADRAO_DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * O dia civil (`AAAA-MM-DD`) de um instante num fuso IANA: às 22h de São
+ * Paulo o UTC já virou o dia, mas o dia do fuso não.
+ *
+ * @param {Date} instante
+ * @param {string} fuso
+ * @returns {string}
+ */
+export function diaCivilNoFuso(instante, fuso) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: fuso,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(instante);
+}
+
+/**
+ * Dia de calendário `AAAA-MM-DD` que existe de fato (`2026-02-30` não passa):
+ * o `Date` em UTC tem de devolver o mesmo texto.
+ */
+export const diaIsoSchema = z
+  .string()
+  .regex(PADRAO_DIA_ISO, 'Data inválida — use AAAA-MM-DD')
+  .refine(
+    (dia) => {
+      const data = new Date(`${dia}T00:00:00Z`);
+
+      return !Number.isNaN(data.getTime()) && data.toISOString().startsWith(dia);
+    },
+    { message: 'Data inexistente' },
+  );
+
 export const fusoHorarioSchema = z
   .string()
   .trim()

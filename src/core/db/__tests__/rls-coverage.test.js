@@ -50,6 +50,11 @@ describeWithDatabase('Cobertura de RLS multi-tenant', () => {
     // B5: controle do alerta de cota do armazenamento, da plataforma
     // (migration 0054). Só o admin escreve; o `app_tenant` não recebe GRANT.
     { schema: 'public', tabela: 'armazenamento_alerta' },
+    // M1 da sprint de negócio: histórico de status e de origem da cobrança
+    // (migration 0105). Só o MASTER lê, e sobrevive à exclusão do tenant:
+    // por isso `alvo_tenant_id` sem FK e o `app_tenant` sem GRANT.
+    { schema: 'public', tabela: 'tenant_alteracoes' },
+    { schema: 'public', tabela: 'cobrancas_arquivadas' },
   ];
 
   it.each(TABELAS_GLOBAIS)(

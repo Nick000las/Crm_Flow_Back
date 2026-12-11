@@ -24,6 +24,7 @@ export async function getUserEmailAndPassword({ email }) {
       role: true,
       ativo: true,
       mfaAtivo: true,
+      tenant: { select: { status: true } },
     },
   });
 }
@@ -94,7 +95,8 @@ export async function incrementCodigoVerificacaoAttempts({
  * senha antes de desligar a proteção (só quem prova ser dono da conta pode
  * reduzir segurança) — nenhum chamador atual repassa esse campo cru numa
  * resposta HTTP. `nome`/`email`/`mfaAtivo` existem pra `getUserSettings`
- * montar a tela de configurações sem precisar de outra query.
+ * montar a tela de configurações sem precisar de outra query. O status do
+ * tenant vem junto para o login e o refresh barrarem conta bloqueada (M1).
  *
  * @param {{ userId: string }} input
  */
@@ -110,6 +112,7 @@ export async function getUserById({ userId }) {
       nome: true,
       email: true,
       mfaAtivo: true,
+      tenant: { select: { status: true } },
     },
   });
 }
@@ -175,7 +178,13 @@ function createTransactionRepository(tx) {
     getUserById: ({ userId }) =>
       tx.usuario.findUniqueOrThrow({
         where: { id: userId },
-        select: { id: true, tenantId: true, role: true, ativo: true },
+        select: {
+          id: true,
+          tenantId: true,
+          role: true,
+          ativo: true,
+          tenant: { select: { status: true } },
+        },
       }),
   };
 }

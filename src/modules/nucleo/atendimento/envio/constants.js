@@ -130,6 +130,8 @@ export const CODIGOS_DA_FILA = Object.freeze({
   FILA_INDISPONIVEL: 'fila_indisponivel',
   /** `erro_externo` quando as tentativas do `transitorio` acabaram. */
   TENTATIVAS_ESGOTADAS: 'tentativas_esgotadas',
+  /** M1: o tenant foi suspenso ou cancelado com a mensagem na fila; ela não sai nem repete. */
+  TENANT_BLOQUEADO: 'tenant_bloqueado',
 });
 
 /**

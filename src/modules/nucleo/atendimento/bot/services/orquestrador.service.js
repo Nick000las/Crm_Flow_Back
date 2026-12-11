@@ -9,6 +9,7 @@
 import { AppError, erroDeValidacao } from '#core/errors/app-error.js';
 import { obterApiPublica } from '#core/registry/modules.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
+import { tenantLiberado } from '#core/tenant/status-acesso.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { botEstaLigado } from '#modules/nucleo/atendimento/configuracao/services/bot.service.js';
 import {
@@ -661,6 +662,12 @@ export async function responderMensagem(pedido, opcoes = {}) {
     : { portas: portasReais(), capturado: null };
   const mensagemId = teste ? CONVERSA_DE_TESTE : /** @type {string} */ (pedido.mensagemId);
   const ids = { tenant: tenantId, mensagem: mensagemId };
+
+  // M1: tenant suspenso ou cancelado não roda o bot, nem o job posto na fila antes da
+  // suspensão. O simulador fica de fora: é rota com login, que o login e o refresh já barram.
+  if (!teste && !(await tenantLiberado(tenantId))) {
+    return ignorar(MOTIVOS_PARA_IGNORAR.TENANT_BLOQUEADO, ids);
+  }
 
   const situacao = await portas.lerSituacao(tenantId, mensagemId);
 

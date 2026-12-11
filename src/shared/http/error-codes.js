@@ -29,6 +29,10 @@ export const ERROR_CODES = Object.freeze({
   AUTH_TOKEN_INVALID: 'AUTH_TOKEN_INVALID',
   FORBIDDEN: 'FORBIDDEN',
   MODULE_NOT_ENABLED: 'MODULE_NOT_ENABLED',
+  // M1 (sprint de negócio): o tenant do usuário está suspenso ou cancelado; 403 no login,
+  // no MFA, na ativação de senha e no refresh. O front mostra a tela de bloqueio pelo código.
+  TENANT_SUSPENSO: 'TENANT_SUSPENSO',
+  TENANT_CANCELADO: 'TENANT_CANCELADO',
   FEATURE_NOT_ENABLED: 'FEATURE_NOT_ENABLED',
   EMAIL_UNAVAILABLE: 'EMAIL_UNAVAILABLE',
   QUEUE_UNAVAILABLE: 'QUEUE_UNAVAILABLE',

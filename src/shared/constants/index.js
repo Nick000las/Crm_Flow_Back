@@ -23,6 +23,27 @@ export const TENANT_STATUS = Object.freeze({
   CANCELADO: 'cancelado',
 });
 
+/** Quem cobra o tenant (`tenants.origem_cobranca`, migration 0105). */
+export const ORIGEM_COBRANCA = Object.freeze({
+  MANUAL: 'manual',
+  ASAAS: 'asaas',
+});
+
+/** Forma do pagamento manual (`cobrancas.forma`, migration 0105; decisão do dono, M1). */
+export const FORMA_PAGAMENTO = Object.freeze({
+  PIX: 'pix',
+  BOLETO: 'boleto',
+  TRANSFERENCIA: 'transferencia',
+  CARTAO: 'cartao',
+  OUTRO: 'outro',
+});
+
+/** Limites do motivo de uma alteração do tenant (decisão do dono, M1). */
+export const MOTIVO_ALTERACAO_TENANT = Object.freeze({
+  MIN: 10,
+  MAX: 500,
+});
+
 export const HTTP_STATUS = Object.freeze({
   OK: 200,
   CREATED: 201,

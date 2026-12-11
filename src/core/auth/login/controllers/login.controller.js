@@ -477,7 +477,7 @@ async function respondWithSession(request, response, { restore = false } = {}) {
   const [sessionUser, settings] = await Promise.all([
     context.tenantId
       ? getSessionUser(context)
-      : { ...context, modulosAtivos: [], featuresAtivas: [] },
+      : { ...context, modulosAtivos: [], featuresAtivas: [], tenantStatus: null },
     getUserSettingsService({ userId: context.userId }),
   ]);
 

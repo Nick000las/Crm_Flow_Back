@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   avisarConversa: vi.fn(),
   pedirRespostaDoBot: vi.fn(),
   listarConversasAbertasDaPessoa: vi.fn(),
+  tenantLiberado: vi.fn(),
 }));
 
 vi.mock('../bot/services/pedido.service.js', () => ({
@@ -78,6 +79,7 @@ vi.mock('../envio/services/envio.service.js', () => ({ enviarMensagem: mocks.env
 vi.mock('../adapters/filas.repository.js', () => ({ enfileirarMidia: mocks.enfileirarMidia }));
 vi.mock('#core/tenant/module-access.js', () => ({ moduloAtivo: mocks.moduloAtivo }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
+vi.mock('#core/tenant/status-acesso.js', () => ({ tenantLiberado: mocks.tenantLiberado }));
 vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: mocks.buscarUsuarioBot }));
 vi.mock('#core/registry/modules.js', () => ({ obterApiPublica: mocks.obterApiPublica }));
 
@@ -430,6 +432,7 @@ describe('processarEntrada', () => {
 
     mocks.avisarConversa.mockResolvedValue(undefined);
     mocks.pedirRespostaDoBot.mockResolvedValue(true);
+    mocks.tenantLiberado.mockResolvedValue(true);
   });
 
   /** Nenhum log leva telefone, nome ou texto. */
@@ -1141,6 +1144,34 @@ describe('processarEntrada', () => {
       ).resolves.toMatchObject({ gravadas: 1 });
 
       expect(mocks.ligarPessoaAoContato).toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * M1 (sprint de negócio, decisão do dono em 10/12): com o tenant suspenso ou
+   * cancelado, a mensagem é gravada (o dado fica), mas o bot não é pedido e
+   * nada sai, nem a confirmação do opt-out.
+   */
+  describe('M1: tenant bloqueado', () => {
+    beforeEach(() => {
+      mocks.tenantLiberado.mockResolvedValue(false);
+    });
+
+    it('grava a mensagem, mas não pede a rodada do bot', async () => {
+      await expect(
+        processarEntrada(valueDaFixture('texto'), { agora: AGORA }),
+      ).resolves.toMatchObject({ gravadas: 1 });
+
+      expect(mocks.gravarMensagemDeEntrada).toHaveBeenCalled();
+      expect(mocks.tenantLiberado).toHaveBeenCalledWith(TENANT);
+      expect(mocks.pedirRespostaDoBot).not.toHaveBeenCalled();
+    });
+
+    it('opt-out novo: registra o opt-out, mas não envia a confirmação', async () => {
+      await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
+
+      expect(mocks.registrarOptOut).toHaveBeenCalled();
+      expect(mocks.enviarMensagem).not.toHaveBeenCalled();
     });
   });
 

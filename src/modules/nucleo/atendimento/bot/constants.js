@@ -83,6 +83,8 @@ export const MOTIVOS_PARA_IGNORAR = Object.freeze({
   JANELA_FECHADA: 'janela_fechada',
   MENSAGEM_SUPERADA: 'mensagem_superada',
   RODADA_JA_FEITA: 'rodada_ja_feita',
+  // M1 (sprint de negócio): tenant suspenso ou cancelado; a mensagem fica, o bot não roda.
+  TENANT_BLOQUEADO: 'tenant_bloqueado',
 });
 
 /** Limites da rodada. */
