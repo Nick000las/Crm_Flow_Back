@@ -16,6 +16,7 @@ import {
   buscarOportunidade,
   buscarOportunidadesDaPessoa,
   criarOportunidade as criarOportunidadeRepository,
+  moverOportunidadeDeFunil,
 } from '../adapters/crm-oportunidades.repository.js';
 import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
 import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
@@ -45,6 +46,7 @@ import {
   opcaoDoStatus,
   planejarEdicaoDoLead,
   planejarStatus,
+  planejarTrocaDeFunil,
   primeiroStatusAberto,
   probabilidadeEfetiva,
   separarComerciais,
@@ -54,7 +56,7 @@ import { garantirEscritaPermitida, obterSchemaDoPapel } from './permissoes.servi
 import { validarRegras } from './regras-campos.service.js';
 import { leadParaApi, regrasAplicaveis } from './regras-lead.service.js';
 import { recalcularScoreDosLeads } from './score.service.js';
-import { pipelinesOcultos } from './visibilidade-pipeline.service.js';
+import { papelComPipelinesOcultos, pipelinesOcultos } from './visibilidade-pipeline.service.js';
 
 /**
  * SERVICE: a única porta para mudar uma oportunidade (M2.5, F3). Ficha,
@@ -608,6 +610,243 @@ export async function mudarStatusDaOportunidade(
   ]);
 
   return { ...oportunidadeParaOPapel(depois, schema), conflito, avisos };
+}
+
+/**
+ * Versão antiga na troca de funil é 409, como na edição (e não "a última vence", como no mover de
+ * etapa): levar o negócio para outro quadro por cima da mudança de outra pessoa a esconderia.
+ *
+ * @param {Record<string, any>} deal  travada
+ * @param {string | undefined} versao
+ * @param {Pick<import('./field-schema.service.js').SchemaCampos, 'campos'>} schema
+ */
+function garantirVersaoDaTroca(deal, versao, schema) {
+  if (!versao || new Date(versao).getTime() === new Date(deal.updated_at).getTime()) {
+    return;
+  }
+
+  const mensagem = 'Este negócio foi alterado por outra pessoa. Carregue a versão atual.';
+
+  throw new AppError({
+    statusCode: HTTP_STATUS.CONFLICT,
+    code: ERROR_CODES.RESOURCE_CONFLICT,
+    message: mensagem,
+    fields: { oportunidade: [mensagem] },
+    details: { atual: oportunidadeParaOPapel(deal, schema) },
+  });
+}
+
+/**
+ * O funil de destino, conferido antes da transação: de outro tenant (ou inexistente) é 404,
+ * oculto para o papel é 403, desativado ou o mesmo funil é 400. Dentro da transação a conferência
+ * se repete com a linha lida ali (`garantirDestinoTravado`).
+ *
+ * @param {string} tenantId
+ * @param {string} pipelineId
+ * @param {string} pipelineAtual
+ * @param {string | undefined} papel
+ */
+async function funilDeDestinoDaTroca(tenantId, pipelineId, pipelineAtual, papel) {
+  const [pipelines, ocultos] = await Promise.all([
+    buscarPipelines(tenantId),
+    pipelinesOcultos(tenantId, papel),
+  ]);
+  const pipeline = pipelines.find((item) => item.id === pipelineId);
+
+  if (!pipeline) {
+    throw erroNaoEncontrado('Funil não encontrado');
+  }
+
+  if (ocultos.includes(pipeline.id)) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: ERROR_CODES.FORBIDDEN,
+      message: 'Você não tem acesso a este funil',
+    });
+  }
+
+  garantirFunilAtivoEDiferente(pipeline, pipelineAtual);
+
+  return { pipeline, pipelines };
+}
+
+/**
+ * @param {{ id: string, ativo: boolean }} pipeline
+ * @param {string} pipelineAtual
+ */
+function garantirFunilAtivoEDiferente(pipeline, pipelineAtual) {
+  if (!pipeline.ativo) {
+    throw erroDeValidacao('pipelineId', 'Escolha um funil ativo');
+  }
+
+  if (pipeline.id === pipelineAtual) {
+    throw erroDeValidacao(
+      'pipelineId',
+      'O negócio já está neste funil: para trocar de etapa, use "Mover para…"',
+    );
+  }
+}
+
+/**
+ * Mover para outro funil (S2-015): troca o funil e a etapa numa transação, pelo mesmo caminho
+ * das outras escritas. Valem a obrigatoriedade de campos do destino (inclusive o motivo da perda,
+ * se a etapa for perdida), histórico ("Movido de Vendas para Pós-venda"), o evento
+ * `deal.pipeline_changed` (que avisa os dois quadros), oportunidade principal e ciclo de vida da
+ * pessoa (cliente = venda ganha em funil de Vendas), score e a probabilidade, que volta à padrão
+ * da etapa de destino. O pós-venda automático não é recriado: um por venda de origem.
+ *
+ * Arquivada é 409 e na lixeira é 404: ficam fora (decisão do dono). Versão antiga é 409.
+ *
+ * @param {string} tenantId
+ * @param {string} id
+ * @param {{
+ *   pipelineId: string, status: string, motivoPerda?: string | null,
+ *   probabilidadeFechamento?: number | null, expectedUpdatedAt?: string,
+ * }} dados
+ * @param {string | null | undefined} usuarioId
+ * @param {Acesso} [acesso]
+ */
+export async function moverOportunidadeParaOutroFunil(
+  tenantId,
+  id,
+  dados,
+  usuarioId,
+  { papel } = {},
+) {
+  const atual = await buscarOportunidade(tenantId, id);
+
+  if (!atual) {
+    throw naoEncontrada();
+  }
+
+  validarComerciais(dados);
+
+  const [schema, { pipeline: destino }] = await Promise.all([
+    obterSchemaDoPapel(tenantId, papel),
+    funilDeDestinoDaTroca(tenantId, dados.pipelineId, atual.pipeline_id, papel),
+  ]);
+
+  garantirEscritaPermitida(schema, {
+    status: dados.status,
+    motivoPerda: dados.motivoPerda,
+    probabilidadeFechamento: dados.probabilidadeFechamento,
+  });
+
+  const regras = await regrasAplicaveis(tenantId, schema);
+  const ocultaParaOPapel = papelComPipelinesOcultos(papel);
+
+  let avisos = [];
+  let opcaoDestino = null;
+  let pipelineAnteriorId = null;
+  const efeitos = criarColetorDeEfeitos();
+  const depois = await moverOportunidadeDeFunil(
+    tenantId,
+    id,
+    destino.id,
+    (deal, lead, contexto) => {
+      garantirAtiva(deal);
+      garantirPessoaEditavel(lead);
+      garantirVersaoDaTroca(deal, dados.expectedUpdatedAt, schema);
+
+      // Lido de novo na transação: alguém pode ter desativado ou ocultado o funil no meio.
+      if (!contexto.destino) {
+        throw erroNaoEncontrado('Funil não encontrado');
+      }
+
+      if (ocultaParaOPapel && !contexto.destino.visivel_operador) {
+        throw new AppError({
+          statusCode: HTTP_STATUS.FORBIDDEN,
+          code: ERROR_CODES.FORBIDDEN,
+          message: 'Você não tem acesso a este funil',
+        });
+      }
+
+      garantirFunilAtivoEDiferente(contexto.destino, deal.pipeline_id);
+
+      if (contexto.irmaoNoDestino) {
+        throw erroDeConflito(
+          'pipelineId',
+          'Este funil já tem um negócio nascido da mesma venda: abra aquele em vez de mover este',
+        );
+      }
+
+      const opcao = opcaoDoStatus(contexto.etapasDoDestino, dados.status);
+      const plano = comProbabilidadeMandada(
+        planejarTrocaDeFunil(
+          deal,
+          { origem: contexto.origem, destino: contexto.destino },
+          {
+            origem: contexto.etapasDaOrigem.find((item) => item.key === deal.status) ?? null,
+            destino: opcao,
+          },
+          dados,
+          new Date(),
+          { atendimentoJaCriado: contexto.atendimentoJaCriado },
+        ),
+        dados.probabilidadeFechamento,
+      );
+      const probabilidadeDepois =
+        'probability_override' in plano.mudancas
+          ? plano.mudancas.probability_override
+          : deal.probability_override;
+
+      garantirRegras(
+        schema,
+        regras,
+        lead,
+        {
+          status: opcao.key,
+          motivoPerda: plano.mudancas.lost_reason,
+          valor: deal.amount === null ? null : Number(deal.amount),
+          probabilidadeFechamento: probabilidadeDepois,
+          dataPrevistaFechamento: deal.expected_close_date,
+          dataConversao: plano.mudancas.won_at,
+        },
+        opcao,
+        contexto.etapasDoDestino,
+      );
+
+      opcaoDestino = opcao;
+      pipelineAnteriorId = deal.pipeline_id;
+
+      if (schema.campos.some((campo) => campo.chave === 'probabilidadeFechamento')) {
+        avisos = avisosDoPlano(plano);
+      }
+
+      return {
+        ...plano,
+        diff: diffDaOportunidade(deal, plano.mudancas, CAMPOS_NO_HISTORICO),
+      };
+    },
+    { autorId: usuarioId ?? null, efeitos },
+  );
+
+  if (!depois) {
+    throw naoEncontrada();
+  }
+
+  await Promise.all([
+    recalcularScoreDosLeads(tenantId, [depois.lead_id]),
+    notificarEfeitosDoPipeline(tenantId, efeitos, usuarioId ?? null),
+    notificarOportunidadeMovida(
+      tenantId,
+      {
+        oportunidadeId: depois.id,
+        leadId: depois.lead_id,
+        leadNome: efeitos.leadNome,
+        pipelineId: depois.pipeline_id,
+        pipelineNome: destino.nome,
+        pipelineTipo: destino.tipo,
+        statusKey: opcaoDestino.key,
+        statusLabel: opcaoDestino.label,
+        responsavelId: depois.owner_id,
+        atualizadaEm: depois.updated_at,
+      },
+      usuarioId ?? null,
+    ),
+  ]);
+
+  return { ...oportunidadeParaOPapel(depois, schema), pipelineAnteriorId, avisos };
 }
 
 /**

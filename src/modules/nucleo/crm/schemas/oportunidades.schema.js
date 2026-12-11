@@ -78,6 +78,20 @@ export const editarOportunidadeBodySchema = z
   })
   .strict();
 
+// POST /crm/oportunidades/:id/mover-funil (S2-015) — funil e etapa de destino. Aqui a versão
+// antiga é 409: trocar de quadro por cima da mudança de outra pessoa a esconderia.
+export const moverFunilBodySchema = z
+  .object({
+    pipelineId: z
+      .string({ required_error: 'Escolha o funil', invalid_type_error: 'Escolha o funil' })
+      .uuid('Id de funil inválido'),
+    status,
+    motivoPerda,
+    probabilidadeFechamento,
+    expectedUpdatedAt: expectedUpdatedAt.optional(),
+  })
+  .strict();
+
 // PATCH /crm/oportunidades/:id/status — versão antiga grava e devolve `conflito: true` (P8).
 // Trocar o status volta a probabilidade ao padrão (FC1); mandada aqui, ela vence.
 export const mudarStatusBodySchema = z

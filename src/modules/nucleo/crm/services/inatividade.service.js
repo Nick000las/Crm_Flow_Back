@@ -12,17 +12,12 @@ import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
 import {
   buscarDiasPorStatus,
   contarEsfriandoPorResponsavel,
-  definirDiasPorStatus,
 } from '../adapters/crm-inatividade.repository.js';
 import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import { agendarNotificacaoEsfriando } from '../adapters/manutencao-queue.adapter.js';
 import { listarDonosAtivosDoTenant } from '../adapters/usuarios.repository.js';
-import {
-  CATEGORIAS_STATUS,
-  CRM_FEATURES,
-  MODULO_CRM,
-  NOTIFICACAO_ESFRIANDO,
-} from '../constants.js';
+import { CRM_FEATURES, MODULO_CRM, NOTIFICACAO_ESFRIANDO } from '../constants.js';
+import { definirParametrosDasEtapas } from './etapa-parametros.service.js';
 
 /**
  * SERVICE: lead esfriando (M9) — a configuração dos dias por status e o
@@ -68,7 +63,9 @@ export async function listarInatividade(tenantId, pipelineId) {
 
 /**
  * PUT /crm/configuracoes/inatividade — `{ status: { <key>: dias | null } }`.
- * Status fora do mapa não mudam. Ganho/perdido não esfriam (lead fechado).
+ * Status fora do mapa não mudam, e os que já têm esses dias também não são regravados.
+ * Ganho/perdido não esfriam (lead fechado). Contrato mantido; a gravação é do service único
+ * da etapa (S2-010), o mesmo do editor de funil.
  *
  * @param {string} tenantId
  * @param {{ status: Record<string, number | null> }} input
@@ -81,23 +78,23 @@ export async function salvarInatividade(tenantId, { status }, pipelineId) {
   const porKey = new Map(
     (await buscarDiasPorStatus(tenantId, pipelineId)).map((opcao) => [opcao.key, opcao]),
   );
+  const alteracoes = [];
 
   for (const [key, dias] of Object.entries(status)) {
-    const opcao = porKey.get(key);
+    const etapa = porKey.get(key);
 
-    if (!opcao) {
+    if (!etapa) {
       throw erroDeValidacao(`status.${key}`, `Etapa "${key}" não existe`);
     }
 
-    if (dias !== null && opcao.category !== CATEGORIAS_STATUS.ABERTO) {
-      throw erroDeValidacao(
-        `status.${key}`,
-        `"${opcao.label}" é uma etapa fechada (${opcao.category}) e não esfria`,
-      );
-    }
+    alteracoes.push({ etapa, staleDays: dias, campo: `status.${key}` });
   }
 
-  await definirDiasPorStatus(tenantId, status, pipelineId);
+  await definirParametrosDasEtapas(
+    tenantId,
+    alteracoes.filter(({ etapa, staleDays }) => etapa.dias !== staleDays),
+    { pipelineId },
+  );
 
   return buscarDiasPorStatus(tenantId, pipelineId);
 }

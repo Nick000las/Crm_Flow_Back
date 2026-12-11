@@ -4,6 +4,7 @@ import { garantirFeature } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import {
+  atualizarEtapas,
   atualizarOpcao as atualizarOpcaoRepository,
   contarUsos,
   excluirOpcao as excluirOpcaoRepository,
@@ -216,7 +217,7 @@ describe('atualizarOpcao', () => {
     });
 
     listas.status.push({ ...perdido, id: 'outro-perdido', key: 'desistiu', label: 'Desistiu' });
-    atualizarOpcaoRepository.mockResolvedValueOnce({ ...perdido, ativo: false });
+    atualizarEtapas.mockResolvedValueOnce([{ ...perdido, ativo: false }]);
 
     await expect(
       atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, perdido.id, { ativo: false }),
@@ -241,7 +242,7 @@ describe('atualizarOpcao', () => {
       }),
     ).rejects.toMatchObject({ fields: { probabilidadePadrao: expect.any(Array) } });
 
-    expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
+    expect(atualizarEtapas).not.toHaveBeenCalled();
   });
 
   it('dias para esfriar (S0-11): só status aberto; null desliga em qualquer um', async () => {
@@ -251,14 +252,14 @@ describe('atualizarOpcao', () => {
       atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, ganho.id, { staleDays: DIAS_PARA_ESFRIAR }),
     ).rejects.toMatchObject({ fields: { staleDays: expect.any(Array) } });
 
-    expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
+    expect(atualizarEtapas).not.toHaveBeenCalled();
 
     const novo = opcao(TIPOS_LISTA.STATUS, 'novo');
 
-    atualizarOpcaoRepository.mockResolvedValue(novo);
     await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { staleDays: DIAS_PARA_ESFRIAR });
     await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, ganho.id, { staleDays: null });
-    expect(atualizarOpcaoRepository).toHaveBeenCalledTimes(CHAMADAS_ESPERADAS);
+    expect(atualizarEtapas).toHaveBeenCalledTimes(CHAMADAS_ESPERADAS);
+    expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
   });
 
   it('gravar dias sem a flag crm.inatividade → 403, antes de gravar; sem staleDays a flag nem é consultada', async () => {
@@ -271,11 +272,11 @@ describe('atualizarOpcao', () => {
       atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { staleDays: null }),
     ).rejects.toBe(semFlag);
 
+    expect(garantirFeature).toHaveBeenCalledTimes(1);
     expect(garantirFeature).toHaveBeenCalledWith(TENANT, 'crm.inatividade');
-    expect(atualizarOpcaoRepository).not.toHaveBeenCalled();
+    expect(atualizarEtapas).not.toHaveBeenCalled();
 
     vi.mocked(garantirFeature).mockClear();
-    atualizarOpcaoRepository.mockResolvedValue(novo);
     await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, novo.id, { label: 'Outro' });
     expect(garantirFeature).not.toHaveBeenCalled();
   });
@@ -291,12 +292,21 @@ describe('atualizarOpcao', () => {
   it('renomear muda só o label — a categoria (e as regras por ela) segue a mesma', async () => {
     const perdido = opcao(TIPOS_LISTA.STATUS, 'perdido');
 
-    atualizarOpcaoRepository.mockResolvedValueOnce({ ...perdido, label: 'Não fechou' });
     await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, perdido.id, { label: 'Não fechou' });
 
-    expect(atualizarOpcaoRepository).toHaveBeenCalledWith(TENANT, perdido.id, {
-      label: 'Não fechou',
-    });
+    // Sem dias nem probabilidade no corpo, as duas colunas ficam como estão (PUT parcial).
+    expect(atualizarEtapas).toHaveBeenCalledWith(
+      TENANT,
+      [
+        {
+          id: perdido.id,
+          label: 'Não fechou',
+          probabilidadePadrao: undefined,
+          staleDays: undefined,
+        },
+      ],
+      undefined,
+    );
 
     ajustar(TIPOS_LISTA.STATUS, 'perdido', { label: 'Não fechou' });
     expect(categoriaDoStatus(listas, 'perdido')).toBe(CATEGORIAS_STATUS.PERDIDO);

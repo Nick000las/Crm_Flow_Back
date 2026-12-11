@@ -4,7 +4,7 @@
  */
 import { erroDeValidacao } from '#core/errors/app-error.js';
 
-import { CATEGORIAS_STATUS } from '../constants.js';
+import { CATEGORIAS_STATUS, TIPOS_EVENTO_LEAD, TIPOS_PIPELINE } from '../constants.js';
 import {
   CAMPOS_COMERCIAIS,
   EVENTOS_OPORTUNIDADE,
@@ -117,6 +117,58 @@ export function planejarStatus(deal, opcao, { motivoPerda }, agora) {
     ganhou: mudouCategoria && destino === CATEGORIAS_STATUS.GANHO,
     // Só venda ganha tem atendimento nascido dela para avisar.
     reabriu: reabriu && origem === CATEGORIAS_STATUS.GANHO,
+  };
+}
+
+/**
+ * Mover para outro funil (S2-015): a mesma transição de `planejarStatus` (datas de ganho e de
+ * perda, motivo), com o funil junto. Trocar de funil é sempre trocar de etapa, mesmo que a chave
+ * se repita entre os funis: a probabilidade própria volta à padrão do destino (FC1).
+ *
+ * - Pós-venda automático é idempotente por venda de origem: com um atendimento já nascido desta
+ *   venda (em qualquer funil, inclusive arquivado ou na lixeira), ganhar de novo não cria outro.
+ * - "Origem reaberta" só vale se a venda voltar a ser venda aberta (destino de Vendas): levar a
+ *   venda ganha para a etapa aberta do Pós-venda não é reabrir a venda.
+ *
+ * @param {Record<string, any>} deal  linha atual, travada
+ * @param {{
+ *   origem: { id: string, nome: string, tipo: string },
+ *   destino: { id: string, nome: string, tipo: string },
+ * }} funis
+ * @param {{ origem: OpcaoDeStatus | null, destino: OpcaoDeStatus }} etapas
+ * @param {{ motivoPerda?: string | null }} dados
+ * @param {Date} agora
+ * @param {{ atendimentoJaCriado: boolean }} contexto
+ */
+export function planejarTrocaDeFunil(deal, funis, etapas, dados, agora, contexto) {
+  const base = planejarStatus(deal, etapas.destino, dados, agora);
+  const override = deal.probability_override ?? null;
+  const de = funis.origem.nome;
+  const para = funis.destino.nome;
+
+  return {
+    ...base,
+    mudancas: { ...base.mudancas, pipeline_id: funis.destino.id, probability_override: null },
+    statusMudou: true,
+    probabilidadeRedefinida: override === null ? null : Number(override),
+    evento: EVENTOS_OPORTUNIDADE.FUNIL_MUDOU,
+    historico: TIPOS_EVENTO_LEAD.OPORTUNIDADE_MOVIDA_DE_FUNIL,
+    ganhou: base.ganhou && !contexto.atendimentoJaCriado,
+    reabriu: base.reabriu && funis.destino.tipo === TIPOS_PIPELINE.VENDAS,
+    // Outbox e histórico: só ids, chaves e categorias (sem dado pessoal).
+    extras: {
+      pipelineAnteriorId: funis.origem.id,
+      categoria: etapas.destino.category,
+      categoriaAnterior: deal.status_category,
+    },
+    // Só no histórico: os nomes do momento, para "Movido de Vendas para Pós-venda".
+    detalhesDoHistorico: {
+      resumo: `Movido de ${de} para ${para}`,
+      pipelineAnteriorNome: de,
+      pipelineNome: para,
+      statusAnteriorNome: etapas.origem?.label ?? deal.status,
+      statusNome: etapas.destino.label,
+    },
   };
 }
 

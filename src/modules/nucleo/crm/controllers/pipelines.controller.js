@@ -26,6 +26,7 @@ import {
   atualizarStatus,
   criarPipeline,
   criarStatus,
+  duplicarPipeline,
   excluirPipeline,
   excluirStatus,
   listarModelosDeFunil,
@@ -66,11 +67,22 @@ export function registrarRotasPipelines(app) {
   });
 
   app.put('/crm/configuracoes/pipelines/:id', apenasGestao, async (req, reply) => {
-    const { tenantId } = req.tenantContext;
+    const { tenantId, userId, role } = req.tenantContext;
     const { id } = pipelineParamSchema.parse(req.params);
     const mudancas = atualizarPipelineBodySchema.parse(req.body);
 
-    return sendSuccess(reply, await atualizarPipeline(tenantId, id, mudancas));
+    return sendSuccess(
+      reply,
+      await atualizarPipeline(tenantId, id, mudancas, { usuarioId: userId, papel: role }),
+    );
+  });
+
+  // Duplica o funil (S2-018): etapas, automação e visibilidade; não leva regras de campo nem layout.
+  app.post('/crm/configuracoes/pipelines/:id/duplicar', apenasGestao, async (req, reply) => {
+    const { tenantId } = req.tenantContext;
+    const { id } = pipelineParamSchema.parse(req.params);
+
+    return sendSuccess(reply, await duplicarPipeline(tenantId, id), HTTP_STATUS.CREATED);
   });
 
   app.delete('/crm/configuracoes/pipelines/:id', apenasGestao, async (req, reply) => {

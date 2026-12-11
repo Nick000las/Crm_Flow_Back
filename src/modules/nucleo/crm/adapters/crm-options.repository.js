@@ -262,23 +262,18 @@ export function proximaPosicao(tenantId, kind, pipelineId) {
 }
 
 /**
- * Label, cor, categoria, probabilidade padrão, dias para esfriar e ativo de uma opção.
- * `undefined` não muda; `color: null` limpa a cor (por isso a flag `mudaCor`
- * em vez de COALESCE). `key` e `kind` nunca mudam. Mudar a categoria sem
- * mandar a probabilidade deixa o trigger da migration 0048 decidir.
+ * Label, cor, categoria e ativo de uma opção das listas que não são etapa. `undefined` não
+ * muda; `color: null` limpa a cor (por isso a flag `mudaCor` em vez de COALESCE). `key` e
+ * `kind` nunca mudam. Etapa (status) grava por `atualizarEtapas`: dias para esfriar e
+ * probabilidade padrão só mudam por lá (S2-010).
  *
  * @param {string} tenantId
  * @param {string} opcaoId
- * @param {{ label?: string, color?: string | null, category?: string, ativo?: boolean, probabilidadePadrao?: number }} mudancas
+ * @param {{ label?: string, color?: string | null, category?: string, ativo?: boolean }} mudancas
  * @returns {Promise<OpcaoLista | undefined>}
  */
-export function atualizarOpcao(
-  tenantId,
-  opcaoId,
-  { label, color, category, ativo, probabilidadePadrao, staleDays },
-) {
+export function atualizarOpcao(tenantId, opcaoId, { label, color, category, ativo }) {
   const mudaCor = color !== undefined;
-  const mudaDias = staleDays !== undefined;
 
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
@@ -290,11 +285,6 @@ export function atualizarOpcao(
           ELSE color
         END,
         category = COALESCE(${category ?? null}, category),
-        default_probability = COALESCE(${probabilidadePadrao ?? null}::smallint, default_probability),
-        stale_days = CASE
-          WHEN ${mudaDias} THEN ${staleDays ?? null}::int
-          ELSE stale_days
-        END,
         is_active = COALESCE(${ativo ?? null}::boolean, is_active),
         updated_at = now()
       WHERE
@@ -303,6 +293,74 @@ export function atualizarOpcao(
       RETURNING
         ${RETORNO_OPCAO_SQL}
     `.then((rows) => rows[FIRST_RESULT_INDEX]),
+  );
+}
+
+/**
+ * Grava etapas de um funil (S2-010) num UPDATE só. Por linha, campo `undefined` não muda a
+ * coluna; `color: null` limpa a cor e `staleDays: null` desliga os dias. Probabilidade
+ * ausente deixa o trigger da migration 0048 decidir quando a categoria muda. Sem
+ * `pipelineId`, o funil padrão. As regras são de `etapa-parametros.service.js`.
+ *
+ * @param {string} tenantId
+ * @param {{
+ *   id: string, label?: string, color?: string | null, category?: string, ativo?: boolean,
+ *   probabilidadePadrao?: number, staleDays?: number | null,
+ * }[]} linhas
+ * @param {string} [pipelineId]
+ * @returns {Promise<OpcaoLista[]>}
+ */
+export function atualizarEtapas(tenantId, linhas, pipelineId) {
+  const coluna = (ler) => linhas.map((linha) => ler(linha) ?? null);
+
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      UPDATE modulo_crm.crm_option o
+      SET
+        label = COALESCE(v.novo_label, o.label),
+        color = CASE
+          WHEN v.muda_cor THEN v.nova_cor
+          ELSE o.color
+        END,
+        category = COALESCE(v.nova_categoria, o.category),
+        default_probability = COALESCE(v.nova_probabilidade, o.default_probability),
+        stale_days = CASE
+          WHEN v.muda_dias THEN v.novos_dias
+          ELSE o.stale_days
+        END,
+        is_active = COALESCE(v.novo_ativo, o.is_active),
+        updated_at = now()
+      FROM
+        unnest(
+          ${coluna((linha) => linha.id)}::UUID[],
+          ${coluna((linha) => linha.label)}::VARCHAR[],
+          ${linhas.map((linha) => linha.color !== undefined)}::BOOLEAN[],
+          ${coluna((linha) => linha.color)}::VARCHAR[],
+          ${coluna((linha) => linha.category)}::VARCHAR[],
+          ${coluna((linha) => linha.ativo)}::BOOLEAN[],
+          ${linhas.map((linha) => linha.staleDays !== undefined)}::BOOLEAN[],
+          ${coluna((linha) => linha.staleDays)}::INT[],
+          ${coluna((linha) => linha.probabilidadePadrao)}::SMALLINT[]
+        ) AS v (
+          alvo_id,
+          novo_label,
+          muda_cor,
+          nova_cor,
+          nova_categoria,
+          novo_ativo,
+          muda_dias,
+          novos_dias,
+          nova_probabilidade
+        )
+      WHERE
+        o.id = v.alvo_id
+        AND o.tenant_id = ${tenantId}::uuid
+        AND o.kind = 'status'
+        AND o.pipeline_id = COALESCE(${pipelineId ?? null}::uuid, ${pipelinePadraoSql(tenantId)})
+      RETURNING
+        ${RETORNO_OPCAO_SQL}
+    `,
   );
 }
 

@@ -26,7 +26,12 @@ vi.mock('../adapters/crm-destino-oportunidade.repository.js', () => ({
 }));
 
 vi.mock('../adapters/crm-options.repository.js', () => ({ buscarStatusDoPipeline: vi.fn() }));
-vi.mock('../adapters/crm-pipelines.repository.js', () => ({ buscarPipelines: vi.fn() }));
+
+vi.mock('../adapters/crm-pipelines.repository.js', () => ({
+  buscarPipelines: vi.fn(),
+  buscarChaveDaEntrada: vi.fn().mockResolvedValue(null),
+}));
+
 vi.mock('./visibilidade-pipeline.service.js', () => ({ pipelinesOcultos: vi.fn() }));
 
 const TENANT = '00000000-0000-4000-8000-000000000001';

@@ -30,7 +30,10 @@ import { pipelinePadraoSql } from './crm-pipelines.repository.js';
  *   reabriu?: boolean,
  *   statusMudou?: boolean,
  *   statusAnterior?: string,
- * }} Plano
+ *   extras?: Record<string, unknown>,
+ *   detalhesDoHistorico?: Record<string, unknown>,
+ * }} Plano  `mudancas.pipeline_id` troca o funil (S2-015); `extras` vai para o histórico e o
+ *   outbox, `detalhesDoHistorico` só para o histórico
  * @typedef {import('./crm-options.repository.js').OpcaoLista} OpcaoLista
  * @typedef {{
  *   status: string, categoria: string, titulo?: string | null, valor?: number | null,
@@ -155,21 +158,27 @@ export function recalcularPessoa(tx, tenantId, leadId) {
  * @param {import('@prisma/client').Prisma.TransactionClient} tx
  * @param {string} tenantId
  * @param {LinhaOportunidade} deal
- * @param {{ tipoHistorico?: string, evento: string, autorId: string | null, diff?: unknown[], extras?: Record<string, unknown> }} registro
- *   sem `tipoHistorico`, só o outbox: a timeline já tem o evento do lead
+ * @param {{ tipoHistorico?: string, evento: string, autorId: string | null, diff?: unknown[], extras?: Record<string, unknown>, detalhesDoHistorico?: Record<string, unknown> }} registro
+ *   sem `tipoHistorico`, só o outbox: a timeline já tem o evento do lead. `detalhesDoHistorico`
+ *   só vai para o histórico, nunca para o outbox
  */
 async function registrar(
   tx,
   tenantId,
   deal,
-  { tipoHistorico, evento, autorId, diff, extras = {} },
+  { tipoHistorico, evento, autorId, diff, extras = {}, detalhesDoHistorico = {} },
 ) {
   if (tipoHistorico) {
     await inserirEvento(tx, tenantId, deal.lead_id, {
       tipo: tipoHistorico,
       autorId,
       diff,
-      detalhes: { oportunidadeId: deal.id, pipelineId: deal.pipeline_id, ...extras },
+      detalhes: {
+        oportunidadeId: deal.id,
+        pipelineId: deal.pipeline_id,
+        ...extras,
+        ...detalhesDoHistorico,
+      },
     });
   }
 
@@ -862,6 +871,7 @@ async function aplicarPlano(tx, tenantId, deal, plano, opcoes) {
   const [depois] = await tx.$queryRaw`
     UPDATE modulo_crm.crm_deal
     SET
+      pipeline_id = ${proximo.pipeline_id}::uuid,
       title = ${proximo.title},
       status = ${proximo.status},
       status_category = ${proximo.status_category},
@@ -902,7 +912,11 @@ async function aplicarPlano(tx, tenantId, deal, plano, opcoes) {
     evento: plano.evento,
     autorId,
     diff: plano.diff,
-    ...(plano.statusAnterior && { extras: { statusAnterior: plano.statusAnterior } }),
+    extras: {
+      ...(plano.statusAnterior && { statusAnterior: plano.statusAnterior }),
+      ...plano.extras,
+    },
+    detalhesDoHistorico: plano.detalhesDoHistorico,
   });
 
   if (plano.reabriu) {
@@ -930,50 +944,186 @@ async function aplicarPlano(tx, tenantId, deal, plano, opcoes) {
  */
 export function alterarOportunidade(tenantId, id, montar, { autorId, efeitos }) {
   return getTenantClient(tenantId, async (tx) => {
-    const [alvo] = await tx.$queryRaw`
-      SELECT
-        lead_id::text
-      FROM
-        modulo_crm.crm_deal
-      WHERE
-        tenant_id = ${tenantId}::uuid
-        AND id = ${id}::uuid
-    `;
+    const travadas = await travarPessoaEOportunidade(tx, tenantId, id);
 
-    if (!alvo) {
+    if (!travadas) {
       return undefined;
     }
 
-    const [lead] = await tx.$queryRaw`
-      SELECT
-        *
-      FROM
-        modulo_crm.leads
-      WHERE
-        tenant_id = ${tenantId}::uuid
-        AND id = ${alvo.lead_id}::uuid
-      FOR UPDATE
-    `;
-    const [deal] = await tx.$queryRaw`
-      SELECT
-        *,
-        id::text,
-        lead_id::text,
-        pipeline_id::text,
-        ${probabilidadeDoStatusSql('crm_deal')}
-      FROM
-        modulo_crm.crm_deal
-      WHERE
-        tenant_id = ${tenantId}::uuid
-        AND id = ${id}::uuid
-      FOR UPDATE
-    `;
+    const { lead, deal } = travadas;
 
     if (efeitos) {
       efeitos.leadNome = lead.nome;
     }
 
     return aplicarPlano(tx, tenantId, deal, montar(deal, lead), {
+      responsavelDaPessoa: lead.usuario_responsavel_id,
+      autorId,
+      efeitos,
+    });
+  });
+}
+
+/**
+ * Trava a pessoa e a oportunidade, nessa ordem (a mesma de quem recalcula a pessoa).
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {string} id
+ * @returns {Promise<{ lead: Record<string, any>, deal: LinhaOportunidade } | undefined>}
+ */
+async function travarPessoaEOportunidade(tx, tenantId, id) {
+  const [alvo] = await tx.$queryRaw`
+    SELECT
+      lead_id::text
+    FROM
+      modulo_crm.crm_deal
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND id = ${id}::uuid
+  `;
+
+  if (!alvo) {
+    return undefined;
+  }
+
+  const [lead] = await tx.$queryRaw`
+    SELECT
+      *
+    FROM
+      modulo_crm.leads
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND id = ${alvo.lead_id}::uuid
+    FOR UPDATE
+  `;
+  const [deal] = await tx.$queryRaw`
+    SELECT
+      *,
+      id::text,
+      lead_id::text,
+      pipeline_id::text,
+      source_deal_id::text,
+      ${probabilidadeDoStatusSql('crm_deal')}
+    FROM
+      modulo_crm.crm_deal
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND id = ${id}::uuid
+    FOR UPDATE
+  `;
+
+  return { lead, deal };
+}
+
+/**
+ * Funil (do tenant) com o que a troca de funil precisa decidir. `undefined` = não existe.
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {string} pipelineId
+ */
+async function funilDaTroca(tx, tenantId, pipelineId) {
+  const [funil] = await tx.$queryRaw`
+    SELECT
+      id::text,
+      name AS nome,
+      type AS tipo,
+      is_active AS ativo,
+      operator_visible AS visivel_operador
+    FROM
+      modulo_crm.crm_pipeline
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND id = ${pipelineId}::uuid
+  `;
+
+  return funil;
+}
+
+/**
+ * Atendimentos já nascidos desta venda (inclusive arquivados e na lixeira) e se o próprio negócio,
+ * sendo um atendimento, já tem um irmão no funil de destino (a unicidade origem + funil).
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {LinhaOportunidade} deal
+ * @param {string} pipelineId  o de destino
+ */
+async function vinculosDoAtendimento(tx, tenantId, deal, pipelineId) {
+  const [vinculos] = await tx.$queryRaw`
+    SELECT
+      EXISTS (
+        SELECT
+          1
+        FROM
+          modulo_crm.crm_deal d
+        WHERE
+          d.tenant_id = ${tenantId}::uuid
+          AND d.source_deal_id = ${deal.id}::uuid
+      ) AS "atendimentoJaCriado",
+      EXISTS (
+        SELECT
+          1
+        FROM
+          modulo_crm.crm_deal d
+        WHERE
+          d.tenant_id = ${tenantId}::uuid
+          AND d.source_deal_id = ${deal.source_deal_id ?? null}::uuid
+          AND d.pipeline_id = ${pipelineId}::uuid
+          AND d.id <> ${deal.id}::uuid
+      ) AS "irmaoNoDestino"
+  `;
+
+  return vinculos;
+}
+
+/**
+ * Leva a oportunidade para outro funil (S2-015), na mesma transação de sempre: pessoa e
+ * oportunidade travadas, histórico, outbox, atendimento automático, principal e ciclo de vida.
+ * `montar` recebe, além das linhas travadas, os dois funis, as etapas deles e os vínculos de
+ * atendimento, lidos dentro da transação.
+ *
+ * @param {string} tenantId
+ * @param {string} id
+ * @param {string} pipelineId  o de destino
+ * @param {(deal: LinhaOportunidade, lead: Record<string, any>, contexto: {
+ *   origem: Record<string, any>, destino: Record<string, any> | undefined,
+ *   etapasDaOrigem: OpcaoLista[], etapasDoDestino: OpcaoLista[],
+ *   atendimentoJaCriado: boolean, irmaoNoDestino: boolean,
+ * }) => Plano} montar
+ * @param {{ autorId: string | null, efeitos?: any }} opcoes
+ * @returns {Promise<LinhaOportunidade | undefined>} `undefined` se a oportunidade não existe
+ */
+export function moverOportunidadeDeFunil(tenantId, id, pipelineId, montar, { autorId, efeitos }) {
+  return getTenantClient(tenantId, async (tx) => {
+    const travadas = await travarPessoaEOportunidade(tx, tenantId, id);
+
+    if (!travadas) {
+      return undefined;
+    }
+
+    const { lead, deal } = travadas;
+    // Uma consulta por vez: a transação é uma conexão só.
+    const origem = await funilDaTroca(tx, tenantId, deal.pipeline_id);
+    const destino = await funilDaTroca(tx, tenantId, pipelineId);
+    const etapasDaOrigem = await statusDoPipeline(tx, tenantId, deal.pipeline_id);
+    const etapasDoDestino = await statusDoPipeline(tx, tenantId, pipelineId);
+    const vinculos = await vinculosDoAtendimento(tx, tenantId, deal, pipelineId);
+
+    if (efeitos) {
+      efeitos.leadNome = lead.nome;
+    }
+
+    const plano = montar(deal, lead, {
+      origem,
+      destino,
+      etapasDaOrigem,
+      etapasDoDestino,
+      ...vinculos,
+    });
+
+    return aplicarPlano(tx, tenantId, deal, plano, {
       responsavelDaPessoa: lead.usuario_responsavel_id,
       autorId,
       efeitos,

@@ -57,6 +57,8 @@ export const atualizarPipelineBodySchema = z
     nome: nome.optional(),
     ativo: z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' }).optional(),
     visivelOperador: z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' }).optional(),
+    // Liga ou desliga a etapa Entrada do funil (S2-016).
+    entradaAtiva: z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' }).optional(),
     automacao: z
       .object({
         ativa: z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' }).optional(),

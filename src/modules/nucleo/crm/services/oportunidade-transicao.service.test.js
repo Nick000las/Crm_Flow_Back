@@ -8,10 +8,113 @@ import {
   novaOportunidadeDoLead,
   planejarEdicaoDoLead,
   planejarStatus,
+  planejarTrocaDeFunil,
   probabilidadeEfetiva,
   separarComerciais,
   validarComerciais,
 } from './oportunidade-transicao.service.js';
+
+describe('planejarTrocaDeFunil (S2-015)', () => {
+  const OVERRIDE = 70;
+  const vendas = { id: 'p-vendas', nome: 'Vendas', tipo: 'sales' };
+  const posVenda = { id: 'p-pos', nome: 'Pós-venda', tipo: 'service' };
+  const etapa = (key, category) => ({ key, label: key.toUpperCase(), category, ativo: true });
+  const base = (extras = {}) => ({
+    status: 'novo',
+    status_category: 'aberto',
+    won_at: null,
+    lost_at: null,
+    lost_reason: null,
+    probability_override: null,
+    ...extras,
+  });
+  const trocar = (negocio, destino, etapas, contexto = { atendimentoJaCriado: false }) =>
+    planejarTrocaDeFunil(negocio, destino, etapas, {}, AGORA_DA_TROCA, contexto);
+  const AGORA_DA_TROCA = new Date('2026-12-10T12:00:00.000Z');
+
+  it('troca o funil, a etapa, e grava evento e histórico próprios', () => {
+    const plano = trocar(
+      base(),
+      { origem: vendas, destino: posVenda },
+      { origem: etapa('novo', 'aberto'), destino: etapa('aguardando', 'aberto') },
+    );
+
+    expect(plano.mudancas).toMatchObject({ pipeline_id: 'p-pos', status: 'aguardando' });
+    expect(plano.evento).toBe(EVENTOS_OPORTUNIDADE.FUNIL_MUDOU);
+    expect(plano.historico).toBe('oportunidade_movida_de_funil');
+
+    expect(plano.extras).toEqual({
+      pipelineAnteriorId: 'p-vendas',
+      categoria: 'aberto',
+      categoriaAnterior: 'aberto',
+    });
+
+    expect(plano.detalhesDoHistorico).toMatchObject({
+      resumo: 'Movido de Vendas para Pós-venda',
+      statusAnteriorNome: 'NOVO',
+      statusNome: 'AGUARDANDO',
+    });
+  });
+
+  it('mesma chave nos dois funis ainda é troca de etapa: a probabilidade volta ao padrão', () => {
+    const plano = trocar(
+      base({ probability_override: OVERRIDE }),
+      { origem: vendas, destino: { ...vendas, id: 'p-outro' } },
+      { origem: etapa('novo', 'aberto'), destino: etapa('novo', 'aberto') },
+    );
+
+    expect(plano.statusMudou).toBe(true);
+    expect(plano.mudancas.probability_override).toBeNull();
+
+    expect(avisosDoPlano(plano)).toEqual([
+      {
+        codigo: AVISOS_OPORTUNIDADE.PROBABILIDADE_REDEFINIDA,
+        campo: 'probabilidadeFechamento',
+        anterior: OVERRIDE,
+      },
+    ]);
+  });
+
+  it('ganhar no destino não recria o pós-venda de uma venda que já o gerou', () => {
+    const funis = { origem: posVenda, destino: vendas };
+    const etapas = { origem: etapa('aguardando', 'aberto'), destino: etapa('ganho', 'ganho') };
+
+    expect(trocar(base(), funis, etapas).ganhou).toBe(true);
+    expect(trocar(base(), funis, etapas, { atendimentoJaCriado: true }).ganhou).toBe(false);
+  });
+
+  it('venda ganha levada para o Pós-venda mantém a data do ganho e não vira "origem reaberta"', () => {
+    const ganha = base({ status: 'ganho', status_category: 'ganho', won_at: ANTES });
+    const paraConcluido = trocar(
+      ganha,
+      { origem: vendas, destino: posVenda },
+      { origem: etapa('ganho', 'ganho'), destino: etapa('concluido', 'ganho') },
+    );
+    const paraAberta = trocar(
+      ganha,
+      { origem: vendas, destino: posVenda },
+      { origem: etapa('ganho', 'ganho'), destino: etapa('aguardando', 'aberto') },
+    );
+
+    expect(paraConcluido.mudancas.won_at).toBe(ANTES);
+    expect(paraConcluido.ganhou).toBe(false);
+    expect(paraAberta.reabriu).toBe(false);
+    expect(paraAberta.mudancas.won_at).toBeNull();
+  });
+
+  it('destino perdido grava o motivo mandado', () => {
+    const plano = planejarTrocaDeFunil(
+      base(),
+      { origem: vendas, destino: posVenda },
+      { origem: etapa('novo', 'aberto'), destino: etapa('cancelado', 'perdido') },
+      { motivoPerda: 'preco' },
+      AGORA_DA_TROCA,
+      { atendimentoJaCriado: false },
+    );
+
+    expect(plano.mudancas).toMatchObject({ lost_reason: 'preco', lost_at: AGORA_DA_TROCA });
+  });
+});
 
 const VALOR = 100;
 const ACIMA_DO_LIMITE = 101;
