@@ -3,7 +3,6 @@
  * Origem, Motivo de perda, Tipo de atividade e Tag.
  */
 import { erroDeConflito, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
-import { garantirFeature } from '#core/tenant/feature-flags.js';
 import { slugify } from '#shared/text/slugify.js';
 
 import {
@@ -17,15 +16,18 @@ import {
 } from '../adapters/crm-options.repository.js';
 import {
   CATEGORIAS_OBRIGATORIAS,
-  CATEGORIAS_STATUS,
   COLUNA_DA_LISTA,
-  CRM_FEATURES,
   LISTA_DO_CAMPO,
   LISTA_TIPOS_LISTA,
   LISTAS_SEMEADAS,
-  PROBABILIDADE_PADRAO,
   TIPOS_LISTA,
 } from '../constants.js';
+import {
+  definirParametrosDaEtapa,
+  exigirFlagDosDias,
+  validarDiasDaEtapa,
+  validarProbabilidadeDaEtapa,
+} from './etapa-parametros.service.js';
 import { invalidarSchemaCampos, obterSchemaCampos } from './field-schema.service.js';
 
 /**
@@ -135,6 +137,8 @@ export async function criarOpcao(
 /**
  * PUT parcial: `label`, `color` (`null` limpa), `category` e
  * `probabilidadePadrao` e `staleDays` (só status; `null` desliga) e `ativo`. `key` nunca muda.
+ * Status grava pelo service único da etapa (`etapa-parametros.service.js`), que confere a flag
+ * `crm.inatividade` quando há `staleDays` e limpa os dias da etapa que deixa de ser aberta.
  *
  * @param {string} tenantId
  * @param {string} kind
@@ -144,8 +148,6 @@ export async function criarOpcao(
  * @returns {Promise<OpcaoLista>}
  */
 export async function atualizarOpcao(tenantId, kind, opcaoId, mudancas, { pipelineId } = {}) {
-  await exigirFlagDosDias(tenantId, mudancas.staleDays);
-
   const opcoes = await opcoesDaLista(tenantId, kind, pipelineId);
   const atual = opcoes.find((opcao) => opcao.id === opcaoId);
 
@@ -178,7 +180,10 @@ export async function atualizarOpcao(tenantId, kind, opcaoId, mudancas, { pipeli
     opcoes.map((opcao) => (opcao.id === opcaoId ? depois : opcao)),
   );
 
-  const atualizada = await atualizarOpcaoRepository(tenantId, opcaoId, { ...mudancas, label });
+  const atualizada =
+    kind === TIPOS_LISTA.STATUS
+      ? await gravarEtapa(tenantId, atual, { ...mudancas, label }, pipelineId)
+      : await atualizarOpcaoRepository(tenantId, opcaoId, { ...mudancas, label });
 
   if (!atualizada) {
     throw opcaoNaoEncontrada();
@@ -187,6 +192,28 @@ export async function atualizarOpcao(tenantId, kind, opcaoId, mudancas, { pipeli
   await invalidarSchemaCampos(tenantId);
 
   return atualizada;
+}
+
+/**
+ * Etapa (status) passa pelo service único de dias e probabilidade (S2-010): mesma validação,
+ * mesma flag e um UPDATE só, também quando muda nome, cor, categoria ou ativo junto.
+ *
+ * @param {string} tenantId
+ * @param {OpcaoLista} atual
+ * @param {{ label?: string, color?: string | null, category?: string, ativo?: boolean, probabilidadePadrao?: number, staleDays?: number | null }} mudancas
+ * @param {string} [pipelineId]
+ */
+function gravarEtapa(tenantId, atual, mudancas, pipelineId) {
+  const { staleDays, probabilidadePadrao, ...demais } = mudancas;
+  const presentes = Object.fromEntries(
+    Object.entries(demais).filter(([, valor]) => valor !== undefined),
+  );
+
+  return definirParametrosDaEtapa(
+    tenantId,
+    { etapa: atual, staleDays, probabilidadePadrao, demais: presentes },
+    { pipelineId },
+  );
 }
 
 /**
@@ -518,8 +545,7 @@ function validarCategoria(kind, category, { obrigatoria }) {
 }
 
 /**
- * Probabilidade padrão só existe em status, e ganho e perdido são fixos
- * (100 e 0). Sem o valor, o trigger da migration 0048 decide.
+ * Probabilidade padrão só existe em status; as regras da etapa são do service único (S2-010).
  *
  * @param {string} kind
  * @param {string | null | undefined} categoria  a do status depois da mudança
@@ -534,34 +560,11 @@ function validarProbabilidadePadrao(kind, categoria, probabilidade) {
     throw erroDeValidacao('probabilidadePadrao', 'Só a lista de etapas tem probabilidade padrão');
   }
 
-  const fixa = categoria ? PROBABILIDADE_PADRAO.FIXA[categoria] : undefined;
-
-  if (fixa !== undefined && probabilidade !== fixa) {
-    throw erroDeValidacao(
-      'probabilidadePadrao',
-      `Etapa da categoria "${categoria}" tem sempre ${fixa}% de probabilidade`,
-    );
-  }
+  validarProbabilidadeDaEtapa(categoria, probabilidade);
 }
 
 /**
- * Gravar dias de esfriar (inclusive `null`) exige a flag `crm.inatividade`;
- * sem `staleDays` no corpo, a flag não é consultada.
- *
- * @param {string} tenantId
- * @param {number | null | undefined} dias
- */
-async function exigirFlagDosDias(tenantId, dias) {
-  if (dias === undefined) {
-    return;
-  }
-
-  await garantirFeature(tenantId, CRM_FEATURES.INATIVIDADE);
-}
-
-/**
- * Dias para esfriar só existem em status aberto (ganho e perdido não esfriam).
- * `null` desliga e vale sempre.
+ * Dias para esfriar só existem em status aberto; as regras da etapa são do service único.
  *
  * @param {string} kind
  * @param {string | null | undefined} categoria  a do status depois da mudança
@@ -576,9 +579,7 @@ function validarDiasParaEsfriar(kind, categoria, dias) {
     throw erroDeValidacao('staleDays', 'Só a lista de etapas tem dias para esfriar');
   }
 
-  if (categoria !== CATEGORIAS_STATUS.ABERTO) {
-    throw erroDeValidacao('staleDays', `Etapa da categoria "${categoria}" não esfria`);
-  }
+  validarDiasDaEtapa({ categoria, dias });
 }
 
 /**

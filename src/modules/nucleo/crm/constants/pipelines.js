@@ -17,6 +17,23 @@ export const PIPELINES = Object.freeze({
   DONO_DO_ATENDIMENTO: 'person_owner',
 });
 
+/** Etapa Entrada opcional do funil (S2-016): onde nascem as oportunidades do bot, WhatsApp e API. */
+export const ETAPA_ENTRADA = Object.freeze({
+  NOME: 'Entrada',
+  COR: '#8B5CF6',
+  CHAVE_BASE: 'entrada',
+});
+
+/** Motivo do `409` quando a Entrada não pode ser desligada, e o que ensina. */
+export const MENSAGENS_ENTRADA = Object.freeze({
+  SEM_PROXIMA_ETAPA:
+    'Para desligar a Entrada, o funil precisa de outra etapa aberta e ativa para receber os negócios dela. Crie uma etapa e tente de novo',
+  NEGOCIOS_NAO_MOVIDOS:
+    'Alguns negócios não puderam sair da Entrada (campo obrigatório da próxima etapa, por exemplo). Resolva ou mova-os no quadro e tente de novo: a Entrada continua ligada',
+  ETAPA_FIXA:
+    'A etapa Entrada é gerida pelo funil: use "Etapa Entrada" para ligar ou desligar. Ela fica sempre primeira e aberta',
+});
+
 const COR_ABERTO = '#3B82F6';
 const COR_GANHO = '#22C55E';
 const COR_PERDIDO = '#EF4444';

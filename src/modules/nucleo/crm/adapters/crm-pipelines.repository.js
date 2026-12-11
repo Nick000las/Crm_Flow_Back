@@ -13,6 +13,7 @@ import { getTenantClient } from '#core/db/tenantClient.js';
  *   padrao: boolean, ativo: boolean, automacao_ativa: boolean,
  *   automacao_origem_id: string | null, automacao_status_inicial: string | null,
  *   automacao_regra_dono: string, automacao_dono_id: string | null, visivel_operador: boolean,
+ *   entrada_ativa: boolean, entrada_key: string | null,
  * }} Pipeline
  * @typedef {{
  *   key: string, label: string, color: string, category: string,
@@ -25,7 +26,7 @@ const RETORNO_PIPELINE_SQL = Prisma.raw(
    auto_create_enabled AS automacao_ativa, auto_create_from_pipeline_id::text AS automacao_origem_id,
    auto_create_initial_status AS automacao_status_inicial,
    auto_create_owner_rule AS automacao_regra_dono, auto_create_owner_id::text AS automacao_dono_id,
-   operator_visible AS visivel_operador`,
+   operator_visible AS visivel_operador, entrada_ativa, entrada_status_key AS entrada_key`,
 );
 
 /**
@@ -396,4 +397,335 @@ export function excluirPipeline(tenantId, id) {
 
     return 'removido';
   });
+}
+
+/**
+ * Etapas (status) de um funil, na ordem, dentro da transação e do mesmo lock.
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {string} pipelineId
+ * @returns {Promise<(StatusInicial & { ativo: boolean, position: number })[]>}
+ */
+async function buscarEtapasDoPipeline(tx, tenantId, pipelineId) {
+  return tx.$queryRaw`
+    SELECT
+      key,
+      label,
+      color,
+      category,
+      is_active AS ativo,
+      position,
+      stale_days::int AS "staleDays",
+      default_probability::int AS "probabilidadePadrao"
+    FROM
+      modulo_crm.crm_option
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND kind = 'status'
+      AND pipeline_id = ${pipelineId}::uuid
+    ORDER BY
+      position,
+      created_at,
+      id
+  `;
+}
+
+/**
+ * Grava as etapas de um funil recém-criado, na ordem da lista.
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {string} pipelineId
+ * @param {StatusInicial[]} lista
+ */
+function inserirEtapas(tx, tenantId, pipelineId, lista) {
+  return tx.$executeRaw`
+    INSERT INTO
+      modulo_crm.crm_option (
+        tenant_id,
+        kind,
+        pipeline_id,
+        key,
+        label,
+        color,
+        category,
+        stale_days,
+        default_probability,
+        position
+      )
+    SELECT
+      ${tenantId}::uuid,
+      'status',
+      ${pipelineId}::uuid,
+      o.key,
+      o.label,
+      o.color,
+      o.category,
+      o.stale_days,
+      o.probabilidade,
+      o.posicao - 1
+    FROM
+      unnest(
+        ${lista.map((opcao) => opcao.key)}::VARCHAR[],
+        ${lista.map((opcao) => opcao.label)}::VARCHAR[],
+        ${lista.map((opcao) => opcao.color)}::VARCHAR[],
+        ${lista.map((opcao) => opcao.category)}::VARCHAR[],
+        ${lista.map((opcao) => opcao.staleDays ?? null)}::INT[],
+        ${lista.map((opcao) => opcao.probabilidadePadrao ?? null)}::SMALLINT[]
+      ) WITH ORDINALITY AS o (key, label, color, category, stale_days, probabilidade, posicao)
+  `;
+}
+
+/**
+ * @typedef {{
+ *   nome: string, etapas: StatusInicial[], visivelOperador: boolean, entradaKey: string | null,
+ *   automacao: { ativa: boolean, origemId: string | null, statusInicial: string | null, regraDoDono: string, donoId: string | null },
+ * }} CopiaDePipeline
+ */
+
+/**
+ * Duplica um funil respeitando o limite, sob o mesmo lock por tenant de criar e excluir. O service
+ * decide o que a cópia leva (`montar`), com as etapas ativas do original, as chaves de etapa e os
+ * nomes de funil já usados no tenant, lidos sob o lock.
+ *
+ * @param {string} tenantId
+ * @param {string} origemId
+ * @param {number} limite
+ * @param {(contexto: { origem: Pipeline, etapas: (StatusInicial & { ativo: boolean })[], chavesEmUso: Set<string>, nomesEmUso: Set<string> }) => CopiaDePipeline} montar
+ * @returns {Promise<{ pipeline: Pipeline } | { erro: 'nao_encontrado' | 'limite' }>}
+ */
+export function inserirCopiaDePipeline(tenantId, origemId, limite, montar) {
+  return getTenantClient(tenantId, async (tx) => {
+    await travarPipelines(tx, tenantId);
+
+    const [origem] = await tx.$queryRaw`
+      SELECT
+        ${RETORNO_PIPELINE_SQL}
+      FROM
+        modulo_crm.crm_pipeline
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${origemId}::uuid
+    `;
+
+    if (!origem) {
+      return { erro: 'nao_encontrado' };
+    }
+
+    const existentes = await tx.$queryRaw`
+      SELECT
+        name
+      FROM
+        modulo_crm.crm_pipeline
+      WHERE
+        tenant_id = ${tenantId}::uuid
+    `;
+
+    if (existentes.length >= limite) {
+      return { erro: 'limite' };
+    }
+
+    const etapas = await buscarEtapasDoPipeline(tx, tenantId, origemId);
+    const copia = montar({
+      origem,
+      etapas,
+      chavesEmUso: await buscarChavesDeStatus(tx, tenantId),
+      nomesEmUso: new Set(existentes.map((linha) => linha.name)),
+    });
+    const { automacao } = copia;
+
+    const [criado] = await tx.$queryRaw`
+      INSERT INTO
+        modulo_crm.crm_pipeline (
+          tenant_id,
+          name,
+          type,
+          position,
+          operator_visible,
+          auto_create_enabled,
+          auto_create_from_pipeline_id,
+          auto_create_initial_status,
+          auto_create_owner_rule,
+          auto_create_owner_id,
+          entrada_ativa,
+          entrada_status_key
+        )
+      VALUES
+        (
+          ${tenantId}::uuid,
+          ${copia.nome},
+          ${origem.tipo},
+          ${existentes.length},
+          ${copia.visivelOperador},
+          ${automacao.ativa},
+          ${automacao.origemId}::uuid,
+          ${automacao.statusInicial},
+          ${automacao.regraDoDono},
+          ${automacao.donoId}::uuid,
+          ${copia.entradaKey !== null},
+          ${copia.entradaKey}
+        )
+      RETURNING
+        ${RETORNO_PIPELINE_SQL}
+    `;
+
+    await inserirEtapas(tx, tenantId, criado.id, copia.etapas);
+
+    return { pipeline: criado };
+  });
+}
+
+/**
+ * Liga a etapa Entrada: a primeira etapa do funil, aberta. Na primeira vez cria a etapa; depois de
+ * desligada, reativa a mesma. Sob o lock por tenant.
+ *
+ * @param {string} tenantId
+ * @param {string} id
+ * @param {{ nome: string, cor: string, chaveDe: (usadas: Set<string>) => string }} etapa
+ * @returns {Promise<Pipeline | undefined>} `undefined`: funil inexistente
+ */
+export function ligarEtapaEntrada(tenantId, id, { nome, cor, chaveDe }) {
+  return getTenantClient(tenantId, async (tx) => {
+    await travarPipelines(tx, tenantId);
+
+    const [atual] = await tx.$queryRaw`
+      SELECT
+        entrada_status_key AS key
+      FROM
+        modulo_crm.crm_pipeline
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${id}::uuid
+      FOR UPDATE
+    `;
+
+    if (!atual) {
+      return undefined;
+    }
+
+    const [{ primeira }] = await tx.$queryRaw`
+      SELECT
+        COALESCE(min(position), 1)::int - 1 AS primeira
+      FROM
+        modulo_crm.crm_option
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND kind = 'status'
+        AND pipeline_id = ${id}::uuid
+    `;
+    let chave = atual.key;
+
+    if (chave) {
+      await tx.$executeRaw`
+        UPDATE modulo_crm.crm_option
+        SET
+          is_active = TRUE,
+          position = ${primeira}
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND kind = 'status'
+          AND pipeline_id = ${id}::uuid
+          AND key = ${chave}
+      `;
+    } else {
+      chave = chaveDe(await buscarChavesDeStatus(tx, tenantId));
+
+      await tx.$executeRaw`
+        INSERT INTO
+          modulo_crm.crm_option (tenant_id, kind, pipeline_id, key, label, color, category, position)
+        VALUES
+          (
+            ${tenantId}::uuid,
+            'status',
+            ${id}::uuid,
+            ${chave},
+            ${nome},
+            ${cor},
+            'aberto',
+            ${primeira}
+          )
+      `;
+    }
+
+    const [salvo] = await tx.$queryRaw`
+      UPDATE modulo_crm.crm_pipeline
+      SET
+        entrada_ativa = TRUE,
+        entrada_status_key = ${chave}
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${id}::uuid
+      RETURNING
+        ${RETORNO_PIPELINE_SQL}
+    `;
+
+    return salvo;
+  });
+}
+
+/**
+ * Desliga a etapa Entrada em dois tempos, para nenhuma oportunidade nova cair nela enquanto o
+ * service esvazia a etapa: primeiro marca o funil (`desativarEtapa: false`); depois que a etapa
+ * está vazia, desativa a etapa (`true`). A etapa continua gravada para religar.
+ *
+ * @param {string} tenantId
+ * @param {string} id
+ * @param {{ desativarEtapa: boolean }} opcoes
+ * @returns {Promise<Pipeline | undefined>}
+ */
+export function desligarEtapaEntrada(tenantId, id, { desativarEtapa }) {
+  return getTenantClient(tenantId, async (tx) => {
+    const [salvo] = await tx.$queryRaw`
+      UPDATE modulo_crm.crm_pipeline
+      SET
+        entrada_ativa = FALSE
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${id}::uuid
+      RETURNING
+        ${RETORNO_PIPELINE_SQL}
+    `;
+
+    if (desativarEtapa && salvo?.entrada_key) {
+      await tx.$executeRaw`
+        UPDATE modulo_crm.crm_option
+        SET
+          is_active = FALSE
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND kind = 'status'
+          AND pipeline_id = ${id}::uuid
+          AND key = ${salvo.entrada_key}
+      `;
+    }
+
+    return salvo;
+  });
+}
+
+/**
+ * A etapa Entrada do funil padrão ou de `pipelineId`, quando ligada: a chave onde nasce a
+ * oportunidade vinda de bot, WhatsApp e API pública. `null` sem Entrada ligada.
+ *
+ * @param {string} tenantId
+ * @param {string} [pipelineId]  sem ele, o funil padrão
+ * @returns {Promise<string | null>}
+ */
+export async function buscarChaveDaEntrada(tenantId, pipelineId) {
+  const [linha] = await getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        entrada_status_key AS key
+      FROM
+        modulo_crm.crm_pipeline
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND entrada_ativa
+        AND id = COALESCE(${pipelineId ?? null}::uuid, ${pipelinePadraoSql(tenantId)})
+    `,
+  );
+
+  return linha?.key ?? null;
 }

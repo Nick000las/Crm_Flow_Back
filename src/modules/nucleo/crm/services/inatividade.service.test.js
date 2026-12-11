@@ -8,10 +8,10 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import {
   buscarDiasPorStatus,
   contarEsfriandoPorResponsavel,
-  definirDiasPorStatus,
 } from '../adapters/crm-inatividade.repository.js';
 import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import { listarDonosAtivosDoTenant } from '../adapters/usuarios.repository.js';
+import { definirParametrosDasEtapas } from './etapa-parametros.service.js';
 import {
   dataEHoraLocal,
   listarInatividade,
@@ -30,7 +30,12 @@ vi.mock('#core/tenant/module-access.js', () => ({ listarTenantsAtivosDoModulo: v
 vi.mock('../adapters/crm-inatividade.repository.js', () => ({
   buscarDiasPorStatus: vi.fn(),
   contarEsfriandoPorResponsavel: vi.fn(),
-  definirDiasPorStatus: vi.fn(),
+}));
+
+// A gravação e as regras dos dias são do service único da etapa (S2-010), testado à parte.
+vi.mock('./etapa-parametros.service.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  definirParametrosDasEtapas: vi.fn(async () => []),
 }));
 
 vi.mock('../adapters/crm-pipelines.repository.js', () => ({ buscarPipelines: vi.fn() }));
@@ -68,25 +73,38 @@ beforeEach(() => {
 });
 
 describe('configuração dos dias por status', () => {
-  it('grava o mapa e devolve a lista atualizada', async () => {
+  it('grava pelo service único da etapa (S2-010) e devolve a lista atualizada', async () => {
     await expect(salvarInatividade(TENANT, { status: { novo: DIAS } })).resolves.toBe(STATUS);
-    expect(definirDiasPorStatus).toHaveBeenCalledWith(TENANT, { novo: DIAS }, undefined);
+
+    expect(definirParametrosDasEtapas).toHaveBeenCalledWith(
+      TENANT,
+      [{ etapa: STATUS[0], staleDays: DIAS, campo: 'status.novo' }],
+      { pipelineId: undefined },
+    );
   });
 
-  it('status inexistente ou fechado (ganho/perdido) com dias → 400; desligar um fechado passa', async () => {
+  it('etapa que já tem os mesmos dias não é regravada', async () => {
+    await salvarInatividade(TENANT, { status: { novo: 1, ganho: null } });
+
+    expect(definirParametrosDasEtapas).toHaveBeenCalledWith(TENANT, [], {
+      pipelineId: undefined,
+    });
+  });
+
+  it('status inexistente ou fechado (ganho/perdido) com dias → 400', async () => {
+    vi.mocked(definirParametrosDasEtapas).mockImplementationOnce(
+      (await vi.importActual('./etapa-parametros.service.js')).definirParametrosDasEtapas,
+    );
+
     await expect(salvarInatividade(TENANT, { status: { sumiu: DIAS } })).rejects.toMatchObject({
       statusCode: HTTP_STATUS.BAD_REQUEST,
       fields: { 'status.sumiu': [expect.stringContaining('não existe')] },
     });
 
-    await expect(salvarInatividade(TENANT, { status: { ganho: DIAS } })).rejects.toThrow(
-      'não esfria',
-    );
-
-    expect(definirDiasPorStatus).not.toHaveBeenCalled();
-
-    await salvarInatividade(TENANT, { status: { ganho: null } });
-    expect(definirDiasPorStatus).toHaveBeenCalledWith(TENANT, { ganho: null }, undefined);
+    await expect(salvarInatividade(TENANT, { status: { ganho: DIAS } })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      fields: { 'status.ganho': [expect.stringContaining('não esfria')] },
+    });
   });
 });
 
@@ -100,7 +118,10 @@ describe('configuração por pipeline (S0-11)', () => {
     await expect(listarInatividade(TENANT, PIPELINE)).resolves.toBe(STATUS);
     expect(buscarDiasPorStatus).toHaveBeenCalledWith(TENANT, PIPELINE);
     await salvarInatividade(TENANT, { status: { novo: DIAS } }, PIPELINE);
-    expect(definirDiasPorStatus).toHaveBeenCalledWith(TENANT, { novo: DIAS }, PIPELINE);
+
+    expect(definirParametrosDasEtapas).toHaveBeenCalledWith(TENANT, expect.any(Array), {
+      pipelineId: PIPELINE,
+    });
   });
 
   it('pipeline inexistente ou de outro tenant → 404, sem ler nem gravar', async () => {
@@ -113,7 +134,7 @@ describe('configuração por pipeline (S0-11)', () => {
     ).rejects.toMatchObject({ statusCode: HTTP_STATUS.NOT_FOUND });
 
     expect(buscarDiasPorStatus).not.toHaveBeenCalled();
-    expect(definirDiasPorStatus).not.toHaveBeenCalled();
+    expect(definirParametrosDasEtapas).not.toHaveBeenCalled();
   });
 
   it('sem pipelineId não consulta os pipelines (o padrão, como antes)', async () => {

@@ -6,6 +6,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { inserirOpcoes } from '../adapters/crm-options.repository.js';
 import {
   buscarPipelines,
+  inserirCopiaDePipeline,
   inserirPipelineDeAtendimento,
   inserirPipelineDentroDoLimite,
   inserirPipelinePadrao,
@@ -21,13 +22,17 @@ import {
 } from '../constants.js';
 import {
   criarPipeline,
+  duplicarPipeline,
   listarModelosDeFunil,
+  montarCopiaDoPipeline,
   montarStatusDoModelo,
+  nomeDaCopia,
   reconciliarPipelines,
 } from './pipelines.service.js';
 
 vi.mock('../adapters/crm-pipelines.repository.js', () => ({
   buscarPipelines: vi.fn(),
+  inserirCopiaDePipeline: vi.fn(),
   inserirPipelineDeAtendimento: vi.fn(),
   inserirPipelineDentroDoLimite: vi.fn(),
   inserirPipelinePadrao: vi.fn(),
@@ -46,6 +51,9 @@ const PROBABILIDADE_GANHO = 100;
 const PROBABILIDADE_ABERTA = 10;
 const DIAS_ABERTA = 1;
 const FUNIS_USADOS = 2;
+const DIAS_DA_COPIA = 3;
+const PROBABILIDADE_DA_COPIA = 20;
+const LIMITE_PEQUENO = 3;
 const VENDAS = { id: 'vendas', tipo: TIPOS_PIPELINE.VENDAS };
 const ATENDIMENTO = { id: 'atendimento', tipo: TIPOS_PIPELINE.ATENDIMENTO };
 
@@ -297,6 +305,106 @@ describe('listarModelosDeFunil', () => {
           diasParaEsfriar: DIAS_ABERTA,
         },
       ]),
+    });
+  });
+});
+
+describe('nomeDaCopia', () => {
+  it('"X (cópia)" e, se já existe, "X (cópia 2)", "X (cópia 3)"', () => {
+    expect(nomeDaCopia('Vendas', new Set(['Vendas']))).toBe('Vendas (cópia)');
+    expect(nomeDaCopia('Vendas', new Set(['Vendas (cópia)']))).toBe('Vendas (cópia 2)');
+
+    expect(nomeDaCopia('Vendas', new Set(['Vendas (cópia)', 'Vendas (cópia 2)']))).toBe(
+      'Vendas (cópia 3)',
+    );
+  });
+});
+
+describe('montarCopiaDoPipeline', () => {
+  const etapa = (key, label, category, extra = {}) => ({
+    key,
+    label,
+    color: '#111111',
+    category,
+    ativo: true,
+    staleDays: null,
+    probabilidadePadrao: null,
+    ...extra,
+  });
+  const origem = {
+    id: 'o',
+    nome: 'Vendas',
+    tipo: TIPOS_PIPELINE.VENDAS,
+    visivel_operador: false,
+    entrada_ativa: true,
+    entrada_key: 'entrada',
+    automacao_ativa: true,
+    automacao_origem_id: 'x',
+    automacao_status_inicial: 'novo',
+    automacao_regra_dono: 'none',
+    automacao_dono_id: null,
+  };
+
+  it('copia etapas ativas na ordem com chave nova, visibilidade e Entrada; automação nasce desligada', () => {
+    const copia = montarCopiaDoPipeline({
+      origem,
+      etapas: [
+        etapa('entrada', 'Entrada', CATEGORIAS_STATUS.ABERTO),
+        etapa('novo', 'Novo', CATEGORIAS_STATUS.ABERTO, {
+          staleDays: DIAS_DA_COPIA,
+          probabilidadePadrao: PROBABILIDADE_DA_COPIA,
+        }),
+        etapa('velha', 'Velha', CATEGORIAS_STATUS.ABERTO, { ativo: false }),
+        etapa('ganho', 'Ganho', CATEGORIAS_STATUS.GANHO, {
+          probabilidadePadrao: PROBABILIDADE_GANHO,
+        }),
+      ],
+      chavesEmUso: new Set(['entrada', 'novo', 'ganho']),
+      nomesEmUso: new Set(['Vendas']),
+    });
+
+    expect(copia.nome).toBe('Vendas (cópia)');
+    expect(copia.visivelOperador).toBe(false);
+    expect(copia.entradaKey).toBe('entrada_2');
+    expect(copia.etapas.map((item) => item.key)).toEqual(['entrada_2', 'novo_2', 'ganho_2']);
+
+    expect(copia.etapas[1]).toMatchObject({
+      staleDays: DIAS_DA_COPIA,
+      probabilidadePadrao: PROBABILIDADE_DA_COPIA,
+    });
+
+    expect(copia.automacao).toMatchObject({ ativa: false, statusInicial: 'novo_2', origemId: 'x' });
+  });
+
+  it('sem Entrada ligada, a cópia não tem Entrada (etapa desativada não vai)', () => {
+    const copia = montarCopiaDoPipeline({
+      origem: { ...origem, entrada_ativa: false },
+      etapas: [etapa('entrada', 'Entrada', CATEGORIAS_STATUS.ABERTO, { ativo: false })],
+      chavesEmUso: new Set(),
+      nomesEmUso: new Set(),
+    });
+
+    expect(copia.entradaKey).toBeNull();
+    expect(copia.etapas).toEqual([]);
+  });
+});
+
+describe('duplicarPipeline', () => {
+  it('limite atingido: 400 com o número lido e a saída', async () => {
+    configurar({ limite: LIMITE_PEQUENO });
+    vi.mocked(inserirCopiaDePipeline).mockResolvedValue({ erro: 'limite' });
+
+    await expect(duplicarPipeline(TENANT, 'f')).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      message: expect.stringContaining('limite desta empresa é de 3 funis'),
+    });
+  });
+
+  it('funil inexistente: 404', async () => {
+    vi.mocked(inserirCopiaDePipeline).mockResolvedValue({ erro: 'nao_encontrado' });
+
+    await expect(duplicarPipeline(TENANT, 'f')).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.NOT_FOUND,
     });
   });
 });

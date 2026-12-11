@@ -43,13 +43,46 @@ Configurações → Pipelines. Cada pipeline tem nome, tipo (Vendas ou Atendimen
 - Pipeline que é origem da automação de outro não pode ser excluído.
 - Pipeline novo de Vendas nasce com Novo, Ganho e Perdido. Pós-venda nasce com Aguardando início, Em atendimento, Concluído e Cancelado.
 
+### Duplicar funil
+
+`POST /crm/configuracoes/pipelines/:id/duplicar` (só DONO e MASTER, sem corpo) cria um funil novo a partir de um existente e responde `201` com o funil no mesmo formato de `POST /crm/configuracoes/pipelines`. A cópia é ativa e leva o `tipo` do original.
+
+- **Leva:** as etapas ativas (nome, cor, categoria, probabilidade, dias para esfriar e ordem), a visibilidade para o operador, a etapa Entrada (se estiver ligada) e, no Pós-venda, a automação (origem, etapa inicial, regra de dono e usuário fixo).
+- **Não leva:** regras de campo obrigatório e layout do cartão. Valem por chave de etapa e são do tenant, e a cópia nasce com chaves novas.
+- **Nome:** "X (cópia)"; se já existir, "X (cópia 2)", "X (cópia 3)"...
+- **Chaves de etapa:** a mesma regra do funil novo por modelo: nunca repetem a de outro funil do tenant (`novo` vira `novo_2`).
+- **Automação desligada:** a cópia de um Pós-venda nasce com a automação desligada, mesmo que a do original esteja ligada. Ligada nos dois, cada venda ganha criaria dois cards (ver Atendimento automático). O dono liga quando decidir qual dos dois deve receber.
+- **Limite:** o mesmo de criar funil (`crm.funis.limite`, desativados contam), com a mesma trava em corrida; acima dele, 400 com o número lido. Funil inexistente: 404.
+
+### Etapa Entrada
+
+Opcional por funil (S2-016). `PUT /crm/configuracoes/pipelines/:id` aceita `entradaAtiva` (booleano, aditivo), e o funil responde `entrada: { ativa, key }` (`key` é a chave da etapa; fica gravada depois de desligar).
+
+- **Ligar:** cria a etapa "Entrada" (categoria aberta, sempre a primeira). Religar reativa a mesma etapa, sem criar outra. A chave nunca repete a de outro funil (`entrada`, `entrada_2`...).
+- **Onde nasce:** pessoa criada por WhatsApp ou Instagram (`identificarOuCriarPessoa`), `criarOportunidade` da API pública sem `statusKey`, e a oportunidade do Assistente (`registrarOportunidadeDaAcao`). No Assistente, a Entrada vale **em vez** da etapa gravada no destino da ação, enquanto estiver ligada; a gravada volta a valer ao desligar. Quem informa a etapa (`statusKey`, quadro) cai onde pediu. Criado à mão e importação, no funil padrão com Entrada, nascem na primeira etapa **comum** (a Entrada é de triagem). `POST /crm/oportunidades` sem etapa cai na primeira etapa aberta, que é a Entrada, se ligada.
+- **Aceitar e descartar** são ações do quadro: aceitar move o negócio para a próxima etapa aberta; descartar **arquiva** o negócio (não marca perdido; decisão do desenvolvimento, aberta para o dono confirmar).
+- **Desligar:** leva os negócios **ativos** da Entrada para a próxima etapa aberta e ativa do funil (pelo mesmo caminho do "Mover negócios", com histórico e eventos) e desativa a etapa. Sem outra etapa aberta ativa, `409` ensinando a criar uma. Se algum negócio não puder sair (campo obrigatório da próxima etapa), `409` e a Entrada continua ligada; os que já saíram ficam onde estão. Arquivados e na lixeira ficam na etapa desativada e voltam a ela se restaurados.
+- **Proteções:** a Entrada não é desativada, excluída nem muda de categoria pelas rotas de etapa (`409`); renomear, cor e dias continuam livres. Reordenar mantém a Entrada na frente.
+
 ### Status e categorias
 
 Os status são por pipeline, cada um com nome, cor, ordem e uma categoria: `aberto`, `ganho` ou `perdido`. Regras e relatórios usam a categoria, não o nome, e por isso o dono pode renomear "Perdido". A chave do status é imutável. Status em uso é desativado, não excluído. O dono ainda pode reordenar, criar e editar status, e a probabilidade padrão de cada um (ver [Forecast](crm-forecast.md)).
 
 Na listagem, `usos` conta só as oportunidades **ativas** da etapa (as do quadro); as arquivadas e as que estão na lixeira vêm à parte em `usosForaDoQuadro`. Até a S2-009, `usos` somava as duas. Excluir a etapa continua bloqueado se houver qualquer uma das duas: a arquivada pode voltar e precisa da etapa.
 
-A listagem de pipelines (`GET /crm/configuracoes/pipelines`) traz, em cada etapa, `staleDays`: os dias para esfriar, inteiro de 1 a 365, ou `null` quando estão desligados ou a categoria não esfria. Vem junto de `probabilidadePadrao` e `usos`, e os campos que já existiam não mudaram. Assim o editor de funil lê etapa, probabilidade e dias numa chamada só. A escrita não mudou: os dias continuam sendo gravados pelos caminhos de status e de inatividade (ver [qualidade e produtividade](crm-qualidade-e-produtividade.md)), e as respostas de escrita de status não trazem `staleDays`.
+A listagem de pipelines (`GET /crm/configuracoes/pipelines`) traz, em cada etapa, `staleDays`: os dias para esfriar, inteiro de 1 a 365, ou `null` quando estão desligados ou a categoria não esfria. Vem junto de `probabilidadePadrao` e `usos`, e os campos que já existiam não mudaram. Assim o editor de funil lê etapa, probabilidade e dias numa chamada só. As respostas de escrita de status não trazem `staleDays`.
+
+### Dias para esfriar e probabilidade num lugar só (S2-010)
+
+Os dois valores são uma coluna cada da etapa (`crm_option.stale_days` e `default_probability`) e, depois que a etapa existe, só um service os grava: `etapa-parametros.service.js` (`definirParametrosDaEtapa`). As rotas antigas continuam com o mesmo contrato e passam por ele: `PUT /crm/configuracoes/pipelines/:id/status/:opcaoId` (e `PUT /crm/configuracoes/listas/status/:id`, do funil padrão) e `PUT /crm/configuracoes/inatividade?pipelineId=`. No front, o editor de funil é o único lugar que edita os dois; Configurações → Inatividade só mostra o resumo e liga ou desliga.
+
+- Valida: dias de 1 a 365, só em etapa aberta (`null` desliga em qualquer uma); probabilidade de 0 a 100, com ganho sempre 100 e perdido sempre 0. Erro é 400 antes de gravar qualquer etapa.
+- Campo ausente não mexe na coluna: salvar só o nome não zera os dias nem a probabilidade. `staleDays: null` desliga os dias. Na inatividade, etapa que já tem os mesmos dias não é regravada.
+- Gravar dias (inclusive `null`) exige a flag `crm.inatividade`, conferida uma vez por chamada (403 `FEATURE_NOT_ENABLED`); sem dias no corpo, a flag não é consultada e a probabilidade continua editável.
+- Tudo num UPDATE só, com `updated_at = now()`, que é a marca do cache do forecast; o schema de campos é invalidado em seguida.
+- Etapa que deixa de ser aberta (vira ganho ou perdido) tem os dias limpos na mesma gravação, sem exigir a flag: etapa fechada não esfria e o valor ficaria órfão. Mandar dias junto com a categoria fechada é 400. A probabilidade vira 100 ou 0 pelo trigger da migration 0048.
+- Criar etapa (`POST .../status`) continua aceitando `staleDays` e `probabilidadePadrao` com as mesmas regras.
+- Não houve migração de dados: as colunas já eram únicas.
 
 ### Mover negócios para outra etapa
 
@@ -60,6 +93,21 @@ No editor de funil, ao desativar uma etapa em uso, o dono pode esvaziá-la: "Mov
 - Destino perdido pede o motivo da perda uma vez, e ele vai para todos os movidos. Sem ele, 400 antes de mexer em qualquer negócio.
 - Um negócio que falha (campo obrigatório ausente, pessoa anonimizada, alguém o moveu no meio do caminho) não para os outros: vai para o relatório com o motivo. Rodar de novo só move o que sobrou na etapa.
 - O trabalho é feito em pedaços de 100, todos na mesma chamada. Cada negócio leva dezenas de milissegundos, então uma etapa com milhares de negócios demora (cerca de 1 minuto para mil).
+
+### Mover o negócio para outro funil
+
+No card do quadro, "Mover para outro funil…" leva **um** negócio para outro funil, já na etapa escolhida (S2-015). Qualquer papel que veja o negócio e possa mudar o status. É o mesmo service único, numa transação só: troca o funil e a etapa juntos.
+
+- Destino: funil do mesmo tenant, ativo e diferente do atual. Funil de outro tenant (ou que não existe) é 404; oculto para o OPERADOR é 403; desativado, o mesmo funil ou etapa que não é dele (ou desativada) é 400. Negócio em funil oculto para o OPERADOR é 404, como em toda rota por id.
+- Arquivado (409) e na lixeira (404) ficam fora, como no "Mover negócios para…". Pessoa anonimizada é 409.
+- Versão antiga é **409**, com o estado atual em `details.atual` (diferente do mover de etapa, em que a última vence): levar o negócio para outro quadro por cima da mudança de outra pessoa a esconderia.
+- Valem as regras de obrigatoriedade da etapa de destino, inclusive o motivo da perda se ela for perdida (400 `CAMPOS_OBRIGATORIOS`).
+- Datas e probabilidade seguem a troca de etapa: ganho → ganho mantém a data do ganho; a probabilidade própria volta à padrão da etapa de destino, com o aviso `PROBABILIDADE_REDEFINIDA`, mesmo que a chave da etapa se repita entre os funis.
+- Histórico na pessoa: `oportunidade_movida_de_funil`, com "Movido de Vendas para Pós-venda" em `detalhes.resumo` (nomes do momento) e os ids e chaves de origem e destino; entra na categoria Ciclo de vida.
+- Outbox: `deal.pipeline_changed`, com `pipelineId` e `status` (destino), `pipelineAnteriorId` e `statusAnterior` (origem), `categoria` e `categoriaAnterior`. O despacho do quadro avisa os **dois** quadros: o de origem relê e não acha mais o card.
+- Oportunidade principal, ciclo de vida e score são recalculados. Cliente é venda ganha em funil de **Vendas**: levar a venda ganha para o Pós-venda muda o ciclo da pessoa (e trazê-la de volta para a etapa ganha de Vendas a faz cliente de novo). O forecast lê a própria oportunidade, no funil novo.
+- Pós-venda automático é um por venda de origem: se a venda já gerou o seu (em qualquer funil, até arquivado ou na lixeira), ganhar de novo ao trocar de funil não cria outro. Levar a venda ganha para uma etapa aberta do Pós-venda não marca os atendimentos dela com "origem reaberta"; só voltar a ser venda aberta num funil de Vendas marca.
+- Um atendimento não vai para um funil que já tem outro atendimento da mesma venda (409).
 
 ### Mudar status, ganhar, perder e reabrir
 
@@ -79,6 +127,8 @@ O campo "Motivo da perda" nasce ligado em todo negócio, e a regra do sistema "m
 
 O pipeline de Pós-venda (tipo Atendimento) pode nascer sozinho de uma venda ganha. O dono liga a automação e escolhe: de qual pipeline de Vendas vem, em qual status aberto o card nasce e quem assume (o responsável da pessoa, um usuário fixo ou ninguém). Repetir o ganho não duplica o card. Se o status escolhido foi desativado, vale o primeiro aberto do pipeline. Reabrir a venda marca os atendimentos que nasceram dela com "origem reaberta".
 
+Um funil de Vendas só tem **um** Pós-venda ativo e ligado (S2-011): como cada venda ganha cria um card em cada funil que a tem como origem, dois ligados criariam dois cards. Ligar a automação ou reativar um Pós-venda com a mesma origem de outro já ligado dá 400 dizendo qual funil já cria o card e o que fazer (desligar o outro ou escolher outra origem). Um mesmo Pós-venda recebe de uma origem só: trocar a origem substitui a anterior. A conferência só roda quando a automação ou o `ativo` mudam, então configuração antiga não trava edições que não a tocam.
+
 ### Oportunidade criada pelo Assistente
 
 O dono escolhe, por ação do bot, o pipeline e a etapa onde o Assistente cria a oportunidade. Se a pessoa já tem oportunidade aberta naquele pipeline, o Assistente atualiza essa em vez de criar outra (segunda venda): preenche título e valor vazios e só avança a etapa, nunca recua. Pipeline apagado ou etapa apagada desfazem a escolha; desativados a suspendem. Detalhes em [crm-assistente.md](crm-assistente.md) (S1-B07).
@@ -95,27 +145,31 @@ O dono decide quais pipelines o OPERADOR enxerga; DONO e MASTER veem tudo. Vale 
 
 Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`), só com ids e chaves de status, sem dado pessoal. Quem consome é o [quadro comercial](crm-quadro-comercial.md), pelo consumidor `quadro` de `#core/eventos`, com cursor próprio. A limpeza diária apaga eventos com mais de 7 dias já lidos por todos os consumidores que retêm eventos.
 
-| Entidade   | Eventos                                                                                                                                 |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Deal       | `deal.created`, `updated`, `status_changed`, `won`, `lost`, `reopened`, `archived`, `unarchived`, `deleted`, `restored`                 |
-| Pessoa     | `person.updated`, `archived`, `unarchived`, `merged`, `anonymized`                                                                      |
-| Formulário | `form.link_created`, `link_revoked`, `submitted` (ver [Formulários](crm-formularios.md)), confirmados sem aviso pelo despacho do quadro |
+| Entidade   | Eventos                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deal       | `deal.created`, `updated`, `status_changed`, `won`, `lost`, `reopened`, `archived`, `unarchived`, `deleted`, `restored`, `pipeline_changed` |
+| Pessoa     | `person.updated`, `archived`, `unarchived`, `merged`, `anonymized`                                                                          |
+| Formulário | `form.link_created`, `link_revoked`, `submitted` (ver [Formulários](crm-formularios.md)), confirmados sem aviso pelo despacho do quadro     |
 
 ## Estado
 
-| Feature                           | Back   | Front            | Flag                   | Origem   |
-| --------------------------------- | ------ | ---------------- | ---------------------- | -------- |
-| Oportunidades da pessoa           | pronto | handoff entregue | sempre ligado          | M2.5     |
-| Oportunidade principal            | pronto | handoff entregue | sempre ligado          | M2.5     |
-| Ciclo de vida e colunas do ciclo  | pronto | handoff entregue | sempre ligado          | FC4      |
-| Pipelines (CRUD e limite)         | pronto | handoff entregue | sempre ligado          | M2.5     |
-| Status e categorias por pipeline  | pronto | handoff entregue | sempre ligado          | M2.5     |
-| Mudar status, ganhar, perder      | pronto | handoff entregue | sempre ligado          | M2.5     |
-| Motivo da perda ligado por padrão | pronto | handoff entregue | `crm.regras` (a regra) | P0       |
-| Atendimento automático            | pronto | handoff entregue | sempre ligado          | M2.5     |
-| Visibilidade por pipeline         | pronto | handoff entregue | sempre ligado          | M3       |
-| Eventos (outbox)                  | pronto | não se aplica    | sempre ligado          | M2.5, M5 |
-| Mover negócios para outra etapa   | pronto | a fazer (T10)    | sempre ligado          | S2-009   |
+| Feature                           | Back   | Front            | Flag                     | Origem   |
+| --------------------------------- | ------ | ---------------- | ------------------------ | -------- |
+| Oportunidades da pessoa           | pronto | handoff entregue | sempre ligado            | M2.5     |
+| Oportunidade principal            | pronto | handoff entregue | sempre ligado            | M2.5     |
+| Ciclo de vida e colunas do ciclo  | pronto | handoff entregue | sempre ligado            | FC4      |
+| Pipelines (CRUD e limite)         | pronto | handoff entregue | sempre ligado            | M2.5     |
+| Status e categorias por pipeline  | pronto | handoff entregue | sempre ligado            | M2.5     |
+| Mudar status, ganhar, perder      | pronto | handoff entregue | sempre ligado            | M2.5     |
+| Motivo da perda ligado por padrão | pronto | handoff entregue | `crm.regras` (a regra)   | P0       |
+| Atendimento automático            | pronto | handoff entregue | sempre ligado            | M2.5     |
+| Visibilidade por pipeline         | pronto | handoff entregue | sempre ligado            | M3       |
+| Eventos (outbox)                  | pronto | não se aplica    | sempre ligado            | M2.5, M5 |
+| Mover negócios para outra etapa   | pronto | a fazer (T10)    | sempre ligado            | S2-009   |
+| Mover negócio para outro funil    | pronto | pronto (card)    | sempre ligado            | S2-015   |
+| Duplicar funil                    | pronto | a fazer          | sempre ligado            | S2-018   |
+| Etapa Entrada por funil           | pronto | a fazer          | sempre ligado            | S2-016   |
+| Dias e probabilidade num service  | pronto | editor de funil  | `crm.inatividade` (dias) | S2-010   |
 
 ## Regras e limites
 
@@ -186,6 +240,7 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | `PUT /crm/oportunidades/:id`                                                                                | Editar dados                                                   |
 | `PATCH /crm/oportunidades/:id/status`                                                                       | Mudar status, ganhar, perder, reabrir                          |
 | `POST /crm/oportunidades/:id/arquivar`, `desarquivar`, `excluir`, `restaurar`                               | Situação                                                       |
+| `POST /crm/oportunidades/:id/mover-funil`                                                                   | Mover para outro funil, já na etapa escolhida (S2-015)         |
 | `GET`, `POST /crm/configuracoes/pipelines`                                                                  | Listar e criar pipelines                                       |
 | `GET /crm/configuracoes/pipelines/modelos`                                                                  | Limite, funis usados e modelos de funil (todos os papéis leem) |
 | `PUT`, `DELETE /crm/configuracoes/pipelines/:id`                                                            | Editar (nome, ativo, visibilidade, automação) e excluir        |
@@ -193,6 +248,8 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | `POST /crm/configuracoes/pipelines/:id/status/:opcaoId/mover-negocios`                                      | Mover os negócios ativos da etapa para outra                   |
 
 Contrato do mover (`mover-negocios.service.js`): corpo `{ destinoOpcaoId, campos?: { motivoPerda } }`; resposta `{ movidos, ignorados, falhas: [{ oportunidadeId, motivo, codigo, campos? }] }`, em que `ignorados` são os arquivados e na lixeira da etapa. Funil ou etapa de origem inexistente é 404; destino de outro funil, desativado ou igual à origem, ou perdido sem motivo, é 400.
+
+Contrato do mover para outro funil (`moverOportunidadeParaOutroFunil` em `oportunidades.service.js`): corpo `{ pipelineId, status, motivoPerda?, probabilidadeFechamento?, expectedUpdatedAt? }` (`status` é a chave da etapa no funil de destino); resposta é a oportunidade, como no `PATCH .../status`, mais `pipelineAnteriorId` e `avisos`. Erros: 404 negócio ou funil inexistente (inclusive de outro tenant) e negócio na lixeira; 403 funil oculto para o papel; 400 funil desativado, o mesmo funil, etapa inválida ou `CAMPOS_OBRIGATORIOS`; 409 versão antiga (`details.atual`), negócio arquivado ou pessoa anonimizada.
 
 Contrato dos modelos: `GET /crm/configuracoes/pipelines/modelos` responde `{ limite, usados, modelos: [{ id, nome, efeito, tipo, etapas: [{ nome, cor, categoria, probabilidade, diasParaEsfriar }] }] }`; `usados` conta todos os funis do tenant.
 
@@ -202,7 +259,7 @@ Contratos (corpos e respostas) vivem no código: `controllers/oportunidades.cont
 
 **Flags**: nenhuma própria. O motivo da perda depende de `crm.regras`.
 
-**Services centrais**: `oportunidades.service.js` (única porta de escrita), `oportunidade-transicao.service.js` (regras puras de status), `pipelines.service.js`, `visibilidade-pipeline.service.js` (D4). Adapters: `crm-oportunidades.repository.js` (transação com oportunidade, pessoa, histórico e outbox; recalcula principal e ciclo), `crm-lead-read-model.js` e `crm-lead-ciclo.sql.js`.
+**Services centrais**: `oportunidades.service.js` (única porta de escrita), `oportunidade-transicao.service.js` (regras puras de status), `pipelines.service.js`, `etapa-parametros.service.js` (única escrita de dias e probabilidade da etapa, S2-010), `visibilidade-pipeline.service.js` (D4). Adapters: `crm-oportunidades.repository.js` (transação com oportunidade, pessoa, histórico e outbox; recalcula principal e ciclo), `crm-lead-read-model.js` e `crm-lead-ciclo.sql.js`.
 
 **Como a leitura do lead usa a principal** (regras de `crm-lead-read-model.js`, `FONTE_LEADS`):
 

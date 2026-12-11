@@ -289,9 +289,18 @@ rodar('Assistente (C2) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () =
       (opcao) => opcao.category === CATEGORIAS_STATUS.ABERTO,
     );
 
+    // Gravar dias exige `crm.inatividade` no próprio service desde a S2-010 (não só na rota).
+    await ligarFlags([
+      CRM_FEATURES.ASSISTENTE,
+      CRM_FEATURES.DISTRIBUICAO,
+      CRM_FEATURES.INATIVIDADE,
+    ]);
+
     await salvarInatividade(tenantId, {
       status: Object.fromEntries(abertos.map((opcao) => [opcao.key, DIAS_PARA_ESFRIAR])),
     });
+
+    await ligarFlags([CRM_FEATURES.ASSISTENTE, CRM_FEATURES.DISTRIBUICAO]);
 
     const agora = new Date();
 

@@ -13,6 +13,7 @@ import {
   buscarPipelines,
   contarOportunidadesPorPipeline,
   excluirPipeline as excluirPipelineRepository,
+  inserirCopiaDePipeline,
   inserirPipelineDeAtendimento,
   inserirPipelineDentroDoLimite,
   inserirPipelinePadrao,
@@ -22,6 +23,7 @@ import { buscarUsuarioAtivoDoTenant } from '../adapters/usuarios.repository.js';
 import {
   CATEGORIAS_STATUS,
   CHAVES_CONFIG_CRM,
+  MENSAGENS_ENTRADA,
   PIPELINES,
   PROBABILIDADE_PADRAO,
   REGRAS_DONO_ATENDIMENTO,
@@ -31,6 +33,7 @@ import {
   TIPOS_MODELO_FUNIL,
   TIPOS_PIPELINE,
 } from '../constants.js';
+import { desligarEntrada, ligarEntrada } from './entrada-funil.service.js';
 import {
   atualizarOpcao,
   chaveUnica,
@@ -102,12 +105,15 @@ function formatarPipeline(pipeline) {
     automacao_regra_dono: regraDoDono,
     automacao_dono_id: donoId,
     visivel_operador: visivelOperador,
+    entrada_ativa: entradaAtiva,
+    entrada_key: entradaKey,
     ...dados
   } = pipeline;
 
   return {
     ...dados,
     visivelOperador,
+    entrada: { ativa: entradaAtiva, key: entradaKey },
     automacao: { ativa, origemId, statusInicial, regraDoDono, donoId },
   };
 }
@@ -155,6 +161,7 @@ const TIPO_DO_MODELO = Object.freeze({
 });
 
 const CHAVE_DE_ETAPA_PADRAO = 'etapa';
+const SEGUNDA_COPIA = 2;
 
 /**
  * @typedef {import('../constants.js').MODELOS_FUNIL_PADRAO[number]} ModeloDeFunil
@@ -289,6 +296,100 @@ export async function criarPipeline(tenantId, dados) {
   return formatarPipeline(criado);
 }
 
+/**
+ * "X (cópia)", e "X (cópia 2)"... se já existir: o nome do funil duplicado nunca repete outro.
+ *
+ * @param {string} nome
+ * @param {Set<string>} nomesEmUso
+ */
+export function nomeDaCopia(nome, nomesEmUso) {
+  const base = `${nome} (cópia)`;
+
+  if (!nomesEmUso.has(base)) {
+    return base;
+  }
+
+  let numero = SEGUNDA_COPIA;
+
+  while (nomesEmUso.has(`${nome} (cópia ${numero})`)) {
+    numero += 1;
+  }
+
+  return `${nome} (cópia ${numero})`;
+}
+
+/**
+ * O que o funil duplicado leva: as etapas ativas (nome, cor, categoria, probabilidade, dias,
+ * ordem), a visibilidade para o operador e a automação. Não leva regras de campo nem layout do
+ * cartão: são do tenant e valem por chave de etapa. As chaves de etapa nunca repetem as de outro
+ * funil do tenant (mesma regra do funil novo por modelo). A automação de Pós-venda vem com os
+ * mesmos ajustes, mas desligada: ligada, a venda ganha criaria dois cards (um em cada funil).
+ *
+ * @param {Parameters<Parameters<typeof inserirCopiaDePipeline>[3]>[0]} contexto
+ * @returns {import('../adapters/crm-pipelines.repository.js').CopiaDePipeline}
+ */
+export function montarCopiaDoPipeline({ origem, etapas, chavesEmUso, nomesEmUso }) {
+  const usadas = new Set(chavesEmUso);
+  const chaveNova = new Map();
+  const ativas = etapas.filter((etapa) => etapa.ativo);
+
+  for (const etapa of ativas) {
+    const key = chaveUnica(slugify(etapa.label) || CHAVE_DE_ETAPA_PADRAO, usadas);
+
+    usadas.add(key);
+    chaveNova.set(etapa.key, key);
+  }
+
+  const inicial = chaveNova.get(origem.automacao_status_inicial) ?? null;
+  const automacao = formatarPipeline(origem).automacao;
+
+  return {
+    nome: nomeDaCopia(origem.nome, nomesEmUso),
+    visivelOperador: origem.visivel_operador,
+    entradaKey: origem.entrada_ativa ? (chaveNova.get(origem.entrada_key) ?? null) : null,
+    etapas: ativas.map((etapa) => ({
+      key: chaveNova.get(etapa.key),
+      label: etapa.label,
+      color: etapa.color,
+      category: etapa.category,
+      staleDays: etapa.staleDays ?? null,
+      probabilidadePadrao: etapa.probabilidadePadrao ?? null,
+    })),
+    automacao: {
+      ativa: false,
+      origemId: automacao.origemId,
+      statusInicial: inicial,
+      regraDoDono: automacao.regraDoDono,
+      donoId: automacao.donoId,
+    },
+  };
+}
+
+/**
+ * Duplica um funil (S2-018): mesmo limite e mesma trava em corrida de `criarPipeline`. A cópia
+ * nasce ativa, com o nome "X (cópia)".
+ *
+ * @param {string} tenantId
+ * @param {string} id
+ */
+export async function duplicarPipeline(tenantId, id) {
+  const limite = await lerLimite(tenantId);
+  const resultado = await inserirCopiaDePipeline(tenantId, id, limite, montarCopiaDoPipeline);
+
+  if (resultado.erro === 'nao_encontrado') {
+    throw erroNaoEncontrado('Funil não encontrado');
+  }
+
+  if (resultado.erro === 'limite') {
+    throw erroDeValidacao(
+      'pipeline',
+      `O limite desta empresa é de ${limite} funis, contando os desativados. O plano permite mudar esse limite: peça ao suporte para ampliar`,
+    );
+  }
+
+  return formatarPipeline(resultado.pipeline);
+}
+
 /** @param {string | undefined} tipo */
 function statusDoTipo(tipo) {
   return tipo === TIPOS_PIPELINE.ATENDIMENTO ? STATUS_DO_ATENDIMENTO : STATUS_DE_VENDAS_NOVO;
@@ -307,6 +408,33 @@ async function pipelineExistente(tenantId, id) {
   }
 
   return { pipeline, pipelines };
+}
+
+/**
+ * Dois funis de Pós-venda ativos e ligados para a mesma origem criariam dois cards a cada venda
+ * ganha. Só confere quando a automação ou o `ativo` mudam: configuração antiga não trava edições
+ * que não a tocam.
+ *
+ * @param {string} id
+ * @param {import('../adapters/crm-pipelines.repository.js').Pipeline[]} pipelines
+ * @param {string | null} origemId
+ */
+function garantirOrigemSemConcorrente(id, pipelines, origemId) {
+  const origem = pipelines.find((item) => item.id === origemId);
+  const concorrente = pipelines.find(
+    (item) =>
+      item.id !== id &&
+      item.ativo &&
+      item.automacao_ativa &&
+      item.automacao_origem_id === origem.id,
+  );
+
+  if (concorrente) {
+    throw erroDeValidacao(
+      'automacao.origemId',
+      `O funil "${concorrente.nome}" já cria um card ao ganhar "${origem.nome}": com os dois ligados, cada venda ganha criaria dois cards. Desligue a automação de "${concorrente.nome}" ou escolha outro funil de origem`,
+    );
+  }
 }
 
 /**
@@ -348,14 +476,17 @@ async function validarAutomacao(tenantId, id, pipelines, automacao) {
  * @param {string} tenantId
  * @param {string} id
  * @param {{
- *   nome?: string, ativo?: boolean, visivelOperador?: boolean,
+ *   nome?: string, ativo?: boolean, visivelOperador?: boolean, entradaAtiva?: boolean,
  *   automacao?: { ativa?: boolean, origemId?: string | null, statusInicial?: string | null, regraDoDono?: string, donoId?: string | null },
  * }} mudancas
+ * @param {{ usuarioId?: string, papel?: string }} [ator]  quem edita: desligar a Entrada move os
+ *   negócios dela como esse usuário
  */
 export async function atualizarPipeline(
   tenantId,
   id,
-  { nome, ativo, visivelOperador, automacao = {} },
+  { nome, ativo, visivelOperador, entradaAtiva, automacao = {} },
+  ator = {},
 ) {
   const { pipeline, pipelines } = await pipelineExistente(tenantId, id);
 
@@ -372,6 +503,16 @@ export async function atualizarPipeline(
 
   if (final.ativa) {
     await validarAutomacao(tenantId, id, pipelines, final);
+
+    if ((Object.keys(automacao).length > 0 || ativo === true) && (ativo ?? pipeline.ativo)) {
+      garantirOrigemSemConcorrente(id, pipelines, final.origemId);
+    }
+  }
+
+  if (entradaAtiva !== undefined && entradaAtiva !== pipeline.entrada_ativa) {
+    await (entradaAtiva
+      ? ligarEntrada(tenantId, pipeline)
+      : desligarEntrada(tenantId, pipeline, ator));
   }
 
   const salvo = await salvarPipeline(tenantId, id, {
@@ -419,6 +560,26 @@ export async function excluirPipeline(tenantId, id) {
 }
 
 /**
+ * A etapa Entrada é do funil: liga e desliga por `entradaAtiva`, nunca desativada, excluída ou
+ * com outra categoria pelos caminhos de etapa (renomear, cor e dias continuam livres).
+ *
+ * @param {string} tenantId
+ * @param {import('../adapters/crm-pipelines.repository.js').Pipeline} pipeline
+ * @param {string} opcaoId
+ */
+async function garantirQueNaoEhEntrada(tenantId, pipeline, opcaoId) {
+  if (!pipeline.entrada_key) {
+    return;
+  }
+
+  const etapas = await buscarStatusDoPipeline(tenantId, pipeline.id);
+
+  if (etapas.some((etapa) => etapa.id === opcaoId && etapa.key === pipeline.entrada_key)) {
+    throw erroDeConflito('entrada', MENSAGENS_ENTRADA.ETAPA_FIXA);
+  }
+}
+
+/**
  * Status de um pipeline: as mesmas regras da lista de Configurações, com o
  * escopo do pipeline.
  *
@@ -439,7 +600,11 @@ export async function criarStatus(tenantId, pipelineId, dados) {
  * @param {Parameters<typeof atualizarOpcao>[3]} mudancas
  */
 export async function atualizarStatus(tenantId, pipelineId, opcaoId, mudancas) {
-  await pipelineExistente(tenantId, pipelineId);
+  const { pipeline } = await pipelineExistente(tenantId, pipelineId);
+
+  if (mudancas.ativo !== undefined || mudancas.category !== undefined) {
+    await garantirQueNaoEhEntrada(tenantId, pipeline, opcaoId);
+  }
 
   return atualizarOpcao(tenantId, TIPOS_LISTA.STATUS, opcaoId, mudancas, { pipelineId });
 }
@@ -450,9 +615,18 @@ export async function atualizarStatus(tenantId, pipelineId, opcaoId, mudancas) {
  * @param {string[]} ids
  */
 export async function reordenarStatus(tenantId, pipelineId, ids) {
-  await pipelineExistente(tenantId, pipelineId);
+  const { pipeline } = await pipelineExistente(tenantId, pipelineId);
+  const entrada = pipeline.entrada_key
+    ? (await buscarStatusDoPipeline(tenantId, pipelineId)).find(
+        (etapa) => etapa.key === pipeline.entrada_key,
+      )
+    : undefined;
+  // A Entrada (ligada ou guardada) é sempre a primeira, e o editor não a manda: entra na frente.
+  const ordem = entrada
+    ? [entrada.id, ...ids.filter((idDaEtapa) => idDaEtapa !== entrada.id)]
+    : ids;
 
-  return reordenarLista(tenantId, TIPOS_LISTA.STATUS, ids, { pipelineId });
+  return reordenarLista(tenantId, TIPOS_LISTA.STATUS, ordem, { pipelineId });
 }
 
 /**
@@ -461,7 +635,9 @@ export async function reordenarStatus(tenantId, pipelineId, ids) {
  * @param {string} opcaoId
  */
 export async function excluirStatus(tenantId, pipelineId, opcaoId) {
-  await pipelineExistente(tenantId, pipelineId);
+  const { pipeline } = await pipelineExistente(tenantId, pipelineId);
+
+  await garantirQueNaoEhEntrada(tenantId, pipeline, opcaoId);
 
   return excluirOpcao(tenantId, TIPOS_LISTA.STATUS, opcaoId, { pipelineId });
 }

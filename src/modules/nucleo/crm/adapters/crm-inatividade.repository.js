@@ -1,6 +1,7 @@
 /**
- * @file ADAPTER: lead esfriando (M9) — os dias por status (`crm_option.stale_days`) e a
- * contagem do resumo diário. A regra do cálculo está em `crm-inatividade.sql.js`.
+ * @file ADAPTER: lead esfriando (M9) — leitura dos dias por status (`crm_option.stale_days`) e a
+ * contagem do resumo diário. A regra do cálculo está em `crm-inatividade.sql.js`; a escrita dos
+ * dias é `atualizarEtapas` (`crm-options.repository.js`), via `etapa-parametros.service.js`.
  */
 import { Prisma } from '@prisma/client';
 
@@ -62,40 +63,6 @@ export function buscarDiasPorStatus(tenantId, pipelineId) {
         position,
         created_at,
         id
-    `,
-  );
-}
-
-/**
- * Grava os dias de cada status do mapa (`null` desliga). Keys fora do mapa
- * não mudam. Validação (key existente, categoria aberta) é do service.
- *
- * @param {string} tenantId
- * @param {Record<string, number | null>} diasPorKey
- * @returns {Promise<number>} quantas opções mudaram
- */
-export function definirDiasPorStatus(tenantId, diasPorKey, pipelineId) {
-  const entradas = Object.entries(diasPorKey);
-
-  if (entradas.length === 0) {
-    return Promise.resolve(0);
-  }
-
-  return getTenantClient(
-    tenantId,
-    (tx) => tx.$executeRaw`
-      UPDATE modulo_crm.crm_option o
-      SET
-        stale_days = v.dias,
-        updated_at = now()
-      FROM
-        unnest(${entradas.map(([key]) => key)}::VARCHAR[], ${entradas.map(([, dias]) => dias)}::INT[]) AS v (key, dias)
-      WHERE
-        o.tenant_id = ${tenantId}::uuid
-        AND o.kind = 'status'
-        AND o.key = v.key
-        AND o.pipeline_id = ${pipelineDaConfiguracao(tenantId, pipelineId)}
-        AND o.stale_days IS DISTINCT FROM v.dias
     `,
   );
 }

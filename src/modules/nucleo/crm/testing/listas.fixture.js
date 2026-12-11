@@ -51,6 +51,7 @@ export function mockRepositorioOpcoes() {
     ),
     proximaPosicao: vi.fn(async () => 0),
     atualizarOpcao: vi.fn(),
+    atualizarEtapas: vi.fn(async (_tenantId, linhas) => linhas),
     reordenarOpcoes: vi.fn(),
     excluirOpcao: vi.fn(),
     contarUsos: vi.fn(async () => new Map()),

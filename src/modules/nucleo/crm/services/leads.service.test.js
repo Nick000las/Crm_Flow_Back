@@ -73,6 +73,10 @@ vi.mock('#core/tenant/feature-flags.js', () => ({
 }));
 
 // M11b: o enriquecimento tem teste próprio; aqui só o gancho depois de salvar.
+vi.mock('./entrada-funil.service.js', () => ({
+  etapaDeNascimentoDoFunilPadrao: vi.fn().mockResolvedValue(null),
+}));
+
 vi.mock('./cnpj.service.js', () => ({ agendarEnriquecimento: vi.fn().mockResolvedValue(0) }));
 
 // M12: o motor e a config têm teste próprio; aqui, desligada por padrão (o bloco do M12 liga).

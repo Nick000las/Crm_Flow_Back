@@ -90,6 +90,17 @@ describe('drenarEventos', () => {
     expect(registrarConsumidor).toHaveBeenCalledTimes(1);
   });
 
+  it('troca de funil (S2-015) avisa o quadro de destino e o de origem', async () => {
+    reservarLote.mockResolvedValue([
+      lote('k1', [evento('e1', 'deal', 'd1', { pipelineId: 'p2', pipelineAnteriorId: 'p1' })]),
+    ]);
+
+    expect((await drenarEventos(LIMITE)).eventos).toEqual([
+      { tenantId: TENANT, quadroRef: 'p2', entidadeId: 'd1' },
+      { tenantId: TENANT, quadroRef: 'p1', entidadeId: 'd1' },
+    ]);
+  });
+
   it('pessoa vira aviso em cada card dela', async () => {
     reservarLote.mockResolvedValue([lote('k1', [evento('e1', 'pessoa', 'l1')])]);
 

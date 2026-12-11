@@ -10,6 +10,7 @@ import {
   criarOportunidadeBodySchema,
   editarOportunidadeBodySchema,
   listarOportunidadesQuerySchema,
+  moverFunilBodySchema,
   mudarStatusBodySchema,
   oportunidadeParamSchema,
 } from '../schemas/oportunidades.schema.js';
@@ -19,6 +20,7 @@ import {
   definirLixeiraDaOportunidade,
   editarOportunidade,
   listarOportunidadesDaPessoa,
+  moverOportunidadeParaOutroFunil,
   mudarStatusDaOportunidade,
 } from '../services/oportunidades.service.js';
 
@@ -91,6 +93,18 @@ export function registrarRotasOportunidades(app) {
     return sendSuccess(
       reply,
       await mudarStatusDaOportunidade(tenantId, id, dados, userId, { papel: role }),
+    );
+  });
+
+  // S2-015: outro funil. A visibilidade da origem é conferida pelo hook (`/crm/oportunidades/:id`).
+  app.post('/crm/oportunidades/:id/mover-funil', async (req, reply) => {
+    const { tenantId, userId, role } = req.tenantContext;
+    const { id } = oportunidadeParamSchema.parse(req.params);
+    const dados = moverFunilBodySchema.parse(req.body);
+
+    return sendSuccess(
+      reply,
+      await moverOportunidadeParaOutroFunil(tenantId, id, dados, userId, { papel: role }),
     );
   });
 }

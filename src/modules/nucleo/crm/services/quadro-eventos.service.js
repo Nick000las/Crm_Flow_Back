@@ -53,6 +53,20 @@ export function registrarConsumidorDoQuadro() {
 }
 
 /**
+ * Quadros de um evento de negócio: o do funil atual e, se ele trocou de funil, o de antes.
+ *
+ * @param {{ chaves: Record<string, string> }} evento
+ * @returns {string[]}
+ */
+function quadrosDoEvento({ chaves }) {
+  const { pipelineId, pipelineAnteriorId } = chaves;
+
+  return pipelineAnteriorId && pipelineAnteriorId !== pipelineId
+    ? [pipelineId, pipelineAnteriorId]
+    : [pipelineId];
+}
+
+/**
  * @param {number} limite
  * @returns {Promise<{ ids: string[], eventos: { tenantId: string, quadroRef: string, entidadeId: string }[] }>}
  */
@@ -76,11 +90,14 @@ export async function drenarEventos(limite) {
   return {
     ids: lotes.flatMap((lote) => Array.from({ length: lote.lidos }, () => lote.token)),
     eventos: [
-      ...dosNegocios.map((evento) => ({
-        tenantId: evento.tenantId,
-        quadroRef: evento.chaves.pipelineId,
-        entidadeId: evento.entidade.id,
-      })),
+      // Troca de funil (S2-015) avisa os dois quadros: o de origem relê e não acha mais o card.
+      ...dosNegocios.flatMap((evento) =>
+        quadrosDoEvento(evento).map((quadroRef) => ({
+          tenantId: evento.tenantId,
+          quadroRef,
+          entidadeId: evento.entidade.id,
+        })),
+      ),
       ...cardsDasPessoas.map((deal) => ({
         tenantId: deal.tenant_id,
         quadroRef: deal.pipeline_id,

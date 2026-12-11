@@ -43,6 +43,7 @@ import {
   notificarAtribuicoesDoImport,
 } from './distribuicao.service.js';
 import { duplicadosDasLinhas, encontrarDuplicados, regrasDoImport } from './duplicidade.service.js';
+import { etapaDeNascimentoDoFunilPadrao } from './entrada-funil.service.js';
 import {
   customFieldsParaArmazenamento,
   exigidoNaCriacao,
@@ -526,6 +527,7 @@ async function importarLinha(
     dados.usuarioResponsavelId === undefined && distribuirLinha
       ? await distribuirLinha(dados.tags)
       : null;
+  const etapaInicial = await etapaDeNascimentoDoFunilPadrao(tenantId, { naEntrada: false });
   const criado = await criarLeadComOportunidade(
     tenantId,
     {
@@ -537,6 +539,7 @@ async function importarLinha(
       atribuidoPorRegraId: atribuicao?.regraId ?? null,
     },
     atribuicao ? { ...historico, detalhes: detalhesDaAtribuicao(atribuicao) } : historico,
+    etapaInicial ? { status: etapaInicial } : undefined,
   );
 
   return {

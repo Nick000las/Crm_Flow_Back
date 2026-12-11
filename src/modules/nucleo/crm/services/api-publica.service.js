@@ -99,6 +99,7 @@ import {
 import { listarItens as listarItensDoCatalogo } from './catalogo.service.js';
 import { resolverDestino } from './destino-oportunidade.service.js';
 import { obterRegras } from './duplicidade.service.js';
+import { etapaDeEntradaDoFunil } from './entrada-funil.service.js';
 import { criarLinkDoFormulario } from './formulario-links.service.js';
 import { atualizarLeadExistente, leadParaApi, registrarNovoLead } from './leads.service.js';
 import { leadAnonimizadoNaoEditavel } from './lgpd.service.js';
@@ -982,7 +983,13 @@ export async function criarOportunidade(ator, pessoaId, entrada) {
   const criada = await criarOportunidadeDoLead(
     tenantId,
     id,
-    { pipelineId, status: statusKey, titulo, valor },
+    // S2-016: sem etapa pedida, a oportunidade nasce na Entrada do funil, se ligada.
+    {
+      pipelineId,
+      status: statusKey ?? (await etapaDeEntradaDoFunil(tenantId, pipelineId)) ?? undefined,
+      titulo,
+      valor,
+    },
     usuarioId,
     { papel },
   );

@@ -19,6 +19,9 @@ export const EVENTOS_OPORTUNIDADE = Object.freeze({
   DESARQUIVADA: 'deal.unarchived',
   EXCLUIDA: 'deal.deleted',
   RESTAURADA: 'deal.restored',
+  // S2-015: trocou de funil. O payload traz o funil e a etapa de origem (`pipelineAnteriorId`,
+  // `statusAnterior`) e de destino (`pipelineId`, `status`): o quadro avisa os dois.
+  FUNIL_MUDOU: 'deal.pipeline_changed',
 });
 
 /** `crm_event.entidade` do que muda na pessoa e aparece nos cards dela. */

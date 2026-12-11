@@ -37,6 +37,7 @@ import {
   encontrarDuplicados,
   garantirSemDuplicados,
 } from './duplicidade.service.js';
+import { etapaDeNascimentoDoFunilPadrao } from './entrada-funil.service.js';
 import {
   camposDoContexto,
   camposParaFiltro,
@@ -252,6 +253,12 @@ export async function registrarNovoLead(tenantId, entrada, usuarioId, acesso = {
   const atribuicao = contextoDistribuicao
     ? await distribuir(tenantId, contextoDistribuicao, comListas)
     : null;
+  // S2-016: quem nasce por bot, WhatsApp ou API cai na Entrada do funil padrão, se ligada.
+  const etapaDeEntrada = oportunidade
+    ? null
+    : await etapaDeNascimentoDoFunilPadrao(tenantId, {
+        naEntrada: origem !== ORIGENS_REGISTRO.MANUAL,
+      });
   const criado = await criarLeadComOportunidade(
     tenantId,
     {
@@ -265,10 +272,14 @@ export async function registrarNovoLead(tenantId, entrada, usuarioId, acesso = {
       autorId: usuarioId ?? null,
       detalhes: atribuicao ? detalhesDaAtribuicao(atribuicao) : undefined,
     },
-    oportunidade && {
-      ...oportunidade,
-      conferir: (opcao, opcoes) => garantirRegrasDaPessoaNova(regras, input, opcao, opcoes),
-    },
+    oportunidade
+      ? {
+          ...oportunidade,
+          conferir: (opcao, opcoes) => garantirRegrasDaPessoaNova(regras, input, opcao, opcoes),
+        }
+      : etapaDeEntrada
+        ? { status: etapaDeEntrada }
+        : undefined,
   );
 
   if (atribuicao) {

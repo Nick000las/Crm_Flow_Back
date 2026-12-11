@@ -10,7 +10,7 @@ import {
   salvarDestino,
 } from '../adapters/crm-destino-oportunidade.repository.js';
 import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
-import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
+import { buscarChaveDaEntrada, buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import {
   ACOES_COM_DESTINO_ROTULADAS,
   CATEGORIAS_STATUS,
@@ -21,6 +21,9 @@ import { pipelinesOcultos } from './visibilidade-pipeline.service.js';
 
 /**
  * SERVICE: destino da oportunidade do Assistente (tabela da 0094).
+ *
+ * Pipeline com a etapa Entrada ligada (S2-016): o destino que o Assistente usa é a Entrada, não
+ * a etapa gravada. A gravada volta a valer quando a Entrada é desligada.
  *
  * Um destino vale quando o pipeline existe, está ativo e é visível ao papel de
  * quem lê (o BOT trata pipeline oculto como o OPERADOR, D4), e a etapa existe
@@ -104,8 +107,14 @@ export async function resolverDestino(tenantId, acao, papel) {
     return { destino: null, causa };
   }
 
+  const entrada = await buscarChaveDaEntrada(tenantId, linha.pipelineId);
+
   return {
-    destino: { acao: linha.acao, pipelineId: linha.pipelineId, statusKey: linha.statusKey },
+    destino: {
+      acao: linha.acao,
+      pipelineId: linha.pipelineId,
+      statusKey: entrada ?? linha.statusKey,
+    },
     causa: null,
   };
 }
