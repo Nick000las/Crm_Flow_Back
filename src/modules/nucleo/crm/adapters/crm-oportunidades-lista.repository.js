@@ -84,3 +84,45 @@ export function contarOportunidadesDaLista(tenantId, condicoes) {
     return total;
   });
 }
+
+/**
+ * S2-013: uma oportunidade com a pessoa, o funil e a etapa dela, no formato das linhas da lista.
+ * Fora da lixeira (da oportunidade e da pessoa); arquivada ainda vem (o painel mostra o aviso).
+ *
+ * @param {string} tenantId
+ * @param {string} id
+ * @returns {Promise<Record<string, any> | undefined>}
+ */
+export function buscarOportunidadeDoPainel(tenantId, id) {
+  return getTenantClient(tenantId, async (tx) => {
+    const [linha] = await tx.$queryRaw`
+      SELECT
+        d.*,
+        d.id::text,
+        d.lead_id::text,
+        d.pipeline_id::text,
+        l.nome AS pessoa_nome,
+        l.ultima_interacao_em,
+        p.name AS pipeline_nome,
+        o.label AS etapa_nome,
+        o.default_probability::int AS probabilidade_padrao
+      FROM
+        modulo_crm.crm_deal d
+        JOIN modulo_crm.leads l ON l.tenant_id = d.tenant_id
+        AND l.id = d.lead_id
+        JOIN modulo_crm.crm_pipeline p ON p.tenant_id = d.tenant_id
+        AND p.id = d.pipeline_id
+        LEFT JOIN modulo_crm.crm_option o ON o.tenant_id = d.tenant_id
+        AND o.pipeline_id = d.pipeline_id
+        AND o.kind = 'status'
+        AND o.key = d.status
+      WHERE
+        d.tenant_id = ${tenantId}::uuid
+        AND d.id = ${id}::uuid
+        AND d.deleted_at IS NULL
+        AND l.deleted_at IS NULL
+    `;
+
+    return linha;
+  });
+}

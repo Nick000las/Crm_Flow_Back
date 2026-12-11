@@ -126,13 +126,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *
  * @param {string} tenantId
  * @param {string} leadId
- * @param {{ pagina: number, tamanho: number, categorias?: string[] }} paginacao
+ * @param {{ pagina: number, tamanho: number, categorias?: string[], oportunidadeId?: string }} paginacao
+ *   `oportunidadeId` (S2-013): só os eventos ligados à oportunidade
  * @param {{ papel?: string }} [acesso]
  */
 export async function listarHistorico(
   tenantId,
   leadId,
-  { pagina, tamanho, categorias = [] },
+  { pagina, tamanho, categorias = [], oportunidadeId },
   { papel } = {},
 ) {
   if (categorias.length > 0) {
@@ -155,6 +156,7 @@ export async function listarHistorico(
     categorias,
     visiveis: visiveisDoSchema(schema),
     ocultos,
+    oportunidadeId,
   });
   const descrever = descritorDoDiff(schema);
   const cnpjVisivel = schema.campos.some((campo) => campo.chave === 'cnpj');

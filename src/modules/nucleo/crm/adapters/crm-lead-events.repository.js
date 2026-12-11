@@ -72,12 +72,14 @@ const PREDICADO_DA_CATEGORIA = Object.freeze({
  * @param {{
  *   limite: number, offset: number, categorias?: string[],
  *   visiveis?: { chaves: string[], campoIds: string[] }, ocultos?: string[],
- * }} opcoes  `ocultos`: pipelines que quem lê não vê (D4)
+ *   oportunidadeId?: string,
+ * }} opcoes  `ocultos`: pipelines que quem lê não vê (D4); `oportunidadeId` (S2-013): só os
+ *   eventos ligados a essa oportunidade (`detalhes.oportunidadeId`)
  */
 export function listarEventosDoLead(
   tenantId,
   leadId,
-  { limite, offset, categorias = [], visiveis, ocultos = [] },
+  { limite, offset, categorias = [], visiveis, ocultos = [], oportunidadeId },
 ) {
   const condicoes = [Prisma.sql`e.tenant_id = ${tenantId}::uuid AND e.lead_id = ${leadId}::uuid`];
 
@@ -96,6 +98,10 @@ export function listarEventosDoLead(
     condicoes.push(
       Prisma.sql`COALESCE(NOT (e.detalhes->>'pipelineId' = ANY(${ocultos}::text[])), true)`,
     );
+  }
+
+  if (oportunidadeId) {
+    condicoes.push(Prisma.sql`e.detalhes->>'oportunidadeId' = ${oportunidadeId}`);
   }
 
   const predicados = categorias

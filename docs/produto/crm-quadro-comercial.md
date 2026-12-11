@@ -52,6 +52,8 @@ Cria um card já no status da coluna. Pessoa existente ganha uma oportunidade no
 
 O quadro usa o mesmo filtro da tabela de leads (um único caminho de código), inclusive as views salvas: a mesma view vale na tabela e no quadro. A busca cobre nome, e-mail, telefone e o identificador do layout. Três diferenças de propósito: os campos comerciais comparam a própria oportunidade (não a principal da pessoa), o responsável é o da oportunidade, e a situação é ignorada (o quadro só tem cards ativos).
 
+Chave só do quadro, `categoriaDaEtapa` (S2-014): lista de `aberto`, `ganho` e/ou `perdido`. Limita os cards (`/cards/busca`), o total e a soma (`/resumo`), a releitura (`/cards/por-ids`) e o `saiuDoFiltro` do mover às etapas dessas categorias. Sem a chave, nada muda. Lista vazia ou categoria desconhecida é 400. A tabela de leads, as views e o export não conhecem a chave. A tela usa `["ganho","perdido"]` na visão "Ganhos / Perdidos" e não manda nada no quadro de sempre (as colunas de ganho e perda só ficam escondidas na tela).
+
 ### Ordenação
 
 Lista fechada: última atualização (padrão, mais recente primeiro), data de criação, nome, valor, data prevista e probabilidade. Quem não vê o campo não ordena por ele. Cards sem valor no campo ficam por último nas duas direções. A tabela de leads não tem essa ordenação.

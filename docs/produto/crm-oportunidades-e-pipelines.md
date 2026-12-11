@@ -28,6 +28,21 @@ Cada pessoa tem uma aba de oportunidades na ficha. Dá para criar, editar, mudar
 - Ordem: `ordem` entre `atualizadoEm` (padrão), `criadoEm`, `nome`, `titulo`, `valor`, `dataPrevistaFechamento`, `probabilidadeFechamento` e `ultimaInteracao`; `direcao` `asc` ou `desc` (padrão). Quem não vê o campo (valor, data prevista, probabilidade) não ordena por ele (400).
 - Situação: `situacao=ativas` (padrão), `arquivadas` ou `lixeira`. As duas últimas exigem a flag `crm.arquivo`. Por padrão a lista não traz arquivadas nem a lixeira, nem as de pessoa arquivada ou excluída.
 - Visibilidade: o OPERADOR não vê as oportunidades de funil oculto, e pedir um `pipelineId` oculto (ou de outra empresa) é 404. Campo oculto para o papel some da resposta, como na ficha. Sem flag própria: não depende de `crm.quadro_comercial`.
+
+### Painel do negócio (S2-013)
+
+`GET /crm/oportunidades/:id` é o que a tela abre ao clicar no card do quadro ou numa linha da lista (o painel lateral, sem sair do quadro). Mesmos papéis e mesma visibilidade das rotas vizinhas (o hook por id): oportunidade de funil oculto para o OPERADOR, de outra empresa, inexistente ou na lixeira é 404; arquivada ainda abre (`arquivadaEm` preenchido). Id mal formado é 400.
+
+Resposta (`data`):
+
+- `oportunidade`: o formato da ficha (`GET /crm/leads/:id/oportunidades`; campo oculto para o papel some) mais `pessoaNome`, `funilNome`, `etapaNome` (some junto com `status`) e `ultimaInteracaoEm`.
+- `pessoa`: a pessoa no formato de `GET /crm/leads/:id` (nome, telefone, e-mail, responsável, origem, última interação etc., com campo oculto fora), a mesma que a ficha edita.
+- `proximaTarefa`: a atividade em aberto mais próxima da **pessoa** (`{ id, tipo, titulo, agendadaPara, autor }`) ou `null`. Atividade não é ligada a uma oportunidade, então não há tarefa "do negócio".
+- `historico`: `{ vinculado, itens }` com as 5 últimas entradas, no formato de `GET /crm/leads/:id/historico`. `vinculado: true` são só os eventos ligados a esta oportunidade (`detalhes.oportunidadeId`); sem nenhum, `vinculado: false` e são os eventos da **pessoa**. Eventos de funil oculto e de campo oculto seguem fora para o papel.
+- `proximaTarefa` e `historico` dependem da flag `crm.atividades`, como as rotas deles: sem ela vêm `null` e `{ vinculado: false, itens: [] }`.
+
+A `rotaFicha` do card do quadro (`/crm/oportunidades/:id`) é a rota profunda do painel no front.
+
 - Cada item é a oportunidade no formato da ficha (`id`, `leadId`, `pipelineId`, `titulo`, `status`, `categoria`, `valor`, `probabilidadeFechamento`, `probabilidadeEfetiva`, `responsavelId`, `ganhaEm`, `perdidaEm`, `motivoPerda`, `criadaEm`, `atualizadaEm`...) mais `pessoaNome`, `funilNome`, `etapaNome` (some junto com `status`), `ultimaInteracaoEm` e `excluidaEm`.
 - Índices: usa os de `crm_deal` (`idx_crm_deal_quadro_status`, `idx_crm_deal_lead`) e `leads (tenant_id, ...)`; nenhum índice novo foi criado. Se o volume por tenant crescer a ponto de a ordenação por `ultimaInteracao` ou `titulo` pesar, o próximo passo é um índice por `(tenant_id, pipeline_id, updated_at)`.
 
@@ -130,6 +145,10 @@ São a mesma ação: quem decide é a categoria do status de destino.
 - Mudar o status volta a probabilidade própria ao padrão do novo status, com aviso. Probabilidade enviada junto vence.
 - Regras de obrigatoriedade (por exemplo, motivo no Perdido) são conferidas aqui com o status e o pipeline de destino. Falta de campo é 400 `CAMPOS_OBRIGATORIOS`, com a lista do que falta.
 - Mover sem versão, ou com versão antiga, grava e devolve `conflito: true` ("a última gravação vence, com aviso"). Editar os dados, ao contrário, dá 409.
+
+### Ganhou e Perdeu em um gesto (S2-014)
+
+No quadro de Negócios, ao arrastar um card aparecem as faixas "Ganhou" e "Perdeu". Soltar em "Ganhou" é o mesmo mover do quadro para a etapa de ganho; soltar em "Perdeu" abre o motivo da perda e confirma. Cada funil tem uma etapa fixa de ganho e uma de perda, mas funis antigos podem ter várias: a faixa usa a primeira ativa da categoria, por ordem, e o menu do card segue permitindo as demais. As etapas finais saem do quadro como colunas e o filtro "Ganhos / Perdidos" mostra os fechados, pela chave `categoriaDaEtapa` do filtro do quadro (ver `crm-quadro-comercial.md`). Arquivados e lixeira ficam fora. Não há mudança de API de escrita: vale o `mover` de sempre, com `campos.motivoPerda`.
 
 ### Motivo da perda
 
@@ -247,19 +266,20 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 
 **Rotas**
 
-| Método e caminho                                                                                            | Uso                                                            |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `GET`, `POST /crm/leads/:id/oportunidades`                                                                  | Listar (`?situacao=lixeira`) e criar                           |
-| `GET /crm/oportunidades`                                                                                    | Lista paginada de Negócios (S2-012)                            |
-| `PUT /crm/oportunidades/:id`                                                                                | Editar dados                                                   |
-| `PATCH /crm/oportunidades/:id/status`                                                                       | Mudar status, ganhar, perder, reabrir                          |
-| `POST /crm/oportunidades/:id/arquivar`, `desarquivar`, `excluir`, `restaurar`                               | Situação                                                       |
-| `POST /crm/oportunidades/:id/mover-funil`                                                                   | Mover para outro funil, já na etapa escolhida (S2-015)         |
-| `GET`, `POST /crm/configuracoes/pipelines`                                                                  | Listar e criar pipelines                                       |
-| `GET /crm/configuracoes/pipelines/modelos`                                                                  | Limite, funis usados e modelos de funil (todos os papéis leem) |
-| `PUT`, `DELETE /crm/configuracoes/pipelines/:id`                                                            | Editar (nome, ativo, visibilidade, automação) e excluir        |
-| `POST /crm/configuracoes/pipelines/:id/status`, `PUT .../status/ordem`, `PUT`, `DELETE .../status/:opcaoId` | Status do pipeline                                             |
-| `POST /crm/configuracoes/pipelines/:id/status/:opcaoId/mover-negocios`                                      | Mover os negócios ativos da etapa para outra                   |
+| Método e caminho                                                                                            | Uso                                                                 |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `GET`, `POST /crm/leads/:id/oportunidades`                                                                  | Listar (`?situacao=lixeira`) e criar                                |
+| `GET /crm/oportunidades`                                                                                    | Lista paginada de Negócios (S2-012)                                 |
+| `GET /crm/oportunidades/:id`                                                                                | Painel do negócio: oportunidade, pessoa, tarefa, histórico (S2-013) |
+| `PUT /crm/oportunidades/:id`                                                                                | Editar dados                                                        |
+| `PATCH /crm/oportunidades/:id/status`                                                                       | Mudar status, ganhar, perder, reabrir                               |
+| `POST /crm/oportunidades/:id/arquivar`, `desarquivar`, `excluir`, `restaurar`                               | Situação                                                            |
+| `POST /crm/oportunidades/:id/mover-funil`                                                                   | Mover para outro funil, já na etapa escolhida (S2-015)              |
+| `GET`, `POST /crm/configuracoes/pipelines`                                                                  | Listar e criar pipelines                                            |
+| `GET /crm/configuracoes/pipelines/modelos`                                                                  | Limite, funis usados e modelos de funil (todos os papéis leem)      |
+| `PUT`, `DELETE /crm/configuracoes/pipelines/:id`                                                            | Editar (nome, ativo, visibilidade, automação) e excluir             |
+| `POST /crm/configuracoes/pipelines/:id/status`, `PUT .../status/ordem`, `PUT`, `DELETE .../status/:opcaoId` | Status do pipeline                                                  |
+| `POST /crm/configuracoes/pipelines/:id/status/:opcaoId/mover-negocios`                                      | Mover os negócios ativos da etapa para outra                        |
 
 Contrato do mover (`mover-negocios.service.js`): corpo `{ destinoOpcaoId, campos?: { motivoPerda } }`; resposta `{ movidos, ignorados, falhas: [{ oportunidadeId, motivo, codigo, campos? }] }`, em que `ignorados` são os arquivados e na lixeira da etapa. Funil ou etapa de origem inexistente é 404; destino de outro funil, desativado ou igual à origem, ou perdido sem motivo, é 400.
 
