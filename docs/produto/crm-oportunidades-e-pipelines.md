@@ -19,6 +19,18 @@ Cada pessoa tem uma aba de oportunidades na ficha. Dá para criar, editar, mudar
 - Pessoa anonimizada não tem oportunidade editável.
 - Os dados comerciais que o cadastro de pessoas sempre teve (status, valor, probabilidade, data prevista, motivo da perda, data de conversão) continuam aceitos e devolvidos por `/crm/leads`, mas moram na oportunidade principal.
 
+### Lista de oportunidades (S2-012)
+
+`GET /crm/oportunidades` é a tabela de Negócios › Lista: uma linha por oportunidade, com a pessoa, o funil e a etapa. Lê a mesma fonte do quadro comercial (`FONTE_CARDS`), então o filtro de pessoas (busca, responsável da oportunidade) vale igual nos dois.
+
+- Paginada por página (`pagina`, `tamanho`; padrão 25, máximo 100), no formato `{ itens, total, pagina, tamanho }` das listas do módulo. O total vem do banco, sobre o filtro inteiro. A ordem sempre fecha com o id da oportunidade, então a paginação é estável.
+- Filtros (todos opcionais, em branco vale como ausente): `pipelineId`, `etapa` (chave do status), `categoria` (`aberto`, `ganho`, `perdido`), `responsavelId` e `busca` (nome, e-mail, telefone e identificador da pessoa, mais o título da oportunidade; `%` e `_` valem como texto).
+- Ordem: `ordem` entre `atualizadoEm` (padrão), `criadoEm`, `nome`, `titulo`, `valor`, `dataPrevistaFechamento`, `probabilidadeFechamento` e `ultimaInteracao`; `direcao` `asc` ou `desc` (padrão). Quem não vê o campo (valor, data prevista, probabilidade) não ordena por ele (400).
+- Situação: `situacao=ativas` (padrão), `arquivadas` ou `lixeira`. As duas últimas exigem a flag `crm.arquivo`. Por padrão a lista não traz arquivadas nem a lixeira, nem as de pessoa arquivada ou excluída.
+- Visibilidade: o OPERADOR não vê as oportunidades de funil oculto, e pedir um `pipelineId` oculto (ou de outra empresa) é 404. Campo oculto para o papel some da resposta, como na ficha. Sem flag própria: não depende de `crm.quadro_comercial`.
+- Cada item é a oportunidade no formato da ficha (`id`, `leadId`, `pipelineId`, `titulo`, `status`, `categoria`, `valor`, `probabilidadeFechamento`, `probabilidadeEfetiva`, `responsavelId`, `ganhaEm`, `perdidaEm`, `motivoPerda`, `criadaEm`, `atualizadaEm`...) mais `pessoaNome`, `funilNome`, `etapaNome` (some junto com `status`), `ultimaInteracaoEm` e `excluidaEm`.
+- Índices: usa os de `crm_deal` (`idx_crm_deal_quadro_status`, `idx_crm_deal_lead`) e `leads (tenant_id, ...)`; nenhum índice novo foi criado. Se o volume por tenant crescer a ponto de a ordenação por `ultimaInteracao` ou `titulo` pesar, o próximo passo é um índice por `(tenant_id, pipeline_id, updated_at)`.
+
 ### Oportunidade principal
 
 A pessoa mostra, nas telas de lead, os dados comerciais da sua oportunidade principal. A principal é calculada, nunca escolhida: a aberta mais recente em um pipeline de Vendas; sem aberta, a última ganha; senão, a mais recente. Arquivada só é principal se não houver outra. Sem principal, os campos comerciais da pessoa vêm vazios, e a leitura nunca soma negócios diferentes.
@@ -167,6 +179,7 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | Eventos (outbox)                  | pronto | não se aplica    | sempre ligado            | M2.5, M5 |
 | Mover negócios para outra etapa   | pronto | a fazer (T10)    | sempre ligado            | S2-009   |
 | Mover negócio para outro funil    | pronto | pronto (card)    | sempre ligado            | S2-015   |
+| Lista de oportunidades (Negócios) | pronto | pronto           | sempre ligado            | S2-012   |
 | Duplicar funil                    | pronto | a fazer          | sempre ligado            | S2-018   |
 | Etapa Entrada por funil           | pronto | a fazer          | sempre ligado            | S2-016   |
 | Dias e probabilidade num service  | pronto | editor de funil  | `crm.inatividade` (dias) | S2-010   |
@@ -203,7 +216,7 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | Item                                                               | Motivo                                                                | Quando volta           |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------- | ---------------------- |
 | Segunda venda (D6): juntar ao card de pós-venda ou criar outro     | Depende de decisão de produto                                         | Depois do M5, sem data |
-| Lista e export de oportunidades                                    | Só existe lista e export de pessoas                                   | Sem marco              |
+| Export de oportunidades                                            | A lista existe (S2-012); só falta exportar                            | Sem marco              |
 | Campos personalizados na oportunidade (`custom_fields`, `entity`)  | Os campos personalizados são da pessoa                                | Sem marco              |
 | Campo por pipeline                                                 | O conjunto de campos é único para o CRM                               | Sem marco              |
 | Rótulos do ciclo de vida configuráveis                             | Fixos no código                                                       | Sem marco              |
@@ -237,6 +250,7 @@ Toda mudança grava um evento no mesmo instante da mudança (outbox `crm_event`)
 | Método e caminho                                                                                            | Uso                                                            |
 | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `GET`, `POST /crm/leads/:id/oportunidades`                                                                  | Listar (`?situacao=lixeira`) e criar                           |
+| `GET /crm/oportunidades`                                                                                    | Lista paginada de Negócios (S2-012)                            |
 | `PUT /crm/oportunidades/:id`                                                                                | Editar dados                                                   |
 | `PATCH /crm/oportunidades/:id/status`                                                                       | Mudar status, ganhar, perder, reabrir                          |
 | `POST /crm/oportunidades/:id/arquivar`, `desarquivar`, `excluir`, `restaurar`                               | Situação                                                       |
@@ -253,13 +267,15 @@ Contrato do mover para outro funil (`moverOportunidadeParaOutroFunil` em `oportu
 
 Contrato dos modelos: `GET /crm/configuracoes/pipelines/modelos` responde `{ limite, usados, modelos: [{ id, nome, efeito, tipo, etapas: [{ nome, cor, categoria, probabilidade, diasParaEsfriar }] }] }`; `usados` conta todos os funis do tenant.
 
+Contrato da lista (`lista-oportunidades.service.js`): query `pipelineId`, `etapa`, `categoria`, `responsavelId`, `busca`, `situacao`, `ordem`, `direcao`, `pagina`, `tamanho` (schema em `schemas/lista-oportunidades.schema.js`); resposta `{ itens, total, pagina, tamanho }`. Erros: 400 parâmetro inválido ou ordem por campo que o papel não vê; 404 funil inexistente, de outra empresa ou oculto para o papel; 403 arquivadas e lixeira sem `crm.arquivo`.
+
 Contratos (corpos e respostas) vivem no código: `controllers/oportunidades.controller.js`, `controllers/pipelines.controller.js` e os schemas Zod em `schemas/oportunidades.schema.js` e `schemas/pipelines.schema.js`.
 
 **Tabelas** (schema `modulo_crm`): `crm_pipeline` (migrations 0036 e 0040), `crm_deal` (0037), `crm_event` (0037), `crm_option` com `kind = 'status'` e `pipeline_id` (0038), `leads.principal_deal_id` e `leads.lifecycle_stage` (0037). O modelo comercial antigo foi apagado na 0039.
 
 **Flags**: nenhuma própria. O motivo da perda depende de `crm.regras`.
 
-**Services centrais**: `oportunidades.service.js` (única porta de escrita), `oportunidade-transicao.service.js` (regras puras de status), `pipelines.service.js`, `etapa-parametros.service.js` (única escrita de dias e probabilidade da etapa, S2-010), `visibilidade-pipeline.service.js` (D4). Adapters: `crm-oportunidades.repository.js` (transação com oportunidade, pessoa, histórico e outbox; recalcula principal e ciclo), `crm-lead-read-model.js` e `crm-lead-ciclo.sql.js`.
+**Services centrais**: `oportunidades.service.js` (única porta de escrita), `oportunidade-transicao.service.js` (regras puras de status), `pipelines.service.js`, `etapa-parametros.service.js` (única escrita de dias e probabilidade da etapa, S2-010), `visibilidade-pipeline.service.js` (D4), `lista-oportunidades.service.js` (lista de Negócios, S2-012; adapter `crm-oportunidades-lista.repository.js` sobre `FONTE_CARDS`). Adapters: `crm-oportunidades.repository.js` (transação com oportunidade, pessoa, histórico e outbox; recalcula principal e ciclo), `crm-lead-read-model.js` e `crm-lead-ciclo.sql.js`.
 
 **Como a leitura do lead usa a principal** (regras de `crm-lead-read-model.js`, `FONTE_LEADS`):
 

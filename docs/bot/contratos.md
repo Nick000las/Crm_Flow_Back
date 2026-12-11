@@ -56,6 +56,32 @@ registrarConsumidor(cfg);
 - Desvios: a ordem é **por transação** (`txid`, `seq`), não por `occurred_at`, e só se lê o que já está visível a todas as transações; o evento que falha 5 vezes vira `falho` e é **pulado e guardado** (o cursor segue), com aviso neutro à gestão 1 vez por dia; a limpeza preserva os falhos não reprocessados.
 - O quadro comercial é o consumidor `quadro` (handler com o descarte de aviso com mais de 5 min). A limpeza roda no worker do CRM. Os 5 testes de aceite passam.
 
+**Eventos da conversa (S2-E01, CRM-12) — fonte `atendimento`:**
+
+O atendimento é a segunda fonte do C1. Mesmo mecanismo, mesmas regras: `registrarConsumidor({ nome, fonte: 'atendimento', tipos: ['conversa.*', 'mensagem.*'], handler })`, cursor por `(consumidor, tenant)`, ordem `(txid, seq)`, at-least-once (o handler deduplica pelo `id`), falho depois de 5 tentativas e limpeza diária pelo worker do CRM.
+
+- **Onde:** tabela `modulo_atendimento.atendimento_event` (migration `0111`, RLS por tenant, `app_tenant` só lê e insere, append-only), gancho `Module.fonteDeEventos` do atendimento (`atendimento/eventos/services/eventos-fonte.service.js`). Catálogo em `atendimento/eventos/constants.js`, payload por tipo em `atendimento/eventos/schemas/eventos.schema.js` (Zod, `.strict()`), builders em `atendimento/eventos/payloads.js`.
+- **Gravação:** sempre no `tx` da mudança (`publicarEventos(tx, tenantId, eventos)`), dentro do repository que muda a conversa. Transação desfeita não deixa evento; UPDATE condicional que não muda nada não publica. Um evento por mudança.
+- **Idempotência de quem grava:** `chave_idempotencia` única por tenant quando a mudança tem identidade natural (`<tipo>:<mensagemId>`, `<tipo>:<conversaId>` para aberta, resolvida e pessoa vinculada, `<tipo>:<id do histórico>` para atribuição, transbordo e pausa do anti-loop); `ON CONFLICT DO NOTHING`.
+- **Formato entregue:** `EventoCRM` com `entidade: { tipo: 'conversa', id: conversaId }` e `chaves` = o payload. Todo payload tem `versao` (`'1'`) e `conversaId`; só ids e códigos fixos, em texto. Nunca texto da mensagem, nome, telefone, nota ou termo do transbordo. Chave nova opcional não sobe a versão; tirar ou mudar o sentido de uma chave sobe.
+
+| Tipo                         | Quando (origem no código)                                                                                       | Chaves além de `versao` e `conversaId`                                                                  |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `conversa.aberta`            | o cliente escreveu e não havia conversa não resolvida do contato (`entrada.repository#gravarMensagemDeEntrada`) | `canalId`, `pessoaId?`                                                                                  |
+| `mensagem.recebida`          | mensagem do cliente gravada (mesma transação; o webhook repetido não publica)                                   | `mensagemId`, `autor: 'cliente'`, `tipo`                                                                |
+| `mensagem.enviada`           | saída gravada para envio (`envio.repository#inserirMensagemDeSaida`), antes da rede                             | `mensagemId`, `autor: 'atendente'\|'bot'`, `tipo`, `tipoEnvio`, `usuarioId?` (IA e automação são `bot`) |
+| `conversa.atribuida`         | atribuir, pegar para si ou transferir (`atribuicao.repository#trocarDono`)                                      | `modo: 'atribuicao'\|'transferencia'`, `responsavelId`, `responsavelAnteriorId?`, `autorId?`            |
+| `conversa.resolvida`         | encerramento por inatividade (`encerrarConversaInativa`) ou anonimização do titular (C4)                        | `origem: 'inatividade'\|'anonimizacao'`                                                                 |
+| `conversa.transbordo`        | o bot passou para humano (`transbordo.repository#marcarAguardandoHumano`)                                       | `gatilho`, `motivo` (código), `rodadaId?`                                                               |
+| `conversa.bot_pausado`       | pausa com prazo por uma pessoa (`pausarBotNaConversa`) ou pelo anti-loop (`inserirPausa`)                       | `origem: 'pessoa'\|'anti_loop'`, `usuarioId?`, `pausadoAte?` (ISO), `motivo?` (do anti-loop)            |
+| `conversa.bot_devolvido`     | uma pessoa devolveu (`devolverConversaAoBot`) ou a pausa venceu (`encerrarPausaVencida`, varredura do worker)   | `origem: 'pessoa'\|'fim_da_pausa'`, `usuarioId?`                                                        |
+| `conversa.pessoa_vinculada`  | a pessoa do CRM foi ligada à conversa, pelo canal ou à mão (S1-E06)                                             | `pessoaId`, `origem: 'canal'\|'pessoa'`, `usuarioId?`                                                   |
+| `conversa.intencao_definida` | a intenção do cliente mudou (rodada do bot)                                                                     | `intencao` (lista `INTENCOES_DO_CLIENTE`)                                                               |
+
+- **Não existem hoje:** conversa reaberta (o cliente que volta abre outra conversa) e etiqueta da conversa (as tags são da pessoa, no CRM, fonte `crm`).
+- **Sem evento, de propósito:** estado do envio e status de entrega (C12), transcrição e mídia, marca de opt-out, `resumo_ate`, origem do link ou anúncio (S2-E05), fim da pausa do anti-loop (só dentro da devolução, que publica `conversa.bot_devolvido`) e purga da retenção. A lista é travada por `atendimento/eventos/cobertura.test.js`.
+- **Testes:** `eventos/payloads.test.js` (builders e schema), `eventos/cobertura.test.js` (toda origem de escrita publica ou é isenta) e `eventos/eventos.db.test.js` (`CRM_DB_TESTS=1`: cada origem publica um evento, atomicidade, isolamento entre tenants, append-only e consumidor com cursor lendo na ordem e sem duplicar).
+
 ---
 
 ## C2 — Ator, papel BOT e permissões por ação
@@ -109,7 +135,8 @@ exigir(ator, acao, contexto?)       // -> lança 403 com a ação negada
 ```js
 // Todas recebem `ator` (C2) e aplicam podeExecutar/permissão por campo.
 
-identificarOuCriarPessoa(ator, { canal: 'whatsapp'|'instagram', telefone?, handle?, nome? })
+identificarOuCriarPessoa(ator, { canal: 'whatsapp'|'instagram', telefone?, handle?, nome?, origem?: { codigo, detalhe? } })
+  // S2-E05: `origem` (código do link wa.me ou 'anuncio') vai para a pessoa e as oportunidades dela sem origem
   // -> { pessoaId, criada: boolean, duplicidade?: { acao: 'avisar'|'bloquear', candidatos: string[] } }
   // normaliza telefone (dígitos, sem 55; tratar o 9º dígito), grava origem do registro = canal,
   // passa por duplicidade e distribuição automática. Bloqueio => devolve a existente.

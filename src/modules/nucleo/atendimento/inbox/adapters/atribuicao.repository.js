@@ -4,6 +4,8 @@
  * @layer repository
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { publicarEventos } from '#modules/nucleo/atendimento/eventos/adapters/eventos.repository.js';
+import { eventoConversaAtribuida } from '#modules/nucleo/atendimento/eventos/payloads.js';
 
 import { HISTORICO_LIMITE, PAPEIS_QUE_RECEBEM_CONVERSA } from '../atribuicao.constants.js';
 
@@ -89,7 +91,8 @@ export function listarDestinosPossiveis(tenantId) {
 
 /**
  * Troca o dono SÓ se ele ainda é `esperadoId` (`IS NOT DISTINCT FROM`, vale para `null`) e grava
- * o evento na mesma transação. Quem perde a corrida não altera nada e recebe `gravou: false`.
+ * o evento na mesma transação (o histórico e o `conversa.atribuida` do C1, S2-E01). Quem perde a
+ * corrida não altera nada e recebe `gravou: false`.
  *
  * @param {string} tenantId
  * @param {{
@@ -133,7 +136,20 @@ export function trocarDono(tenantId, troca) {
         id::text AS id
     `;
 
-    return { gravou: true, eventoId: eventos[PRIMEIRA_LINHA].id };
+    const eventoId = eventos[PRIMEIRA_LINHA].id;
+
+    await publicarEventos(tx, tenantId, [
+      eventoConversaAtribuida({
+        conversaId: troca.conversaId,
+        historicoId: eventoId,
+        modo: troca.tipo,
+        responsavelId: troca.paraUsuarioId,
+        responsavelAnteriorId: troca.esperadoId,
+        autorId: troca.autorId,
+      }),
+    ]);
+
+    return { gravou: true, eventoId };
   });
 }
 

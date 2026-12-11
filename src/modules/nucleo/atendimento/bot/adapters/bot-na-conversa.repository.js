@@ -1,10 +1,17 @@
 /**
  * @file ADAPTER: o bot na conversa (S1-D07, migration 0083): ler os sinais (pausa, transbordo,
  * humano na conversa, anti-loop), devolver a conversa ao bot, pausar com prazo e encerrar a
- * pausa vencida (na leitura e na varredura do worker).
+ * pausa vencida (na leitura e na varredura do worker). Cada mudança publica o seu evento do C1
+ * (S2-E01) na mesma transação.
  * @layer repository
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { publicarEventos } from '#modules/nucleo/atendimento/eventos/adapters/eventos.repository.js';
+import { ORIGENS_DO_EVENTO } from '#modules/nucleo/atendimento/eventos/constants.js';
+import {
+  eventoBotDevolvido,
+  eventoBotPausado,
+} from '#modules/nucleo/atendimento/eventos/payloads.js';
 
 import {
   MODO_IA_EM_VIGOR,
@@ -111,7 +118,15 @@ export function encerrarPausaVencida(tenantId, conversaId) {
         AND bot_pausado_ate <= CURRENT_TIMESTAMP
     `;
 
-    return alteradas > 0;
+    if (alteradas === 0) {
+      return false;
+    }
+
+    await publicarEventos(tx, tenantId, [
+      eventoBotDevolvido({ conversaId, origem: ORIGENS_DO_EVENTO.FIM_DA_PAUSA }),
+    ]);
+
+    return true;
   });
 }
 
@@ -159,7 +174,17 @@ export function encerrarPausasVencidas(tenantId, limite) {
       `
     );
 
-    return linhas.map((linha) => linha.id);
+    const conversaIds = linhas.map((linha) => linha.id);
+
+    await publicarEventos(
+      tx,
+      tenantId,
+      conversaIds.map((conversaId) =>
+        eventoBotDevolvido({ conversaId, origem: ORIGENS_DO_EVENTO.FIM_DA_PAUSA }),
+      ),
+    );
+
+    return conversaIds;
   });
 }
 
@@ -190,7 +215,15 @@ export function devolverConversaAoBot(tenantId, { conversaId, usuarioId }) {
         AND status <> 'resolvida'
     `;
 
-    return alteradas > 0;
+    if (alteradas === 0) {
+      return false;
+    }
+
+    await publicarEventos(tx, tenantId, [
+      eventoBotDevolvido({ conversaId, origem: ORIGENS_DO_EVENTO.PESSOA, usuarioId }),
+    ]);
+
+    return true;
   });
 }
 
@@ -205,23 +238,40 @@ export function devolverConversaAoBot(tenantId, { conversaId, usuarioId }) {
  */
 export function pausarBotNaConversa(tenantId, { conversaId, usuarioId, minutos }) {
   return getTenantClient(tenantId, async (tx) => {
-    const alteradas = await tx.$executeRaw`
-      UPDATE modulo_atendimento.conversas
-      SET
-        modo_ia_antes_da_pausa = COALESCE(modo_ia_antes_da_pausa, modo_ia),
-        modo_ia = 'desativado',
-        bot_pausado_ate = CURRENT_TIMESTAMP + make_interval(mins => ${minutos}::int),
-        bot_pausado_por = ${usuarioId}::uuid
-      WHERE
-        tenant_id = ${tenantId}::uuid
-        AND id = ${conversaId}::uuid
-        AND status <> 'resolvida'
-        AND (
-          modo_ia <> 'desativado'
-          OR bot_pausado_ate IS NOT NULL
-        )
-    `;
+    const [pausada] = /** @type {{ pausadoAte: Date }[]} */ (
+      await tx.$queryRaw`
+        UPDATE modulo_atendimento.conversas
+        SET
+          modo_ia_antes_da_pausa = COALESCE(modo_ia_antes_da_pausa, modo_ia),
+          modo_ia = 'desativado',
+          bot_pausado_ate = CURRENT_TIMESTAMP + make_interval(mins => ${minutos}::int),
+          bot_pausado_por = ${usuarioId}::uuid
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND id = ${conversaId}::uuid
+          AND status <> 'resolvida'
+          AND (
+            modo_ia <> 'desativado'
+            OR bot_pausado_ate IS NOT NULL
+          )
+        RETURNING
+          bot_pausado_ate AT TIME ZONE current_setting('TimeZone') AS "pausadoAte"
+      `
+    );
 
-    return alteradas > 0;
+    if (!pausada) {
+      return false;
+    }
+
+    await publicarEventos(tx, tenantId, [
+      eventoBotPausado({
+        conversaId,
+        origem: ORIGENS_DO_EVENTO.PESSOA,
+        usuarioId,
+        pausadoAte: pausada.pausadoAte,
+      }),
+    ]);
+
+    return true;
   });
 }

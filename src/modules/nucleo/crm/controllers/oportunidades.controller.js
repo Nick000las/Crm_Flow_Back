@@ -6,6 +6,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
 import { leadIdParamSchema } from '../schemas/leads.schema.js';
+import { listarOportunidadesDaListaQuerySchema } from '../schemas/lista-oportunidades.schema.js';
 import {
   criarOportunidadeBodySchema,
   editarOportunidadeBodySchema,
@@ -14,6 +15,7 @@ import {
   mudarStatusBodySchema,
   oportunidadeParamSchema,
 } from '../schemas/oportunidades.schema.js';
+import { listarOportunidades } from '../services/lista-oportunidades.service.js';
 import {
   criarOportunidade,
   definirArquivamentoDaOportunidade,
@@ -31,6 +33,15 @@ import {
  * @param {import('fastify').FastifyInstance} app
  */
 export function registrarRotasOportunidades(app) {
+  // S2-012: a lista de oportunidades (Negócios › Lista). Funil oculto, campo oculto e arquivadas
+  // seguem as regras do quadro; ver `lista-oportunidades.service.js`.
+  app.get('/crm/oportunidades', async (req, reply) => {
+    const { tenantId, role } = req.tenantContext;
+    const consulta = listarOportunidadesDaListaQuerySchema.parse(req.query);
+
+    return sendSuccess(reply, await listarOportunidades(tenantId, consulta, { papel: role }));
+  });
+
   app.get('/crm/leads/:id/oportunidades', async (req, reply) => {
     const { tenantId, role } = req.tenantContext;
     const { id } = leadIdParamSchema.parse(req.params);

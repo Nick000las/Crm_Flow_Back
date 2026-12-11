@@ -12,6 +12,9 @@ import {
   STATUS_DA_CONVERSA,
   TIPOS_COM_MIDIA,
 } from '../constants.js';
+import { publicarEventos } from '../eventos/adapters/eventos.repository.js';
+import { ORIGENS_DO_EVENTO } from '../eventos/constants.js';
+import { eventoConversaResolvida } from '../eventos/payloads.js';
 
 /**
  * ADAPTER: anonimização do titular no atendimento (C4, B8). Só ids e
@@ -95,7 +98,9 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
  *   `anonimizado:<contatoId>`: o mesmo número escrevendo de novo cria contato
  *   (e pessoa) novos;
  * - conversas `aberta` ou `pausada` viram `resolvida` (decisão do dono, B8):
- *   não ficam na fila do atendimento com um contato que não existe mais;
+ *   não ficam na fila do atendimento com um contato que não existe mais. Cada uma
+ *   publica `conversa.resolvida` do C1 (S2-E01, origem `anonimizacao`) na mesma
+ *   transação;
  * - rodadas do bot (S1-C01): sem `resposta` (o texto redigido); a decisão e o
  *   motivo ficam. Rascunhos (S1-D01): sem `texto_editado`; o estado e quem
  *   decidiu ficam.
@@ -181,22 +186,35 @@ export function anonimizarDadosDoTitular(tenantId, pessoaId) {
       `
     );
 
-    const conversasResolvidas = await tx.$executeRaw`
-      WITH
-        ${alcance(tenantId, pessoaId)}
-      UPDATE modulo_atendimento.conversas v
-      SET
-        status = ${STATUS_DA_CONVERSA.RESOLVIDA}
-      WHERE
-        v.tenant_id = ${tenantId}::uuid
-        AND v.id IN (
-          SELECT
-            id
-          FROM
-            alvo_conversas
-        )
-        AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
-    `;
+    const resolvidas = /** @type {{ id: string }[]} */ (
+      await tx.$queryRaw`
+        WITH
+          ${alcance(tenantId, pessoaId)}
+        UPDATE modulo_atendimento.conversas v
+        SET
+          status = ${STATUS_DA_CONVERSA.RESOLVIDA}
+        WHERE
+          v.tenant_id = ${tenantId}::uuid
+          AND v.id IN (
+            SELECT
+              id
+            FROM
+              alvo_conversas
+          )
+          AND v.status <> ${STATUS_DA_CONVERSA.RESOLVIDA}
+        RETURNING
+          v.id::text
+      `
+    );
+    const conversasResolvidas = resolvidas.length;
+
+    await publicarEventos(
+      tx,
+      tenantId,
+      resolvidas.map(({ id }) =>
+        eventoConversaResolvida({ conversaId: id, origem: ORIGENS_DO_EVENTO.ANONIMIZACAO }),
+      ),
+    );
 
     // Texto que o bot redigiu (S1-C01, 0077): sai junto com as mensagens; a rodada fica.
     await tx.$executeRaw`

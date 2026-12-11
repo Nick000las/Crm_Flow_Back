@@ -46,6 +46,7 @@ const COLUNAS_BASE = Prisma.sql`
   l.campanha_utm, l.data_conversao, l.probabilidade_fechamento,
   l.data_prevista_fechamento, l.motivo_perda, l.lead_score, l.proximo_followup,
   l.legal_basis, l.legal_basis_at, l.origem_registro, l.marketing_opt_out_at, l.anonimizado_em,
+  l.origem_codigo, l.origem_detalhe,
   l.custom_fields, l.usuario_responsavel_id,
   l.created_at, l.updated_at, l.archived_at, l.deleted_at, l.mesclado_em_id,
   (SELECT m.nome FROM modulo_crm.leads m WHERE m.id = l.mesclado_em_id AND m.tenant_id = l.tenant_id) AS mesclado_em_nome,

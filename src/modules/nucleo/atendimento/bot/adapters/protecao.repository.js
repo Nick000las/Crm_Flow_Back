@@ -4,6 +4,9 @@
  * rodada (`rodadas_bot.resposta` e `resposta_mensagem_id`, 0077).
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { publicarEventos } from '#modules/nucleo/atendimento/eventos/adapters/eventos.repository.js';
+import { ORIGENS_DO_EVENTO } from '#modules/nucleo/atendimento/eventos/constants.js';
+import { eventoBotPausado } from '#modules/nucleo/atendimento/eventos/payloads.js';
 
 /**
  * ADAPTER: tudo por `getTenantClient` (RLS) e com `tenant_id` explícito. Os prazos são em
@@ -42,7 +45,8 @@ export function conversaTemPausaAtiva(tenantId, conversaId) {
 }
 
 /**
- * Grava a pausa; se a conversa já tem uma ativa, não faz nada.
+ * Grava a pausa; se a conversa já tem uma ativa, não faz nada. Pausa nova: `conversa.bot_pausado`
+ * do C1 (S2-E01, origem `anti_loop`) na mesma transação.
  *
  * @param {string} tenantId
  * @param {{ conversaId: string, mensagemId: string | null, motivo: string }} pausa
@@ -50,17 +54,34 @@ export function conversaTemPausaAtiva(tenantId, conversaId) {
  */
 export function inserirPausa(tenantId, { conversaId, mensagemId, motivo }) {
   return getTenantClient(tenantId, async (tx) => {
-    const inseridas = await tx.$executeRaw`
-      INSERT INTO
-        modulo_atendimento.pausas_bot (tenant_id, conversa_id, mensagem_id, motivo)
-      VALUES
-        (${tenantId}::uuid, ${conversaId}::uuid, ${mensagemId}::uuid, ${motivo})
-      ON CONFLICT (tenant_id, conversa_id)
-      WHERE
-        retomada_em IS NULL DO NOTHING
-    `;
+    const [pausa] = /** @type {{ id: string }[]} */ (
+      await tx.$queryRaw`
+        INSERT INTO
+          modulo_atendimento.pausas_bot (tenant_id, conversa_id, mensagem_id, motivo)
+        VALUES
+          (${tenantId}::uuid, ${conversaId}::uuid, ${mensagemId}::uuid, ${motivo})
+        ON CONFLICT (tenant_id, conversa_id)
+        WHERE
+          retomada_em IS NULL DO NOTHING
+        RETURNING
+          id::text
+      `
+    );
 
-    return inseridas > 0;
+    if (!pausa) {
+      return false;
+    }
+
+    await publicarEventos(tx, tenantId, [
+      eventoBotPausado({
+        conversaId,
+        origem: ORIGENS_DO_EVENTO.ANTI_LOOP,
+        motivo,
+        pausaId: pausa.id,
+      }),
+    ]);
+
+    return true;
   });
 }
 

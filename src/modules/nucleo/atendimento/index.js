@@ -11,6 +11,7 @@ import {
   registrarRotasDeUsoIA,
 } from './controllers/uso-ia.controller.js';
 import { registrarEnvio } from './envio/registro.js';
+import { fonteDeEventosDoAtendimento } from './eventos/services/eventos-fonte.service.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
@@ -25,7 +26,7 @@ import { registrarTransbordo } from './transbordo/registro.js';
  * do `src/workers/atendimento.worker.js`. O uso de IA (C6, B7, migration 0073)
  * tem a medição, o teto mensal e as rotas de gestão e de MASTER. A
  * anonimização do titular (C4, B8) é o gancho `anonimizarTitular`.
- * Consumidores de evento vêm nos marcos seguintes.
+ * A conversa publica os eventos dela no outbox do C1 (S2-E01, `fonteDeEventos`).
  *
  * As rotas de cada pasta entram pelo `registro.js` dela. O uso de IA e os ganchos
  * (`reconciliar`, `autorizarArquivo`, `anonimizarTitular`) são código da raiz do
@@ -38,6 +39,8 @@ export const atendimentoModule = {
   name: 'Atendimento',
   featureFlags: Object.values(ATENDIMENTO_FEATURES),
   reconciliar: reconciliarTenant,
+  // O outbox `atendimento_event` (S2-E01), lido pelos consumidores de `#core/eventos` (C1).
+  fonteDeEventos: fonteDeEventosDoAtendimento,
   // Quem lê a mídia da conversa (`#core/armazenamento`, `urlAssinada`).
   autorizarArquivo,
   // C4 (B8): apaga conteúdo, mídia e identificação do contato da pessoa

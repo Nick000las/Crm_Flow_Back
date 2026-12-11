@@ -214,3 +214,68 @@ export function buscarPessoasParaVinculoNoBanco(tenantId, filtro) {
       `,
   );
 }
+
+/**
+ * S2-E05: grava a origem (link com código ou anúncio) na pessoa que ainda não tem nenhuma
+ * (`origem_codigo` e `fonte_lead` nulos) e nas oportunidades dela que ainda não têm, numa transação.
+ * Quem já tem origem não muda: a primeira vale. O campo "Origem do lead" (`fonte_lead`), que é uma
+ * chave da lista do tenant, também é preenchido quando existe uma opção ativa equivalente
+ * (`opcoes`, na ordem de preferência); sem ela, só o código fica gravado.
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ * @param {{ codigo: string, detalhe: string | null, opcoes: string[] }} origem
+ * @returns {Promise<boolean>} se a pessoa recebeu a origem agora
+ */
+export function gravarOrigemDaPessoa(tenantId, pessoaId, { codigo, detalhe, opcoes }) {
+  return getTenantClient(tenantId, async (tx) => {
+    const atualizadas = await tx.$queryRaw`
+      UPDATE modulo_crm.leads l
+      SET
+        origem_codigo = ${codigo},
+        origem_detalhe = ${detalhe},
+        fonte_lead = (
+          SELECT
+            o.key
+          FROM
+            modulo_crm.crm_option o
+          WHERE
+            o.tenant_id = l.tenant_id
+            AND o.kind = 'fonte_lead'
+            AND o.is_active
+            AND o.key = ANY (${opcoes}::TEXT[])
+          ORDER BY
+            array_position(${opcoes}::TEXT[], o.key)
+          LIMIT
+            1
+        )
+      WHERE
+        l.tenant_id = ${tenantId}::uuid
+        AND l.id = ${pessoaId}::uuid
+        AND l.origem_codigo IS NULL
+        AND l.fonte_lead IS NULL
+        AND l.deleted_at IS NULL
+        AND l.anonimizado_em IS NULL
+      RETURNING
+        l.id::text
+    `;
+
+    if (atualizadas.length === PRIMEIRA_LINHA) {
+      return false;
+    }
+
+    await tx.$executeRaw`
+      UPDATE modulo_crm.crm_deal
+      SET
+        origem_codigo = ${codigo},
+        origem_detalhe = ${detalhe}
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND lead_id = ${pessoaId}::uuid
+        AND origem_codigo IS NULL
+        AND deleted_at IS NULL
+    `;
+
+    return true;
+  });
+}

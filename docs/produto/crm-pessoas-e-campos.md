@@ -19,6 +19,10 @@ Cria, lê, edita e exclui pessoas. Toda pessoa precisa de nome e de pelo menos u
 - **Excluir:** sempre manda para a lixeira. Arquivar, restaurar e a purga estão em [Histórico, arquivo e LGPD](crm-historico-arquivo-e-lgpd.md).
 - **Efeitos ao salvar:** checagem de duplicidade, distribuição do responsável, enriquecimento por CNPJ e recálculo do score. Estão em [Qualidade e produtividade](crm-qualidade-e-produtividade.md).
 
+### Origem vinda do link ou do anúncio (S2-E05)
+
+Além de "Origem do lead" (uma opção da lista do tenant) e "Origem do registro" (o canal, só leitura), a pessoa e a oportunidade guardam `origem_codigo` e `origem_detalhe` quando a primeira mensagem do WhatsApp veio de um link `wa.me` com código ou de um anúncio Click-to-WhatsApp. São só leitura (o back grava, uma vez), saem no detalhe e na lista da pessoa (`origem_codigo`, `origem_detalhe`) e em `origemCodigo`/`origemDetalhe` da oportunidade. Ver [Atendimento](atendimento.md#origem-do-link-e-do-anúncio-s2-e05-can-06-e-can-07).
+
 ### Campos em três camadas
 
 Cada empresa enxerga uma lista única de campos, que mistura três origens.

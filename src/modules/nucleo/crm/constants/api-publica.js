@@ -194,3 +194,17 @@ export const RESUMO_DA_CONVERSA = Object.freeze({
 
 /** S1-E08: o CRM guarda o valor da oportunidade em reais, sem coluna de moeda. */
 export const MOEDA_DA_OPORTUNIDADE = 'BRL';
+
+/**
+ * S2-E05: origem da primeira mensagem do canal (link com código ou anúncio). O formato do código é o
+ * do marcador `[origem:codigo]` do atendimento (minúsculas, números, `-` e `_`; até 40 caracteres).
+ */
+export const FORMATO_DO_CODIGO_DE_ORIGEM = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+
+export const LIMITE_DO_DETALHE_DA_ORIGEM = 300;
+
+/** Código que o atendimento manda para o anúncio Click-to-WhatsApp. */
+export const CODIGO_DA_ORIGEM_ANUNCIO = 'anuncio';
+
+/** Opção ativa da lista "Origem do lead" que o anúncio ocupa, se o tenant a tem. */
+export const OPCAO_DE_ORIGEM_DO_ANUNCIO = 'trafego_pago';

@@ -97,7 +97,13 @@ export async function vincularPessoaAConversa(leitor, conversaId, pessoaId) {
     return { conversaId, pessoaId, alterou: false };
   }
 
-  await gravarVinculo(leitor.tenantId, { conversaId, contatoId: conversa.contatoId, pessoaId });
+  await gravarVinculo(leitor.tenantId, {
+    conversaId,
+    contatoId: conversa.contatoId,
+    pessoaId,
+    usuarioId: leitor.userId,
+  });
+
   await avisarConversa(leitor.tenantId, conversaId, TIPOS_DE_AVISO.CONVERSA);
 
   return { conversaId, pessoaId, alterou: true };

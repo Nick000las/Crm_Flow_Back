@@ -5,6 +5,8 @@
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
 import { DIRECOES_DA_MENSAGEM, STATUS_DE_ENTREGA } from '#modules/nucleo/atendimento/constants.js';
+import { publicarEventos } from '#modules/nucleo/atendimento/eventos/adapters/eventos.repository.js';
+import { eventoMensagemEnviada } from '#modules/nucleo/atendimento/eventos/payloads.js';
 
 import { ESTADOS_DO_ENVIO } from '../constants.js';
 
@@ -155,8 +157,8 @@ export function buscarArquivoDeSaida(tenantId, arquivoId) {
 
 /**
  * Grava a mensagem de saída `pendente`, sem `external_id`, e avança a última
- * mensagem da conversa, numa transação. O id devolvido é a `referencia` do
- * envio (C9).
+ * mensagem da conversa, numa transação, com o `mensagem.enviada` do C1
+ * (S2-E01). O id devolvido é a `referencia` do envio (C9).
  *
  * @param {string} tenantId
  * @param {NovaMensagemDeSaida} dados
@@ -211,6 +213,10 @@ export function inserirMensagemDeSaida(tenantId, dados) {
         tenant_id = ${tenantId}::uuid
         AND id = ${conversaId}::uuid
     `;
+
+    await publicarEventos(tx, tenantId, [
+      eventoMensagemEnviada({ conversaId, mensagemId: mensagem.id, tipo, tipoEnvio, usuarioId }),
+    ]);
 
     return mensagem;
   });

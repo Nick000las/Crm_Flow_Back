@@ -145,6 +145,9 @@ export function formatarOportunidade(linha) {
     motivoPerda: linha.lost_reason,
     responsavelId: linha.owner_id,
     origemReabertaEm: linha.source_reopened_at,
+    // S2-E05: de onde veio (link com código ou anúncio); texto da Meta, a tela escapa.
+    origemCodigo: linha.origem_codigo ?? null,
+    origemDetalhe: linha.origem_detalhe ?? null,
     arquivadaEm: linha.archived_at,
     criadaEm: linha.created_at,
     atualizadaEm: linha.updated_at,

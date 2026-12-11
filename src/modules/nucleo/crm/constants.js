@@ -11,6 +11,7 @@
  * - `constants/listas.js`: listas configuráveis (status, origem, motivo de
  *   perda, tipo de atividade, tag) e os padrões semeados;
  * - `constants/layout.js`: layout do lead (identificador, destaques, seções);
+ * - `constants/lista-oportunidades.js`: lista de oportunidades (situações, ordens, tamanhos);
  * - `constants/planilha.js`: importação e exportação;
  * - `constants/arquivo.js`: arquivo, lixeira e a purga agendada;
  * - `constants/historico.js`: atividades e eventos do lead;
@@ -47,6 +48,7 @@ export * from './constants/historico.js';
 export * from './constants/inatividade.js';
 export * from './constants/layout.js';
 export * from './constants/lgpd.js';
+export * from './constants/lista-oportunidades.js';
 export * from './constants/listas.js';
 export * from './constants/oportunidades.js';
 export * from './constants/permissoes.js';

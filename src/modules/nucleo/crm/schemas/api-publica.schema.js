@@ -10,6 +10,8 @@ import {
   CAMPOS_EXTRAIDOS_MAXIMO,
   CANAIS_DO_ATENDIMENTO,
   CHAVES_FORA_DA_EDICAO_PELA_API,
+  FORMATO_DO_CODIGO_DE_ORIGEM,
+  LIMITE_DO_DETALHE_DA_ORIGEM,
   LIMITES_CATALOGO,
   MENSAGENS_API_PUBLICA,
   MENSAGENS_CAMPOS_DO_BOT,
@@ -55,10 +57,26 @@ const canal = z.enum(/** @type {[string, ...string[]]} */ ([...CANAIS_DO_ATENDIM
 export const identificarPessoaSchema = z.object({ telefone });
 
 // Na Sprint 0, só telefone: `handle` é aceito e ainda não identifica ninguém.
+/**
+ * S2-E05: origem da primeira mensagem (link `wa.me` com código, ou anúncio). Entrada do atendimento
+ * já validada lá; aqui é a segunda trava, porque vai para o banco. O código tem o formato do
+ * marcador `[origem:codigo]`; o detalhe vem da Meta (título do anúncio) e só é texto curto.
+ */
+export const origemDaPessoaSchema = z.object({
+  codigo: z.string().regex(FORMATO_DO_CODIGO_DE_ORIGEM, 'Código de origem inválido'),
+  detalhe: z
+    .string()
+    .trim()
+    .max(LIMITE_DO_DETALHE_DA_ORIGEM)
+    .nullish()
+    .transform((texto) => texto || null),
+});
+
 export const identificarOuCriarPessoaSchema = z.object({
   canal,
   telefone,
   handle: z.string().optional(),
+  origem: origemDaPessoaSchema.optional(),
   nome: z
     .string({ invalid_type_error: 'Informe um nome válido' })
     .trim()
