@@ -103,7 +103,8 @@ import { assertChavesDeConfiguracao } from '#core/configuracao-tenant/registro.j
  * @property {string} id
  * @property {string} tenantId
  * @property {string} tipo  ex.: `deal.updated`
- * @property {{ tipo: string, id: string }} entidade  `tipo`: `deal`, `pessoa` ou `form`
+ * @property {{ tipo: string, id: string }} entidade  `tipo`: `deal`, `pessoa` ou `form` (fonte
+ *   `crm`); `conversa` (fonte `atendimento`, S2-E01)
  * @property {Record<string, string>} chaves  o payload, só com os valores string
  * @property {string} criadoEm  ISO 8601
  */

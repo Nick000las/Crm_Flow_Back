@@ -10,6 +10,13 @@ import {
   TIPOS_DA_MENSAGEM,
 } from '../constants.js';
 import { ESTADOS_DO_ENVIO } from '../envio/constants.js';
+import { publicarEventos } from '../eventos/adapters/eventos.repository.js';
+import { ORIGENS_DO_EVENTO } from '../eventos/constants.js';
+import {
+  eventoConversaAberta,
+  eventoMensagemRecebida,
+  eventoPessoaVinculada,
+} from '../eventos/payloads.js';
 
 /**
  * ADAPTER: o que o webhook grava (contato, conversa, mensagem e status de
@@ -103,7 +110,8 @@ async function lerGravada(tx, tenantId, canalId, externalId) {
  * índice único parcial da 0072) e a mensagem (única por `external_id` no
  * canal). Mensagem que já existe não muda nada: nem contato, nem conversa
  * (a transação é desfeita), e volta como estava gravada (`inserida: false`).
- * Os horários da conversa só avançam.
+ * Os horários da conversa só avançam. Na mesma transação, os eventos do C1
+ * (S2-E01): `conversa.aberta` (se a conversa nasceu agora) e `mensagem.recebida`.
  *
  * @param {string} tenantId
  * @param {MensagemDeEntrada} dados
@@ -136,7 +144,7 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
         `
       );
 
-      const [conversa] = /** @type {{ id: string, leadId: string | null }[]} */ (
+      const [conversa] = /** @type {{ id: string, leadId: string | null, criada: boolean }[]} */ (
         await tx.$queryRaw`
           INSERT INTO
             modulo_atendimento.conversas AS v (
@@ -167,7 +175,8 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
             lead_id = COALESCE(v.lead_id, EXCLUDED.lead_id)
           RETURNING
             v.id::text,
-            v.lead_id::text AS "leadId"
+            v.lead_id::text AS "leadId",
+            (v.xmax = 0) AS criada
         `
       );
 
@@ -208,6 +217,15 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
         throw new MensagemRepetida();
       }
 
+      const abertura = conversa.criada
+        ? [eventoConversaAberta({ conversaId: conversa.id, canalId, pessoaId: conversa.leadId })]
+        : [];
+
+      await publicarEventos(tx, tenantId, [
+        ...abertura,
+        eventoMensagemRecebida({ conversaId: conversa.id, mensagemId: mensagem.id, tipo }),
+      ]);
+
       return {
         inserida: true,
         mensagemId: mensagem.id,
@@ -216,7 +234,7 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
         arquivoId: null,
         erroCodigo: null,
         contato,
-        conversa,
+        conversa: { id: conversa.id, leadId: conversa.leadId },
       };
     });
   } catch (erro) {
@@ -299,7 +317,8 @@ export function marcarSaidasAplicadas(tenantId, mensagemIds) {
 }
 
 /**
- * Liga a pessoa do CRM ao contato e à conversa, só onde ainda não há pessoa.
+ * Liga a pessoa do CRM ao contato e à conversa, só onde ainda não há pessoa. Ligou na
+ * conversa: `conversa.pessoa_vinculada` (C1, S2-E01) na mesma transação.
  *
  * @param {string} tenantId
  * @param {{ contatoId: string, conversaId: string, pessoaId: string }} ligacao
@@ -316,7 +335,7 @@ export function ligarPessoaAoContato(tenantId, { contatoId, conversaId, pessoaId
         AND lead_id IS NULL
     `;
 
-    await tx.$executeRaw`
+    const ligadas = await tx.$executeRaw`
       UPDATE modulo_atendimento.conversas
       SET
         lead_id = ${pessoaId}::uuid
@@ -325,6 +344,12 @@ export function ligarPessoaAoContato(tenantId, { contatoId, conversaId, pessoaId
         AND id = ${conversaId}::uuid
         AND lead_id IS NULL
     `;
+
+    if (ligadas > 0) {
+      await publicarEventos(tx, tenantId, [
+        eventoPessoaVinculada({ conversaId, pessoaId, origem: ORIGENS_DO_EVENTO.CANAL }),
+      ]);
+    }
   });
 }
 

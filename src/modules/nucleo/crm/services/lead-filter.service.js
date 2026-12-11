@@ -784,7 +784,7 @@ function exigirData(chave, valor) {
 }
 
 /** Escapa `%`, `_` e `\` pra busca parcial tratar o texto literalmente. */
-function escaparLike(texto) {
+export function escaparLike(texto) {
   return texto.replace(/[\\%_]/g, '\\$&');
 }
 

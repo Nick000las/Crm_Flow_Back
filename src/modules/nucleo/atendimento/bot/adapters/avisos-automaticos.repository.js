@@ -6,6 +6,9 @@
 import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { publicarEventos } from '#modules/nucleo/atendimento/eventos/adapters/eventos.repository.js';
+import { ORIGENS_DO_EVENTO } from '#modules/nucleo/atendimento/eventos/constants.js';
+import { eventoConversaResolvida } from '#modules/nucleo/atendimento/eventos/payloads.js';
 
 import { TIPOS_DE_AVISO_AUTOMATICO } from '../textos/constants.js';
 import { SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO, TRANSBORDO_PENDENTE } from './humano-na-conversa.sql.js';
@@ -276,7 +279,8 @@ export function soltarEncerramento(tenantId, { conversaId, chave }) {
 
 /**
  * Encerra (`resolvida`) a conversa, só se o cliente não escreveu desde a listagem (a janela
- * não mudou) e nenhum humano entrou.
+ * não mudou) e nenhum humano entrou. Encerrou: `conversa.resolvida` do C1 (S2-E01, origem
+ * `inatividade`) na mesma transação.
  *
  * @param {string} tenantId
  * @param {{ conversaId: string, janela: string }} pedido
@@ -297,6 +301,14 @@ export function encerrarConversaInativa(tenantId, { conversaId, janela }) {
         AND janela_24h_expira_em = ${janela}::timestamp
     `;
 
-    return alteradas > 0;
+    if (alteradas === 0) {
+      return false;
+    }
+
+    await publicarEventos(tx, tenantId, [
+      eventoConversaResolvida({ conversaId, origem: ORIGENS_DO_EVENTO.INATIVIDADE }),
+    ]);
+
+    return true;
   });
 }

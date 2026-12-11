@@ -106,8 +106,9 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (27)
+### `modulo_atendimento` (28)
 
+- `modulo_atendimento.atendimento_event` — origem: `0111_atendimento_eventos`
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.avisos_automaticos` — origem: `0085_atendimento_textos_automaticos`
 - `modulo_atendimento.campos_coletados` — origem: `0100_atendimento_campos_coletados`

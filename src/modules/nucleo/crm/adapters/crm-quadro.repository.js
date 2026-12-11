@@ -24,7 +24,7 @@ import { colunaEsfriandoDesde } from './crm-inatividade.sql.js';
 /** O filtro por responsável olha o da oportunidade, que é o que o card mostra (P13). */
 export const RESPONSAVEL_DO_CARD = Prisma.raw('l.deal_dono_id');
 
-const FONTE_CARDS = Prisma.sql`(
+export const FONTE_CARDS = Prisma.sql`(
   SELECT contato.*,
          negocio.id AS deal_id, negocio.updated_at AS deal_atualizada_em,
          negocio.created_at AS deal_criada_em,

@@ -4,6 +4,8 @@
  * @layer repository
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { publicarEventos } from '#modules/nucleo/atendimento/eventos/adapters/eventos.repository.js';
+import { eventoTransbordo } from '#modules/nucleo/atendimento/eventos/payloads.js';
 
 /**
  * As listas que o dono acrescentou ao padrão; `null` sem linha.
@@ -72,8 +74,8 @@ export function gravarConfigDoTransbordo(tenantId, config) {
 
 /**
  * A conversa passa a aguardar humano com o motivo, e o transbordo entra no histórico, numa
- * transação. Conversa que já aguarda humano (ou resolvida, ou de outro tenant) não muda:
- * `false`, e o primeiro motivo fica.
+ * transação, com o `conversa.transbordo` do C1 (S2-E01). Conversa que já aguarda humano (ou
+ * resolvida, ou de outro tenant) não muda: `false`, e o primeiro motivo fica.
  *
  * @param {string} tenantId
  * @param {{ conversaId: string, rodadaId: string | null, gatilho: string, motivo: string,
@@ -100,12 +102,26 @@ export function marcarAguardandoHumano(tenantId, transbordo) {
       return false;
     }
 
-    await tx.$executeRaw`
-      INSERT INTO
-        modulo_atendimento.transbordos (tenant_id, conversa_id, rodada_id, gatilho, motivo, termo)
-      VALUES
-        (${tenantId}::uuid, ${transbordo.conversaId}::uuid, ${transbordo.rodadaId}::uuid, ${transbordo.gatilho}, ${transbordo.motivo}, ${transbordo.termo})
-    `;
+    const [historico] = /** @type {{ id: string }[]} */ (
+      await tx.$queryRaw`
+        INSERT INTO
+          modulo_atendimento.transbordos (tenant_id, conversa_id, rodada_id, gatilho, motivo, termo)
+        VALUES
+          (${tenantId}::uuid, ${transbordo.conversaId}::uuid, ${transbordo.rodadaId}::uuid, ${transbordo.gatilho}, ${transbordo.motivo}, ${transbordo.termo})
+        RETURNING
+          id::text
+      `
+    );
+
+    await publicarEventos(tx, tenantId, [
+      eventoTransbordo({
+        conversaId: transbordo.conversaId,
+        transbordoId: historico.id,
+        gatilho: transbordo.gatilho,
+        motivo: transbordo.motivo,
+        rodadaId: transbordo.rodadaId,
+      }),
+    ]);
 
     return true;
   });

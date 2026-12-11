@@ -211,6 +211,7 @@ describe('mapeamento de tipos da Meta', () => {
       recebidaEm: new Date(SEGUNDOS * MS),
       janelaAte: new Date(SEGUNDOS * MS + JANELA_DE_SERVICO_MS),
       midia: null,
+      origem: null,
     });
   });
 

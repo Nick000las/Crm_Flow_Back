@@ -13,6 +13,7 @@ import {
   buscarPessoasPorChaveDeTelefone,
   buscarSituacaoDaPessoa,
   comTravaDoTelefone,
+  gravarOrigemDaPessoa,
 } from '../adapters/crm-api-publica.repository.js';
 import {
   buscarOportunidadeAbertaNoPipeline,
@@ -38,6 +39,7 @@ import {
   CAMPOS_DA_CRIACAO_PELO_CANAL,
   CATEGORIAS_STATUS,
   CHAVES_FORA_DA_EDICAO_PELA_API,
+  CODIGO_DA_ORIGEM_ANUNCIO,
   CODIGO_PESSOA_ARQUIVADA,
   CRM_FEATURES,
   MENSAGENS_API_PUBLICA,
@@ -49,6 +51,7 @@ import {
   MOTIVO_STATUS_MUDOU,
   MOTIVOS_DE_RECUSA_DA_ESCRITA,
   MOTIVOS_SEM_MARKETING,
+  OPCAO_DE_ORIGEM_DO_ANUNCIO,
   ORIGEM_DA_EXTRACAO,
   ORIGEM_DO_CANAL,
   ORIGENS_ATOR,
@@ -424,24 +427,51 @@ function duplicidadeDoErro(erro) {
  * S1-B11): a arquivada é achada e ligada, nunca recriada, e o canal avisa o
  * atendente.
  *
+ * Com `origem` (S2-E05: código do link `wa.me` ou anúncio), a origem vai para a pessoa que ainda não
+ * tem nenhuma e para as oportunidades dela sem origem, achada ou recém-criada; quem já tem origem
+ * não muda. Falha ao gravar a origem derruba a chamada (o atendimento repete: é idempotente).
+ *
  * @param {Ator} ator
- * @param {{ canal: 'whatsapp' | 'instagram', telefone: string, handle?: string, nome?: string }} entrada
+ * @param {{ canal: 'whatsapp' | 'instagram', telefone: string, handle?: string, nome?: string, origem?: { codigo: string, detalhe?: string | null } }} entrada
  * @returns {Promise<{ pessoaId: string | null, criada: boolean, situacao?: 'ativa' | 'arquivada', duplicidade?: { acao: string, candidatos: string[] } }>}
  */
 export async function identificarOuCriarPessoa(ator, entrada) {
   const { tenantId } = await validarAtor(ator);
-  const { canal, telefone, nome } = validar(identificarOuCriarPessoaSchema, entrada);
+  const { canal, telefone, nome, origem } = validar(identificarOuCriarPessoaSchema, entrada);
   const { normalizado, chave } = telefoneDaEntrada(telefone);
 
-  const resultado = await comTravaDoTelefone(tenantId, chave, () =>
-    acharOuCriar(ator, { canal, nome, normalizado, chave }),
-  );
+  const resultado = await comTravaDoTelefone(tenantId, chave, async () => {
+    const achada = await acharOuCriar(ator, { canal, nome, normalizado, chave });
+
+    if (origem && achada.pessoaId) {
+      await gravarOrigemDaPessoa(tenantId, achada.pessoaId, {
+        codigo: origem.codigo,
+        detalhe: origem.detalhe,
+        opcoes: opcoesDeOrigem(origem.codigo),
+      });
+    }
+
+    return achada;
+  });
 
   if (!resultado.travado) {
     throw erroDeConflito('telefone', MENSAGENS_API_PUBLICA.TELEFONE_OCUPADO);
   }
 
   return comSituacao(tenantId, resultado.valor);
+}
+
+/**
+ * As opções da lista "Origem do lead" que a origem pode ocupar, da preferida para a outra: o
+ * anúncio vira "Tráfego pago"; o código do link, a opção de mesma chave (`site-botao` ou
+ * `site_botao`).
+ *
+ * @param {string} codigo
+ */
+function opcoesDeOrigem(codigo) {
+  return codigo === CODIGO_DA_ORIGEM_ANUNCIO
+    ? [OPCAO_DE_ORIGEM_DO_ANUNCIO]
+    : [...new Set([codigo, codigo.replaceAll('-', '_')])];
 }
 
 /**

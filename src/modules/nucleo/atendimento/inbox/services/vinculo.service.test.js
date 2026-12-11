@@ -99,6 +99,7 @@ describe('vincularPessoaAConversa', () => {
       conversaId: CONVERSA,
       contatoId: CONTATO,
       pessoaId: PESSOA,
+      usuarioId: USUARIO,
     });
 
     expect(avisarConversa).toHaveBeenCalledWith(TENANT, CONVERSA, TIPOS_DE_AVISO.CONVERSA);

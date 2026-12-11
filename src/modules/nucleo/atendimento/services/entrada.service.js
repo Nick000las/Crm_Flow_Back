@@ -18,6 +18,7 @@ import {
   marcarSaidasAplicadas,
 } from '../adapters/entrada.repository.js';
 import { enfileirarMidia } from '../adapters/filas.repository.js';
+import { gravarOrigemDaConversa } from '../adapters/origem-da-conversa.repository.js';
 import { pedirRespostaDoBot } from '../bot/services/pedido.service.js';
 import { desconectaOCanal, marcarCanalComErro } from '../canais/canal-com-erro.js';
 import { codigoDoCanal } from '../canais/whatsapp.canal.js';
@@ -44,6 +45,11 @@ import {
 import { CONFIRMACAO_DO_OPT_OUT } from '../envio/constants.js';
 import { enviarMensagem } from '../envio/services/envio.service.js';
 import { TIPOS_DE_AVISO } from '../inbox/tempo-real.publico.js';
+import {
+  extrairCodigoDeOrigem,
+  lerReferral,
+  origemDaEntrada,
+} from '../origem/origem-da-entrada.js';
 import { avisarSemFalhar } from './avisar-conversa.service.js';
 import { avisarPessoaArquivada } from './avisar-pessoa-arquivada.service.js';
 
@@ -147,6 +153,7 @@ export function nomesDosContatos(contatos) {
  * @property {Date} recebidaEm
  * @property {Date} janelaAte
  * @property {{ mediaId: string, mime: string | null } | null} midia
+ * @property {import('../origem/origem-da-entrada.js').OrigemDaEntrada | null} origem  link com código ou anúncio (S2-E05)
  */
 
 /**
@@ -187,6 +194,7 @@ export function mapearMensagem(bruta, nomes, agora) {
     recebidaEm,
     janelaAte: new Date(recebidaEm.getTime() + JANELA_DE_SERVICO_MS),
     midia: null,
+    origem: null,
   };
 
   if (tipo === TIPOS_DA_MENSAGEM.TEXTO) {
@@ -211,6 +219,12 @@ export function mapearMensagem(bruta, nomes, agora) {
       mime: textoNaoVazio(midia.mime_type) ? midia.mime_type : null,
     };
   }
+
+  // S2-E05: o código de origem do link sai do texto exibido; o `referral` do anúncio vem da Meta.
+  const { texto, codigo } = extrairCodigoDeOrigem(mensagem.conteudo);
+
+  mensagem.conteudo = texto;
+  mensagem.origem = origemDaEntrada({ codigo, referral: lerReferral(bruta.referral) });
 
   return mensagem;
 }
@@ -364,9 +378,11 @@ function tratarErroDoEfeito(erro, oQue, { tenantId }, mensagemId) {
  * @param {import('../adapters/entrada.repository.js').MensagemGravada} gravada
  * @param {string} waId
  * @param {string | null} [nomePerfil]
+ * @param {import('../origem/origem-da-entrada.js').OrigemDaEntrada | null} [origem]  S2-E05: o CRM grava na
+ *   pessoa e na oportunidade, só onde ainda não há origem
  * @returns {Promise<{ pessoaId: string | null, candidatos: string[] }>}
  */
-async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
+async function garantirPessoa(contexto, gravada, waId, nomePerfil, origem) {
   const { tenantId } = contexto;
   const { mensagemId, contato, conversa } = gravada;
   const ligar = (pessoaId) =>
@@ -399,6 +415,7 @@ async function garantirPessoa(contexto, gravada, waId, nomePerfil) {
           canal: CANAL_DA_ENTRADA,
           telefone: `+${waId}`,
           ...(nomePerfil ? { nome: nomePerfil } : {}),
+          ...(origem ? { origem: { codigo: origem.codigo, detalhe: origem.detalhe } } : {}),
         })
       );
 
@@ -589,12 +606,17 @@ async function receberMensagem(contexto, mensagem) {
     await pedirMidia(contexto, gravada, mensagem.midia);
   }
 
+  if (mensagem.origem) {
+    await gravarOrigemDaConversa(tenantId, gravada.conversa.id, mensagem.origem);
+  }
+
   // A pessoa vem antes do opt-out: "PARAR" de contato novo cria a pessoa e grava (S1-B04).
   const { pessoaId, candidatos } = await garantirPessoa(
     contexto,
     gravada,
     mensagem.waId,
     mensagem.nomePerfil,
+    mensagem.origem,
   );
 
   const saidaAgora = gravada.tipo === TIPOS_DA_MENSAGEM.TEXTO && ehPalavraDeSaida(gravada.conteudo);

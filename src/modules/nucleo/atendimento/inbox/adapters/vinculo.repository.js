@@ -4,6 +4,9 @@
  * @layer repository
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { publicarEventos } from '#modules/nucleo/atendimento/eventos/adapters/eventos.repository.js';
+import { ORIGENS_DO_EVENTO } from '#modules/nucleo/atendimento/eventos/constants.js';
+import { eventoPessoaVinculada } from '#modules/nucleo/atendimento/eventos/payloads.js';
 
 const PRIMEIRA_LINHA = 0;
 
@@ -50,13 +53,14 @@ export function buscarConversaParaVinculo(tenantId, conversaId) {
 
 /**
  * Liga a pessoa ao contato e à conversa só onde ainda não há pessoa (`lead_id IS NULL`), na mesma
- * transação. Um vínculo que já existe nunca é trocado aqui.
+ * transação. Um vínculo que já existe nunca é trocado aqui. Ligou na conversa:
+ * `conversa.pessoa_vinculada` do C1 (S2-E01), na mesma transação.
  *
  * @param {string} tenantId
- * @param {{ conversaId: string, contatoId: string, pessoaId: string }} vinculo
+ * @param {{ conversaId: string, contatoId: string, pessoaId: string, usuarioId?: string | null }} vinculo
  * @returns {Promise<void>}
  */
-export function gravarVinculo(tenantId, { conversaId, contatoId, pessoaId }) {
+export function gravarVinculo(tenantId, { conversaId, contatoId, pessoaId, usuarioId = null }) {
   return getTenantClient(tenantId, async (tx) => {
     await tx.$executeRaw`
       UPDATE modulo_atendimento.contatos_canal
@@ -68,7 +72,7 @@ export function gravarVinculo(tenantId, { conversaId, contatoId, pessoaId }) {
         AND lead_id IS NULL
     `;
 
-    await tx.$executeRaw`
+    const ligadas = await tx.$executeRaw`
       UPDATE modulo_atendimento.conversas
       SET
         lead_id = ${pessoaId}::uuid
@@ -77,5 +81,16 @@ export function gravarVinculo(tenantId, { conversaId, contatoId, pessoaId }) {
         AND id = ${conversaId}::uuid
         AND lead_id IS NULL
     `;
+
+    if (ligadas > 0) {
+      await publicarEventos(tx, tenantId, [
+        eventoPessoaVinculada({
+          conversaId,
+          pessoaId,
+          origem: ORIGENS_DO_EVENTO.PESSOA,
+          usuarioId,
+        }),
+      ]);
+    }
   });
 }
