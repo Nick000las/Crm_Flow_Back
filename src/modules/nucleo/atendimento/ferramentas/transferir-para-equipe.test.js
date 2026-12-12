@@ -222,6 +222,7 @@ describe('executar', () => {
       tenantId: TENANT,
       conversaId: CONVERSA,
       usuarioId: DONA,
+      etapa: 'ATENDIMENTO_HUMANO',
     });
 
     expect(saida).toMatchObject({ etapa: { situacao: 'movida' }, botPausado: true });

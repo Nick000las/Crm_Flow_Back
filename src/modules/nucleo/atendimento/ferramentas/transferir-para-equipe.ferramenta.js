@@ -152,6 +152,7 @@ async function moverSePermitido(ctx) {
             tenantId: ctx.tenantId,
             conversaId: ctx.conversaId,
             usuarioId: ctx.aprovadaPor,
+            etapa: movida.para?.label ?? null,
           })
         : false;
 

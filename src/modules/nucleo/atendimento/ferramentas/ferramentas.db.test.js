@@ -9,7 +9,12 @@ import { garantirUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 
 import { esvaziarCatalogo, registrarFerramenta, restaurarCatalogo } from './catalogo.js';
-import { aprovarChamada, listarChamadas, rejeitarChamada } from './services/aprovacao.service.js';
+import {
+  aprovarChamada,
+  listarChamadas,
+  metricasDeAprovacaoPorAcao,
+  rejeitarChamada,
+} from './services/aprovacao.service.js';
 import { definirAutonomiaDaFerramenta } from './services/configuracao.service.js';
 import { processarPedidosDaRodada } from './services/executor.service.js';
 
@@ -38,6 +43,11 @@ const LIMITE_ALEATORIO = 1_000_000_000;
 const PARALELAS = 5;
 const TAMANHO_DA_ETAPA = 40;
 const TIMEOUT_DA_FERRAMENTA_MS = 200;
+const JANELA_PADRAO_DIAS = 30;
+const NOVAS_SUGESTOES = 3;
+const PRECISAO = 5;
+const DIAS_FORA_DA_JANELA = 40;
+const MS_POR_DIA = 86_400_000;
 
 rodar(
   'Motor de ferramentas (S2-A01, C13) no banco (CRM_DB_TESTS=1)',
@@ -304,6 +314,117 @@ rodar(
 
       expect((await rejeitarChamada(leitorA(), conversaId, chamadaId)).situacao).toBe('rejeitada');
       expect(executar).not.toHaveBeenCalled();
+    });
+
+    it('4b. rejeitar com motivo (S2-A15): motivo e texto ficam na auditoria, saneados', async () => {
+      await liberar('sombra');
+
+      const conversaId = await conversa('shadow');
+      const { chamadaId } = await pedir(conversaId);
+      const item = await rejeitarChamada(leitorA(), conversaId, chamadaId, {
+        motivo: 'dados_incorretos',
+        texto: '  CPF 123.456.789-09\n errado  ',
+      });
+
+      expect(item.situacao).toBe('rejeitada');
+      expect(item.decisao).toMatchObject({ motivo: 'dados_incorretos' });
+      expect(item.decisao.motivoTexto).not.toContain('123.456.789-09');
+      expect(item.decisao.motivoTexto).not.toContain('\n');
+
+      const [linha] = await prisma.$queryRaw`
+        SELECT motivo, motivo_texto AS "motivoTexto"
+        FROM modulo_atendimento.ferramentas_auditoria
+        WHERE chamada_id = ${chamadaId}::uuid AND tipo = 'rejeitada'
+      `;
+
+      expect(linha.motivo).toBe('dados_incorretos');
+      expect(linha.motivoTexto).toBeTruthy();
+    });
+
+    it('4c. motivo fora da lista ou fora da rejeição: o banco recusa; sem motivo continua valendo', async () => {
+      await liberar('sombra');
+
+      const conversaId = await conversa('shadow');
+      const { chamadaId } = await pedir(conversaId);
+
+      await expect(
+        prisma.$executeRaw`
+          UPDATE modulo_atendimento.ferramentas_auditoria SET motivo = 'x'
+          WHERE chamada_id = ${chamadaId}::uuid`,
+      ).rejects.toThrow();
+
+      await expect(
+        prisma.$executeRaw`
+          INSERT INTO modulo_atendimento.ferramentas_auditoria (tenant_id, chamada_id, tipo, motivo)
+          VALUES (${tenantA}::uuid, ${chamadaId}::uuid, 'aprovada', 'outro')`,
+      ).rejects.toThrow();
+
+      await expect(
+        prisma.$executeRaw`
+          INSERT INTO modulo_atendimento.ferramentas_auditoria (tenant_id, chamada_id, tipo, motivo)
+          VALUES (${tenantA}::uuid, ${chamadaId}::uuid, 'rejeitada', 'inventado')`,
+      ).rejects.toThrow();
+
+      const item = await rejeitarChamada(leitorA(), conversaId, chamadaId);
+
+      expect(item.decisao).toMatchObject({ motivo: null, motivoTexto: null });
+    });
+
+    it('4d. taxa de aprovação sem edição por ação (30 dias) com isolamento de tenant', async () => {
+      await liberar('sombra');
+
+      const achar = async () =>
+        (await metricasDeAprovacaoPorAcao(tenantA)).itens.find(
+          (linha) => linha.ferramenta === 'mover_etapa_teste',
+        );
+      const antes = await achar();
+      const aprovada = await pedir(await conversa('shadow'));
+      const rejeitada = await pedir(await conversa('shadow'));
+      const semDecisao = await pedir(await conversa('shadow'));
+
+      expect(semDecisao.situacao).toBe('sugerida');
+
+      const conversaDe = async (chamadaId) =>
+        (
+          await prisma.$queryRaw`
+            SELECT conversa_id::text AS id FROM modulo_atendimento.ferramentas_chamadas
+            WHERE id = ${chamadaId}::uuid`
+        )[0].id;
+
+      await aprovarChamada(leitorA(), await conversaDe(aprovada.chamadaId), aprovada.chamadaId);
+
+      await rejeitarChamada(leitorA(), await conversaDe(rejeitada.chamadaId), rejeitada.chamadaId, {
+        motivo: 'outro',
+      });
+
+      const { janelaDias } = await metricasDeAprovacaoPorAcao(tenantA);
+      const item = await achar();
+
+      expect(janelaDias).toBe(JANELA_PADRAO_DIAS);
+      expect(item.sugeridas - antes.sugeridas).toBe(NOVAS_SUGESTOES);
+      expect(item.aprovadasSemEdicao - antes.aprovadasSemEdicao).toBe(1);
+      expect(item.rejeitadas - antes.rejeitadas).toBe(1);
+      expect(item.semDecisao - antes.semDecisao).toBe(1);
+      expect(item.motivosDaRejeicao.outro - (antes.motivosDaRejeicao.outro ?? 0)).toBe(1);
+
+      expect(item.taxaAprovacaoSemEdicao).toBeCloseTo(
+        item.aprovadasSemEdicao / item.sugeridas,
+        PRECISAO,
+      );
+
+      // Fora da janela: sugestão antiga não conta.
+      const futuro = new Date(Date.now() + DIAS_FORA_DA_JANELA * MS_POR_DIA);
+      const fora = await metricasDeAprovacaoPorAcao(tenantA, { agora: futuro });
+
+      expect(fora.itens.find((linha) => linha.ferramenta === 'mover_etapa_teste')).toMatchObject({
+        sugeridas: 0,
+        taxaAprovacaoSemEdicao: null,
+      });
+
+      // Outro tenant não enxerga nada do A.
+      const doB = await metricasDeAprovacaoPorAcao(tenantB);
+
+      expect(doB.itens.every((linha) => linha.sugeridas === 0)).toBe(true);
     });
 
     it('5. C2 retirado depois da sugestão: a aprovação recusa e nada executa', async () => {

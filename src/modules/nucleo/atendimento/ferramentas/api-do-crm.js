@@ -37,11 +37,13 @@ export function pessoaDaConversa(ctx) {
 }
 
 /**
- * Gancho (S2-A09): pausa o bot na conversa quando a pessoa da equipe aprova mover o card para uma
- * etapa que "para o bot ao entrar". Até o S2-A09 definir como a pausa é guardada, o padrão não
- * faz nada e devolve `false`; a etapa só pede a parada quando a configuração dela existir.
+ * Gancho (S2-A09): para o bot na conversa quando a pessoa da equipe aprova mover o card para uma
+ * etapa que "para o bot ao entrar". O atendimento liga a implementação ao subir
+ * (`gatilhos-de-etapa/registro.js#ligarGanchoDasEtapas`: transbordo com o gatilho `etapa` nas
+ * conversas abertas da pessoa); sem ela (processo que não ligou), o padrão não faz nada.
  *
- * @type {(pedido: { tenantId: string, conversaId: string, usuarioId: string }) => Promise<boolean>}
+ * @typedef {{ tenantId: string, conversaId: string, usuarioId: string, etapa?: string | null }} PedidoDePausa
+ * @type {(pedido: PedidoDePausa) => Promise<boolean>}
  */
 let pausarBotDaConversa = async () => false;
 
@@ -50,7 +52,7 @@ export function definirGanchoDePausarOBot(gancho) {
   pausarBotDaConversa = gancho;
 }
 
-/** @param {{ tenantId: string, conversaId: string, usuarioId: string }} pedido */
+/** @param {PedidoDePausa} pedido */
 export function pausarOBotAoEntrarNaEtapa(pedido) {
   return pausarBotDaConversa(pedido);
 }

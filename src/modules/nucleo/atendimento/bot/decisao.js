@@ -11,6 +11,7 @@ import {
   PAPEIS_DA_IA,
 } from './constants.js';
 import { ORIENTACAO_DE_ENTRADA } from './entrada-do-cliente.js';
+import { linhasDasPoliticas } from './politicas/prompt.js';
 import { blocoDasRegras } from './regras/regras-de-resposta.js';
 
 /**
@@ -156,21 +157,35 @@ export function textoDoHistorico(mensagem) {
  * As mensagens do pedido ao modelo: uma de sistema (negócio, pessoa, catálogo e formato) e o
  * histórico da conversa em ordem (cliente = `user`, empresa = `assistant`).
  *
+ * As políticas (S2-AJ05) entram depois das regras, em linhas curtas; sem política ligada, o prompt
+ * sai idêntico ao de antes.
+ *
  * @param {{
  *   contexto: ContextoDoNegocio,
  *   humano: { disponivel: boolean, proximaAbertura: string | null },
  *   pessoa: PessoaDaRodada,
  *   catalogo: ItemDoCatalogoDaRodada[],
  *   historico: MensagemDoHistorico[],
+ *   politicas?: Parameters<typeof linhasDasPoliticas>[0],
  * }} entrada
  * @returns {{ role: string, content: string }[]}
  */
-export function montarMensagensParaIA({ contexto, humano, pessoa, catalogo, historico }) {
+export function montarMensagensParaIA({
+  contexto,
+  humano,
+  pessoa,
+  catalogo,
+  historico,
+  politicas = null,
+}) {
+  const linhasDePoliticas = linhasDasPoliticas(politicas);
   const sistema = [
     ...blocoDoNegocio(contexto, humano),
     ...blocoDaPessoa(pessoa),
     ...blocoDoCatalogo(catalogo),
     ...blocoDasRegras({ contexto, pessoa }),
+    ...(linhasDePoliticas.length > 0 ? [''] : []),
+    ...linhasDePoliticas,
     '',
     FORMATO_DA_RESPOSTA,
     ...ORIENTACAO_DE_ENTRADA,

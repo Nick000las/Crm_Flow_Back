@@ -13,6 +13,8 @@ export const GATILHOS_DE_TRANSBORDO = Object.freeze({
   REGRA: 'regra',
   /** TRA-12: palavra de risco (jurídico, fraude, ameaça). */
   PALAVRA_DE_RISCO: 'palavra_de_risco',
+  /** S2-A09 (C15 v0, 0135): uma pessoa moveu o card para uma etapa que "para o bot ao entrar". */
+  ETAPA: 'etapa',
 });
 
 /**

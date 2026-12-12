@@ -79,6 +79,7 @@ import { lerIntencao } from '../entrada-do-cliente.js';
 import { LIMITES_DO_ESTADO } from '../estado-do-lead/constants.js';
 import { comEstadoDoLead, montarEstadoDoLead } from '../estado-do-lead/estado.js';
 import { humanoNaConversa } from '../humano-na-conversa.js';
+import { lerPoliticasDoTenant } from '../politicas/services/politicas.service.js';
 import { MOTIVO_BOT_PAUSADO_POR_LOOP } from '../protecao/constants.js';
 import * as protecao from '../protecao/prompt.js';
 import { aplicarRegrasDeSaida, ehPrimeiraResposta } from '../regras/regras-de-resposta.js';
@@ -382,6 +383,7 @@ function portasReais() {
     registrarRotina: registrarRotinaDaRodada,
     observando: observacaoDoTenant,
     lerTetoDeDesconto,
+    lerPoliticas: lerPoliticasDoTenant,
   };
 }
 
@@ -475,6 +477,8 @@ function portasDeTeste(simulacao, agora) {
     observando: async () => false,
     // O teto de desconto de verdade (S2-A10): o que o dono acabou de definir vale no teste.
     lerTetoDeDesconto,
+    // As políticas de verdade (S2-AJ05): o simulador mostra o efeito antes de publicar.
+    lerPoliticas: lerPoliticasDoTenant,
   };
 
   return { portas, capturado };
@@ -534,7 +538,32 @@ function portasDeTeste(simulacao, agora) {
  * @property {(tenantId: string) =>
  *   Promise<import('../vendas/preco.js').TetoDoTexto | null>} [lerTetoDeDesconto]  o teto de
  *   desconto do tenant (S2-A10); porta ausente: sem a checagem do teto no texto
+ * @property {(tenantId: string) => Promise<unknown>} [lerPoliticas]  as políticas do bot
+ *   (S2-AJ05) para a linha do prompt; porta ausente ou erro: sem política, prompt como antes
  */
+
+/**
+ * As políticas do bot (S2-AJ05) pela porta. Porta ausente (dublê antigo) ou erro na leitura:
+ * `null`, e o prompt sai como antes (a política só acrescenta).
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ */
+async function politicasPelaPorta(portas, tenantId) {
+  if (typeof portas.lerPoliticas !== 'function') {
+    return null;
+  }
+
+  try {
+    return await portas.lerPoliticas(tenantId);
+  } catch (erro) {
+    console.warn(
+      `${PREFIXO_DO_LOG} políticas não lidas (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+    );
+
+    return null;
+  }
+}
 
 /**
  * As rotinas da rodada (S2-A02) pela porta; porta ausente (dublê antigo) ou erro: nenhuma, e o
@@ -682,7 +711,7 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   const lendoRotinas = rotinasPelaPorta(portas, tenantId, conversa.id);
   // Teto de desconto (S2-A10) em paralelo; nunca rejeita.
   const lendoTeto = tetoPelaPorta(portas, tenantId);
-  const [historico, pessoa, catalogo, liberados, tagsDoCrm, ferramentas, memoria] =
+  const [historico, pessoa, catalogo, liberados, tagsDoCrm, ferramentas, memoria, politicas] =
     await Promise.all([
       portas.lerHistorico(tenantId, conversa.id),
       portas.lerPessoa(tenantId, conversa.leadId),
@@ -694,6 +723,8 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
       ferramentasDaRodada(portas, tenantId),
       // Estado do lead (S2-AJ01): o que saiu da janela, só com pessoa ligada.
       conversa.leadId || portas.teste ? lerMemoriaDaConversa(portas, tenantId, conversa.id) : [],
+      // Políticas do bot (S2-AJ05): uma linha curta no prompt quando ligadas; falha = sem linha.
+      politicasPelaPorta(portas, tenantId),
     ]);
   // Extração (C04) só do que o dono marcou na configuração (G03).
   const campos = camposMarcadosPeloDono(liberados, contexto.campos);
@@ -721,6 +752,7 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
         pessoa: pessoaMascarada,
         catalogo,
         historico: historico.slice(-estado.janela),
+        politicas,
       }),
       { campos, pessoa: pessoaMascarada, tags },
     ),
@@ -822,8 +854,9 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
           }
       : pelasRegras();
 
-  // Saída da rotina (AJ07): terminar "passando para a equipe" vira transbordo.
-  const rotina = rotinaNaRodada(consulta, comRegras.decisao);
+  // Saída da rotina (AJ07): terminar "passando para a equipe" vira transbordo; o progresso da
+  // rodada (passo avançado ou dado novo extraído) conta para o limite sem progresso.
+  const rotina = rotinaNaRodada(consulta, comRegras.decisao, { vendas: conferida.vendas });
   const comSaida = aplicarSaidaDaRotina(comRegras, consulta, rotina);
 
   // Botões ou lista da rotina (S2-A12): o modelo só escolhe qual (`"interativa": "I1"`); o texto

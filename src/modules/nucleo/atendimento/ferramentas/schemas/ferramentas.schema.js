@@ -5,7 +5,13 @@
  */
 import { z } from 'zod';
 
-import { AUTONOMIAS, NOME_DA_FERRAMENTA } from '../constants.js';
+import {
+  AUTONOMIAS,
+  JANELA_DA_TAXA_DIAS,
+  LIMITES_DA_REJEICAO,
+  MOTIVOS_DA_REJEICAO,
+  NOME_DA_FERRAMENTA,
+} from '../constants.js';
 
 const uuid = (mensagem) => z.string({ required_error: mensagem }).uuid(mensagem);
 
@@ -61,5 +67,42 @@ export const historicoQuerySchema = z
       .min(1, 'Informe quantas mudanças quer ver')
       .max(HISTORICO_MAXIMO, `Veja no máximo ${HISTORICO_MAXIMO} mudanças por vez`)
       .default(HISTORICO_PADRAO),
+  })
+  .strict();
+
+/**
+ * POST rejeitar (S2-A15): o motivo (lista fechada) e um texto livre curto, opcionais para quem
+ * integra por API (a tela exige o motivo). O texto é dado: aparado, e o serviço sanea de novo
+ * antes de gravar. Texto sem motivo da lista é recusado.
+ */
+export const rejeitarBodySchema = z
+  .object({
+    motivo: z
+      .enum(Object.values(MOTIVOS_DA_REJEICAO), {
+        errorMap: () => ({ message: 'Escolha um dos motivos da lista' }),
+      })
+      .optional(),
+    texto: z
+      .string({ invalid_type_error: 'Escreva o motivo em texto' })
+      .trim()
+      .max(LIMITES_DA_REJEICAO.TEXTO, `Escreva o motivo em até ${LIMITES_DA_REJEICAO.TEXTO} letras`)
+      .optional(),
+  })
+  .strict()
+  .refine((valor) => !valor.texto || valor.motivo, {
+    message: 'Escolha um motivo da lista para acompanhar o texto',
+    path: ['motivo'],
+  })
+  .default({});
+
+/** `GET .../ferramentas/metricas?dias=`. */
+export const metricasQuerySchema = z
+  .object({
+    dias: z.coerce
+      .number({ invalid_type_error: 'Informe quantos dias quer ver' })
+      .int('Informe quantos dias quer ver')
+      .min(1, 'Informe quantos dias quer ver')
+      .max(JANELA_DA_TAXA_DIAS.MAXIMA, `Veja no máximo ${JANELA_DA_TAXA_DIAS.MAXIMA} dias`)
+      .default(JANELA_DA_TAXA_DIAS.PADRAO),
   })
   .strict();

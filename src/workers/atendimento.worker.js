@@ -32,6 +32,9 @@ import {
   esperaDoEnvio,
   limiteDeTaxaNoRedis,
 } from '#modules/nucleo/atendimento/envio/services/fila-de-envio.service.js';
+import { CONSUMIDOR_DAS_ETAPAS } from '#modules/nucleo/atendimento/gatilhos-de-etapa/constants.js';
+import { ligarGanchoDasEtapas } from '#modules/nucleo/atendimento/gatilhos-de-etapa/registro.js';
+import { processarEventosDasEtapas } from '#modules/nucleo/atendimento/gatilhos-de-etapa/services/consumidor.service.js';
 import { encerrarAvisos } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { FIM_DE_CICLO } from '#modules/nucleo/atendimento/resumo-da-conversa/constants.js';
 import { resumirFimDeCiclo } from '#modules/nucleo/atendimento/resumo-da-conversa/services/resumo-da-conversa.service.js';
@@ -67,6 +70,9 @@ import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/con
  * - A cada minuto, o prazo de aprovação dos rascunhos do modo sombra (S1-D02).
  * - A cada minuto, a pausa do bot vencida volta ao modo de antes (S1-D07), sem esperar alguém
  *   abrir a conversa.
+ * - A cada 5 s, o consumidor `atendimento_etapas` do C1 lê os `deal.*` do CRM e para o bot nas
+ *   conversas da pessoa quando alguém da equipe move o card para uma etapa com "parar o bot"
+ *   (S2-A09, C15 v0).
  * - A cada intervalo, tenta de novo apagar no provedor os arquivos com
  *   exclusão pendente (C5).
  * - Uma vez por dia (e ao subir), a retenção das conversas vencidas (S0-12).
@@ -197,6 +203,31 @@ async function rodarRetomadaDasPausas() {
   }
 }
 
+/** Uma rodada do consumidor das etapas por vez nesta instância; entre instâncias, o cursor do C1. */
+let lendoEtapas = false;
+
+async function rodarEventosDasEtapas() {
+  if (lendoEtapas) {
+    return;
+  }
+
+  lendoEtapas = true;
+
+  try {
+    const { entregues, falhas, falhos } = await processarEventosDasEtapas();
+
+    if (falhas > 0 || falhos > 0) {
+      console.info(
+        `[atendimento] etapas do funil: ${entregues} evento(s), ${falhas} falha(s), ${falhos} falho(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] etapas do funil falhou:', codigoDoErro(erro));
+  } finally {
+    lendoEtapas = false;
+  }
+}
+
 /** Uma varredura do prazo por vez nesta instância; entre instâncias, a posse no banco decide. */
 let tratandoPrazos = false;
 
@@ -241,6 +272,8 @@ async function main() {
   // O atendimento chama o CRM pela API pública (`obterApiPublica`).
   registrarModulos(MODULES);
   configurarArmazenamento({ config });
+  // S2-A09: a pausa aprovada por uma pessoa quando a ferramenta move o card (decisão 7).
+  ligarGanchoDasEtapas();
 
   const conexao = () => criarConexaoRedis({ paraWorker: true, redisUrl: config.REDIS_URL });
 
@@ -412,6 +445,11 @@ async function main() {
 
   void rodarRetomadaDasPausas();
 
+  const etapas = setInterval(
+    () => void rodarEventosDasEtapas(),
+    CONSUMIDOR_DAS_ETAPAS.INTERVALO_MS,
+  );
+
   const encerrar = async () => {
     clearInterval(exclusoes);
     clearInterval(retencao);
@@ -419,6 +457,7 @@ async function main() {
     clearInterval(resumos);
     clearInterval(prazos);
     clearInterval(pausas);
+    clearInterval(etapas);
 
     await Promise.all([
       entrada.close(),
