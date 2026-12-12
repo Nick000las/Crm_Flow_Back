@@ -25,6 +25,7 @@ import {
 import { authenticateHook } from '#core/auth/rbac.js';
 import { ROTA_BLOQUEADA_NA_IMPERSONACAO, ROTA_DE_LEITURA } from '#core/impersonacao/constants.js';
 import { ROTA_SEM_ACEITE_LEGAL } from '#core/legal/portao-legal.js';
+import { ROTA_DA_JANELA_DE_EXPORTACAO } from '#core/tenant/status-acesso.js';
 
 /**
  * @param {import('fastify').FastifyInstance} app
@@ -77,7 +78,10 @@ export function registerAuthRoutes(app) {
 
   app.get(
     '/auth/me',
-    { preHandler: authenticateHook, config: ROTA_SEM_ACEITE_LEGAL },
+    {
+      preHandler: authenticateHook,
+      config: { ...ROTA_SEM_ACEITE_LEGAL, ...ROTA_DA_JANELA_DE_EXPORTACAO },
+    },
     getAuthenticatedUser,
   );
 
@@ -86,7 +90,10 @@ export function registerAuthRoutes(app) {
   // Sair não escreve nada (na sessão de suporte devolve `{}`): vale também no modo leitura.
   app.post(
     '/auth/logout',
-    { preHandler: authenticateHook, config: { ...ROTA_SEM_ACEITE_LEGAL, ...ROTA_DE_LEITURA } },
+    {
+      preHandler: authenticateHook,
+      config: { ...ROTA_SEM_ACEITE_LEGAL, ...ROTA_DE_LEITURA, ...ROTA_DA_JANELA_DE_EXPORTACAO },
+    },
     logout,
   );
 }

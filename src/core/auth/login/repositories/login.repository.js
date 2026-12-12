@@ -24,7 +24,7 @@ export async function getUserEmailAndPassword({ email }) {
       role: true,
       ativo: true,
       mfaAtivo: true,
-      tenant: { select: { status: true } },
+      tenant: { select: { status: true, canceladoEm: true } },
     },
   });
 }
@@ -112,7 +112,7 @@ export async function getUserById({ userId }) {
       nome: true,
       email: true,
       mfaAtivo: true,
-      tenant: { select: { status: true } },
+      tenant: { select: { status: true, canceladoEm: true } },
     },
   });
 }
@@ -183,7 +183,7 @@ function createTransactionRepository(tx) {
           tenantId: true,
           role: true,
           ativo: true,
-          tenant: { select: { status: true } },
+          tenant: { select: { status: true, canceladoEm: true } },
         },
       }),
   };

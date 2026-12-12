@@ -432,6 +432,13 @@ rodar('M4: impersonação no banco', { timeout: TIMEOUT_MS }, () => {
         { method: 'PUT', url: '/auth/mfa' },
         { method: 'DELETE', url: '/auth/mfa', payload: { senha: 'x' } },
         { method: 'POST', url: '/crm/export', payload: {} },
+        { method: 'POST', url: '/crm/export/oportunidades', payload: {} },
+        { method: 'POST', url: '/crm/export/tarefas', payload: {} },
+        {
+          method: 'PUT',
+          url: `/crm/export/permissoes/${randomUUID()}`,
+          payload: { podeExportar: true },
+        },
         { method: 'POST', url: `/crm/leads/${criado.json().data.id}/anonimizar` },
         { method: 'PUT', url: '/crm/configuracoes/lgpd', payload: {} },
         { method: 'POST', url: `/impersonacoes/${id}/revogar` },

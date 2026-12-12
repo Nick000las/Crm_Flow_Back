@@ -452,7 +452,22 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 
 ### M5: exportação
 
-**Decisões pendentes**
+**Decisões do dono (12/12)**
+- **Tipos agora:** pessoas (já existe), **oportunidades** e **tarefas**. Os cards do Kanban e as empresas ficam de fora.
+- **Permissão:** o DONO sempre exporta e concede "pode exportar" **por usuário** a cada OPERADOR. O OPERADOR exporta só o que já vê (campos e pipelines). O MASTER continua exportando.
+- **Colunas:**
+  - Oportunidade: título, pessoa (nome, e-mail, telefone), pipeline, etapa, situação (aberta, ganha ou perdida), valor, previsão de fechamento, responsável, motivo da perda, e as datas de criação, ganho e perda. Os campos personalizados da oportunidade entram como colunas opcionais.
+  - Tarefa: tipo, título, notas, pessoa, agendada para, concluída em, autor, criada em.
+  - O usuário pode escolher um subconjunto. Arquivadas e lixeira não saem.
+- **Filtros:**
+  - Oportunidade: pipeline, etapa, situação, responsável e período de criação.
+  - Tarefa: tipo, pendente ou concluída, autor e período agendado.
+  - Sem filtro, sai tudo o que o usuário vê, até 10 mil linhas.
+- **Registro:** o DONO vê as exportações do próprio tenant; o MASTER vê as de qualquer tenant; o OPERADOR não vê.
+- **Depois do cancelamento:** por **30 dias**, contados da data do cancelamento, **só o DONO** entra, e só para exportar (o `/auth/me`, as rotas de exportação e as listas de que o filtro precisa). Todo o resto dá `403 TENANT_CANCELADO`. Reativar o tenant encerra a janela, e o OPERADOR não entra. Apagar dados continua sendo só por pedido ou por prazo legal (M2).
+- **Formato:** xlsx e csv, com limite de 10 mil linhas por arquivo. O pacote completo do tenant fica para depois.
+
+**Perguntas que estavam pendentes (respondidas acima)**
 - Quais tipos entram agora: pessoas (já existe), oportunidades, tarefas, cards do Kanban? E empresas, que hoje não existem como entidade?
 - Como é concedida a permissão de exportação: por usuário, por papel, ou um papel novo? Quem concede: o DONO ou o MASTER?
 - Um OPERADOR com essa permissão exporta só o que ele já vê (campos e pipelines)? A sugestão técnica é sim.
@@ -460,14 +475,79 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - O pacote completo do tenant entra agora ou fica para depois?
 - O formato fica em xlsx e csv, mantendo o limite atual de 10 mil linhas?
 
-**Pré-requisito técnico:** passar o papel do usuário a `buscarLeadsFiltrados` e `listarCamposDoTenant` na exportação. Hoje a exportação ignora o papel (`export.service.js:124`).
+**Fatos do código (12/12)**
+- **Exportação de hoje:** só a de pessoas, e o OPERADOR não exporta. Ela não recebe o papel de quem exporta e não grava registro. O CSV já neutraliza fórmula (`planilha.service.js`, apóstrofo antes de `= + - @`, tab e CR).
+- **Usuários:** não existe rota para o DONO listar ou editar usuários. A concessão vem com rota própria.
+- **Oportunidade:** não tem campo personalizado; os campos dela são os de sistema do schema da pessoa. As "colunas opcionais de campo personalizado" ficam vazias até isso existir.
+- **Visibilidade:** a regra de pipeline vale por tenant (`operator_visible`), não por usuário. A de campo vale por papel (FM1 e M13).
 
-**Aceite**
-- [ ] Cada tipo decidido é exportado.
-- [ ] A exportação respeita os campos e pipelines visíveis do usuário.
-- [ ] Cada exportação grava um `audit_log` com usuário, tipo, filtro, colunas e quantidade, sem os dados.
-- [ ] Um usuário sem a permissão recebe 403.
-- [ ] Células que começam com `=`, `+`, `-` ou `@` são neutralizadas no CSV.
+**Desenho**
+- **Migration `0113_crm_exportacao`:** `modulo_crm.crm_exportacao_permissao` (`tenant_id`, `usuario_id`, `concedido_por`, `criado_em`), com PK `(tenant_id, usuario_id)`, FK composta para `usuarios` com CASCADE, RLS `USING` + `WITH CHECK` e GRANT de SELECT, INSERT e DELETE. Uma linha quer dizer que pode exportar.
+- **Registro:** no `audit_log` do tenant (append-only, apagado com o tenant), com `acao = 'exportar'`, `entidade` igual ao tipo e `detalhes { formato, filtro, colunas, quantidade }`, sem os dados. A leitura e a escrita ficam num só lugar do core (`#core/acessos/exportacoes.js`), usado pelo CRM (DONO) e pelo painel (MASTER).
+- **Permissão:**
+  - DONO e MASTER sempre podem; o OPERADOR só com a linha na tabela; o BOT e o suporte nunca.
+  - As rotas de exportação passam a aceitar o OPERADOR e conferem a permissão (403 `EXPORTACAO_NAO_PERMITIDA`).
+  - A exportação de pessoas passa o papel à busca e aos campos: o OPERADOR só exporta o que vê.
+- **Oportunidades e tarefas:**
+  - catálogo de colunas com rótulo; cada coluna ligada a um campo do schema só sai se o campo estiver visível para o papel (a mesma regra de `oportunidadeParaOPapel`);
+  - pipelines ocultos ao OPERADOR ficam de fora;
+  - arquivadas e lixeira não saem, nem a oportunidade nem a pessoa;
+  - a tarefa só sai se a pessoa dela estiver visível;
+  - limite de 10 mil linhas, e acima disso 400;
+  - o CSV continua exigindo `crm.massa`, e as tarefas exigem `crm.atividades`, como as rotas de hoje.
+- **Janela de 30 dias depois do cancelamento (core):**
+  - `exigirAcessoDoUsuario` deixa passar só o DONO de um tenant `cancelado` há menos de 30 dias (`tenants.cancelado_em`), e o token sai com `janelaExportacao: { ate }`;
+  - com esse token, o `authenticateHook` só aceita as rotas marcadas `ROTA_DA_JANELA_DE_EXPORTACAO` e recusa o resto com `403 TENANT_CANCELADO`;
+  - o portão legal não se aplica nessa janela, porque baixar os próprios dados não depende de aceitar termos (é um ponto a confirmar com o dono);
+  - reativar o tenant faz o próximo login ou refresh sair normal.
+- **Rotas:**
+  - `POST /crm/export` (pessoas, como hoje), `POST /crm/export/oportunidades` e `POST /crm/export/tarefas`;
+  - `GET /crm/export/colunas?tipo=` e `GET /crm/export/permissao` (do próprio usuário);
+  - para o DONO: `GET /crm/export/permissoes` e `PUT /crm/export/permissoes/:usuarioId`;
+  - `GET /crm/exportacoes` (DONO) e `GET /admin/tenants/:id/exportacoes` (MASTER).
+
+**Aceite (testes escritos antes)**
+- [x] Oportunidades e tarefas exportam em xlsx e csv, com as colunas padrão ou um subconjunto escolhido; uma coluna desconhecida dá 400; acima de 10 mil linhas dá 400. Evidência: `src/modules/nucleo/crm/controllers/exportacao.db.test.js` ("exporta em csv e xlsx", "colunas escolhidas", "exporta com filtro de situação") e `src/modules/nucleo/crm/services/exportacao.service.test.js` (limite: 10 001 dá 400 sem registrar; 10 000 exporta).
+- [x] Os filtros decididos funcionam: oportunidade por pipeline, etapa, situação, responsável e período de criação; tarefa por tipo, pendente ou concluída, autor e período agendado. Evidência: `src/modules/nucleo/crm/controllers/exportacao.db.test.js` ("filtra por pipeline, responsável e período de criação", "colunas escolhidas" com situação, e o teste de tarefas com situação, autor e período).
+- [x] Arquivadas e lixeira não saem, nem a oportunidade nem a pessoa. Evidência: `src/modules/nucleo/crm/controllers/exportacao.db.test.js` ("arquivada e lixeira não saem", "pessoa arquivada não sai").
+- [x] Um OPERADOR sem permissão recebe 403 nas três exportações; com a permissão concedida pelo DONO, exporta; revogada, volta o 403. Evidência: `src/modules/nucleo/crm/controllers/exportacao.db.test.js` ("OPERADOR sem permissão: 403 nas três…").
+- [x] O OPERADOR exporta só o que vê: os pipelines ocultos não saem, o campo oculto não sai como coluna (400 se for pedido) e as tarefas das pessoas ocultas não saem. Vale também para pessoas. Evidência: `src/modules/nucleo/crm/controllers/exportacao.db.test.js` ("com permissão, o OPERADOR só exporta o que vê": pipeline oculto, coluna oculta 400, filtro por campo oculto 400, tarefas de pessoa oculta, e-mail oculto na exportação de pessoas).
+- [x] Só o DONO concede e revoga, e só para um OPERADOR ativo do próprio tenant; o OPERADOR recebe 403 nessas rotas, e o suporte também (bloqueada na impersonação). Evidência: `src/modules/nucleo/crm/controllers/exportacao.db.test.js` ("só o DONO concede…", com revogação de operador desativado) e `src/core/impersonacao/impersonacao.db.test.js` (lista de rotas bloqueadas, com as três exportações e o PUT da permissão).
+- [x] Cada exportação grava um `audit_log` com usuário, tipo, formato, filtro, colunas e quantidade, sem os dados; o DONO lê o do tenant, o MASTER lê o de qualquer tenant e o OPERADOR recebe 403. Evidência: `src/modules/nucleo/crm/controllers/exportacao.db.test.js` ("cada exportação grava o audit_log…") e `export.service.test.js` (`filtroParaRegistro` mascara a busca e os valores).
+- [x] Células que começam com `=`, `+`, `-` ou `@` são neutralizadas no CSV. Evidência: `src/modules/nucleo/crm/controllers/exportacao.db.test.js` (tarefa com título `=…` sai com apóstrofo) e os testes de `planilha.service`.
+- [x] Um tenant cancelado há menos de 30 dias: o DONO loga, exporta e lê as listas do filtro; qualquer outra rota dá `403 TENANT_CANCELADO`; o OPERADOR não loga. Com mais de 30 dias, o DONO não loga. Um tenant suspenso não tem janela. Evidência: `src/core/tenant/janela-exportacao.db.test.js` (5 testes, inclusive o token com `ate` vencido e a reativação) e `src/core/tenant/status-acesso.test.js` (regra da janela e recusa no tempo real).
+- [x] Um tenant não vê a permissão nem o registro de outro; `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam.
+
+**Fechamento (12/12/2026)**
+- **Evidência vermelha:** guardada antes da lógica: 12 falhas pelo motivo certo (rotas 404, janela sem 403) e 20 testes que já passavam (guardas existentes).
+- **Revisão Sonnet, rodada 1:** nenhum item crítico. Corrigido:
+  - os sockets do inbox e do Kanban aceitavam o token da janela (agora recusam com `TENANT_CANCELADO`);
+  - um token da janela continuava valendo depois do `ate` até expirar (agora dá 403);
+  - o filtro por etapa, situação ou responsável revelava campo oculto ao OPERADOR (agora 400);
+  - a coluna `ganhaEm` saía com a data de conversão oculta (agora depende dos dois campos);
+  - não dava para revogar a permissão de um OPERADOR desativado (agora dá; conceder segue 404);
+  - o registro guardava o texto da busca e os valores dos filtros de pessoas (agora `[omitido]`).
+- **Testes acrescentados depois da revisão:** filtro por campo oculto, revogação de desativado, token vencido, recusa no tempo real, `filtroParaRegistro`, limite de 10 mil linhas (unidade), filtros de etapa e de tipo, e as rotas novas na lista bloqueada da impersonação.
+- **Revisão Sonnet, rodada 2** (só as correções): as 6 correções estão ok, e não há item crítico nem alto. Corrigido:
+  - um `ate` ilegível deixava o token passar (agora conta como encerrado);
+  - a revogação agora vale para qualquer usuário do tenant, inclusive quem mudou de papel, sem deixar permissão órfã;
+  - testes de unidade de colunas e filtros ocultos e do mapeamento da linha;
+  - o teste de `exportarLeads` confere o filtro mascarado no registro;
+  - a restauração do teste de banco foi para um `finally`.
+  O responsável não é campo do schema e não se oculta, então o filtro `responsavelId` sempre vale. O handoff foi corrigido.
+- **Não corrigido, com o motivo:**
+  - não há teste que abra um socket de verdade com o token da janela; a recusa é testada no helper `recusarJanelaDeExportacao`, que os dois sockets chamam;
+  - o registro é gravado antes de gerar o arquivo: se a geração falhar, fica um registro sem arquivo (falha segura: nunca sai arquivo sem registro);
+  - as datas do filtro são instantes ISO, como o filtro de pessoas; o CSV mostra só a data, como antes;
+  - o valor de cada etapa e lista é lido por subconsulta por linha; dentro de 10 mil linhas, aceitável;
+  - a FK `ON DELETE SET NULL (concedido_por)` com lista de colunas exige Postgres 15+ (o Neon aplicou);
+  - o MASTER exportando pelas rotas do CRM falha por não ter tenant no contexto (anterior ao M5; o MASTER lê o registro pelo painel).
+- **Para o dono decidir:**
+  - pessoas arquivadas ainda saem na exportação de pessoas com `filtro.situacao = 'arquivados'` (comportamento de antes); manter, ou tirar como nas oportunidades e tarefas?
+  - na janela de 30 dias o aceite de termos não é pedido; confirmar;
+  - a sessão de suporte (impersonação) consegue **ler** a lista de permissões e o registro de exportações; manter ou bloquear?
+  - o MASTER precisa exportar dados de um tenant (hoje não consegue)?
+- **Fora do código:** escrever no contrato o prazo de 30 dias (texto do M2).
 
 ### M6: e-mail e lembretes
 

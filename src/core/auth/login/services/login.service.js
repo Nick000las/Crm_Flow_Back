@@ -14,7 +14,11 @@ import { pendenciasLegais } from '#core/legal/portao-legal.js';
 import { resumoOnboarding } from '#core/onboarding/onboarding.js';
 import { listarFeaturesAtivas } from '#core/tenant/feature-flags.js';
 import { listarModulosAtivos } from '#core/tenant/module-access.js';
-import { exigirAcessoDoUsuario, statusDoTenant } from '#core/tenant/status-acesso.js';
+import {
+  claimsDoAcesso,
+  exigirAcessoDoUsuario,
+  statusDoTenant,
+} from '#core/tenant/status-acesso.js';
 import { ROLES_VALIDOS } from '#core/types/module.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
@@ -113,13 +117,13 @@ export async function authenticateWithPassword({ email, senha, emailConfig }) {
   }
 
   // Depois da senha e antes do MFA: tenant bloqueado não gera código (M1).
-  exigirAcessoDoUsuario(usuario);
+  const acesso = exigirAcessoDoUsuario(usuario);
 
   if (usuario.mfaAtivo) {
     return requestLoginMfaCode(usuario, emailConfig);
   }
 
-  return toTenantContext(usuario);
+  return toTenantContext(usuario, acesso);
 }
 
 /**
@@ -257,9 +261,7 @@ export async function verifyLoginMfaCode({ userId, mfaCodeId, verificationCode }
     throw unauthorizedError(ERROR_CODES.AUTH_USER_INACTIVE, 'Usuário inativo');
   }
 
-  exigirAcessoDoUsuario(usuario);
-
-  return toTenantContext(usuario);
+  return toTenantContext(usuario, exigirAcessoDoUsuario(usuario));
 }
 
 /** @param {{ userId: string, activationCodeId: string, senha: string }} input */
@@ -302,7 +304,7 @@ export async function activatePassword({ userId, activationCodeId, senha }) {
     return usuarioAtual;
   });
 
-  return toTenantContext(usuario);
+  return toTenantContext(usuario, exigirAcessoDoUsuario(usuario));
 }
 
 /**
@@ -320,13 +322,7 @@ export async function getUserContext({ userId }) {
   }
 
   // O refresh é onde a sessão aberta cai: até 15 min depois da suspensão (M1).
-  exigirAcessoDoUsuario(usuario);
-
-  return {
-    tenantId: usuario.tenantId,
-    userId: usuario.id,
-    role: /** @type {import('#core/types/module.js').Role} */ (usuario.role),
-  };
+  return toTenantContext(usuario, exigirAcessoDoUsuario(usuario));
 }
 
 /**
@@ -424,12 +420,18 @@ export async function quemTentou({ email, userId }) {
   return usuario ? { usuarioId: usuario.id, tenantId: usuario.tenantId } : null;
 }
 
-/** @param {{ id: string, tenantId: string, role: string }} usuario */
-function toTenantContext(usuario) {
+/**
+ * O contexto do token. Na janela de exportação (M5), leva `janelaExportacao`.
+ *
+ * @param {{ id: string, tenantId: string, role: string }} usuario
+ * @param {ReturnType<typeof exigirAcessoDoUsuario>} [acesso]
+ */
+function toTenantContext(usuario, acesso = null) {
   return {
     tenantId: usuario.tenantId,
     userId: usuario.id,
     role: /** @type {import('#core/types/module.js').Role} */ (usuario.role),
+    ...claimsDoAcesso(acesso),
   };
 }
 

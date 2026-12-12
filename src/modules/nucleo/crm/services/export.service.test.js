@@ -1,11 +1,12 @@
 import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registrarExportacao } from '#core/acessos/exportacoes.js';
 import { featureAtiva, garantirFeature } from '#core/tenant/feature-flags.js';
 
 import { listarUsuariosAtivosDoTenant } from '../adapters/usuarios.repository.js';
 import { CAMADA } from '../constants.js';
-import { exportarLeads, valorParaPlanilha } from './export.service.js';
+import { exportarLeads, filtroParaRegistro, valorParaPlanilha } from './export.service.js';
 import { obterLayout } from './layout.service.js';
 import { buscarLeadsFiltrados, listarCamposDoTenant } from './leads.service.js';
 import { lerPlanilha } from './planilha.service.js';
@@ -21,6 +22,8 @@ vi.mock('#core/tenant/feature-flags.js', () => ({
 }));
 
 vi.mock('./layout.service.js', () => ({ obterLayout: vi.fn() }));
+// M5: o registro da exportação vai para o banco; aqui só conta que foi chamado.
+vi.mock('#core/acessos/exportacoes.js', () => ({ registrarExportacao: vi.fn() }));
 vi.mock('../adapters/usuarios.repository.js', () => ({ listarUsuariosAtivosDoTenant: vi.fn() }));
 
 const TENANT = '00000000-0000-0000-0000-000000000001';
@@ -82,9 +85,39 @@ describe('exportarLeads', () => {
     expect(buscarLeadsFiltrados).not.toHaveBeenCalled();
   });
 
+  it('com usuário, registra a exportação com o filtro mascarado', async () => {
+    buscarLeadsFiltrados.mockResolvedValue({ total: 0, itens: [] });
+
+    await exportarLeads(TENANT, { colunas: ['nome'], filtro: { busca: 'maria' } }, 'u1', {
+      papel: 'DONO',
+    });
+
+    expect(registrarExportacao).toHaveBeenCalledWith(
+      expect.objectContaining({ filtro: expect.objectContaining({ busca: '[omitido]' }) }),
+    );
+  });
+
   it('rejeita export acima do limite de linhas', async () => {
     buscarLeadsFiltrados.mockResolvedValue({ total: MUITOS_LEADS, itens: [] });
     await expect(exportarLeads(TENANT, { colunas: ['nome'] })).rejects.toThrow('Refine o filtro');
+  });
+});
+
+describe('filtroParaRegistro', () => {
+  it('o registro guarda a forma do filtro, sem o texto digitado nem os valores', () => {
+    expect(
+      filtroParaRegistro({
+        busca: 'maria@cliente.com',
+        situacao: 'ativos',
+        filtros: [{ chave: 'email', operador: 'contem', valor: 'segredo' }],
+      }),
+    ).toEqual({
+      busca: '[omitido]',
+      situacao: 'ativos',
+      filtros: [{ chave: 'email', operador: 'contem', valor: '[omitido]' }],
+    });
+
+    expect(filtroParaRegistro({ situacao: 'ativos' })).toEqual({ situacao: 'ativos' });
   });
 });
 

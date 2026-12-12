@@ -7,6 +7,7 @@ import { MODO_IMPERSONACAO } from '#core/impersonacao/constants.js';
 import { conferirSessao } from '#core/impersonacao/impersonacao.js';
 import { bloqueioNaSessao } from '#core/impersonacao/regras.js';
 import { exigirAceitesLegais, ROTA_SEM_ACEITE_LEGAL } from '#core/legal/portao-legal.js';
+import { CHAVE_JANELA_DE_EXPORTACAO } from '#core/tenant/status-acesso.js';
 import { ROLES_VALIDOS } from '#core/types/module.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
@@ -58,6 +59,26 @@ export async function authenticateHook(req, reply) {
 
   if (payload.impersonacao) {
     return aplicarSessaoDeSuporte(req, payload.impersonacao);
+  }
+
+  // Janela de exportação (M5): o tenant está cancelado; só as rotas marcadas
+  // passam, e o portão legal não se aplica (baixar os próprios dados).
+  if (payload.janelaExportacao) {
+    req.tenantContext.janelaExportacao = payload.janelaExportacao;
+
+    // Passado o fim (token emitido no último minuto da janela), nada passa.
+    // Data ilegível conta como encerrada (falha fechada).
+    const encerrada = !(Date.parse(payload.janelaExportacao.ate) > Date.now());
+
+    if (encerrada || !req.routeOptions.config?.[CHAVE_JANELA_DE_EXPORTACAO]) {
+      throw new AppError({
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: ERROR_CODES.TENANT_CANCELADO,
+        message: 'Esta conta foi cancelada: só a exportação dos dados está disponível',
+      });
+    }
+
+    return;
   }
 
   if (!req.routeOptions.config?.[CHAVE_SEM_ACEITE_LEGAL]) {
@@ -115,6 +136,16 @@ function isTenantContext(payload) {
   if (value.impersonacao !== undefined) {
     return (
       isSessaoDeSuporte(value.impersonacao) &&
+      typeof value.tenantId === 'string' &&
+      typeof value.userId === 'string' &&
+      value.role === 'DONO'
+    );
+  }
+
+  // Janela de exportação (M5): só o DONO, num tenant, com o fim da janela.
+  if (value.janelaExportacao !== undefined) {
+    return (
+      typeof value.janelaExportacao?.ate === 'string' &&
       typeof value.tenantId === 'string' &&
       typeof value.userId === 'string' &&
       value.role === 'DONO'

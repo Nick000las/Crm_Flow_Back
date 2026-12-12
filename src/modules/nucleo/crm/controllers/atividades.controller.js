@@ -2,6 +2,7 @@
  * @file CONTROLLER: atividades e histórico do lead (M6).
  */
 import { exigirFeature } from '#core/tenant/feature-flags.js';
+import { ROTA_DA_JANELA_DE_EXPORTACAO } from '#core/tenant/status-acesso.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
@@ -36,7 +37,7 @@ export function registrarRotasAtividades(app) {
   const comFlag = { preHandler: [exigirFeature(CRM_FEATURES.ATIVIDADES)] };
 
   // Tipos pro formulário — não depende de `crm.listas` (a tela de Listas).
-  app.get('/crm/atividades/tipos', comFlag, async (req, reply) => {
+  app.get('/crm/atividades/tipos', { ...comFlag, config: ROTA_DA_JANELA_DE_EXPORTACAO }, async (req, reply) => {
     const { tenantId } = req.tenantContext;
 
     return sendSuccess(reply, await listarTiposDeAtividade(tenantId));

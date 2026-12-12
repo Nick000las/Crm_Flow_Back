@@ -6,6 +6,7 @@
 import { clearTimeout, setTimeout } from 'node:timers';
 
 import { exigirAceitesLegais } from '#core/legal/portao-legal.js';
+import { recusarJanelaDeExportacao } from '#core/tenant/status-acesso.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { ERROS_DO_SOCKET, SOCKET_DO_ATENDIMENTO } from '../constants.js';
@@ -42,10 +43,15 @@ function autenticarSockets(app, namespace) {
     let identidade;
 
     try {
-      identidade = identidadeDoSocketSchema.parse(
-        app.jwt.access.verify(socket.handshake.auth?.accessToken),
-      );
-    } catch {
+      const verificado = app.jwt.access.verify(socket.handshake.auth?.accessToken);
+
+      recusarJanelaDeExportacao(verificado);
+      identidade = identidadeDoSocketSchema.parse(verificado);
+    } catch (error) {
+      if (error.code === ERROR_CODES.TENANT_CANCELADO) {
+        return next(erroDoSocket(error.code, error.message));
+      }
+
       return next(erroDoSocket(ERROS_DO_SOCKET.TOKEN_INVALIDO, 'Sessão inválida ou expirada.'));
     }
 

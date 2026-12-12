@@ -148,10 +148,10 @@ O marco entrega o mínimo de mercado (CSV por tipo de registro) e deixa o pacote
 
 **Entra**
 
-- Exportação por tipo de registro (contatos, empresas, negócios, tarefas) em CSV ou Excel.
-- Permissão de exportação separada do administrador completo.
-- Registro de quem exportou e quando.
-- Prazo de retenção após o cancelamento escrito no contrato, com janela para baixar os dados.
+- [x] Exportação por tipo de registro (contatos, empresas, negócios, tarefas) em CSV ou Excel. Back pronto em 12/12/2026: pessoas, oportunidades e tarefas em xlsx ou csv, até 10 mil linhas, com escolha de colunas e filtros; empresas não existem como entidade e os cards do Kanban ficaram fora, por decisão (plano: docs/negocio/plano-sprint-negocio.md, M5); falta a tela no front.
+- [x] Permissão de exportação separada do administrador completo. Back pronto em 12/12/2026: o DONO concede "pode exportar" a cada OPERADOR, que exporta só o que já vê.
+- [x] Registro de quem exportou e quando. Back pronto em 12/12/2026: quem, quando, tipo, formato, filtro, colunas e quantidade, sem os dados; o DONO lê o da conta e o MASTER o de qualquer conta.
+- [x] Prazo de retenção após o cancelamento escrito no contrato, com janela para baixar os dados. Back pronto em 12/12/2026: 30 dias depois do cancelamento, só o DONO entra, e só para exportar. Falta escrever o prazo no contrato (texto do Marco 2).
 - Opcional, depois: pacote completo do tenant com cadastros, funis, conversas, notas e arquivos.
 
 **Referência**
@@ -372,8 +372,8 @@ Estas são as perguntas que travam os marcos; marque as que forem respondidas.
 
 **Marco 5 — Exportação**
 
-- [ ] A Matiz exporta hoje o histórico completo do tenant?
-- [ ] Prazo de retenção após o cancelamento; pacote completo agora ou depois.
+- [x] A Matiz exporta hoje o histórico completo do tenant? — Não (fato do código, 12/12): exporta pessoas, oportunidades e tarefas; conversas, notas e arquivos ficam no pacote completo, que é para depois.
+- [x] Prazo de retenção após o cancelamento; pacote completo agora ou depois. — Decidido (12/12): 30 dias depois do cancelamento, só o DONO entra e só para exportar; o pacote completo fica para depois.
 
 **Marco 6 — E-mail e lembretes**
 

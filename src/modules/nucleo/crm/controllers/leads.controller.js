@@ -6,6 +6,7 @@
 import { requireRole } from '#core/auth/rbac.js';
 import { ROTA_DE_LEITURA } from '#core/impersonacao/constants.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
+import { ROTA_DA_JANELA_DE_EXPORTACAO } from '#core/tenant/status-acesso.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
@@ -74,7 +75,7 @@ export function registrarRotasLeads(app) {
   // naquela tela; sem ele, todos os que aparecem em algum contexto.
   // Registrada antes de `/crm/leads/:id` só por legibilidade — rota
   // estática já tem precedência no roteador do Fastify.
-  app.get('/crm/leads/fields', async (req, reply) => {
+  app.get('/crm/leads/fields', { config: ROTA_DA_JANELA_DE_EXPORTACAO }, async (req, reply) => {
     const { tenantId, role } = req.tenantContext;
     const { contexto } = contextoCamposQuerySchema.parse(req.query);
 

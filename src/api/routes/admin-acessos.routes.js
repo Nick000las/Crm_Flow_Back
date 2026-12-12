@@ -1,11 +1,12 @@
 /**
- * @file Log de acessos para o MASTER (M4 da sprint de negócio): consulta geral e por tenant.
- * Só leitura; quem grava são o login e a impersonação (`#core/acessos`).
+ * @file Log de acessos (M4) e registro de exportações (M5) para o MASTER: consulta geral e
+ * por tenant. Só leitura; quem grava são o login, a impersonação e a exportação.
  */
 import { z } from 'zod';
 
 import { listarAcessos } from '#core/acessos/acessos.js';
 import { EVENTO_ACESSO, LIMITES_ACESSO } from '#core/acessos/constants.js';
+import { listarExportacoes, paginacaoDasExportacoesSchema } from '#core/acessos/exportacoes.js';
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
 import { TenantManagement } from '#core/tenant/management.js';
 import { ROLES } from '#shared/constants/index.js';
@@ -51,6 +52,18 @@ export function registerAdminAcessosRoutes(app) {
     return sendSuccess(
       reply,
       await listarAcessos({ ...filtroQuerySchema.parse(req.query), tenantId }),
+    );
+  });
+
+  // M5: o registro de exportações do tenant (o DONO lê o dele pelo CRM).
+  app.get('/admin/tenants/:id/exportacoes', soMaster, async (req, reply) => {
+    const { id: tenantId } = idParamSchema.parse(req.params);
+
+    await TenantManagement.getTenantById(tenantId);
+
+    return sendSuccess(
+      reply,
+      await listarExportacoes(tenantId, paginacaoDasExportacoesSchema.parse(req.query)),
     );
   });
 }

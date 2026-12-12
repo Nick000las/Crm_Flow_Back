@@ -12,7 +12,10 @@ import {
   FORMATOS_EXPORTACAO,
   LISTA_BASES_LEGAIS,
   LISTA_FORMATOS_EXPORTACAO,
+  ROTULO_SITUACAO_OPORTUNIDADE,
   SITUACOES_LEAD,
+  SITUACOES_TAREFA,
+  TIPOS_EXPORTACAO,
 } from '../constants.js';
 import { filtroLeadsSchema } from './leads-search.schema.js';
 
@@ -79,6 +82,77 @@ export const importJobIdParamSchema = z.object({
     .string({ required_error: 'Informe o id da importação' })
     .uuid('Id de importação inválido'),
 });
+
+const formatoSchema = z
+  .enum(/** @type {[string, ...string[]]} */ ([...LISTA_FORMATOS_EXPORTACAO]), {
+    errorMap: () => ({
+      message: `Formato deve ser um de: ${LISTA_FORMATOS_EXPORTACAO.join(', ')}`,
+    }),
+  })
+  .default(FORMATOS_EXPORTACAO.XLSX);
+
+const colunasSchema = z
+  .array(z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH))
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Escolha ao menos uma coluna')
+  .optional();
+
+const idOpcional = (mensagem) => z.string().uuid(mensagem).optional();
+const instanteOpcional = z.coerce.date({ invalid_type_error: 'Informe uma data válida' }).optional();
+
+// M5 (decisões do dono em 12/12): os filtros de cada tipo. Sem filtro, sai
+// tudo o que o usuário vê, até o limite de linhas.
+export const exportarOportunidadesBodySchema = z
+  .object({
+    colunas: colunasSchema,
+    formato: formatoSchema,
+    filtro: z
+      .object({
+        pipelineId: idOpcional('Id de pipeline inválido'),
+        status: z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
+        situacao: z
+          .enum(/** @type {[string, ...string[]]} */ (Object.keys(ROTULO_SITUACAO_OPORTUNIDADE)))
+          .optional(),
+        responsavelId: idOpcional('Id de responsável inválido'),
+        criadoDe: instanteOpcional,
+        criadoAte: instanteOpcional,
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export const exportarTarefasBodySchema = z
+  .object({
+    colunas: colunasSchema,
+    formato: formatoSchema,
+    filtro: z
+      .object({
+        tipo: z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
+        situacao: z
+          .enum(/** @type {[string, ...string[]]} */ (Object.values(SITUACOES_TAREFA)))
+          .optional(),
+        autorId: idOpcional('Id de autor inválido'),
+        agendadaDe: instanteOpcional,
+        agendadaAte: instanteOpcional,
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export const colunasDaExportacaoQuerySchema = z.object({
+  tipo: z.enum([TIPOS_EXPORTACAO.OPORTUNIDADES, TIPOS_EXPORTACAO.TAREFAS], {
+    errorMap: () => ({ message: 'Tipo deve ser oportunidades ou tarefas' }),
+  }),
+});
+
+export const permissaoDeExportarParamSchema = z.object({
+  usuarioId: z.string().uuid('Id de usuário inválido'),
+});
+
+export const permissaoDeExportarBodySchema = z
+  .object({ podeExportar: z.boolean({ required_error: 'Informe podeExportar' }) })
+  .strict();
 
 export const exportarLeadsBodySchema = z.object({
   // Omitidas (M10, `crm.massa`): as colunas da tabela do usuário — o service

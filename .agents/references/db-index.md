@@ -67,7 +67,7 @@
 - `public.wallet_ledger` — origem: `0001_init`
 - `public.wallets` — origem: `0001_init`
 
-### `modulo_crm` (37)
+### `modulo_crm` (38)
 
 - `modulo_crm.catalogo_item` — origem: `0090_crm_catalogo`
 - `modulo_crm.crm_acao_permissao` — origem: `0052_crm_ator_bot`
@@ -80,6 +80,7 @@
 - `modulo_crm.crm_distribuicao_config` — origem: `0026_crm_distribuicao`
 - `modulo_crm.crm_duplicate_rule` — origem: `0020_crm_duplicidade`
 - `modulo_crm.crm_event` — origem: `0037_crm_oportunidades`
+- `modulo_crm.crm_exportacao_permissao` — origem: `0113_crm_exportacao`
 - `modulo_crm.crm_field` — origem: `0012_crm_field`
 - `modulo_crm.crm_field_permission` — origem: `0012_crm_field`
 - `modulo_crm.crm_field_rule` — origem: `0012_crm_field`

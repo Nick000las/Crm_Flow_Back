@@ -26,7 +26,9 @@ import {
   FORMATOS_EXPORTACAO,
   SITUACOES_LEAD,
   TIPOS_CAMPO,
+  TIPOS_EXPORTACAO,
 } from '../constants.js';
+import { gerarArquivoRegistrado } from './exportacao.service.js';
 import { obterLayout } from './layout.service.js';
 import { buscarLeadsFiltrados, listarCamposDoTenant } from './leads.service.js';
 import { gerarCsv, gerarPlanilha } from './planilha.service.js';
@@ -49,6 +51,30 @@ const MASCARAS = Object.freeze({
   [TIPOS_CAMPO.CNPJ]: formatarCnpj,
   [TIPOS_CAMPO.CEP]: formatarCep,
 });
+
+const TEXTO_OMITIDO = '[omitido]';
+
+/**
+ * O filtro como vai para o registro (M5, "sem os dados"): o texto livre da
+ * busca e os valores dos filtros por campo podem ser dado pessoal (e-mail,
+ * CPF) e o registro é append-only. Ficam a chave e o operador.
+ *
+ * @param {Record<string, any>} filtro
+ */
+export function filtroParaRegistro(filtro) {
+  const { busca, filtros, ...resto } = filtro;
+
+  return {
+    ...resto,
+    ...(busca !== undefined && { busca: TEXTO_OMITIDO }),
+    ...(filtros?.length > 0 && {
+      filtros: filtros.map(({ valor, ...semValor }) => ({
+        ...semValor,
+        ...(valor !== undefined && { valor: TEXTO_OMITIDO }),
+      })),
+    }),
+  };
+}
 
 /** `AAAA-MM-DD` → `dd/mm/aaaa` (sem fuso: é um dia, não um instante). @param {unknown} dia */
 function diaBR(dia) {
@@ -81,13 +107,16 @@ function enderecoEmLinha({ cep, logradouro, numero, complemento, bairro, cidade,
  *   `usuarioResponsavelId`/`createdAt`), na ordem desejada. Sem elas (M10,
  *   `crm.massa`), as da tabela do usuário: o identificador e as colunas do
  *   layout efetivo. `csv` também exige `crm.massa`.
- * @param {string} [usuarioId]  dono do layout das colunas padrão
+ * @param {string} [usuarioId]  dono do layout das colunas padrão e autor do registro
+ * @param {{ papel?: string, ip?: string | null }} [acesso]  M5: o papel limita campos e
+ *   pipelines ao que o usuário vê; com `usuarioId`, a exportação vai para o registro
  * @returns {Promise<Buffer>}
  */
 export async function exportarLeads(
   tenantId,
   { colunas, filtro = {}, formato = FORMATOS_EXPORTACAO.XLSX },
   usuarioId,
+  { papel, ip = null } = {},
 ) {
   // O schema da rota já barra; aqui é a garantia pra qualquer outro chamador.
   if (filtro.situacao === SITUACOES_LEAD.LIXEIRA) {
@@ -99,7 +128,7 @@ export async function exportarLeads(
   }
 
   const campos = [
-    ...(await listarCamposDoTenant(tenantId)),
+    ...(await listarCamposDoTenant(tenantId, undefined, { papel })),
     ...CAMPOS_EXTRAS_PLANILHA,
     ...CAMPOS_SO_EXPORTACAO,
   ];
@@ -121,10 +150,12 @@ export async function exportarLeads(
     });
   }
 
-  const { itens, total } = await buscarLeadsFiltrados(tenantId, filtro, {
-    limite: EXPORTACAO.MAX_LINHAS,
-    offset: 0,
-  });
+  const { itens, total } = await buscarLeadsFiltrados(
+    tenantId,
+    filtro,
+    { limite: EXPORTACAO.MAX_LINHAS, offset: 0 },
+    { papel },
+  );
 
   if (total > EXPORTACAO.MAX_LINHAS) {
     throw new AppError({
@@ -150,9 +181,23 @@ export async function exportarLeads(
     camposExportados.map((campo) => valorParaPlanilha(lead, campo, { responsaveis })),
   );
 
-  return formato === FORMATOS_EXPORTACAO.CSV
-    ? gerarCsv(cabecalho, linhas)
-    : gerarPlanilha(cabecalho, linhas);
+  if (!usuarioId) {
+    // Chamada interna (sem usuário): nada sai para uma pessoa, não há registro.
+    return formato === FORMATOS_EXPORTACAO.CSV
+      ? gerarCsv(cabecalho, linhas)
+      : gerarPlanilha(cabecalho, linhas);
+  }
+
+  return gerarArquivoRegistrado({
+    ctx: { tenantId, userId: usuarioId, role: /** @type {any} */ (papel) },
+    tipo: TIPOS_EXPORTACAO.PESSOAS,
+    formato,
+    filtro: filtroParaRegistro(filtro),
+    colunas,
+    cabecalho,
+    linhas,
+    ip,
+  });
 }
 
 /**

@@ -1,3 +1,4 @@
+/* eslint-disable no-magic-numbers -- dias e instantes de fixture */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encerrarCache } from '#core/cache/cache.js';
@@ -7,6 +8,7 @@ import { ERROR_CODES } from '#shared/http/error-codes.js';
 import {
   exigirAcessoDoUsuario,
   invalidarStatusDoTenant,
+  recusarJanelaDeExportacao,
   STATUS_BLOQUEADOS,
   tenantBloqueado,
   tenantLiberado,
@@ -85,6 +87,70 @@ describe('exigirAcessoDoUsuario (login, MFA e refresh)', () => {
     for (const status of STATUS_BLOQUEADOS) {
       expect(() => exigirAcessoDoUsuario({ role: ROLES.MASTER, tenant: { status } })).not.toThrow();
     }
+  });
+});
+
+/**
+ * Decisão do dono (12/12, M5): por 30 dias depois do cancelamento, só o DONO
+ * entra, e só para exportar. O acesso devolve a janela; o resto do sistema
+ * recusa pela marcação da rota (rbac.js).
+ */
+describe('janela de exportação depois do cancelamento', () => {
+  const AGORA = new Date('2026-12-12T12:00:00Z');
+  const DIA_MS = 86_400_000;
+  const canceladoHa = (dias) => ({
+    status: TENANT_STATUS.CANCELADO,
+    canceladoEm: new Date(AGORA.getTime() - dias * DIA_MS),
+  });
+
+  it('DONO de tenant cancelado há menos de 30 dias passa, com o fim da janela', () => {
+    const tenant = canceladoHa(5);
+
+    expect(exigirAcessoDoUsuario({ role: ROLES.DONO, tenant }, AGORA)).toEqual({
+      janelaExportacao: { ate: new Date(tenant.canceladoEm.getTime() + 30 * DIA_MS) },
+    });
+  });
+
+  it('passou dos 30 dias: 403 TENANT_CANCELADO', () => {
+    expect(() =>
+      exigirAcessoDoUsuario({ role: ROLES.DONO, tenant: canceladoHa(30) }, AGORA),
+    ).toThrow(expect.objectContaining({ code: ERROR_CODES.TENANT_CANCELADO }));
+  });
+
+  it('OPERADOR não tem janela', () => {
+    expect(() =>
+      exigirAcessoDoUsuario({ role: ROLES.OPERADOR, tenant: canceladoHa(1) }, AGORA),
+    ).toThrow(expect.objectContaining({ code: ERROR_CODES.TENANT_CANCELADO }));
+  });
+
+  it('suspenso não tem janela, nem cancelado sem data', () => {
+    expect(() =>
+      exigirAcessoDoUsuario(
+        { role: ROLES.DONO, tenant: { status: TENANT_STATUS.SUSPENSO, canceladoEm: AGORA } },
+        AGORA,
+      ),
+    ).toThrow(expect.objectContaining({ code: ERROR_CODES.TENANT_SUSPENSO }));
+
+    expect(() =>
+      exigirAcessoDoUsuario(
+        { role: ROLES.DONO, tenant: { status: TENANT_STATUS.CANCELADO, canceladoEm: null } },
+        AGORA,
+      ),
+    ).toThrow(expect.objectContaining({ code: ERROR_CODES.TENANT_CANCELADO }));
+  });
+
+  it('o tempo real recusa o token da janela (o socket não passa pelo authenticateHook)', () => {
+    expect(() => recusarJanelaDeExportacao({ janelaExportacao: { ate: 'x' } })).toThrow(
+      expect.objectContaining({ code: ERROR_CODES.TENANT_CANCELADO }),
+    );
+
+    expect(() => recusarJanelaDeExportacao({ tenantId: TENANT, role: ROLES.DONO })).not.toThrow();
+  });
+
+  it('acesso normal não traz janela', () => {
+    expect(
+      exigirAcessoDoUsuario({ role: ROLES.DONO, tenant: { status: TENANT_STATUS.ACTIVE } }, AGORA),
+    ).toBeNull();
   });
 });
 

@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { clearInterval, clearTimeout, setInterval, setTimeout } from 'node:timers';
 
 import { exigirAceitesLegais } from '#core/legal/portao-legal.js';
+import { recusarJanelaDeExportacao } from '#core/tenant/status-acesso.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { DESPACHO_DE_QUADROS } from '../constants.js';
@@ -89,10 +90,15 @@ export function registrarSocketsKanban(app) {
     let payload;
 
     try {
-      payload = socketIdentitySchema.parse(
-        app.jwt.access.verify(socket.handshake.auth?.accessToken),
-      );
-    } catch {
+      const verificado = app.jwt.access.verify(socket.handshake.auth?.accessToken);
+
+      recusarJanelaDeExportacao(verificado);
+      payload = socketIdentitySchema.parse(verificado);
+    } catch (error) {
+      if (error.code === ERROR_CODES.TENANT_CANCELADO) {
+        return next(socketError(error.code, error.message));
+      }
+
       return next(socketError('AUTH_TOKEN_INVALID', 'Sessão inválida ou expirada.'));
     }
 

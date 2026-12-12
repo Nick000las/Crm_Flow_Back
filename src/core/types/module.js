@@ -231,6 +231,8 @@ function assertProvedores(chaveDoModulo, contrato, provedores, identificadores, 
  * @property {string} userId
  * @property {Exclude<Role, 'BOT' | 'SUPORTE'>} role
  * @property {{ id: string, modo: string, masterId: string, expiraEm?: string }} [impersonacao]
+ * @property {{ ate: string }} [janelaExportacao]  tenant cancelado há menos de 30 dias (M5):
+ *   só o DONO, e só nas rotas `ROTA_DA_JANELA_DE_EXPORTACAO` (`#core/tenant/status-acesso.js`)
  */
 
 /**

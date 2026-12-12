@@ -109,11 +109,12 @@ export async function lerPlanilha(buffer) {
 /**
  * @param {string[]} cabecalho
  * @param {unknown[][]} linhas
+ * @param {string} [nomeDaAba]
  * @returns {Promise<Buffer>}
  */
-export async function gerarPlanilha(cabecalho, linhas) {
+export async function gerarPlanilha(cabecalho, linhas, nomeDaAba = 'Leads') {
   const workbook = new ExcelJS.Workbook();
-  const aba = workbook.addWorksheet('Leads');
+  const aba = workbook.addWorksheet(nomeDaAba);
 
   aba.addRow(cabecalho).font = { bold: true };
 

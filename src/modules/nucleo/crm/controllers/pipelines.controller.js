@@ -4,6 +4,7 @@
  * e dos status. Escrita só DONO/MASTER.
  */
 import { requireRole } from '#core/auth/rbac.js';
+import { ROTA_DA_JANELA_DE_EXPORTACAO } from '#core/tenant/status-acesso.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
@@ -42,7 +43,7 @@ import {
 export function registrarRotasPipelines(app) {
   const apenasGestao = { preHandler: requireRole(PAPEIS_GESTAO) };
 
-  app.get('/crm/configuracoes/pipelines', async (req, reply) => {
+  app.get('/crm/configuracoes/pipelines', { config: ROTA_DA_JANELA_DE_EXPORTACAO }, async (req, reply) => {
     const { tenantId, role } = req.tenantContext;
 
     return sendSuccess(reply, await listarPipelines(tenantId, { papel: role }));

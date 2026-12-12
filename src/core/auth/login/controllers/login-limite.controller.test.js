@@ -20,6 +20,13 @@ vi.mock('../services/login.service.js', () => ({
   getUserContext: vi.fn(),
   getSessionUser: vi.fn(),
   getUserSettings: vi.fn(),
+  quemTentou: vi.fn().mockResolvedValue(null),
+}));
+
+// O log de acessos (M4) iria ao banco: aqui só o limite importa.
+vi.mock('#core/acessos/acessos.js', () => ({
+  dadosDaRequisicao: vi.fn(() => ({ ip: null, dispositivo: null })),
+  registrarAcesso: vi.fn().mockResolvedValue(undefined),
 }));
 
 const FRONTEND_ORIGIN = 'http://localhost:5173';

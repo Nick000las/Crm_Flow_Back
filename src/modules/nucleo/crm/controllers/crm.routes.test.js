@@ -105,6 +105,11 @@ vi.mock('../services/import.service.js', () => ({
 
 vi.mock('../services/export.service.js', () => ({ exportarLeads: vi.fn() }));
 
+// M5: a permissão por usuário vem do banco; aqui nenhum OPERADOR a tem.
+vi.mock('../adapters/crm-exportacao.repository.js', () => ({
+  temPermissaoDeExportar: vi.fn().mockResolvedValue(false),
+}));
+
 vi.mock('../services/atividades.service.js', () => ({
   listarTiposDeAtividade: vi
     .fn()
@@ -310,7 +315,6 @@ describe('RBAC', () => {
     ['DELETE', `/crm/field-definitions/${LEAD}`],
     ['POST', '/crm/import/preview'],
     ['GET', `/crm/import/${LEAD}`],
-    ['POST', '/crm/export'],
   ];
 
   it.each(ROTAS_DE_GESTAO)('OPERADOR em %s %s → 403', async (method, url) => {
@@ -364,7 +368,7 @@ describe('RBAC', () => {
 
     expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
     expect(resposta.headers['content-type']).toBe(EXPORTACAO.CONTENT_TYPE);
-    expect(resposta.headers['content-disposition']).toContain(EXPORTACAO.NOME_ARQUIVO);
+    expect(resposta.headers['content-disposition']).toContain('leads.xlsx');
   });
 });
 
@@ -1430,8 +1434,12 @@ describe('Edição em massa e export (M10, flag crm.massa)', () => {
 
     expect(csv.statusCode).toBe(HTTP_STATUS.OK);
     expect(csv.headers['content-type']).toBe(EXPORTACAO.CONTENT_TYPE_CSV);
-    expect(csv.headers['content-disposition']).toContain(EXPORTACAO.NOME_ARQUIVO_CSV);
-    expect(exportarLeads).toHaveBeenCalledWith(TENANT, { formato: 'csv' }, 'u-dono');
+    expect(csv.headers['content-disposition']).toContain('leads.csv');
+
+    expect(exportarLeads).toHaveBeenCalledWith(TENANT, { formato: 'csv' }, 'u-dono', {
+      papel: 'DONO',
+      ip: expect.any(String),
+    });
 
     const invalido = await app.inject({
       method: 'POST',
@@ -1682,7 +1690,9 @@ describe('Permissão por campo (M13, flag crm.permissoes)', () => {
     }
   });
 
-  it('export e import continuam só de gestão: o OPERADOR não exporta campo nenhum', async () => {
+  // M5 (decisão do dono em 12/12): o OPERADOR exporta só com a permissão que
+  // o DONO concede; sem ela, 403 próprio, e o service nem é chamado.
+  it('o OPERADOR sem a permissão de exportar não exporta campo nenhum', async () => {
     const exportar = await app.inject({
       method: 'POST',
       url: '/crm/export',
@@ -1690,7 +1700,9 @@ describe('Permissão por campo (M13, flag crm.permissoes)', () => {
       payload: { formato: 'csv' },
     });
 
-    expect(exportar.json().error.code).toBe(ERROR_CODES.FORBIDDEN);
+    expect(exportar.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(exportar.json().error.code).toBe(ERROR_CODES.EXPORTACAO_NAO_PERMITIDA);
+    expect(exportarLeads).not.toHaveBeenCalled();
   });
 });
 
