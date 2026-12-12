@@ -156,6 +156,27 @@ export function nomesDosContatos(contatos) {
  * @property {import('../origem/origem-da-entrada.js').OrigemDaEntrada | null} origem  link com código ou anúncio (S2-E05)
  */
 
+/** Tamanho máximo do texto de uma resposta de botão ou lista (título do item + folga). */
+const TAMANHO_MAXIMO_DA_RESPOSTA_INTERATIVA = 200;
+
+/**
+ * Clique em botão ou item de lista (S2-A12, `interactive.button_reply` ou `list_reply`): o texto
+ * é o rótulo que o cliente tocou, como se ele o tivesse digitado. É dado do cliente, como qualquer
+ * mensagem: nunca instrução. O `id` da opção não entra na conversa. Outro formato: `null`.
+ *
+ * @param {any} bruta
+ * @returns {string | null}
+ */
+function textoDaRespostaInterativa(bruta) {
+  const { type, button_reply: botao, list_reply: item } = bruta?.interactive ?? {};
+  const titulo =
+    type === 'button_reply' ? botao?.title : type === 'list_reply' ? item?.title : null;
+
+  return textoNaoVazio(titulo)
+    ? titulo.trim().slice(0, TAMANHO_MAXIMO_DA_RESPOSTA_INTERATIVA)
+    : null;
+}
+
 /**
  * `messages[]` da Meta → o que se grava. Sem `id`, `from`, `type` ou
  * `timestamp` válidos, texto sem `body` ou mídia sem `id`: `null` (descarta
@@ -218,6 +239,17 @@ export function mapearMensagem(bruta, nomes, agora) {
       mediaId: midia.id,
       mime: textoNaoVazio(midia.mime_type) ? midia.mime_type : null,
     };
+  }
+
+  // Resposta de botão ou lista (S2-A12): vira texto (o rótulo escolhido). O `tipo_externo`
+  // continua `interactive` (a tela sabe que veio de uma opção); sem código de origem (não é link).
+  const resposta = type === 'interactive' ? textoDaRespostaInterativa(bruta) : null;
+
+  if (resposta) {
+    mensagem.tipo = TIPOS_DA_MENSAGEM.TEXTO;
+    mensagem.conteudo = resposta;
+
+    return mensagem;
   }
 
   // S2-E05: o código de origem do link sai do texto exibido; o `referral` do anúncio vem da Meta.

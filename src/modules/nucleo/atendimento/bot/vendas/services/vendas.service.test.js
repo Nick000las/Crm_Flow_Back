@@ -137,7 +137,17 @@ describe('lerCamposDaExtracao', () => {
 });
 
 describe('aplicarVendas: extração (S1-C04)', () => {
-  it('grava pelo `gravarCamposPeloBot` só o campo vazio; o diferente vai ao atendente', async () => {
+  it('grava pelo `gravarCamposPeloBot` com a rodada e a proteção do que uma pessoa preencheu (S2-AJ03)', async () => {
+    // O CRM decide pela autoria: a cidade foi preenchida por uma pessoa e volta como pendência.
+    mocks.gravarCamposPeloBot.mockResolvedValueOnce({
+      gravados: ['email'],
+      pendencias: [
+        { chave: 'cidade', rotulo: 'Cidade', valor: 'Olinda', motivo: 'campo_preenchido' },
+      ],
+      recusados: [],
+      negacao: null,
+    });
+
     const resultado = await aplicarVendas(
       pedido({ vendas: vendas({ dados: { email: 'm@x.com', cidade: 'Olinda' } }) }),
     );
@@ -145,8 +155,8 @@ describe('aplicarVendas: extração (S1-C04)', () => {
     expect(mocks.gravarCamposPeloBot).toHaveBeenCalledWith(
       ATOR,
       PESSOA,
-      { email: 'm@x.com' },
-      { conversaId: CONVERSA },
+      { email: 'm@x.com', cidade: 'Olinda' },
+      { conversaId: CONVERSA, rodadaId: RODADA, protegerPreenchidos: true },
     );
 
     expect(resultado).toEqual({ gravados: 1, paraRevisar: 1 });
@@ -160,11 +170,51 @@ describe('aplicarVendas: extração (S1-C04)', () => {
       chaveDedup: `dados_para_revisar:${RODADA}`,
     });
 
-    expect(nota.corpo).toContain('Cidade: Olinda (diferente do cadastro)');
+    expect(nota.corpo).toContain('Cidade: Olinda (já preenchido por uma pessoa)');
 
     expect(mocks.avisarSemFalhar).toHaveBeenCalledWith(TENANT, CONVERSA, 'aviso', {
       codigo: 'escrita_negada',
     });
+  });
+
+  it('valor igual ao cadastro não vai ao CRM', async () => {
+    await aplicarVendas(
+      pedido({ vendas: vendas({ dados: { email: 'm@x.com', cidade: ' recife ' } }) }),
+    );
+
+    expect(mocks.gravarCamposPeloBot.mock.calls[0][2]).toEqual({ email: 'm@x.com' });
+  });
+
+  it('pessoa anonimizada (LGPD): nada gravado, nada notificado, nenhum valor guardado', async () => {
+    const resultado = await aplicarVendas(
+      pedido({
+        vendas: vendas({
+          dados: { email: 'm@x.com' },
+          pessoa: { situacao: 'anonimizada', campos: {} },
+        }),
+      }),
+    );
+
+    expect(mocks.gravarCamposPeloBot).not.toHaveBeenCalled();
+    expect(mocks.criarNotificacoes).not.toHaveBeenCalled();
+    expect(mocks.avisarSemFalhar).not.toHaveBeenCalled();
+
+    expect(resultado).toEqual({
+      gravados: 0,
+      paraRevisar: 0,
+      descartados: 1,
+      motivo: 'pessoa_anonimizada',
+    });
+  });
+
+  it('pessoa ligada mas não lida nesta rodada: não grava (não sabe o que está preenchido)', async () => {
+    const resultado = await aplicarVendas(
+      pedido({ vendas: vendas({ dados: { email: 'm@x.com' }, pessoa: null }) }),
+    );
+
+    expect(mocks.gravarCamposPeloBot).not.toHaveBeenCalled();
+    expect(mocks.criarNotificacoes).not.toHaveBeenCalled();
+    expect(resultado).toMatchObject({ gravados: 0, motivo: 'pessoa_nao_lida' });
   });
 
   it('pendências e recusas do CRM vão ao atendente (gestão, sem responsável)', async () => {

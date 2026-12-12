@@ -1,47 +1,155 @@
 /**
- * @file Liberação das ferramentas do bot por tenant (S2-A01, C13): o catálogo com a autonomia
- * que o dono escolheu ("Nunca faz", "Pede minha aprovação", "Faz sozinho") e a troca dela.
- * Sem escolha, a ferramenta fica desligada (default-deny, como as ações do BOT no C2).
+ * @file Liberação das ferramentas do bot por tenant (S2-A01, C13) e a tela de autonomia do dono
+ * (S2-A08, S2-A10): o catálogo com a autonomia que o dono escolheu ("Nunca faz", "Pede minha
+ * aprovação", "Faz sozinho"), o teto de cada ação explicado, o histórico de quem mudou, o modo
+ * observação e o teto de desconto. Sem escolha, a ferramenta fica desligada (default-deny, como
+ * as ações do BOT no C2).
  * @layer service
  */
+import {
+  lerConfiguracao,
+  obterConfiguracao,
+  salvarConfiguracao,
+} from '#core/configuracao-tenant/configuracao-tenant.service.js';
 import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 
 import {
   gravarAutonomiaDoTenant,
   lerAutonomiasDoTenant,
+  listarHistoricoDeAutonomia,
 } from '../adapters/ferramentas.repository.js';
 import { listarFerramentas, obterFerramenta } from '../catalogo.js';
-import { AUTONOMIAS, ORDEM_DAS_AUTONOMIAS } from '../constants.js';
+import { CHAVES_DO_MOTOR, CONFIGURACOES_DO_MOTOR } from '../configuracoes.js';
+import { AUTONOMIAS, ORDEM_DAS_AUTONOMIAS, PREFIXO_DO_LOG } from '../constants.js';
 import { menorAutonomia } from '../definicao.js';
+import { BLOQUEIOS_DA_ACAO, LIMITES_DO_TETO, textosDaAcao } from '../textos-do-dono.js';
+import { tetoDefinido } from '../valores.js';
+
+/** Texto padrão quando a ferramenta tem `confirmacaoObrigatoria` e nenhum texto próprio. */
+const CASOS_QUE_PEDEM_APROVACAO =
+  'Alguns pedidos desta ação sempre pedem sua aprovação, mesmo em "Faz sozinho".';
+
+export const MENSAGENS_DA_AUTONOMIA = Object.freeze({
+  ACIMA_DO_TETO:
+    'Esta ferramenta sempre pede aprovação. Escolha "Pede minha aprovação" ou "Nunca faz"',
+  SEM_TETO_DE_DESCONTO: 'Defina um teto de desconto para liberar esta ação',
+});
 
 /**
- * GET: as ferramentas registradas com a autonomia do tenant (já limitada pelo teto).
+ * @typedef {{ tenantId: string, usuarioId: string, papel: string, origem: 'usuario' }} AtorDoDono
+ */
+
+/**
+ * Por que o teto da ação é `sombra` (ou `null` se chega a "Faz sozinho").
+ *
+ * @param {{ reversivel: boolean, autonomiaMaxima: string }} ferramenta
+ */
+function limiteDoTeto(ferramenta) {
+  if (!ferramenta.reversivel) {
+    return LIMITES_DO_TETO.IRREVERSIVEL;
+  }
+
+  return ferramenta.autonomiaMaxima === AUTONOMIAS.AUTONOMO
+    ? null
+    : LIMITES_DO_TETO.SEMPRE_PEDE_APROVACAO;
+}
+
+/**
+ * O modo observação do tenant: `true` = o bot não responde nem age, só registra o que faria.
+ *
+ * @param {string} tenantId
+ */
+export async function modoObservacaoLigado(tenantId) {
+  const valor = /** @type {{ ligado?: boolean }} */ (
+    await lerConfiguracao(tenantId, CHAVES_DO_MOTOR.MODO_OBSERVACAO)
+  );
+
+  return valor?.ligado === true;
+}
+
+/**
+ * Valor, data e autor de uma chave da configuração por tenant. Se a leitura falha (ex.: processo
+ * sem os módulos registrados), a tela mostra o padrão de fábrica em vez de quebrar a lista das
+ * ações; gravar continua exigindo a chave.
+ *
+ * @param {string} tenantId
+ * @param {string} chave
+ */
+async function lerChave(tenantId, chave) {
+  try {
+    const { valor, atualizadoEm, atualizadoPor } = await obterConfiguracao(tenantId, chave);
+
+    return { valor: /** @type {any} */ (valor), atualizadoEm, atualizadoPor };
+  } catch (erro) {
+    console.warn(
+      `${PREFIXO_DO_LOG} configuração ${chave} não lida (tenant ${tenantId}): ${/** @type {Error} */ (erro)?.name ?? 'erro'}`,
+    );
+
+    const padrao = CONFIGURACOES_DO_MOTOR.find((item) => item.id === chave)?.padroes.generico;
+
+    return { valor: /** @type {any} */ (padrao), atualizadoEm: null, atualizadoPor: null };
+  }
+}
+
+/**
+ * GET: as ferramentas registradas com a autonomia do tenant (já limitada pelo teto), o porquê do
+ * teto, o modo observação e o teto de desconto.
  *
  * @param {string} tenantId
  */
 export async function listarConfiguracaoDeFerramentas(tenantId) {
-  const autonomias = await lerAutonomiasDoTenant(tenantId);
+  const [autonomias, observacao, teto] = await Promise.all([
+    lerAutonomiasDoTenant(tenantId),
+    lerChave(tenantId, CHAVES_DO_MOTOR.MODO_OBSERVACAO),
+    lerChave(tenantId, CHAVES_DO_MOTOR.TETO_DE_DESCONTO),
+  ]);
+  const comTeto = tetoDefinido(teto.valor);
 
   return {
-    itens: listarFerramentas().map((ferramenta) => ({
-      nome: ferramenta.nome,
-      descricao: ferramenta.descricao,
-      modulo: ferramenta.modulo,
-      feature: ferramenta.feature,
-      acaoC2: ferramenta.acaoC2,
-      reversivel: ferramenta.reversivel,
-      autonomiaPadrao: ferramenta.autonomiaPadrao,
-      autonomiaMaxima: ferramenta.autonomiaMaxima,
-      autonomia: menorAutonomia(
-        autonomias.get(ferramenta.nome) ?? AUTONOMIAS.DESLIGADO,
-        ferramenta.autonomiaMaxima,
-      ),
-    })),
+    itens: listarFerramentas().map((ferramenta) => {
+      const textos = textosDaAcao(ferramenta);
+      const temConfirmacao = typeof ferramenta.confirmacaoObrigatoria === 'function';
+
+      return {
+        nome: ferramenta.nome,
+        descricao: ferramenta.descricao,
+        modulo: ferramenta.modulo,
+        feature: ferramenta.feature,
+        acaoC2: ferramenta.acaoC2,
+        reversivel: ferramenta.reversivel,
+        autonomiaPadrao: ferramenta.autonomiaPadrao,
+        autonomiaMaxima: ferramenta.autonomiaMaxima,
+        autonomia: menorAutonomia(
+          autonomias.get(ferramenta.nome) ?? AUTONOMIAS.DESLIGADO,
+          ferramenta.autonomiaMaxima,
+        ),
+        titulo: textos.titulo,
+        explicacao: textos.explicacao,
+        limite: limiteDoTeto(ferramenta),
+        casosQuePedemAprovacao:
+          textos.casosQuePedemAprovacao ?? (temConfirmacao ? CASOS_QUE_PEDEM_APROVACAO : null),
+        concedeDesconto: ferramenta.concedeDesconto,
+        bloqueio:
+          ferramenta.concedeDesconto && !comTeto ? BLOQUEIOS_DA_ACAO.SEM_TETO_DE_DESCONTO : null,
+      };
+    }),
+    observacao: {
+      ligado: observacao.valor?.ligado === true,
+      atualizadoEm: observacao.atualizadoEm,
+      atualizadoPor: observacao.atualizadoPor,
+    },
+    tetoDeDesconto: {
+      percentualMaximo: teto.valor?.percentualMaximo ?? null,
+      porProduto: teto.valor?.porProduto ?? [],
+      atualizadoEm: teto.atualizadoEm,
+      atualizadoPor: teto.atualizadoPor,
+    },
   };
 }
 
 /**
- * PUT: troca a autonomia de uma ferramenta. Acima do teto dela: 400.
+ * PUT: troca a autonomia de uma ferramenta e grava o histórico. Acima do teto dela: 400. Ação de
+ * desconto sem teto de desconto definido só aceita "Nunca faz": 400 que ensina.
  *
  * @param {string} tenantId
  * @param {string} nome
@@ -59,13 +167,65 @@ export async function definirAutonomiaDaFerramenta(tenantId, nome, { autonomia, 
     ORDEM_DAS_AUTONOMIAS.indexOf(ferramenta.autonomiaMaxima);
 
   if (acimaDoTeto) {
-    throw erroDeValidacao(
-      'autonomia',
-      'Esta ferramenta sempre pede aprovação. Escolha "Pede minha aprovação" ou "Nunca faz"',
-    );
+    throw erroDeValidacao('autonomia', MENSAGENS_DA_AUTONOMIA.ACIMA_DO_TETO);
+  }
+
+  if (
+    ferramenta.concedeDesconto &&
+    autonomia !== AUTONOMIAS.DESLIGADO &&
+    !tetoDefinido(
+      /** @type {any} */ (await lerConfiguracao(tenantId, CHAVES_DO_MOTOR.TETO_DE_DESCONTO)),
+    )
+  ) {
+    throw erroDeValidacao('autonomia', MENSAGENS_DA_AUTONOMIA.SEM_TETO_DE_DESCONTO);
   }
 
   await gravarAutonomiaDoTenant(tenantId, { ferramenta: nome, autonomia, usuarioId });
 
   return listarConfiguracaoDeFerramentas(tenantId);
+}
+
+/**
+ * GET do histórico: quem mudou o nível de cada ação e quando (append-only).
+ *
+ * @param {string} tenantId
+ * @param {{ limite: number }} consulta
+ */
+export async function listarHistoricoDaAutonomia(tenantId, { limite }) {
+  const linhas = await listarHistoricoDeAutonomia(tenantId, { limite });
+
+  return {
+    itens: linhas.map((linha) => ({
+      id: linha.id,
+      ferramenta: linha.ferramenta,
+      de: linha.de ?? AUTONOMIAS.DESLIGADO,
+      para: linha.para,
+      por: linha.usuarioId ? { id: linha.usuarioId, nome: linha.usuarioNome } : null,
+      em: new Date(linha.em).toISOString(),
+    })),
+  };
+}
+
+/**
+ * PUT do modo observação (só o dono; versionado pela configuração por tenant).
+ *
+ * @param {AtorDoDono} ator
+ * @param {{ ligado: boolean }} valor
+ */
+export async function definirModoObservacao(ator, { ligado }) {
+  await salvarConfiguracao(ator.tenantId, CHAVES_DO_MOTOR.MODO_OBSERVACAO, { ligado }, ator);
+
+  return listarConfiguracaoDeFerramentas(ator.tenantId);
+}
+
+/**
+ * PUT do teto de desconto (só o dono; o esquema da chave valida 0 a 100 com até 2 casas).
+ *
+ * @param {AtorDoDono} ator
+ * @param {{ percentualMaximo: number | null, porProduto?: unknown[] }} valor
+ */
+export async function definirTetoDeDesconto(ator, valor) {
+  await salvarConfiguracao(ator.tenantId, CHAVES_DO_MOTOR.TETO_DE_DESCONTO, valor, ator);
+
+  return listarConfiguracaoDeFerramentas(ator.tenantId);
 }

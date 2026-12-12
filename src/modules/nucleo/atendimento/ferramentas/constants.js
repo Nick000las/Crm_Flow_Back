@@ -33,6 +33,8 @@ export const PASSOS_DA_CHAMADA = Object.freeze({
   REJEITADA: 'rejeitada',
   EXECUTADA: 'executada',
   FALHOU: 'falhou',
+  /** Modo observação (S2-A08, SOM-09): o que o bot faria. Desfecho: nada executa nem é aprovado. */
+  OBSERVADA: 'observada',
 });
 
 /**
@@ -68,6 +70,12 @@ export const CODIGOS_DA_FERRAMENTA = Object.freeze({
   JA_DECIDIDA: 'ja_decidida',
   /** A rotina em andamento não permite esta ferramenta (S2-A02). */
   FORA_DA_ROTINA: 'fora_da_rotina',
+  /** Valor em dinheiro inválido: negativo, zero indevido, moeda errada, fração de centavo (S2-A10). */
+  VALOR_INVALIDO: 'valor_invalido',
+  /** Desconto acima do teto do tenant (ou do produto), VEN-08. */
+  DESCONTO_ACIMA_DO_TETO: 'desconto_acima_do_teto',
+  /** Ferramenta que dá desconto sem teto definido pelo dono: nunca roda (VEN-08). */
+  SEM_TETO_DE_DESCONTO: 'sem_teto_de_desconto',
 });
 
 /** Limites do motor. */
@@ -95,6 +103,28 @@ export const LIMITES_DAS_FERRAMENTAS = Object.freeze({
   LISTA_POR_CONVERSA: 50,
   /** Chave de idempotência. */
   CHAVE_MAXIMA: 200,
+});
+
+/**
+ * Validação de valores em dinheiro (S2-A10): a moeda aceita, o maior valor que uma ferramenta
+ * pode mover e as casas do percentual. Travas de segurança, não configuração do dono.
+ */
+export const LIMITES_DOS_VALORES = Object.freeze({
+  MOEDA: 'BRL',
+  /** R$ 10 milhões, em centavos: acima disso é valor absurdo, não preço. */
+  MAXIMO_CENTAVOS: 1_000_000_000,
+  /** Percentual de 0 a 100, com até 2 casas (10,25 %); contado em centésimos de ponto (1025). */
+  PERCENTUAL_MAXIMO: 100,
+  CENTESIMOS_POR_PONTO: 100,
+  /** Reais com até 2 casas. */
+  CENTAVOS_POR_REAL: 100,
+  CASAS_DOS_CENTAVOS: 2,
+  /** Folga de ponto flutuante ao ler um percentual (10,1 * 100 = 1009,9999...). */
+  FOLGA_DO_PERCENTUAL: 1e-6,
+  /** Diferença tolerada entre o preço final dado e o calculado pelo percentual. */
+  TOLERANCIA_CENTAVOS: 1,
+  /** Produtos com teto próprio. */
+  PRODUTOS_COM_TETO: 200,
 });
 
 /** Formato do nome da ferramenta (igual ao CHECK de `ferramentas_config`). */

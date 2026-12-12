@@ -60,7 +60,7 @@ export const MOTIVO_SUPERADO = Prisma.sql`
  *   id: string, conversaId: string, rodadaId: string, estado: string, texto: string | null,
  *   textoEditado: string | null, decididoPorId: string | null, decididoPorNome: string | null,
  *   decididoEm: Date | null, mensagemId: string | null, motivo: string | null, criadoEm: Date,
- *   motivoSuperado: string | null,
+ *   motivoSuperado: string | null, interativa: object | null,
  * }} LinhaDoRascunho
  */
 
@@ -79,6 +79,7 @@ const selecionarRascunhos = (condicao) => Prisma.sql`
     r.mensagem_id::text AS "mensagemId",
     r.motivo,
     r.created_at AS "criadoEm",
+    rb.fontes -> 'interativa' AS interativa,
     ${MOTIVO_SUPERADO} AS "motivoSuperado"
   FROM
     modulo_atendimento.rascunhos_bot r
@@ -273,11 +274,11 @@ export function lerRascunho(tenantId, { conversaId, rascunhoId }) {
  * @param {string} tenantId
  * @param {{ conversaId: string, rascunhoId: string, usuarioId: string,
  *   textoEditado: string | null }} pedido
- * @returns {Promise<{ texto: string } | null>}
+ * @returns {Promise<{ texto: string, interativa?: object } | null>}
  */
 export function tomarParaEnvio(tenantId, { conversaId, rascunhoId, usuarioId, textoEditado }) {
   return getTenantClient(tenantId, async (tx) => {
-    const linhas = /** @type {{ texto: string }[]} */ (
+    const linhas = /** @type {{ texto: string, interativa: object | null }[]} */ (
       await tx.$queryRaw`
         UPDATE modulo_atendimento.rascunhos_bot r
         SET
@@ -297,11 +298,19 @@ export function tomarParaEnvio(tenantId, { conversaId, rascunhoId, usuarioId, te
           AND COALESCE(${textoEditado}::text, rb.resposta) IS NOT NULL
           AND ${MOTIVO_SUPERADO} IS NULL
         RETURNING
-          COALESCE(${textoEditado}::text, rb.resposta) AS texto
+          COALESCE(${textoEditado}::text, rb.resposta) AS texto,
+          rb.fontes -> 'interativa' AS interativa
       `
     );
 
-    return linhas[0] ?? null;
+    const posse = linhas[0];
+
+    if (!posse) {
+      return null;
+    }
+
+    // `interativa` só aparece quando o rascunho leva botões ou lista (S2-A12).
+    return posse.interativa ? posse : { texto: posse.texto };
   });
 }
 

@@ -68,6 +68,11 @@ export const ENTREGAS_DA_RODADA = Object.freeze({
   RASCUNHO: 'rascunho',
   /** Transbordo: nada sai pelo bot nesta rodada. */
   NENHUMA: 'nenhuma',
+  /**
+   * Modo observação (S2-A08, SOM-09): o bot pensou a resposta (gravada para a auditoria), mas
+   * nada saiu nem foi feito. Não conta como "o bot já falou" nem como transbordo pendente.
+   */
+  OBSERVACAO: 'observacao',
 });
 
 /**

@@ -12,6 +12,10 @@ import { enviarMensagem } from '#modules/nucleo/atendimento/envio/services/envio
 import { atribuirConversa } from '#modules/nucleo/atendimento/inbox/services/atribuicao.service.js';
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { podeVerConversa } from '#modules/nucleo/atendimento/inbox/visibilidade.js';
+import {
+  lerInterativaGravada,
+  paraMensagemDeSaida,
+} from '#modules/nucleo/atendimento/rotinas/interativas.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
@@ -90,12 +94,31 @@ const erroDoRascunho = (codigo, estado) =>
 const iso = (data) => (data ? new Date(data).toISOString() : null);
 
 /**
+ * As opções da mensagem com botões ou lista do rascunho (só o que a tela mostra), ou `null`.
+ *
+ * @param {unknown} valor
+ */
+function opcoesDoRascunho(valor) {
+  const interativa = lerInterativaGravada(valor);
+
+  return interativa
+    ? {
+        tipo: interativa.tipo,
+        rotuloDoBotao: interativa.rotuloDoBotao,
+        opcoes: interativa.opcoes.map(({ titulo, descricao }) => ({ titulo, descricao })),
+      }
+    : null;
+}
+
+/**
  * O rascunho no formato da resposta. `texto` é o que o bot redigiu; `textoEditado`, o que a
  * pessoa enviou no lugar.
  *
  * @param {LinhaDoRascunho} linha
  */
 export function rascunhoDaResposta(linha) {
+  const interativa = opcoesDoRascunho(linha.interativa);
+
   return {
     id: linha.id,
     conversaId: linha.conversaId,
@@ -110,6 +133,8 @@ export function rascunhoDaResposta(linha) {
       ? { id: linha.decididoPorId, nome: linha.decididoPorNome ?? null }
       : null,
     mensagemId: linha.mensagemId ?? null,
+    // Botões ou lista que saem com o texto (S2-A12): o humano vê as opções ao aprovar.
+    ...(interativa ? { interativa } : {}),
   };
 }
 
@@ -304,14 +329,20 @@ async function assumirSeSemDono(leitor, conversaId, conversa) {
  * Envia o texto do rascunho já tomado. Recusa antes de gravar devolve a `pendente`.
  *
  * @param {Leitor} leitor
- * @param {{ conversaId: string, rascunhoId: string, texto: string }} pedido
+ * @param {{ conversaId: string, rascunhoId: string, texto: string,
+ *   interativa?: unknown }} pedido
  */
-async function enviarTextoDoRascunho(leitor, { conversaId, rascunhoId, texto }) {
+async function enviarTextoDoRascunho(leitor, { conversaId, rascunhoId, texto, interativa }) {
+  const gravada = lerInterativaGravada(interativa);
+
   try {
     return await enviarMensagem({
       tenantId: leitor.tenantId,
       conversaId,
-      mensagem: { tipo: 'texto', texto },
+      // Com botões ou lista (S2-A12) o texto, aprovado ou editado, vira o corpo da mensagem.
+      mensagem: gravada
+        ? /** @type {any} */ (paraMensagemDeSaida(gravada, { corpo: texto }))
+        : { tipo: 'texto', texto },
       tipoEnvio: TIPOS_DE_ENVIO.IA,
       usuarioId: null,
       leitor: { usuarioId: leitor.userId, papel: leitor.role },
@@ -380,7 +411,12 @@ async function decidirEnvio(leitor, { conversaId, rascunhoId, textoEditado }) {
     return recusarDecisao(leitor, conversaId, rascunhoId);
   }
 
-  const envio = await enviarTextoDoRascunho(leitor, { conversaId, rascunhoId, texto: posse.texto });
+  const envio = await enviarTextoDoRascunho(leitor, {
+    conversaId,
+    rascunhoId,
+    texto: posse.texto,
+    interativa: posse.interativa,
+  });
 
   if (envio.foraDaFila) {
     return recusarPorFilaFora(leitor, { conversaId, rascunhoId, mensagemId: envio.mensagemId });

@@ -397,3 +397,73 @@ describe('leitura e ganchos', () => {
     });
   });
 });
+
+describe('rascunho com botões ou lista (S2-A12)', () => {
+  const INTERATIVA = {
+    id: 'I1',
+    tipo: 'botoes',
+    corpo: 'Qual plano?',
+    rotuloDoBotao: null,
+    opcoes: [
+      { titulo: 'Básico', descricao: null },
+      { titulo: 'Completo', descricao: null },
+    ],
+  };
+
+  it('aprovar envia a mensagem de botões do dono pelo envio normal', async () => {
+    mocks.tomarParaEnvio.mockResolvedValue({ texto: 'Qual plano?', interativa: INTERATIVA });
+
+    await aprovarRascunho(OPERADOR, CONVERSA, RASCUNHO);
+
+    expect(mocks.enviarMensagem.mock.calls[0][0]).toMatchObject({
+      tipoEnvio: 'ia',
+      mensagem: {
+        tipo: 'botoes',
+        texto: 'Qual plano?',
+        botoes: [
+          { id: 'I1.1', titulo: 'Básico' },
+          { id: 'I1.2', titulo: 'Completo' },
+        ],
+      },
+    });
+  });
+
+  it('editar troca só o corpo: as opções continuam as do dono', async () => {
+    mocks.tomarParaEnvio.mockResolvedValue({
+      texto: 'Qual plano você prefere?',
+      interativa: INTERATIVA,
+    });
+
+    mocks.lerRascunho.mockResolvedValueOnce(linha());
+
+    await editarRascunho(OPERADOR, CONVERSA, RASCUNHO, { texto: 'Qual plano você prefere?' });
+
+    expect(mocks.enviarMensagem.mock.calls[0][0].mensagem).toMatchObject({
+      tipo: 'botoes',
+      texto: 'Qual plano você prefere?',
+    });
+  });
+
+  it('valor gravado estranho: sai texto simples, nunca quebra', async () => {
+    mocks.tomarParaEnvio.mockResolvedValue({ texto: 'Oi', interativa: { tipo: 'lixo' } });
+
+    await aprovarRascunho(OPERADOR, CONVERSA, RASCUNHO);
+
+    expect(mocks.enviarMensagem.mock.calls[0][0].mensagem).toEqual({ tipo: 'texto', texto: 'Oi' });
+  });
+
+  it('a leitura mostra as opções para o humano ver o que vai sair', async () => {
+    mocks.lerRascunhoPendente.mockResolvedValue(linha({ interativa: INTERATIVA }));
+
+    const { rascunho } = await obterRascunhoPendente(OPERADOR, CONVERSA);
+
+    expect(rascunho.interativa).toEqual({
+      tipo: 'botoes',
+      rotuloDoBotao: null,
+      opcoes: [
+        { titulo: 'Básico', descricao: null },
+        { titulo: 'Completo', descricao: null },
+      ],
+    });
+  });
+});

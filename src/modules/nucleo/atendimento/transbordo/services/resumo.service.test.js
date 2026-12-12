@@ -13,6 +13,7 @@ import { podeUsarIA } from '#modules/nucleo/atendimento/services/uso-ia.service.
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { lerConversaDoResumo, lerMensagensAteOTransbordo } from '../adapters/resumo.repository.js';
+import { lerTransferenciaExecutada } from '../adapters/transferencia.repository.js';
 import { gerarResumoComIA, obterResumoDoTransbordo } from './resumo.service.js';
 
 vi.mock('#core/registry/modules.js', () => ({ obterApiPublica: vi.fn() }));
@@ -32,6 +33,12 @@ vi.mock('#modules/nucleo/atendimento/services/uso-ia.service.js', () => ({
 vi.mock('../adapters/resumo.repository.js', () => ({
   lerConversaDoResumo: vi.fn(),
   lerMensagensAteOTransbordo: vi.fn(),
+}));
+
+// S2-AJ03: sem transferência pela ferramenta, salvo no teste que a liga.
+vi.mock('../adapters/transferencia.repository.js', () => ({
+  lerRodadaDaChamada: vi.fn(),
+  lerTransferenciaExecutada: vi.fn(async () => null),
 }));
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -127,6 +134,52 @@ describe('visibilidade e permissões', () => {
 
     lerConversaDoResumo.mockResolvedValue(conversa({ status: 'resolvida' }));
     expect(await obterResumoDoTransbordo(leitor(), CONVERSA)).toEqual({ transbordo: null });
+  });
+});
+
+describe('transferência pela ferramenta (S2-AJ03)', () => {
+  it('sem transferência: `transferencia` nula', async () => {
+    expect((await obterResumoDoTransbordo(leitor(), CONVERSA)).transferencia).toBeNull();
+  });
+
+  it('com a ferramenta executada no transbordo em vigor: o resumo do bot, o motivo e a etapa', async () => {
+    lerTransferenciaExecutada.mockResolvedValueOnce({
+      chamadaId: 'c1',
+      entrada: {
+        resumo: 'Quer 3 kits para a loja de Itu, prazo de 10 dias.',
+        motivo: 'pediu_orcamento',
+        etapaDestino: 'Proposta',
+      },
+      saida: { transferida: true, etapa: { situacao: 'movida', nome: 'Proposta' } },
+      executadaEm: new Date('2026-12-07T12:00:01Z'),
+    });
+
+    const resposta = await obterResumoDoTransbordo(leitor(), CONVERSA);
+
+    expect(lerTransferenciaExecutada).toHaveBeenCalledWith(TENANT, {
+      conversaId: CONVERSA,
+      ferramenta: 'transferir_para_equipe',
+    });
+
+    expect(resposta.transferencia).toEqual({
+      resumo: 'Quer 3 kits para a loja de Itu, prazo de 10 dias.',
+      motivo: 'pediu_orcamento',
+      rotuloDoMotivo: 'pediu orçamento',
+      etapaDestino: 'Proposta',
+      etapa: 'movida',
+      em: '2026-12-07T12:00:01.000Z',
+    });
+  });
+
+  it('titular anonimizado (entrada apagada): nada do bot aparece', async () => {
+    lerTransferenciaExecutada.mockResolvedValueOnce({
+      chamadaId: 'c1',
+      entrada: null,
+      saida: null,
+      executadaEm: new Date('2026-12-07T12:00:01Z'),
+    });
+
+    expect((await obterResumoDoTransbordo(leitor(), CONVERSA)).transferencia).toBeNull();
   });
 });
 

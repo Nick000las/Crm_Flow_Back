@@ -26,10 +26,16 @@ import {
 } from '#modules/nucleo/atendimento/constants.js';
 import { enviarMensagem } from '#modules/nucleo/atendimento/envio/services/envio.service.js';
 import { comFerramentas } from '#modules/nucleo/atendimento/ferramentas/pedidos.js';
+import { modoObservacaoLigado } from '#modules/nucleo/atendimento/ferramentas/services/configuracao.service.js';
 import {
   ferramentasParaOModelo,
   processarPedidosDaRodada,
 } from '#modules/nucleo/atendimento/ferramentas/services/executor.service.js';
+import { lerTetoDeDesconto } from '#modules/nucleo/atendimento/ferramentas/services/valores.service.js';
+import {
+  interativaDaRodada,
+  paraMensagemDeSaida,
+} from '#modules/nucleo/atendimento/rotinas/interativas.js';
 import {
   autonomiasDaRotina,
   comRotinas,
@@ -38,6 +44,7 @@ import {
 import {
   aplicarSaidaDaRotina,
   consultarComRotinas,
+  fontesDaRotina,
   registrarRotinaDaRodada,
   rotinaNaRodada,
   rotinasDaRodada,
@@ -346,11 +353,14 @@ function portasReais() {
     lerCatalogo: lerCatalogoPeloCrm,
     lerCampos: lerCamposDaExtracao,
     lerTags: lerTagsDoBot,
-    enviar: async ({ tenantId, conversaId, texto }) => {
+    enviar: async ({ tenantId, conversaId, texto, interativa }) => {
       const { mensagemId } = await enviarMensagem({
         tenantId,
         conversaId,
-        mensagem: { tipo: 'texto', texto },
+        // Botões ou lista da rotina (S2-A12): o mesmo envio, só muda o tipo da mensagem do C9.
+        mensagem: interativa
+          ? /** @type {any} */ (paraMensagemDeSaida(interativa))
+          : { tipo: 'texto', texto },
         tipoEnvio: TIPOS_DE_ENVIO.IA,
         usuarioId: null,
       });
@@ -370,6 +380,8 @@ function portasReais() {
     processarFerramentas: processarPedidosDaRodada,
     rotinasDaRodada,
     registrarRotina: registrarRotinaDaRodada,
+    observando: observacaoDoTenant,
+    lerTetoDeDesconto,
   };
 }
 
@@ -434,8 +446,8 @@ function portasDeTeste(simulacao, agora) {
     lerCampos: async () => simulacao.camposDaExtracao ?? null,
     // Tags (S1-B09): as do dublê; aplicar fica só no "faria".
     lerTags: async () => simulacao.tags ?? [],
-    enviar: async ({ texto }) => {
-      capturado.envio = { tipo: 'texto', texto };
+    enviar: async ({ texto, interativa }) => {
+      capturado.envio = interativa ? paraMensagemDeSaida(interativa) : { tipo: 'texto', texto };
 
       return { mensagemId: null };
     },
@@ -459,6 +471,10 @@ function portasDeTeste(simulacao, agora) {
     // Rotinas (S2-A02): as ativas de verdade, sem rotina em andamento; nada é gravado.
     rotinasDaRodada: (tenantId) => rotinasDaRodada(tenantId, null),
     registrarRotina: nada,
+    // O simulador mostra a resposta de verdade, mesmo com o modo observação ligado.
+    observando: async () => false,
+    // O teto de desconto de verdade (S2-A10): o que o dono acabou de definir vale no teste.
+    lerTetoDeDesconto,
   };
 
   return { portas, capturado };
@@ -487,7 +503,8 @@ function portasDeTeste(simulacao, agora) {
  *   Promise<import('../vendas/extracao.js').CampoDaExtracao[] | null>} lerCampos
  * @property {(tenantId: string) => Promise<import('../vendas/tags.js').TagDoBot[]>} lerTags
  *   as tags que o BOT pode aplicar (S1-B09)
- * @property {(pedido: { tenantId: string, conversaId: string, texto: string }) =>
+ * @property {(pedido: { tenantId: string, conversaId: string, texto: string,
+ *   interativa?: import('#modules/nucleo/atendimento/rotinas/interativas.js').Interativa }) =>
  *   Promise<{ mensagemId: string | null }>} enviar
  * @property {(pedido: { tenantId: string, conversaId: string, rodadaId: string, motivo: string,
  *   termo?: string | null })
@@ -512,6 +529,11 @@ function portasDeTeste(simulacao, agora) {
  *   [rotinasDaRodada]  as rotinas ativas e a em andamento (S2-A02); sem nenhuma, o prompt não muda
  * @property {(registro: any) => Promise<void>} [registrarRotina]  a auditoria da rotina usada na
  *   rodada gravada (S2-A02)
+ * @property {(tenantId: string) => Promise<boolean>} [observando]  modo observação do tenant
+ *   (S2-A08, SOM-09): o bot pensa e registra, mas não responde nem age
+ * @property {(tenantId: string) =>
+ *   Promise<import('../vendas/preco.js').TetoDoTexto | null>} [lerTetoDeDesconto]  o teto de
+ *   desconto do tenant (S2-A10); porta ausente: sem a checagem do teto no texto
  */
 
 /**
@@ -529,6 +551,43 @@ async function rotinasPelaPorta(portas, tenantId, conversaId) {
       : SEM_ROTINAS;
   } catch {
     return SEM_ROTINAS;
+  }
+}
+
+/**
+ * O modo observação do tenant (S2-A08). Erro na leitura: desligado (o bot segue como antes do
+ * modo existir), com aviso no log.
+ *
+ * @param {string} tenantId
+ */
+async function observacaoDoTenant(tenantId) {
+  try {
+    return await modoObservacaoLigado(tenantId);
+  } catch (erro) {
+    console.warn(
+      `${PREFIXO_DO_LOG} modo observação não lido (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+    );
+
+    return false;
+  }
+}
+
+/**
+ * O teto de desconto (S2-A10) pela porta. Porta ausente (dublê antigo): `undefined`, sem a
+ * checagem. Erro na leitura: `null` = sem teto, e nenhum desconto sai (só restringe).
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ */
+async function tetoPelaPorta(portas, tenantId) {
+  if (typeof portas.lerTetoDeDesconto !== 'function') {
+    return undefined;
+  }
+
+  try {
+    return await portas.lerTetoDeDesconto(tenantId);
+  } catch {
+    return null;
   }
 }
 
@@ -621,6 +680,8 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   const contexto = await obterContextoDoNegocio(tenantId);
   // Rotinas (S2-A02) em paralelo com o resto; nunca rejeita (erro = sem rotina).
   const lendoRotinas = rotinasPelaPorta(portas, tenantId, conversa.id);
+  // Teto de desconto (S2-A10) em paralelo; nunca rejeita.
+  const lendoTeto = tetoPelaPorta(portas, tenantId);
   const [historico, pessoa, catalogo, liberados, tagsDoCrm, ferramentas, memoria] =
     await Promise.all([
       portas.lerHistorico(tenantId, conversa.id),
@@ -741,48 +802,63 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
     campos,
     pessoa,
     tags,
+    tetoDeDesconto: await lendoTeto,
   });
   const primeiraResposta = ehPrimeiraResposta(situacao, historico);
+  const pelasRegras = () =>
+    aplicarRegrasDeSaida(validada, { contexto, catalogo, primeiraResposta });
+  // Desconto acima do teto (S2-A10) que também é promessa proibida (SEG-04): vale o transbordo
+  // da regra (com o aviso fixo); senão, o silencioso do preço. Nos dois, o texto não sai.
+  const pelaPromessa = conferida.soDescontoAcimaDoTeto ? pelasRegras() : null;
   const comRegras =
     conferida.motivo === MOTIVO_PRECO_FORA_DO_CATALOGO
-      ? {
-          decisao: conferida.decisao,
-          resposta: null,
-          motivo: conferida.motivo,
-          avisarCliente: false,
-        }
-      : aplicarRegrasDeSaida(validada, { contexto, catalogo, primeiraResposta });
+      ? pelaPromessa?.decisao === DECISOES_DO_BOT.TRANSBORDAR
+        ? pelaPromessa
+        : {
+            decisao: conferida.decisao,
+            resposta: null,
+            motivo: conferida.motivo,
+            avisarCliente: false,
+          }
+      : pelasRegras();
 
   // Saída da rotina (AJ07): terminar "passando para a equipe" vira transbordo.
   const rotina = rotinaNaRodada(consulta, comRegras.decisao);
   const comSaida = aplicarSaidaDaRotina(comRegras, consulta, rotina);
 
+  // Botões ou lista da rotina (S2-A12): o modelo só escolhe qual (`"interativa": "I1"`); o texto
+  // e as opções são do dono e saem no lugar da resposta (nada a mascarar: não vêm do modelo).
+  const interativa = interativaDaRodada({
+    textoDoModelo: resposta.texto,
+    carregada: consulta.carregada,
+    situacaoDaRotina: rotina?.situacao,
+    transbordou: comSaida.decisao === DECISOES_DO_BOT.TRANSBORDAR,
+    primeiraResposta,
+  });
+
   // Mascaramento (C11) por último: vale para o texto final (aviso do C07 incluído).
-  const mascarada = protecao.mascararResposta(comSaida.resposta, permitidos);
+  const mascarada = interativa
+    ? interativa.corpo
+    : protecao.mascararResposta(comSaida.resposta, permitidos);
 
   const vendas = {
     ...conferida.vendas,
     dados: protecao.semValoresMascarados(conferida.vendas.dados),
   };
 
-  // A rotina da rodada também vai para as fontes da auditoria (S1-D09): id, título e situação.
-  const fontesComRotina = rotina
-    ? {
-        ...comUso.fontes,
-        rotina: {
-          id: rotina.id,
-          titulo: rotina.titulo,
-          versao: rotina.versao,
-          situacao: rotina.situacao,
-        },
-      }
-    : comUso.fontes;
+  // A rotina da rodada também vai para as fontes da auditoria (S1-D09): id, título, versão e
+  // situação, e a seleção do S2-A03 (oferecidas, indicadas, descartadas, escolhida e o porquê).
+  const fontesComRotina = fontesDaRotina(comUso.fontes, consulta, rotina);
+  // A mensagem com opções fica na rodada: o rascunho do modo sombra a manda como foi decidida,
+  // mesmo que a rotina seja editada antes de o humano aprovar.
+  const fontesFinais = interativa ? { ...fontesComRotina, interativa } : fontesComRotina;
 
   return {
     ...comUso,
     ...comSaida,
-    fontes: fontesComRotina,
+    fontes: fontesFinais,
     resposta: mascarada,
+    interativa,
     vendas,
     intencao,
     rotina,
@@ -796,9 +872,12 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
  * @param {Portas} portas
  * @param {{ tenantId: string, conversa: any, rodadaId: string,
  *   pedido: { oferecidas: string[], texto: string, daRotina?: Record<string, string> }
- *     | undefined }} rodada
+ *     | undefined, observacao?: boolean }} rodada  `observacao`: modo observação (S2-A08)
  */
-async function processarFerramentasDaRodada(portas, { tenantId, conversa, rodadaId, pedido }) {
+async function processarFerramentasDaRodada(
+  portas,
+  { tenantId, conversa, rodadaId, pedido, observacao = false },
+) {
   if (!pedido || typeof portas.processarFerramentas !== 'function') {
     return [];
   }
@@ -811,6 +890,8 @@ async function processarFerramentasDaRodada(portas, { tenantId, conversa, rodada
       texto: pedido.texto,
       oferecidas: pedido.oferecidas,
       ...(pedido.daRotina ? { daRotina: pedido.daRotina } : {}),
+      // Modo observação (S2-A08): os pedidos viram `observada`; nada executa.
+      ...(observacao ? { observacao: true } : {}),
     });
   } catch (erro) {
     console.warn(
@@ -842,13 +923,14 @@ function ignorar(motivo, ids) {
  * não repetir o envio.
  *
  * @param {Portas} portas
- * @param {{ tenantId: string, conversaId: string, rodadaId: string, texto: string }} pedido
+ * @param {{ tenantId: string, conversaId: string, rodadaId: string, texto: string,
+ *   interativa?: import('#modules/nucleo/atendimento/rotinas/interativas.js').Interativa }} pedido
  * @returns {Promise<{ resultado: 'concluida' | 'falhou' | 'enviando',
  *   respostaMensagemId: string | null, motivo?: string }>}
  */
-async function enviarResposta(portas, { tenantId, conversaId, rodadaId, texto }) {
+async function enviarResposta(portas, { tenantId, conversaId, rodadaId, texto, interativa }) {
   try {
-    const { mensagemId } = await portas.enviar({ tenantId, conversaId, texto });
+    const { mensagemId } = await portas.enviar({ tenantId, conversaId, texto, interativa });
 
     if (mensagemId) {
       await portas.concluirEnvio(tenantId, { rodadaId, respostaMensagemId: mensagemId });
@@ -872,6 +954,66 @@ async function enviarResposta(portas, { tenantId, conversaId, rodadaId, texto })
       return { resultado: 'enviando', respostaMensagemId: null, motivo };
     }
   }
+}
+
+/**
+ * Modo observação (S2-A08, SOM-09): grava a rodada com o que o bot faria (decisão, motivo e
+ * resposta, `entrega: observacao`), a rotina usada e os pedidos de ferramenta como `observada`.
+ * Não envia, não transborda, não guarda rascunho, não grava dados no CRM nem a intenção.
+ *
+ * @param {Portas} portas
+ * @param {{ tenantId: string, conversa: any, rodada: { rodadaId: string, tentativas: number },
+ *   decidida: any, ids: Record<string, string> }} pedido
+ * @returns {Promise<ResultadoDaRodada>}
+ */
+async function registrarObservacao(portas, { tenantId, conversa, rodada, decidida, ids }) {
+  const gravou = await portas.registrarDecisao(tenantId, {
+    ...rodada,
+    estado: ESTADOS_DA_RODADA.CONCLUIDA,
+    modoIa: conversa.modoIa,
+    decisao: decidida.decisao,
+    motivo: decidida.motivo,
+    entrega: ENTREGAS_DA_RODADA.OBSERVACAO,
+    resposta: decidida.resposta ?? null,
+    contextoVersao: decidida.contextoVersao,
+    modelo: decidida.modelo,
+    custoCentavos: decidida.custoCentavos,
+    fontes: decidida.fontes,
+  });
+
+  if (gravou !== true) {
+    return ignorar(gravou || MOTIVOS_PARA_IGNORAR.RODADA_JA_FEITA, ids);
+  }
+
+  if (decidida.rotina && typeof portas.registrarRotina === 'function') {
+    await portas.registrarRotina({
+      tenantId,
+      conversaId: conversa.id,
+      rodadaId: rodada.rodadaId,
+      rotina: decidida.rotina,
+      custoCentavos: decidida.custoCentavos,
+    });
+  }
+
+  await processarFerramentasDaRodada(portas, {
+    tenantId,
+    conversa,
+    rodadaId: rodada.rodadaId,
+    pedido: decidida.pedidoDeFerramentas,
+    observacao: true,
+  });
+
+  console.info(
+    `${PREFIXO_DO_LOG} modo observação: rodada ${rodada.rodadaId} registrada sem efeito (tenant ${tenantId})`,
+  );
+
+  return {
+    resultado: 'concluida',
+    motivo: decidida.motivo,
+    rodadaId: rodada.rodadaId,
+    decisao: decidida.decisao,
+    entrega: ENTREGAS_DA_RODADA.OBSERVACAO,
+  };
 }
 
 /**
@@ -925,8 +1067,12 @@ export async function responderMensagem(pedido, opcoes = {}) {
   }
 
   const { conversa } = situacao;
+  // Modo observação (S2-A08, SOM-09): o bot pensa a resposta e registra o que faria, mas nada
+  // sai e nada é feito. Vale com o bot desligado (é o jeito de avaliar antes de ligar).
+  const observando =
+    typeof portas.observando === 'function' && (await portas.observando(tenantId)) === true;
 
-  if (!(await portas.botLigado(tenantId, conversa.canalId))) {
+  if (!observando && !(await portas.botLigado(tenantId, conversa.canalId))) {
     return ignorar(MOTIVOS_PARA_IGNORAR.BOT_DESLIGADO, ids);
   }
 
@@ -975,14 +1121,20 @@ export async function responderMensagem(pedido, opcoes = {}) {
     };
   }
 
-  // Boas-vindas, fora do horário e retorno do transbordo (S1-C09, S1-D06).
+  // Boas-vindas, fora do horário e retorno do transbordo (S1-C09, S1-D06). Na observação, só o
+  // texto que sairia (`teste`): nada é reservado.
   decidida = await portas.textosAutomaticos({
     tenantId,
     situacao,
     rodadaId: rodada.rodadaId,
     decidida,
     agora,
+    ...(observando ? { teste: true } : {}),
   });
+
+  if (observando) {
+    return registrarObservacao(portas, { tenantId, conversa, rodada, decidida, ids });
+  }
 
   const resposta = decidida.resposta ?? null;
   const transbordar = decidida.decisao === DECISOES_DO_BOT.TRANSBORDAR;
@@ -1098,6 +1250,8 @@ export async function responderMensagem(pedido, opcoes = {}) {
     conversaId: conversa.id,
     rodadaId: rodada.rodadaId,
     texto: /** @type {string} */ (resposta),
+    // Só vale se a resposta ainda é o texto do dono (um texto automático a trocou: sai o texto).
+    interativa: decidida.interativa?.corpo === resposta ? decidida.interativa : undefined,
   });
 
   return comTeste({ motivo: decidida.motivo, ...base, ...envio });

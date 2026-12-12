@@ -11,6 +11,13 @@ export const LIMITES_DAS_ROTINAS = Object.freeze({
   ROTINAS: 30,
   /** Rotinas ativas ao mesmo tempo: todas entram na lista curta de cada rodada (tokens). */
   ATIVAS: 10,
+  /**
+   * Rotinas na lista curta de uma rodada (S2-A03, tokens). Com mais ativas do que isso, entram as
+   * de uso mais recente no tenant (depois pelo título), sempre com a rotina em andamento.
+   */
+  LISTA_CURTA: 10,
+  /** Indicações de rotina lidas do JSON do modelo numa rodada (o resto é ignorado). */
+  INDICACOES_LIDAS: 5,
   TITULO: 80,
   TITULO_MINIMO: 3,
   QUANDO_USAR: 300,
@@ -86,6 +93,52 @@ export const SITUACOES_DO_MODELO = Object.freeze({
   SEGUINDO: 'seguindo',
   CONCLUIDA: 'concluida',
   SAIU: 'saiu',
+});
+
+/**
+ * Por que a rodada ficou com a rotina que ficou (S2-A03, `rodadas_bot.fontes.selecaoDeRotina`).
+ * Só o JSON do modelo indica rotina; o código valida e decide.
+ */
+export const MOTIVOS_DA_SELECAO = Object.freeze({
+  /** Nenhuma rotina indicada nem em andamento. */
+  NENHUMA: 'nenhuma',
+  /** O modelo indicou uma rotina válida da lista curta. */
+  INDICADA: 'indicada',
+  /** O modelo indicou mais de uma válida: ficou a em andamento, senão a de menor código. */
+  DESEMPATE: 'desempate',
+  /** Só indicações descartadas (código fora da lista curta ou rotina encerrada na rodada). */
+  DESCARTADA: 'descartada',
+  /** Com rotina em andamento, o modelo não indicou nenhuma: a rotina sai (AJ07). */
+  SEM_INDICACAO: 'sem_indicacao',
+  /**
+   * Com rotina em andamento, o modelo indicou outra: a em andamento sai nesta rodada e a outra
+   * só pode entrar na próxima (nunca duas rotinas na mesma rodada).
+   */
+  TROCA: 'troca_de_rotina',
+});
+
+/** Por que uma indicação do modelo foi descartada (S2-A03). */
+export const DESCARTES_DA_SELECAO = Object.freeze({
+  /**
+   * O código não está na lista curta desta rodada: inexistente, rotina desativada, apagada, de
+   * outro tenant ou fora do limite da lista.
+   */
+  CODIGO_INVALIDO: 'codigo_invalido',
+  /** A rotina acabou de ser encerrada pelo limite de rodadas: não volta na mesma rodada. */
+  ENCERRADA_NA_RODADA: 'encerrada_na_rodada',
+  /** Perdeu no desempate (o modelo indicou mais de uma). */
+  DESEMPATE: 'desempate',
+  /** Pedia trocar a rotina em andamento: fica para a próxima rodada. */
+  TROCA_ADIADA: 'troca_adiada',
+});
+
+/** Por que a rotina em andamento terminou antes da consulta à IA (S2-A03, AJ07). */
+export const ENCERRAMENTOS_DA_ROTINA = Object.freeze({
+  LIMITE_DE_TURNOS: 'limite_de_turnos',
+  /** Desativada no meio da conversa. */
+  DESATIVADA: 'rotina_desativada',
+  /** Apagada no meio da conversa. */
+  APAGADA: 'rotina_apagada',
 });
 
 /** Motivo da rodada quando a rotina termina passando a conversa à equipe. */

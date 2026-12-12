@@ -30,6 +30,7 @@ import {
   tituloEmUso,
 } from '../adapters/rotinas.repository.js';
 import { ACOES_DA_VERSAO, CONFLITOS_DA_ROTINA, LIMITES_DAS_ROTINAS } from '../constants.js';
+import { lerInterativas, LIMITES_DAS_INTERATIVAS, semCodigo } from '../interativas.js';
 import {
   blocoDaLista,
   blocoDoDetalhe,
@@ -69,6 +70,16 @@ const LIMITES_NA_RESPOSTA = Object.freeze({
   passosMinimo: L.PASSOS_MINIMO,
   quandoTermina: L.QUANDO_TERMINA,
   ferramentas: L.FERRAMENTAS,
+  interativas: Object.freeze({
+    porRotina: LIMITES_DAS_INTERATIVAS.POR_ROTINA,
+    corpo: LIMITES_DAS_INTERATIVAS.CORPO,
+    botoes: LIMITES_DAS_INTERATIVAS.BOTOES,
+    tituloDoBotao: LIMITES_DAS_INTERATIVAS.TITULO_DO_BOTAO,
+    itens: LIMITES_DAS_INTERATIVAS.ITENS,
+    tituloDoItem: LIMITES_DAS_INTERATIVAS.TITULO_DO_ITEM,
+    descricaoDoItem: LIMITES_DAS_INTERATIVAS.DESCRICAO_DO_ITEM,
+    rotuloDaLista: LIMITES_DAS_INTERATIVAS.ROTULO_DA_LISTA,
+  }),
 });
 
 /**
@@ -113,6 +124,7 @@ export function paraResposta(linha) {
     quandoTermina: linha.quandoTermina ?? null,
     aoTerminar: linha.aoTerminar,
     ferramentas: listaDeFerramentas(linha.ferramentas),
+    interativas: lerInterativas(linha.interativas),
     ativa: linha.ativa,
     versao: linha.versao,
     criadaEm: linha.criadaEm,
@@ -161,6 +173,8 @@ function conteudoParaGravar(conteudo) {
     quandoTermina: conteudo.quandoTermina ?? null,
     aoTerminar: conteudo.aoTerminar,
     ferramentas: conferirFerramentas(conteudo.ferramentas ?? []),
+    // Sem o campo (cliente antigo): na criação vira `[]`; na edição o repository mantém as atuais.
+    ...(conteudo.interativas ? { interativas: conteudo.interativas.map(semCodigo) } : {}),
   };
 }
 

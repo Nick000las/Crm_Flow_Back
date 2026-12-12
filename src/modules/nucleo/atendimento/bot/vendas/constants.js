@@ -5,6 +5,7 @@
 
 /** Motivo gravado em `rodadas_bot.motivo` quando a resposta cita preço fora do catálogo. */
 export const MOTIVO_PRECO_FORA_DO_CATALOGO = 'preco_fora_do_catalogo';
+// O desconto acima do teto (S2-A10) usa o mesmo motivo: transborda sem mensagem ao cliente.
 
 /**
  * Ação do bot com destino de oportunidade (C3 v2, D-C3-5): o lead quente é o lead
@@ -44,6 +45,28 @@ export const MOTIVOS_DA_PROPOSTA = Object.freeze({
   CONVERSA_SEM_PESSOA: 'conversa_sem_pessoa',
   /** O CRM recusou a escrita inteira (403, pessoa arquivada, erro). */
   ESCRITA_RECUSADA: 'escrita_recusada',
+});
+
+/**
+ * S2-AJ03: tipos que só levam dígitos, com a quantidade aceita na extração (o CRM confere de novo,
+ * com o dígito verificador).
+ */
+export const DIGITOS_POR_TIPO = Object.freeze({
+  telefone: Object.freeze({ min: 8, max: 15 }),
+  cpf: Object.freeze({ min: 11, max: 11 }),
+  cnpj: Object.freeze({ min: 14, max: 14 }),
+  cep: Object.freeze({ min: 8, max: 8 }),
+});
+
+/**
+ * S2-AJ03: por que os dados extraídos da rodada foram descartados antes do CRM, sem aviso ao
+ * atendente (o valor não é guardado em lugar nenhum).
+ */
+export const MOTIVOS_DO_DESCARTE = Object.freeze({
+  /** O titular foi anonimizado (C4): nada do que ele disser é gravado. */
+  PESSOA_ANONIMIZADA: 'pessoa_anonimizada',
+  /** A pessoa ligada não foi lida nesta rodada: sem saber o que está preenchido, não grava. */
+  PESSOA_NAO_LIDA: 'pessoa_nao_lida',
 });
 
 /** Notificações do sino (core, migration 0023) desta parte. */
@@ -87,6 +110,15 @@ export const PADROES_DE_PRECO = Object.freeze([
   /(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*(?:reais|real)\b/giu,
 ]);
 
+/**
+ * Desconto em percentual no texto (S2-A10): "10% de desconto", "15 % off", "desconto de 5%",
+ * "abatimento de 7,5 por cento". Captura só o número.
+ */
+export const PADROES_DE_DESCONTO = Object.freeze([
+  /(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|por\s*cento)\s*(?:de\s+)?(?:desconto|off|abatimento|a\s+menos)/giu,
+  /(?:desconto|abatimento)\s+(?:de\s+|em\s+)?(?:at[ée]\s+)?(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:%|por\s*cento)/giu,
+]);
+
 /** Texto curto de cada motivo no corpo da notificação dos dados para revisar. */
 export const ROTULOS_DOS_MOTIVOS = Object.freeze({
   campo_nao_liberado: 'campo não liberado ao Assistente',
@@ -97,4 +129,5 @@ export const ROTULOS_DOS_MOTIVOS = Object.freeze({
   valor_diferente_do_cadastro: 'diferente do cadastro',
   conversa_sem_pessoa: 'conversa sem pessoa ligada',
   escrita_recusada: 'o CRM recusou a gravação',
+  campo_preenchido: 'já preenchido por uma pessoa',
 });

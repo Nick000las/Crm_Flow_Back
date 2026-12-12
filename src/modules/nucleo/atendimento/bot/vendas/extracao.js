@@ -6,6 +6,7 @@
 import { semCerca } from '../decisao.js';
 import { LIMITES_DE_VENDAS, MOTIVOS_DA_PROPOSTA } from './constants.js';
 import { tagsPropostas } from './tags.js';
+import { valorDoCampo } from './valor-extraido.js';
 
 /**
  * @typedef {{ chave: string, rotulo: string, tipo: string | null,
@@ -21,55 +22,6 @@ const TIPOS_SO_DIGITOS = new Set(['telefone', 'cpf', 'cnpj', 'cep']);
 
 /** @param {unknown} valor */
 const ehObjeto = (valor) => typeof valor === 'object' && valor !== null && !Array.isArray(valor);
-
-/**
- * A chave da opção pelo que o modelo escreveu (a chave ou o rótulo, sem diferenciar
- * maiúscula). Sem opção que case: o valor como veio (a gravação recusa).
- *
- * @param {CampoDaExtracao} campo
- * @param {string} valor
- */
-function chaveDaOpcao(campo, valor) {
-  const procurado = valor.trim().toLowerCase();
-  const opcao = campo.opcoes?.find(
-    (item) => item.chave.toLowerCase() === procurado || item.rotulo.toLowerCase() === procurado,
-  );
-
-  return opcao ? opcao.chave : valor.trim();
-}
-
-/**
- * Valor que vale propor: texto não vazio e curto, número finito, booleano ou lista de textos.
- * Seleção vira a chave da opção. Qualquer outra coisa: `undefined` (descartado).
- *
- * @param {CampoDaExtracao} campo
- * @param {unknown} valor
- */
-function valorProposto(campo, valor) {
-  if (typeof valor === 'string') {
-    const texto = valor.trim();
-
-    if (!texto || texto.length > LIMITES_DE_VENDAS.CARACTERES_POR_VALOR) {
-      return undefined;
-    }
-
-    return campo.opcoes ? chaveDaOpcao(campo, texto) : texto;
-  }
-
-  if (typeof valor === 'number') {
-    return Number.isFinite(valor) ? valor : undefined;
-  }
-
-  if (typeof valor === 'boolean') {
-    return valor;
-  }
-
-  if (Array.isArray(valor) && valor.length > 0 && valor.every((i) => typeof i === 'string')) {
-    return valor.map((item) => (campo.opcoes ? chaveDaOpcao(campo, item) : item.trim()));
-  }
-
-  return undefined;
-}
 
 /**
  * Os extras do JSON do modelo: `dados` (só chaves da lista de campos propostos, a mesma que
@@ -104,7 +56,8 @@ export function interpretarExtras(texto, campos, tags = []) {
 
   for (const [chave, valor] of Object.entries(ehObjeto(json.dados) ? json.dados : {})) {
     const campo = porChave.get(chave);
-    const proposto = campo ? valorProposto(campo, valor) : undefined;
+    // Saneado e conferido pelo tipo e pela lista (S2-AJ03): fora dela, descartado sem aviso.
+    const proposto = campo ? valorDoCampo(campo, valor) : undefined;
 
     if (proposto !== undefined && Object.keys(dados).length < LIMITES_DE_VENDAS.CAMPOS_POR_RODADA) {
       dados[chave] = proposto;
@@ -146,15 +99,19 @@ function comparavel(campo, valor) {
 }
 
 /**
- * O bot só preenche campo vazio. Igual ao cadastro: descartado. Diferente do cadastro: fica
- * para o atendente (`valor_diferente_do_cadastro`), nunca sobrescreve.
+ * Vazio grava. Igual ao cadastro: descartado. Diferente do cadastro: fica para o atendente
+ * (`valor_diferente_do_cadastro`), nunca sobrescreve; com `autoriaNoCrm` (S2-AJ03, a gravação
+ * real com `protegerPreenchidos`), vai ao CRM, que só troca o que o próprio BOT escreveu (o nome
+ * que veio do perfil do WhatsApp, o dado que o cliente corrigiu) e devolve como pendência o que
+ * uma pessoa preencheu.
  *
  * @param {Record<string, unknown>} dados
  * @param {CampoDaExtracao[]} campos
  * @param {{ campos?: Record<string, unknown> } | null} pessoa  o que o BOT lê da pessoa
+ * @param {{ autoriaNoCrm?: boolean }} [opcoes]
  * @returns {{ aGravar: Record<string, unknown>, pendencias: PendenciaLocal[] }}
  */
-export function separarProposta(dados, campos, pessoa) {
+export function separarProposta(dados, campos, pessoa, { autoriaNoCrm = false } = {}) {
   const porChave = new Map(campos.map((campo) => [campo.chave, campo]));
   const atuais = pessoa?.campos ?? {};
   /** @type {Record<string, unknown>} */
@@ -171,9 +128,11 @@ export function separarProposta(dados, campos, pessoa) {
 
     const atual = atuais[chave];
 
-    if (vazio(atual)) {
+    const diferente = !vazio(atual) && comparavel(campo, atual) !== comparavel(campo, valor);
+
+    if (vazio(atual) || (diferente && autoriaNoCrm)) {
       aGravar[chave] = valor;
-    } else if (comparavel(campo, atual) !== comparavel(campo, valor)) {
+    } else if (diferente) {
       pendencias.push({
         chave,
         rotulo: campo.rotulo,

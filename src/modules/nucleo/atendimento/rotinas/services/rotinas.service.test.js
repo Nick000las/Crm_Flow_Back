@@ -5,6 +5,7 @@ import { definirFerramenta } from '#modules/nucleo/atendimento/ferramentas/defin
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { LIMITES_DAS_ROTINAS } from '../constants.js';
+import { semCodigo } from '../interativas.js';
 import {
   apagarRotinaDoTenant,
   criarRotina,
@@ -125,6 +126,35 @@ describe('criar', () => {
 
     expect(criada).toMatchObject({ id: ID, ativa: false, versao: 1 });
     expect(criada.atualizadoPor).toEqual({ id: DONA, nome: 'Dona' });
+  });
+
+  it('com botões ou lista (S2-A12): grava sem o código (vem da posição) e devolve com ele', async () => {
+    const interativas = [
+      {
+        id: 'I1',
+        tipo: 'botoes',
+        corpo: 'Escolha',
+        rotuloDoBotao: null,
+        opcoes: [{ titulo: 'Sim', descricao: null }],
+      },
+    ];
+    const gravada = semCodigo(interativas[0]);
+
+    repo.buscarRotinaNaTransacao.mockResolvedValue(linha({ interativas: [gravada] }));
+
+    const criada = await criarRotina(TENANT, {
+      conteudo: { ...CONTEUDO, interativas },
+      usuarioId: DONA,
+    });
+
+    expect(repo.inserirRotina.mock.calls[0][2].interativas).toEqual([gravada]);
+    expect(criada.interativas).toEqual(interativas);
+  });
+
+  it('rotina antiga, sem o campo no banco: `interativas` vem vazio', async () => {
+    const criada = await criarRotina(TENANT, { conteudo: CONTEUDO, usuarioId: DONA });
+
+    expect(criada.interativas).toEqual([]);
   });
 
   it(`a ${LIMITES_DAS_ROTINAS.ROTINAS + 1}ª rotina do tenant: 409 limite_de_rotinas`, async () => {

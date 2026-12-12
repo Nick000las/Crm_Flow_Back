@@ -10,6 +10,7 @@ import criarTarefa from './criar-tarefa.ferramenta.js';
 import { definirFerramenta } from './definicao.js';
 import etiquetar from './etiquetar.ferramenta.js';
 import moverEtapa from './mover-etapa.ferramenta.js';
+import transferirParaEquipe from './transferir-para-equipe.ferramenta.js';
 
 /**
  * As ferramentas de produção. Cada item é o `default` de um `<nome>.ferramenta.js` desta pasta,
@@ -23,6 +24,7 @@ const FERRAMENTAS_DO_ATENDIMENTO = Object.freeze([
   criarTarefa, // S2-A05: tarefa na ficha, para o atendente
   atribuirResponsavel, // S2-A05: responsável da equipe (nunca MASTER)
   abrirCardServico, // S2-A06: card no funil de serviço, idempotente
+  transferirParaEquipe, // S2-AJ03: transbordo com resumo e motivo (etapa só pela decisão 7)
 ]);
 
 /** @type {Map<string, ReturnType<typeof definirFerramenta>>} */

@@ -19,6 +19,7 @@ import {
   buscarOportunidadeAbertaNoPipeline,
   comTravaDaSegundaVenda,
 } from '../adapters/crm-destino-oportunidade.repository.js';
+import { lerAutoresDosCampos } from '../adapters/crm-lead-events.repository.js';
 import {
   buscarOportunidade,
   buscarOportunidadesAbertasDasPessoas,
@@ -31,6 +32,7 @@ import {
   ACESSOS_CAMPO,
   ACOES_CRM,
   ACOES_DUPLICIDADE,
+  ALVO_DA_CRIACAO,
   AVISOS_SEGUNDA_VENDA,
   BUSCA_PARA_VINCULO,
   CAMADA,
@@ -92,9 +94,13 @@ import {
   registrarResumoDaConversa as registrarResumoDoLead,
 } from './atividades.service.js';
 import {
+  alvoDaAutoria,
   camposColetaveisDoBot,
+  camposProtegidos,
   coletavelPeloBot,
+  erroDeCampoPreenchido,
   negacaoDosCampos,
+  pendenciasDePreenchidos,
   recusaDaGravacao,
   semAsChaves,
   triarCamposDoBot,
@@ -1350,7 +1356,11 @@ export async function buscarPessoasParaVinculo(ator, entrada) {
  * @param {Ator} ator  papel BOT, origem `bot`
  * @param {string} pessoaId
  * @param {Record<string, unknown>} campos  chave → valor, nativos e personalizados juntos
- * @param {{ conversaId?: string }} [origem]  só para o histórico
+ * @param {{ conversaId?: string, rodadaId?: string, protegerPreenchidos?: boolean }} [origem]
+ *   `conversaId` e `rodadaId` vão ao histórico (`detalhes`). `protegerPreenchidos` (S2-AJ03, a
+ *   extração a cada turno): campo preenchido só é trocado se quem o escreveu por último foi o
+ *   próprio BOT; preenchido por pessoa (ou pelo sistema) vira pendência `campo_preenchido`,
+ *   conferido de novo com a pessoa travada; valor igual ao que está não grava
  * @returns {Promise<ResultadoDaExtracao>}
  */
 export async function gravarCamposPeloBot(ator, pessoaId, campos, origem) {
@@ -1360,15 +1370,24 @@ export async function gravarCamposPeloBot(ator, pessoaId, campos, origem) {
 
   const id = validar(idDaPessoaSchema, pessoaId);
   const entrada = validar(camposExtraidosSchema, campos);
-  const { conversaId } = validar(origemDaExtracaoSchema, origem);
+  const { conversaId, rodadaId, protegerPreenchidos } = validar(origemDaExtracaoSchema, origem);
 
   await exigir(valido, ACOES_CRM.PESSOA_EDITAR);
   await garantirPessoaGravavelPeloBot(valido, id);
 
   const schema = await obterSchemaDoPapel(valido.tenantId, valido.papel);
   const { liberados, pendencias, recusados } = triarCamposDoBot(schema, entrada);
-  const detalhes = { origem: ORIGEM_DA_EXTRACAO, ...(conversaId ? { conversaId } : {}) };
-  const gravacao = await gravarLiberados(valido, id, { campos: liberados, schema, detalhes });
+  const detalhes = {
+    origem: ORIGEM_DA_EXTRACAO,
+    ...(conversaId ? { conversaId } : {}),
+    ...(rodadaId ? { rodadaId } : {}),
+  };
+  const gravacao = await gravarLiberados(valido, id, {
+    campos: liberados,
+    schema,
+    detalhes,
+    proteger: protegerPreenchidos === true,
+  });
 
   return {
     gravados: gravacao.gravados,
@@ -1414,16 +1433,61 @@ function garantirAtorBot(ator) {
 }
 
 /**
+ * S2-AJ03: os campos que a extração não troca, lendo o valor atual da pessoa e a autoria de cada
+ * campo preenchido (o último a escrevê-lo no histórico, ou quem a criou).
+ *
+ * @param {Ator} ator
+ * @param {string} id
+ * @param {import('./permissoes.service.js').SchemaDoPapel} schema
+ * @param {import('./campos-pelo-bot.service.js').CamposParaGravar} campos
+ * @returns {Promise<{ bloqueados: string[], iguais: string[] }>}
+ */
+async function camposQueNaoTroca(ator, id, schema, campos) {
+  const linha = await buscarLeadPorId(ator.tenantId, id);
+
+  if (!linha) {
+    return { bloqueados: [], iguais: [] };
+  }
+
+  const { customFields, ...nativos } = leadParaApi(linha, schema);
+  const atuais = { ...nativos, ...customFields };
+  const alvo = (/** @type {string} */ chave) => alvoDaAutoria(schema, campos, chave);
+  const chaves = [...Object.keys(campos.nativos), ...Object.keys(campos.customFields)];
+  const autores = new Map(
+    (await lerAutoresDosCampos(ator.tenantId, id, chaves.map(alvo), ALVO_DA_CRIACAO)).map(
+      (linhaDeAutoria) => [linhaDeAutoria.alvo, linhaDeAutoria.autorId],
+    ),
+  );
+
+  return camposProtegidos({ campos, atuais, autores, botId: ator.usuarioId, alvo });
+}
+
+/**
  * Uma edição com todos os liberados. Se a gravação recusar campos que vieram
  * (tipo, opção, duplicidade), tira esses e tenta de novo uma vez; o segundo
  * erro, ou um erro que não aponta campo, sobe para quem chamou.
  *
+ * Com `proteger` (S2-AJ03): antes, o preenchido por pessoa vira pendência e o igual sai; dentro
+ * da transação, com a pessoa travada, confere de novo (uma pessoa pode ter salvo no meio).
+ *
  * @param {Ator} ator
  * @param {string} id
- * @param {{ campos: import('./campos-pelo-bot.service.js').CamposParaGravar, schema: import('./permissoes.service.js').SchemaDoPapel, detalhes: Record<string, unknown> }} pedido
+ * @param {{ campos: import('./campos-pelo-bot.service.js').CamposParaGravar, schema: import('./permissoes.service.js').SchemaDoPapel, detalhes: Record<string, unknown>, proteger?: boolean }} pedido
  * @returns {Promise<{ gravados: string[], pendencias: Pendencia[], recusados: Recusa[] }>}
  */
-async function gravarLiberados(ator, id, { campos, schema, detalhes }) {
+async function gravarLiberados(ator, id, { campos, schema, detalhes, proteger = false }) {
+  /** @param {import('./campos-pelo-bot.service.js').CamposParaGravar} aGravar */
+  const conferir = async (aGravar) => {
+    if (!proteger) {
+      return;
+    }
+
+    const { bloqueados } = await camposQueNaoTroca(ator, id, schema, aGravar);
+
+    if (bloqueados.length > 0) {
+      throw erroDeCampoPreenchido(bloqueados);
+    }
+  };
   /** @param {import('./campos-pelo-bot.service.js').CamposParaGravar} aGravar */
   const gravar = async (aGravar) => {
     const { nativos, customFields } = aGravar;
@@ -1434,20 +1498,24 @@ async function gravarLiberados(ator, id, { campos, schema, detalhes }) {
       id,
       { ...nativos, ...(temPersonalizado ? { customFields } : {}) },
       ator.usuarioId,
-      { papel: ator.papel, transacao: { conferir: async () => {}, detalhes } },
+      { papel: ator.papel, transacao: { conferir: () => conferir(aGravar), detalhes } },
     );
 
     return [...Object.keys(nativos), ...Object.keys(customFields)];
   };
-  // `null` quando nenhum campo passou na triagem: nada a gravar.
-  const liberados = semAsChaves(campos, []);
+  const protegidos = proteger
+    ? await camposQueNaoTroca(ator, id, schema, campos)
+    : { bloqueados: [], iguais: [] };
+  const preenchidos = pendenciasDePreenchidos(schema, campos, protegidos.bloqueados);
+  // `null` quando nenhum campo passou na triagem (ou todos estão protegidos): nada a gravar.
+  const liberados = semAsChaves(campos, [...protegidos.bloqueados, ...protegidos.iguais]);
 
   if (!liberados) {
-    return { gravados: [], pendencias: [], recusados: [] };
+    return { gravados: [], pendencias: preenchidos, recusados: [] };
   }
 
   try {
-    return { gravados: await gravar(liberados), pendencias: [], recusados: [] };
+    return { gravados: await gravar(liberados), pendencias: preenchidos, recusados: [] };
   } catch (erro) {
     const recusa = recusaDaGravacao(erro, liberados, schema);
 
@@ -1458,7 +1526,11 @@ async function gravarLiberados(ator, id, { campos, schema, detalhes }) {
     const culpados = [...recusa.pendencias, ...recusa.recusados].map((item) => item.chave);
     const restante = semAsChaves(liberados, culpados);
 
-    return { gravados: restante ? await gravar(restante) : [], ...recusa };
+    return {
+      gravados: restante ? await gravar(restante) : [],
+      pendencias: [...preenchidos, ...recusa.pendencias],
+      recusados: recusa.recusados,
+    };
   }
 }
 

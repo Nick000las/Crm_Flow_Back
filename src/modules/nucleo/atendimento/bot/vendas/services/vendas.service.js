@@ -28,6 +28,7 @@ import {
   LIMITES_DE_VENDAS,
   MOTIVO_DESTINO_NAO_CONFIGURADO,
   MOTIVOS_DA_PROPOSTA,
+  MOTIVOS_DO_DESCARTE,
   NOTIFICACOES_DE_VENDAS,
   RESULTADOS_DA_OPORTUNIDADE,
   RESULTADOS_DAS_TAGS,
@@ -38,7 +39,8 @@ import { separarProposta } from '../extracao.js';
 /**
  * Regras:
  * - Só o que o CRM liberou ao BOT para editar é pedido ao modelo e proposto; a gravação passa
- *   por `gravarCamposPeloBot`, que confere a permissão de novo. O bot só preenche campo vazio.
+ *   por `gravarCamposPeloBot`, que confere a permissão de novo. O bot nunca troca o que uma pessoa
+ *   preencheu.
  * - Pendência (campo não liberado, duplicidade, valor diferente do cadastro, conversa sem
  *   pessoa, escrita recusada) e recusa (valor inválido...) vão ao atendente: aviso C12 `aviso`
  *   com `escrita_negada` na conversa e notificação no sino com os valores.
@@ -49,6 +51,11 @@ import { separarProposta } from '../extracao.js';
  * - Nunca lança: falha vira log só com ids e códigos; a resposta ao cliente não depende disto.
  * - Vale também no modo `shadow`: o que se grava é o que o cliente disse (não o rascunho do bot),
  *   dentro do que o contrato C2/C3 v2 libera ao BOT.
+ * - Extração a cada turno (S2-AJ03 a): roda em toda rodada que consulta a IA, no mesmo JSON da
+ *   decisão. A gravação pede `protegerPreenchidos` (o CRM só troca campo que o próprio BOT
+ *   escreveu; o que uma pessoa preencheu vira pendência, conferido com a pessoa travada) e leva a
+ *   `rodadaId` ao histórico do CRM. Pessoa anonimizada ou não lida: os dados são descartados,
+ *   sem gravar nem avisar.
  *
  * @typedef {import('../extracao.js').CampoDaExtracao} CampoDaExtracao
  * @typedef {import('../pedido.js').VendasDaRodada} VendasDaRodada
@@ -60,6 +67,9 @@ const TAMANHO_DA_DATA = 10;
 
 /** `motivo` de `aplicarTagsPeloBot` para a pessoa arquivada (C3 v2). */
 const MOTIVO_PESSOA_ARQUIVADA = 'pessoa_arquivada';
+
+/** `situacao` de `lerContextoPessoa` para o titular anonimizado (C3 v2, C4). */
+const SITUACAO_ANONIMIZADA = 'anonimizada';
 
 /** @param {VendasDaRodada} vendas */
 const tagsDaRodada = (vendas) => (Array.isArray(vendas.tags) ? vendas.tags : []);
@@ -198,14 +208,46 @@ function corpoDaRevisao(itens) {
 }
 
 /**
+ * Por que os dados extraídos desta rodada não vão nem ao CRM nem ao atendente (S2-AJ03); `null`
+ * se vão. Pessoa anonimizada (LGPD, C4): o titular pediu o apagamento, então nada do que ele
+ * disser é guardado nem mostrado. Pessoa ligada mas não lida (CRM fora, erro): sem saber o que
+ * já está preenchido, o bot não grava; a extração tenta de novo no turno seguinte.
+ *
+ * @param {string | null} leadId
+ * @param {{ situacao?: string | null } | null | undefined} pessoa
+ * @returns {string | null}
+ */
+export function motivoParaDescartarDados(leadId, pessoa) {
+  if (!leadId) {
+    return null;
+  }
+
+  if (!pessoa) {
+    return MOTIVOS_DO_DESCARTE.PESSOA_NAO_LIDA;
+  }
+
+  return pessoa.situacao === SITUACAO_ANONIMIZADA ? MOTIVOS_DO_DESCARTE.PESSOA_ANONIMIZADA : null;
+}
+
+/**
  * Grava os dados propostos. Devolve o que gravou e o que fica para o atendente.
  *
  * @param {{ api: any, ator: any, tenantId: string, conversaId: string, leadId: string | null,
- *   aGravar: Record<string, unknown>, campos: CampoDaExtracao[], estado: { arquivada: boolean,
- *   negada: boolean } }} pedido
+ *   rodadaId: string | null, aGravar: Record<string, unknown>, campos: CampoDaExtracao[],
+ *   estado: { arquivada: boolean, negada: boolean } }} pedido
  * @returns {Promise<{ gravados: string[], paraRevisar: ItemParaRevisar[] }>}
  */
-async function gravarDados({ api, ator, tenantId, conversaId, leadId, aGravar, campos, estado }) {
+async function gravarDados({
+  api,
+  ator,
+  tenantId,
+  conversaId,
+  leadId,
+  rodadaId,
+  aGravar,
+  campos,
+  estado,
+}) {
   const rotulo = (chave) => campos.find((campo) => campo.chave === chave)?.rotulo ?? chave;
   /** @param {string} motivo */
   const todosComo = (motivo) =>
@@ -229,7 +271,13 @@ async function gravarDados({ api, ator, tenantId, conversaId, leadId, aGravar, c
   }
 
   try {
-    const resultado = await api.gravarCamposPeloBot(ator, leadId, aGravar, { conversaId });
+    // `protegerPreenchidos` (S2-AJ03): o CRM só troca campo preenchido que o próprio BOT escreveu,
+    // conferido com a pessoa travada; o que uma pessoa preencheu vira pendência, nunca é trocado.
+    const resultado = await api.gravarCamposPeloBot(ator, leadId, aGravar, {
+      conversaId,
+      ...(rodadaId ? { rodadaId } : {}),
+      protegerPreenchidos: true,
+    });
 
     if (resultado.negacao) {
       estado.negada = true;
@@ -432,20 +480,37 @@ export async function aplicarVendas({
     const api = apiDoCrm();
     const ator = await atorDoBot(tenantId);
     const estado = { arquivada: false, negada: false };
-    const { aGravar, pendencias } = separarProposta(vendas.dados, vendas.campos, vendas.pessoa);
+    // S2-AJ03: anonimizada ou pessoa não lida, nada da extração vai ao CRM nem ao atendente.
+    const descarte = motivoParaDescartarDados(leadId, vendas.pessoa);
+    const dados = descarte ? {} : vendas.dados;
+    const { aGravar, pendencias } = separarProposta(dados, vendas.campos, vendas.pessoa, {
+      autoriaNoCrm: true,
+    });
     const gravacao = await gravarDados({
       api,
       ator,
       tenantId,
       conversaId,
       leadId,
+      rodadaId,
       aGravar,
       campos: vendas.campos,
       estado,
     });
     const paraRevisar = [...pendencias, ...gravacao.paraRevisar];
     /** @type {Record<string, unknown>} */
-    const resultado = { gravados: gravacao.gravados.length, paraRevisar: paraRevisar.length };
+    const resultado = {
+      gravados: gravacao.gravados.length,
+      paraRevisar: paraRevisar.length,
+      ...(descarte ? { descartados: Object.keys(vendas.dados).length, motivo: descarte } : {}),
+    };
+
+    if (gravacao.gravados.length > 0) {
+      // Auditoria da extração (S2-AJ03): só ids e chaves no log; valor e autor no histórico do CRM.
+      console.info(
+        `${PREFIXO_DO_LOG} extração gravada: rodada ${rodadaId}, conversa ${conversaId} (tenant ${tenantId}): ${gravacao.gravados.join(', ')}`,
+      );
+    }
 
     if (paraRevisar.length > 0) {
       estado.negada = true;

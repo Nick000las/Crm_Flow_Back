@@ -25,6 +25,7 @@ import {
 import { codigoDoErroDeFerramenta, ErroDeFerramenta, erroHttpDaFerramenta } from '../erros.js';
 import { sanearParaAuditoria } from '../saneamento.js';
 import { conferirLiberacao, executarChamada, validarEntrada } from './executor.service.js';
+import { conferirValoresDoPedido } from './valores.service.js';
 
 /**
  * Regras:
@@ -229,6 +230,9 @@ export async function aprovarChamada(leitor, conversaId, chamadaId) {
     // Anonimizada (C4) ou fora do schema atual: a entrada não volta a valer.
     const entrada = validarEntrada(ferramenta, chamada.entrada);
     const { ator } = await conferirLiberacao(tenantId, ferramenta);
+
+    // Teto de desconto e valores (S2-A10) de novo: o teto pode ter baixado depois da sugestão.
+    await conferirValoresDoPedido(tenantId, ferramenta, entrada);
 
     await executarChamada({
       tenantId,

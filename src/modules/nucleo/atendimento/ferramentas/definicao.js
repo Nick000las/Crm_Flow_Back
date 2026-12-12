@@ -62,6 +62,12 @@ import {
  *   como `true`
  * @property {(entrada: any, saida?: any) => string} [resumoParaHumano]  frase curta para quem
  *   aprova (sem dado sensível)
+ * @property {(entrada: any) => import('./valores.js').ValorDaFerramenta[]} [valores]  os valores
+ *   em dinheiro (preço, desconto) que a entrada carrega, para o motor validar EM CÓDIGO antes de
+ *   sugerir ou executar (S2-A10): negativo, zero indevido, moeda errada, fração de centavo e
+ *   desconto acima do teto são recusados. Obrigatória quando `concedeDesconto`
+ * @property {boolean} [concedeDesconto]  a ferramenta dá desconto (VEN-08): só libera com teto de
+ *   desconto definido pelo dono; sem teto, nunca roda (`sem_teto_de_desconto`)
  */
 
 const autonomiaLiberavel = z.enum([AUTONOMIAS.SOMBRA, AUTONOMIAS.AUTONOMO]);
@@ -89,8 +95,14 @@ const definicaoSchema = z
     executar: z.function(),
     confirmacaoObrigatoria: z.function().optional(),
     resumoParaHumano: z.function().optional(),
+    valores: z.function().optional(),
+    concedeDesconto: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine((definicao) => !definicao.concedeDesconto || definicao.valores, {
+    path: ['valores'],
+    message: 'ferramenta que concede desconto declara os valores',
+  });
 
 /**
  * A menor de duas autonomias.
@@ -109,8 +121,9 @@ export function menorAutonomia(a, b) {
  * nunca na conversa. A entrada passa a ser `strict` (chave a mais do modelo é recusada).
  *
  * @param {DefinicaoDeFerramenta} definicao
- * @returns {Readonly<Required<Omit<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria'>> &
- *   Pick<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria'>>}
+ * @returns {Readonly<Required<Omit<DefinicaoDeFerramenta,
+ *   'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores'>> &
+ *   Pick<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores'>>}
  */
 export function definirFerramenta(definicao) {
   const lida = definicaoSchema.safeParse(definicao);
@@ -141,6 +154,8 @@ export function definirFerramenta(definicao) {
     executar: definicao.executar,
     confirmacaoObrigatoria: definicao.confirmacaoObrigatoria,
     resumoParaHumano: definicao.resumoParaHumano,
+    valores: definicao.valores,
+    concedeDesconto: valida.concedeDesconto ?? false,
   });
 }
 

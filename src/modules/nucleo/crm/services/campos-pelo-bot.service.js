@@ -9,6 +9,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import {
+  ALVO_DA_CRIACAO,
   CAMADA,
   CHAVES_FORA_DA_EXTRACAO,
   LISTA_CAMPOS_DUPLICIDADE,
@@ -228,6 +229,104 @@ export function negacaoDosCampos(schema, pendencias) {
   return null;
 }
 
+/** @param {unknown} valor */
+const comparavel = (valor) =>
+  typeof valor === 'string' ? valor.trim().toLowerCase() : JSON.stringify(valor ?? null);
+
+/**
+ * O alvo de autoria de uma chave (`lerAutoresDosCampos`): a própria chave no nativo,
+ * `customFields:<id>` no personalizado.
+ *
+ * @param {SchemaDoPapel} schema
+ * @param {CamposParaGravar} campos
+ * @param {string} chave
+ */
+export function alvoDaAutoria(schema, campos, chave) {
+  if (!Object.hasOwn(campos.customFields, chave)) {
+    return chave;
+  }
+
+  const definicao = schema.definicoes?.find((item) => item.chave === chave);
+
+  return `customFields:${definicao?.id ?? chave}`;
+}
+
+/**
+ * S2-AJ03 (`protegerPreenchidos`): o que a extração pode trocar. Campo vazio grava; igual ao que
+ * já está, não grava (nada muda); preenchido com outro valor só é trocado se quem o escreveu por
+ * último foi o próprio BOT (o canal ou a extração de antes: o cliente dizer de novo tem confiança
+ * maior). Preenchido por pessoa, pelo sistema (autor nulo) ou sem autoria conhecida:
+ * `bloqueados` (pendência para o atendente). Função pura.
+ *
+ * @param {{ campos: CamposParaGravar, atuais: Record<string, unknown>,
+ *   autores: Map<string, string | null>, botId: string, alvo: (chave: string) => string }} entrada
+ *   `autores`: alvo → quem escreveu por último (`ALVO_DA_CRIACAO` = quem criou a pessoa)
+ * @returns {{ bloqueados: string[], iguais: string[] }}
+ */
+export function camposProtegidos({ campos, atuais, autores, botId, alvo }) {
+  const novos = { ...campos.nativos, ...campos.customFields };
+  const bloqueados = [];
+  const iguais = [];
+
+  for (const [chave, valor] of Object.entries(novos)) {
+    const atual = atuais[chave];
+
+    if (valorAusente(atual)) {
+      continue;
+    }
+
+    if (comparavel(atual) === comparavel(valor)) {
+      iguais.push(chave);
+
+      continue;
+    }
+
+    const autor = autores.has(alvo(chave))
+      ? autores.get(alvo(chave))
+      : (autores.get(ALVO_DA_CRIACAO) ?? null);
+
+    if (!autor || autor !== botId) {
+      bloqueados.push(chave);
+    }
+  }
+
+  return { bloqueados, iguais };
+}
+
+/**
+ * O erro que a conferência dentro da transação lança quando uma pessoa preencheu o campo
+ * enquanto o Assistente decidia (S2-AJ03). `recusaDaGravacao` o traduz em pendência.
+ *
+ * @param {string[]} chaves
+ */
+export function erroDeCampoPreenchido(chaves) {
+  return new AppError({
+    statusCode: HTTP_STATUS.CONFLICT,
+    code: ERROR_CODES.RESOURCE_CONFLICT,
+    message: MENSAGENS_CAMPOS_DO_BOT.CAMPO_PREENCHIDO,
+    details: { motivo: MOTIVOS_CAMPO_DO_BOT.CAMPO_PREENCHIDO, campos: chaves },
+  });
+}
+
+/**
+ * Os campos preenchidos que viram pendência, com o rótulo e o valor extraído.
+ *
+ * @param {SchemaDoPapel} schema
+ * @param {CamposParaGravar} campos
+ * @param {string[]} chaves
+ * @returns {Pendencia[]}
+ */
+export function pendenciasDePreenchidos(schema, campos, chaves) {
+  const novos = { ...campos.nativos, ...campos.customFields };
+
+  return chaves.map((chave) => ({
+    chave,
+    rotulo: schema.campos.find((campo) => campo.chave === chave)?.label ?? chave,
+    valor: novos[chave],
+    motivo: MOTIVOS_CAMPO_DO_BOT.CAMPO_PREENCHIDO,
+  }));
+}
+
 /**
  * Chaves de `campos` sem elas. Devolve `null` se não sobrou nada.
  *
@@ -261,6 +360,13 @@ export function semAsChaves(campos, chaves) {
 export function recusaDaGravacao(erro, campos, schema) {
   if (!(erro instanceof AppError)) {
     return null;
+  }
+
+  const details = /** @type {{ motivo?: unknown, campos?: unknown } | undefined} */ (erro.details);
+
+  // S2-AJ03: uma pessoa preencheu enquanto o Assistente decidia (conferido com a pessoa travada).
+  if (details?.motivo === MOTIVOS_CAMPO_DO_BOT.CAMPO_PREENCHIDO && Array.isArray(details.campos)) {
+    return { pendencias: pendenciasDePreenchidos(schema, campos, details.campos), recusados: [] };
   }
 
   if (erro.code === ERROR_CODES.DUPLICATE_WARNING || erro.code === ERROR_CODES.DUPLICATE_BLOCKED) {

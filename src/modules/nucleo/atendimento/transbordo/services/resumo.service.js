@@ -3,6 +3,7 @@
  * dados coletados. A visibilidade é a da conversa (EQP-06) e os dados do CRM são lidos com o
  * ator de quem olha, então valem as permissões por campo dele. O resumo da IA só nasce a pedido
  * (`gerarResumoComIA`), passa pelo teto (C6) e pelo mascaramento (C11) e tem alternativa sem IA.
+ * Quando o bot transferiu pela ferramenta (S2-AJ03), `transferencia` traz o resumo dele.
  * @layer service
  */
 import { createHash } from 'node:crypto';
@@ -31,6 +32,7 @@ import {
   resumoSemIA,
   temFalaDoCliente,
 } from '../resumo.js';
+import { transferenciaDoTransbordo } from './transferencia.service.js';
 
 /** @typedef {{ tenantId: string, userId: string, role: string }} Leitor */
 
@@ -231,9 +233,11 @@ async function montarResumo(leitor, conversaId, gerar) {
     return { transbordo: null };
   }
 
-  const [texto, dados] = await Promise.all([
+  const [texto, dados, transferencia] = await Promise.all([
     textoDoResumo(leitor, conversaId, conversa, gerar),
     dadosDoLeitor(leitor, conversa.pessoaId),
+    // S2-AJ03: o resumo com as palavras do bot quando ele transferiu pela ferramenta.
+    transferenciaDoTransbordo(leitor.tenantId, conversaId),
   ]);
 
   return {
@@ -246,6 +250,7 @@ async function montarResumo(leitor, conversaId, gerar) {
     intencao: conversa.intencao,
     ...texto,
     dados,
+    transferencia,
   };
 }
 

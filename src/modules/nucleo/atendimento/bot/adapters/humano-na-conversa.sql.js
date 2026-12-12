@@ -51,6 +51,8 @@ export const TRANSBORDO_PENDENTE = Prisma.sql`
           r.tenant_id = v.tenant_id
           AND r.conversa_id = v.id
           AND r.decisao IS NOT NULL
+          -- Modo observação (S2-A08): o transbordo que o bot faria não aconteceu.
+          AND r.entrega IS DISTINCT FROM 'observacao'
           AND (
             v.bot_devolvido_em IS NULL
             OR r.created_at > v.bot_devolvido_em

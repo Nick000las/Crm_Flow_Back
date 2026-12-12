@@ -14,12 +14,17 @@ import {
   chamadaParamSchema,
   conversaParamSchema,
   ferramentaParamSchema,
+  historicoQuerySchema,
+  observacaoBodySchema,
   semCorpoSchema,
 } from '../schemas/ferramentas.schema.js';
 import { aprovarChamada, listarChamadas, rejeitarChamada } from '../services/aprovacao.service.js';
 import {
   definirAutonomiaDaFerramenta,
+  definirModoObservacao,
+  definirTetoDeDesconto,
   listarConfiguracaoDeFerramentas,
+  listarHistoricoDaAutonomia,
 } from '../services/configuracao.service.js';
 
 /**
@@ -27,6 +32,10 @@ import {
  *
  * - `GET /atendimento/configuracao/ferramentas` (DONO e MASTER, `atendimento.ia`)
  * - `PUT /atendimento/configuracao/ferramentas/:nome` com `{ autonomia }` (só DONO)
+ * - `GET /atendimento/configuracao/ferramentas/historico?limite=` (DONO e MASTER, S2-A08)
+ * - `PUT /atendimento/configuracao/observacao` com `{ ligado }` (só DONO, S2-A08)
+ * - `PUT /atendimento/configuracao/teto-desconto` com `{ percentualMaximo, porProduto? }` (só
+ *   DONO, S2-A10; o esquema da chave valida)
  * - `GET /atendimento/conversas/:conversaId/ferramentas` (equipe do inbox, `atendimento.inbox`)
  * - `POST /atendimento/conversas/:conversaId/ferramentas/:chamadaId/aprovar` e `/rejeitar`
  *   (DONO e OPERADOR; o MASTER leva 403 no service)
@@ -51,6 +60,26 @@ export function registrarRotasDasFerramentas(app) {
 
   app.get(config, leitura, async (req, reply) =>
     sendSuccess(reply, await listarConfiguracaoDeFerramentas(req.tenantContext.tenantId)),
+  );
+
+  // Antes de `/:nome`: "historico" não é nome de ferramenta.
+  app.get(`${config}/historico`, leitura, async (req, reply) => {
+    const { limite } = historicoQuerySchema.parse(req.query ?? {});
+
+    return sendSuccess(
+      reply,
+      await listarHistoricoDaAutonomia(req.tenantContext.tenantId, { limite }),
+    );
+  });
+
+  app.put('/atendimento/configuracao/observacao', escrita, async (req, reply) => {
+    const valor = observacaoBodySchema.parse(req.body);
+
+    return sendSuccess(reply, await definirModoObservacao(atorDoDono(req), valor));
+  });
+
+  app.put('/atendimento/configuracao/teto-desconto', escrita, async (req, reply) =>
+    sendSuccess(reply, await definirTetoDeDesconto(atorDoDono(req), req.body)),
   );
 
   app.put(`${config}/:nome`, escrita, async (req, reply) => {
@@ -88,6 +117,18 @@ export function registrarRotasDasFerramentas(app) {
       await rejeitarChamada(leitorDaRequisicao(req), conversaId, chamadaId),
     );
   });
+}
+
+/**
+ * O dono que grava a configuração (S2-A18 confere o papel de novo).
+ *
+ * @param {import('fastify').FastifyRequest} req
+ * @returns {import('../services/configuracao.service.js').AtorDoDono}
+ */
+function atorDoDono(req) {
+  const { tenantId, userId, role } = req.tenantContext;
+
+  return { tenantId, usuarioId: userId, papel: role, origem: 'usuario' };
 }
 
 /** @param {import('fastify').FastifyRequest} req */
