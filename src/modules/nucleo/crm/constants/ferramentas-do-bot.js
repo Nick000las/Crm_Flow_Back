@@ -29,10 +29,18 @@ export const MOTIVOS_DAS_FERRAMENTAS = Object.freeze({
 export const PAPEIS_QUE_RECEBEM_RESPONSAVEL = Object.freeze([ROLES.DONO, ROLES.OPERADOR]);
 
 /**
- * A etapa que "para o bot ao entrar" (S2-A09). A configuração ainda não existe no back: quando
- * existir, a leitura da etapa passa a trazer esta propriedade e o gancho acende sozinho.
+ * A etapa que "para o bot ao entrar" (S2-A09): propriedade na leitura da etapa (dublês de teste a
+ * usam) ou, em produção, a configuração do C15 v0 abaixo.
  */
 export const PROPRIEDADE_PARAR_BOT_DA_ETAPA = 'pararBotAoEntrar';
+
+/**
+ * C15 v0 (S2-A09): a chave da configuração por tenant (S2-A18) com os gatilhos de etapa. O dono é
+ * o atendimento (que a declara e a valida); o CRM só lê `pararBot` dela pelo core, por este id,
+ * sem importar arquivo do atendimento. Formato: `{ etapas: [{ pipelineId, etapa, pararBot,
+ * rotinaId }] }` (`etapa` é a chave do status no funil).
+ */
+export const CHAVE_DOS_GATILHOS_DE_ETAPA = 'atendimento.funil.gatilhos_de_etapa';
 
 /** A tarefa do bot é uma atividade em aberto do tipo `tarefa` (lista "Tipo de atividade"). */
 export const TAREFA_DO_BOT = Object.freeze({

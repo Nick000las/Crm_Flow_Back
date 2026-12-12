@@ -38,6 +38,26 @@ export const PASSOS_DA_CHAMADA = Object.freeze({
 });
 
 /**
+ * S2-A15: por que a pessoa rejeitou a sugestão (`ferramentas_auditoria.motivo`, lista fechada, o
+ * mesmo CHECK da migration 0138). O texto livre (`motivo_texto`) é dado, nunca instrução.
+ */
+export const MOTIVOS_DA_REJEICAO = Object.freeze({
+  RESPOSTA_ERRADA: 'resposta_errada',
+  DADOS_INCORRETOS: 'dados_incorretos',
+  NAO_ERA_PARA_FAZER: 'nao_era_para_fazer',
+  CLIENTE_NAO_PEDIU: 'cliente_nao_pediu',
+  TOM_INADEQUADO: 'tom_inadequado',
+  OUTRO: 'outro',
+});
+
+/** Rejeições antigas (antes da 0138) e sem motivo escolhido contam sob este nome nas métricas. */
+export const SEM_MOTIVO = 'sem_motivo';
+
+/** S2-A15: tamanho do texto livre do motivo e janela da taxa de aprovação (dias). */
+export const LIMITES_DA_REJEICAO = Object.freeze({ TEXTO: 200 });
+export const JANELA_DA_TAXA_DIAS = Object.freeze({ PADRAO: 30, MAXIMA: 90 });
+
+/**
  * Códigos de recusa e falha (`ferramentas_auditoria.codigo` e `ErroDeFerramenta.codigo`).
  * Lista fechada: é o contrato de erro do C13.
  */

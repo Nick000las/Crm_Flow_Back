@@ -416,13 +416,15 @@ export function listarVersoes(tenantId, rotinaId, limite) {
 /**
  * As últimas linhas de uso de rotina da conversa, mais recente primeiro (o service decide se há
  * rotina em andamento e há quantas rodadas), com a versão e o título gravados e se a rotina foi
- * desativada depois da linha (S2-A03: reativada no meio da conversa não retoma sozinha).
+ * desativada depois da linha (S2-A03: reativada no meio da conversa não retoma sozinha), e se a
+ * rodada teve progresso na rotina (AJ07: `rodadas_bot.fontes.rotina.progresso` da mesma rodada;
+ * ausente ou de outro tipo: `null`, linha anterior ao AJ07).
  *
  * @param {string} tenantId
  * @param {string} conversaId
  * @param {number} limite
  * @returns {Promise<{ rotinaId: string | null, situacao: string, versao: number, titulo: string,
- *   desativadaDepois: boolean }[]>}
+ *   desativadaDepois: boolean, progresso: boolean | null }[]>}
  */
 export function lerUsoRecente(tenantId, conversaId, limite) {
   return getTenantClient(tenantId, (tx) => {
@@ -442,9 +444,15 @@ export function lerUsoRecente(tenantId, conversaId, limite) {
             AND v.rotina_id = u.rotina_id
             AND v.acao = 'desativada'
             AND v.created_at > u.created_at
-        ) AS "desativadaDepois"
+        ) AS "desativadaDepois",
+        CASE r.fontes -> 'rotina' -> 'progresso'
+          WHEN 'true'::JSONB THEN TRUE
+          WHEN 'false'::JSONB THEN FALSE
+        END AS progresso
       FROM
         modulo_atendimento.rotinas_uso u
+        LEFT JOIN modulo_atendimento.rodadas_bot r ON r.tenant_id = u.tenant_id
+        AND r.id = u.rodada_id
       WHERE
         u.tenant_id = ${tenantId}::UUID
         AND u.conversa_id = ${conversaId}::UUID

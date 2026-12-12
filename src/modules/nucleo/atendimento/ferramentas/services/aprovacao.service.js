@@ -10,15 +10,19 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import {
+  contarSugestoesPorAcao,
   lerChamada,
   lerConversaDaFerramenta,
   listarChamadasDaConversa,
   registrarPasso,
 } from '../adapters/ferramentas.repository.js';
-import { obterFerramenta } from '../catalogo.js';
+import { listarFerramentas, obterFerramenta } from '../catalogo.js';
 import {
   CODIGOS_DA_FERRAMENTA,
+  JANELA_DA_TAXA_DIAS,
+  LIMITES_DA_REJEICAO,
   LIMITES_DAS_FERRAMENTAS,
+  MOTIVOS_DA_REJEICAO,
   PAPEIS_QUE_DECIDEM,
   PASSOS_DA_CHAMADA,
 } from '../constants.js';
@@ -91,6 +95,9 @@ export function itemDaChamada(linha) {
       ? {
           por: { id: linha.decididaPorId, nome: linha.decididaPorNome ?? null },
           em: iso(linha.decididaEm),
+          // S2-A15: só a rejeição tem motivo; o texto livre é dado (saneado na gravação).
+          motivo: linha.motivo ?? null,
+          motivoTexto: linha.motivoTexto ?? null,
         }
       : null,
   };
@@ -170,11 +177,13 @@ async function sugestaoParaDecidir(leitor, conversaId, chamadaId) {
  * @param {Leitor} leitor
  * @param {string} chamadaId
  * @param {string} tipo
+ * @param {{ motivo?: string | null, motivoTexto?: string | null }} [motivo]
  */
-async function gravarDecisao(leitor, chamadaId, tipo) {
+async function gravarDecisao(leitor, chamadaId, tipo, motivo = {}) {
   const gravou = await registrarPasso(leitor.tenantId, chamadaId, {
     tipo,
     usuarioId: leitor.userId,
+    ...motivo,
   });
 
   if (!gravou) {
@@ -194,15 +203,38 @@ async function itemAtual(leitor, conversaId, chamadaId) {
 }
 
 /**
- * POST rejeitar: nada executa.
+ * O texto livre do motivo como dado: saneado (documentos mascarados), sem controles, aparado e
+ * cortado; vazio vira `null`. Sem motivo da lista não há texto (o CHECK da 0138 também recusa).
+ *
+ * @param {{ motivo?: string, texto?: string } | undefined} corpo
+ */
+function motivoDaRejeicao(corpo) {
+  const motivo = corpo?.motivo;
+
+  if (!motivo || !Object.values(MOTIVOS_DA_REJEICAO).includes(motivo)) {
+    return { motivo: null, motivoTexto: null };
+  }
+
+  const texto = String(sanearParaAuditoria(String(corpo?.texto ?? '')))
+    // eslint-disable-next-line no-control-regex -- quebras e controles não entram no dado
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .trim()
+    .slice(0, LIMITES_DA_REJEICAO.TEXTO);
+
+  return { motivo, motivoTexto: texto || null };
+}
+
+/**
+ * POST rejeitar: nada executa. O motivo (S2-A15) vai na linha `rejeitada` da auditoria.
  *
  * @param {Leitor} leitor
  * @param {string} conversaId
  * @param {string} chamadaId
+ * @param {{ motivo?: string, texto?: string }} [corpo]
  */
-export async function rejeitarChamada(leitor, conversaId, chamadaId) {
+export async function rejeitarChamada(leitor, conversaId, chamadaId, corpo) {
   await sugestaoParaDecidir(leitor, conversaId, chamadaId);
-  await gravarDecisao(leitor, chamadaId, PASSOS_DA_CHAMADA.REJEITADA);
+  await gravarDecisao(leitor, chamadaId, PASSOS_DA_CHAMADA.REJEITADA, motivoDaRejeicao(corpo));
 
   return itemAtual(leitor, conversaId, chamadaId);
 }
@@ -251,4 +283,42 @@ export async function aprovarChamada(leitor, conversaId, chamadaId) {
   }
 
   return itemAtual(leitor, conversaId, chamadaId);
+}
+
+const MS_POR_DIA = 86_400_000;
+
+/**
+ * GET métricas (S2-A15): por ação do catálogo, a taxa de aprovação sem edição na janela
+ * (aprovadas sem edição / sugeridas). Aprovar executa a sugestão como veio (a tela não edita),
+ * então hoje toda aprovada é "sem edição". Ação sem sugestão devolve zeros e taxa `null` (nada a
+ * decidir ainda). Só o tenant do leitor.
+ *
+ * @param {string} tenantId
+ * @param {{ dias?: number, agora?: Date }} [janela]
+ */
+export async function metricasDeAprovacaoPorAcao(tenantId, { dias, agora = new Date() } = {}) {
+  const janelaDias = dias ?? JANELA_DA_TAXA_DIAS.PADRAO;
+  const desde = new Date(agora.getTime() - janelaDias * MS_POR_DIA);
+  const linhas = await contarSugestoesPorAcao(tenantId, { desde });
+  const porNome = new Map(linhas.map((linha) => [linha.ferramenta, linha]));
+  const nomes = new Set([...listarFerramentas().map((item) => item.nome), ...porNome.keys()]);
+
+  const itens = [...nomes].sort().map((ferramenta) => {
+    const linha = porNome.get(ferramenta);
+    const sugeridas = linha?.sugeridas ?? 0;
+    const aprovadasSemEdicao = linha?.aprovadas ?? 0;
+    const rejeitadas = linha?.rejeitadas ?? 0;
+
+    return {
+      ferramenta,
+      sugeridas,
+      aprovadasSemEdicao,
+      rejeitadas,
+      semDecisao: Math.max(sugeridas - aprovadasSemEdicao - rejeitadas, 0),
+      taxaAprovacaoSemEdicao: sugeridas > 0 ? aprovadasSemEdicao / sugeridas : null,
+      motivosDaRejeicao: linha?.motivos ?? {},
+    };
+  });
+
+  return { janelaDias, desde: desde.toISOString(), itens };
 }

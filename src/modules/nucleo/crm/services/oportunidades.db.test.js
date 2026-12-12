@@ -390,6 +390,8 @@ rodar('service único de oportunidade (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }
         leadId,
         pipelineId: vendas.id,
         status: deal.status,
+        // S2-A09 (C15 v0): quem gravou (id do usuário, não dado pessoal do cliente).
+        autorId: donoId,
       });
     });
 

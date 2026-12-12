@@ -191,6 +191,8 @@ async function registrar(
       pipelineId: deal.pipeline_id,
       status: deal.status,
       ...extras,
+      // S2-A09 (C15 v0): quem mudou (id; nulo = sistema). O atendimento separa a pessoa do BOT.
+      ...(autorId ? { autorId } : {}),
     },
   });
 }

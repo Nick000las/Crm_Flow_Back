@@ -75,6 +75,8 @@ const ROTAS = [
   ['GET', `${URL}/${ID}/versoes`],
 ];
 
+const OS_DO_S2_A11 = 2;
+
 describe('papel: só o DONO', () => {
   it.each(ROTAS)('%s %s para OPERADOR, MASTER ou BOT → 403', async (method, url) => {
     for (const papel of ['OPERADOR', 'MASTER', 'BOT']) {
@@ -177,7 +179,11 @@ describe('modelos prontos (S2-A11)', () => {
 
     const { itens } = resposta.json().data;
 
-    expect(itens.map((item) => item.titulo)).toEqual(['Recomendar produto', 'Responder objeções']);
+    expect(itens.slice(0, OS_DO_S2_A11).map((item) => item.titulo)).toEqual([
+      'Recomendar produto',
+      'Responder objeções',
+    ]);
+
     expect(itens[0]).toHaveProperty('explicacao');
 
     expect(itens[0].ferramentas.every((ferramenta) => ferramenta.autonomia === 'sombra')).toBe(
@@ -185,6 +191,18 @@ describe('modelos prontos (S2-A11)', () => {
     );
 
     expect(obterRotina).not.toHaveBeenCalled();
+  });
+
+  it('GET /modelos?segmento= filtra por segmento (S2-A13) e recusa segmento desconhecido', async () => {
+    const tatuagem = await app.inject({ method: 'GET', url: `${URL}/modelos?segmento=tatuagem` });
+    const { itens } = tatuagem.json().data;
+
+    expect(itens.length).toBeGreaterThan(0);
+    expect(itens.every((item) => item.segmento === 'tatuagem')).toBe(true);
+
+    const invalido = await app.inject({ method: 'GET', url: `${URL}/modelos?segmento=outro` });
+
+    expect(invalido.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { listarFerramentas } from '../ferramentas/catalogo.js';
 import { LIMITES_DAS_ROTINAS } from './constants.js';
-import { listarModelosDeRotina, MODELOS_DE_ROTINA } from './modelos.js';
+import { listarModelosDeRotina, MODELOS_DE_ROTINA, SEGMENTOS_DOS_MODELOS } from './modelos.js';
 import { criarRotinaSchema } from './schemas/rotinas.schema.js';
 
 /**
@@ -14,12 +14,22 @@ const L = LIMITES_DAS_ROTINAS;
 const modelos = listarModelosDeRotina();
 const TAMANHO_MINIMO_DA_EXPLICACAO = 40;
 
+const OS_DO_S2_A11 = 2;
+
 describe('modelos de rotina prontos', () => {
-  it('são os dois combinados', () => {
-    expect(modelos.map((modelo) => modelo.titulo)).toEqual([
+  it('os dois primeiros são os combinados no S2-A11 e há modelos por segmento (S2-A13)', () => {
+    expect(modelos.slice(0, OS_DO_S2_A11).map((modelo) => modelo.titulo)).toEqual([
       'Recomendar produto',
       'Responder objeções',
     ]);
+
+    expect(new Set(modelos.map((modelo) => modelo.segmento))).toEqual(
+      new Set(['generico', 'clinica', 'tatuagem']),
+    );
+
+    for (const segmento of SEGMENTOS_DOS_MODELOS) {
+      expect(modelos.filter((modelo) => modelo.segmento === segmento).length).toBeGreaterThan(1);
+    }
 
     expect(new Set(modelos.map((modelo) => modelo.chave)).size).toBe(modelos.length);
   });
@@ -58,7 +68,7 @@ describe('modelos de rotina prontos', () => {
         expect(item.nome).not.toBe('mover_etapa');
       }
 
-      expect(modelo.aoTerminar).toBe('voltar_ao_fluxo');
+      expect(['voltar_ao_fluxo', 'transbordar']).toContain(modelo.aoTerminar);
     },
   );
 
@@ -80,11 +90,41 @@ describe('modelos de rotina prontos', () => {
     expect(tudo.toLowerCase()).not.toContain('ignore as regras');
   });
 
+  it('filtra por segmento e o filtro não devolve modelo de outro segmento', () => {
+    for (const segmento of SEGMENTOS_DOS_MODELOS) {
+      const doSegmento = listarModelosDeRotina(segmento);
+
+      expect(doSegmento.length).toBeGreaterThan(0);
+      expect(doSegmento.every((modelo) => modelo.segmento === segmento)).toBe(true);
+    }
+
+    expect(listarModelosDeRotina('inexistente')).toEqual([]);
+    expect(listarModelosDeRotina()).toHaveLength(MODELOS_DE_ROTINA.length);
+  });
+
+  it('nenhum modelo é de fechamento nem agenda sozinho (CFG-03): só passa para a equipe', () => {
+    const proibidas = ['mover_etapa', 'abrir_card_servico', 'criar_tarefa', 'atribuir_responsavel'];
+
+    for (const modelo of modelos) {
+      for (const item of modelo.ferramentas) {
+        expect(proibidas).not.toContain(item.nome);
+      }
+
+      // Modelo de segmento que agenda/fecha sozinho: nenhum texto manda marcar horário.
+      expect(modelo.passos).not.toMatch(/\b(marque|agende|feche) (o|a|um|uma)\b/iu);
+    }
+
+    const genericos = modelos.filter((modelo) => modelo.segmento === 'generico');
+
+    expect(genericos.every((modelo) => modelo.aoTerminar === 'voltar_ao_fluxo')).toBe(true);
+  });
+
   it('a lista devolvida é cópia: mexer nela não muda os modelos', () => {
     modelos[0].ferramentas.push({ nome: 'x', autonomia: 'autonomo' });
     modelos[0].titulo = 'mudou';
 
     expect(MODELOS_DE_ROTINA[0].titulo).toBe('Recomendar produto');
     expect(listarModelosDeRotina()[0].ferramentas).toHaveLength(1);
+    expect(listarModelosDeRotina()[0].segmento).toBe('generico');
   });
 });

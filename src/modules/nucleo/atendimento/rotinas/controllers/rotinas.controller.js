@@ -15,6 +15,7 @@ import {
   ativaSchema,
   criarRotinaSchema,
   editarRotinaSchema,
+  modelosQuerySchema,
   previaSchema,
   rotinaParamSchema,
 } from '../schemas/rotinas.schema.js';
@@ -36,7 +37,8 @@ import {
  * - `POST /atendimento/configuracao/rotinas` (201) e `PUT .../:id` (com `versao`)
  * - `PUT .../:id/ativa` com `{ ativa }`, `DELETE .../:id`, `GET .../:id/versoes`
  * - `POST /atendimento/configuracao/rotinas/previa`
- * - `GET /atendimento/configuracao/rotinas/modelos`: os exemplos prontos (S2-A11), só leitura
+ * - `GET /atendimento/configuracao/rotinas/modelos?segmento=`: os exemplos prontos (S2-A11, A13), só
+ *   leitura; `segmento` = `generico` | `clinica` | `tatuagem`
  *
  * @param {import('fastify').FastifyInstance} app
  */
@@ -51,9 +53,11 @@ export function registrarRotasDasRotinas(app) {
   );
 
   // Só leitura, sem tenant: os textos dos exemplos moram aqui (o front não os duplica).
-  app.get(`${base}/modelos`, doDono, async (_req, reply) =>
-    sendSuccess(reply, { itens: listarModelosDeRotina() }),
-  );
+  app.get(`${base}/modelos`, doDono, async (req, reply) => {
+    const { segmento } = modelosQuerySchema.parse(req.query ?? {});
+
+    return sendSuccess(reply, { itens: listarModelosDeRotina(segmento) });
+  });
 
   app.post(`${base}/previa`, doDono, async (req, reply) => {
     const rascunho = previaSchema.parse(req.body);

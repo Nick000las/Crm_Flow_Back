@@ -30,11 +30,19 @@ export const LIMITES_DAS_ROTINAS = Object.freeze({
   /** Versões listadas no histórico. */
   VERSOES_NA_LISTA: 50,
   /**
-   * Rodadas seguidas na mesma rotina antes de encerrá-la (AJ07, decisão 5 dos ajustes: começar
-   * conservador e calibrar no simulador). Passou disso, a rotina sai com `limite_de_turnos` e a
-   * conversa volta ao fluxo normal.
+   * Rodadas seguidas SEM PROGRESSO na mesma rotina antes de encerrá-la (AJ07, decisão 5 dos
+   * ajustes: começar conservador e calibrar no simulador). Progresso é determinístico
+   * (`progressoDaRodada`): o modelo disse `seguindo` (avançou o passo a passo) ou a rodada trouxe
+   * dado novo da extração. Chegou a este número, a próxima rodada encerra a rotina antes da
+   * consulta (`limite_de_turnos`, motivo `limite_de_turnos_sem_progresso`). Calibração em
+   * `rotinas/saida.test.js` e no contrato (C13, Rotinas).
    */
-  TURNOS_SEM_SAIR: 12,
+  TURNOS_SEM_PROGRESSO: 4,
+  /**
+   * Teto de segurança de rodadas seguidas na mesma rotina, com ou sem progresso (modelo que diz
+   * `seguindo` para sempre): encerra com `limite_de_turnos` (motivo `limite_de_turnos`).
+   */
+  TETO_DE_TURNOS: 30,
   /**
    * Chamadas à IA por rodada com rotina: a segunda só quando o modelo entra numa rotina que não
    * estava carregada (espelha o CHECK de `rotinas_uso.chamadas_ia`).
@@ -78,7 +86,7 @@ export const SITUACOES_DA_ROTINA = Object.freeze({
   SAIU: 'saiu',
   /** A rodada transbordou com a rotina em andamento (ou a rotina terminou passando à equipe). */
   TRANSBORDOU: 'transbordou',
-  /** Ficou mais rodadas do que o limite na mesma rotina. */
+  /** Passou do limite de rodadas sem progresso (ou do teto) na mesma rotina. */
   LIMITE_DE_TURNOS: 'limite_de_turnos',
 });
 
@@ -88,11 +96,36 @@ export const SITUACOES_EM_ANDAMENTO = Object.freeze([
   SITUACOES_DA_ROTINA.SEGUINDO,
 ]);
 
-/** O que o modelo diz da rotina na decisão (`"rotina": { "codigo", "situacao" }`). */
+/**
+ * O que o modelo diz da rotina na decisão (`"rotina": { "codigo", "situacao" }`). Situação
+ * ausente ou desconhecida vale `fora_do_roteiro` (AJ07: continua, conservadoramente, sem contar
+ * como progresso).
+ */
 export const SITUACOES_DO_MODELO = Object.freeze({
+  /** Avançou o passo a passo nesta resposta (conta como progresso). */
   SEGUINDO: 'seguindo',
+  /** Respondeu a algo fora do roteiro sem avançar: a rotina continua e retoma depois. */
+  FORA_DO_ROTEIRO: 'fora_do_roteiro',
   CONCLUIDA: 'concluida',
   SAIU: 'saiu',
+});
+
+/**
+ * Por que a rotina saiu (AJ07, `rodadas_bot.fontes.rotina.motivoDaSaida`). Em `rotinas_uso`, a
+ * situação continua uma das de `SITUACOES_DA_ROTINA`.
+ */
+export const SAIDAS_DA_ROTINA = Object.freeze({
+  CONCLUIDA: 'concluida',
+  /** O modelo disse `saiu`: o cliente mudou de assunto de vez. */
+  MUDOU_DE_ASSUNTO: 'mudou_de_assunto',
+  /** O modelo indicou outra rotina (a outra só entra na rodada seguinte). */
+  TROCA: 'troca_de_rotina',
+  /** A rodada transbordou com a rotina em andamento. */
+  TRANSBORDO: 'transbordo',
+  LIMITE_SEM_PROGRESSO: 'limite_de_turnos_sem_progresso',
+  TETO_DE_TURNOS: 'limite_de_turnos',
+  DESATIVADA: 'rotina_desativada',
+  APAGADA: 'rotina_apagada',
 });
 
 /**
@@ -108,7 +141,10 @@ export const MOTIVOS_DA_SELECAO = Object.freeze({
   DESEMPATE: 'desempate',
   /** Só indicações descartadas (código fora da lista curta ou rotina encerrada na rodada). */
   DESCARTADA: 'descartada',
-  /** Com rotina em andamento, o modelo não indicou nenhuma: a rotina sai (AJ07). */
+  /**
+   * Com rotina em andamento, o modelo não indicou nenhuma válida (esqueceu a chave ou mandou
+   * código inválido): a rotina continua, conservadoramente, sem contar progresso (AJ07).
+   */
   SEM_INDICACAO: 'sem_indicacao',
   /**
    * Com rotina em andamento, o modelo indicou outra: a em andamento sai nesta rodada e a outra
@@ -134,6 +170,9 @@ export const DESCARTES_DA_SELECAO = Object.freeze({
 
 /** Por que a rotina em andamento terminou antes da consulta à IA (S2-A03, AJ07). */
 export const ENCERRAMENTOS_DA_ROTINA = Object.freeze({
+  /** Rodadas seguidas sem progresso chegaram a `TURNOS_SEM_PROGRESSO`. */
+  LIMITE_SEM_PROGRESSO: 'limite_de_turnos_sem_progresso',
+  /** Teto de segurança (`TETO_DE_TURNOS`), mesmo com progresso. */
   LIMITE_DE_TURNOS: 'limite_de_turnos',
   /** Desativada no meio da conversa. */
   DESATIVADA: 'rotina_desativada',

@@ -9,6 +9,7 @@ import { NOME_DA_FERRAMENTA } from '#modules/nucleo/atendimento/ferramentas/cons
 
 import { AO_TERMINAR, AUTONOMIAS_NA_ROTINA, LIMITES_DAS_ROTINAS } from '../constants.js';
 import { interativasSchema } from '../interativas.js';
+import { SEGMENTOS_DOS_MODELOS } from '../modelos.js';
 
 const L = LIMITES_DAS_ROTINAS;
 
@@ -113,4 +114,15 @@ export const ativaSchema = z
 /** POST `/previa`: o rascunho da tela (pode ser de uma rotina ainda não salva). */
 export const previaSchema = criarRotinaSchema
   .extend({ id: z.string().uuid('Rotina inválida').optional() })
+  .strict();
+
+/** `GET .../rotinas/modelos?segmento=` (S2-A13): sem o filtro, todos os modelos. */
+export const modelosQuerySchema = z
+  .object({
+    segmento: z
+      .enum(SEGMENTOS_DOS_MODELOS, {
+        errorMap: () => ({ message: 'Escolha o segmento: genérico, clínica ou tatuagem' }),
+      })
+      .optional(),
+  })
   .strict();

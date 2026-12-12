@@ -19,12 +19,13 @@ import { publicarEventos } from '#modules/nucleo/atendimento/eventos/adapters/ev
  *   autonomia: string, modoIa: string | null, entrada: unknown, criadaEm: Date,
  *   situacao: string | null, codigo: string | null, saida: unknown,
  *   decididaPorId: string | null, decididaPorNome: string | null, decididaEm: Date | null,
- *   atualizadaEm: Date | null,
+ *   atualizadaEm: Date | null, motivo: string | null, motivoTexto: string | null,
  * }} LinhaDaChamada
  *
  * @typedef {{
  *   tipo: string, usuarioId?: string | null, codigo?: string | null, saida?: unknown,
  *   custoCentavos?: number | null, duracaoMs?: number | null,
+ *   motivo?: string | null, motivoTexto?: string | null,
  * }} Passo
  *
  * @typedef {import('#modules/nucleo/atendimento/eventos/payloads.js').EventoDaConversa} EventoDaConversa
@@ -202,6 +203,8 @@ async function inserirPasso(tx, tenantId, chamadaId, passo, eventos = []) {
         saida,
         custo_centavos,
         duracao_ms,
+        motivo,
+        motivo_texto,
         created_at
       )
     VALUES
@@ -214,6 +217,8 @@ async function inserirPasso(tx, tenantId, chamadaId, passo, eventos = []) {
         ${comoJson(passo.saida)}::jsonb,
         ${passo.custoCentavos ?? null}::numeric,
         ${passo.duracaoMs ?? null}::int,
+        ${passo.motivo ?? null},
+        ${passo.motivoTexto ?? null},
         clock_timestamp()
       )
     ON CONFLICT DO NOTHING
@@ -343,7 +348,9 @@ function selecionarChamadas(filtro, limite) {
       ultimo.created_at AS "atualizadaEm",
       decisao.usuario_id::text AS "decididaPorId",
       u.nome AS "decididaPorNome",
-      decisao.created_at AS "decididaEm"
+      decisao.created_at AS "decididaEm",
+      decisao.motivo,
+      decisao.motivo_texto AS "motivoTexto"
     FROM
       modulo_atendimento.ferramentas_chamadas c
       LEFT JOIN LATERAL (
@@ -427,4 +434,80 @@ export function listarChamadasDaConversa(tenantId, { conversaId, limite }) {
         `
       ),
   );
+}
+
+/**
+ * Por ação, na janela, quantas sugestões nasceram e o que aconteceu com elas (S2-A15): aprovadas,
+ * rejeitadas (com o motivo de cada uma) e ainda sem decisão. Conta pela linha `sugerida`, então
+ * cada chamada entra uma vez. Aprovar hoje executa a sugestão como veio (a tela não edita), logo
+ * toda aprovada é "sem edição". Só o tenant da sessão (RLS e filtro).
+ *
+ * @param {string} tenantId
+ * @param {{ desde: Date }} janela
+ * @returns {Promise<{ ferramenta: string, sugeridas: number, aprovadas: number, rejeitadas: number,
+ *   motivos: Record<string, number> }[]>}
+ */
+export function contarSugestoesPorAcao(tenantId, { desde }) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas =
+      /** @type {{ ferramenta: string, sugeridas: number, aprovadas: number,
+       *   rejeitadas: number }[]} */ (
+        await tx.$queryRaw`
+          SELECT
+            c.ferramenta,
+            COUNT(*)::int AS sugeridas,
+            COUNT(*) FILTER (
+              WHERE
+                d.tipo = 'aprovada'
+            )::int AS aprovadas,
+            COUNT(*) FILTER (
+              WHERE
+                d.tipo = 'rejeitada'
+            )::int AS rejeitadas
+          FROM
+            modulo_atendimento.ferramentas_auditoria s
+            JOIN modulo_atendimento.ferramentas_chamadas c ON c.tenant_id = s.tenant_id
+            AND c.id = s.chamada_id
+            LEFT JOIN modulo_atendimento.ferramentas_auditoria d ON d.tenant_id = s.tenant_id
+            AND d.chamada_id = s.chamada_id
+            AND d.tipo IN ('aprovada', 'rejeitada')
+          WHERE
+            s.tenant_id = ${tenantId}::uuid
+            AND s.tipo = 'sugerida'
+            AND s.created_at >= ${desde}::timestamptz
+          GROUP BY
+            c.ferramenta
+        `
+      );
+
+    const motivos = /** @type {{ ferramenta: string, motivo: string, total: number }[]} */ (
+      await tx.$queryRaw`
+        SELECT
+          c.ferramenta,
+          COALESCE(d.motivo, 'sem_motivo') AS motivo,
+          COUNT(*)::int AS total
+        FROM
+          modulo_atendimento.ferramentas_auditoria s
+          JOIN modulo_atendimento.ferramentas_chamadas c ON c.tenant_id = s.tenant_id
+          AND c.id = s.chamada_id
+          JOIN modulo_atendimento.ferramentas_auditoria d ON d.tenant_id = s.tenant_id
+          AND d.chamada_id = s.chamada_id
+          AND d.tipo = 'rejeitada'
+        WHERE
+          s.tenant_id = ${tenantId}::uuid
+          AND s.tipo = 'sugerida'
+          AND s.created_at >= ${desde}::timestamptz
+        GROUP BY
+          c.ferramenta,
+          COALESCE(d.motivo, 'sem_motivo')
+      `
+    );
+
+    return linhas.map((linha) => ({
+      ...linha,
+      motivos: Object.fromEntries(
+        motivos.filter((m) => m.ferramenta === linha.ferramenta).map((m) => [m.motivo, m.total]),
+      ),
+    }));
+  });
 }

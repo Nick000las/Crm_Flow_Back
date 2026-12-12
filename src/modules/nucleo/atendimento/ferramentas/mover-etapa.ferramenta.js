@@ -95,6 +95,7 @@ export default {
             tenantId: ctx.tenantId,
             conversaId: ctx.conversaId,
             usuarioId: ctx.aprovadaPor,
+            etapa: movida.para?.label ?? null,
           })
         : false;
 

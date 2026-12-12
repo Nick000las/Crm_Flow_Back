@@ -49,6 +49,7 @@ import {
   validar,
   validarAtor,
 } from './api-publica.service.js';
+import { etapaParaOBotNaConfiguracao } from './api-publica-gatilhos.service.js';
 import { registrarTarefaUmaVez } from './atividades.service.js';
 import { etapaDeEntradaDoFunil } from './entrada-funil.service.js';
 import { obterSchemaCampos } from './field-schema.service.js';
@@ -250,12 +251,28 @@ const resumoDaEtapa = (opcao) => ({
 });
 
 /**
- * A etapa para o bot ao entrar? A configuração é do S2-A09 e ainda não existe: sem a propriedade
- * na leitura da etapa, é `false`. Quando o S2-A09 passar a ler `pararBotAoEntrar`, acende sozinho.
+ * A etapa traz a marca "para o bot ao entrar" na própria leitura? (Dublês de teste a usam; em
+ * produção a marca vem da configuração do C15 v0, `etapaParaOBot`.)
  *
  * @param {Record<string, any>} opcao
  */
 export const etapaPedeParadaDoBot = (opcao) => opcao?.[PROPRIEDADE_PARAR_BOT_DA_ETAPA] === true;
+
+/**
+ * S2-A09: a etapa de destino para o bot ao entrar, pela marca na leitura ou pela configuração do
+ * C15 v0 (`etapaParaOBotNaConfiguracao`). Erro ao ler a configuração sobe: o motor trata como
+ * "precisa de uma pessoa" (lado seguro).
+ *
+ * @param {string} tenantId
+ * @param {string} pipelineId
+ * @param {Record<string, any>} destino
+ */
+async function etapaParaOBot(tenantId, pipelineId, destino) {
+  return (
+    etapaPedeParadaDoBot(destino) ||
+    (await etapaParaOBotNaConfiguracao(tenantId, pipelineId, destino.key))
+  );
+}
 
 /**
  * Lê o movimento sem gravar nada: a oportunidade, a etapa de destino (só no funil dela), o que
@@ -273,7 +290,7 @@ async function lerMovimento(ator, entrada) {
   const atual = opcoes.find((opcao) => opcao.key === deal.status);
   const mudou = destino.key !== deal.status;
   const fecha = [CATEGORIAS_STATUS.GANHO, CATEGORIAS_STATUS.PERDIDO].includes(destino.category);
-  const paraOBot = etapaPedeParadaDoBot(destino);
+  const paraOBot = await etapaParaOBot(ator.tenantId, deal.pipeline_id, destino);
 
   const motivoPerda =
     mudou && destino.category === CATEGORIAS_STATUS.PERDIDO

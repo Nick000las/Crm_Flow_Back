@@ -59,19 +59,20 @@ const LISTA = [R1, R2, R3];
 describe('indicações do modelo (só a chave `rotina` do topo do JSON)', () => {
   it.each([
     ['objeto', { rotina: { codigo: 'R2', situacao: 'concluida' } }, [['R2', 'concluida']]],
-    ['texto', { rotina: 'r1' }, [['R1', 'seguindo']]],
+    // AJ07: situação ausente ou desconhecida vale `fora_do_roteiro` (continua, sem progresso).
+    ['texto', { rotina: 'r1' }, [['R1', 'fora_do_roteiro']]],
     [
       'lista',
       { rotina: ['R2', { codigo: 'R1', situacao: 'saiu' }] },
       [
-        ['R2', 'seguindo'],
+        ['R2', 'fora_do_roteiro'],
         ['R1', 'saiu'],
       ],
     ],
     [
       'situação desconhecida',
       { rotina: { codigo: 'R1', situacao: 'pulou' } },
-      [['R1', 'seguindo']],
+      [['R1', 'fora_do_roteiro']],
     ],
     ['fora do formato', { rotina: ['R', 'X1', 'R100', 'R1; DROP'] }, []],
     ['sem a chave', { decisao: 'responder' }, []],
@@ -162,10 +163,19 @@ describe('escolha em código (no máximo uma rotina)', () => {
     });
   });
 
-  it('em andamento sem indicação: sai (AJ07)', () => {
-    expect(escolherRotina({ rotinas: LISTA, atual: R1, indicacoes: [] }).motivo).toBe(
-      'sem_indicacao',
-    );
+  it('em andamento sem indicação válida: continua como `fora_do_roteiro` (AJ07)', () => {
+    expect(escolherRotina({ rotinas: LISTA, atual: R1, indicacoes: [] })).toEqual({
+      escolha: { codigo: 'R1', situacao: 'fora_do_roteiro' },
+      rotina: R1,
+      motivo: 'sem_indicacao',
+      descartadas: [],
+    });
+
+    expect(escolherRotina({ rotinas: LISTA, atual: R1, indicacoes: [ind('R9')] })).toMatchObject({
+      rotina: R1,
+      motivo: 'sem_indicacao',
+      descartadas: [{ codigo: 'R9', motivo: 'codigo_invalido' }],
+    });
   });
 
   it('a rotina encerrada pelo limite nesta rodada não volta', () => {
@@ -374,6 +384,8 @@ describe('fontes da auditoria', () => {
       versao: 1,
       situacao: 'saiu',
       chamadas: 1,
+      progresso: false,
+      motivoDaSaida: 'rotina_apagada',
     });
   });
 });

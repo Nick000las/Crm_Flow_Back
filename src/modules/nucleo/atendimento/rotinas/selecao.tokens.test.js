@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { responderMensagem } from '../bot/services/orquestrador.service.js';
 import { LIMITES_DAS_ROTINAS } from './constants.js';
-import { blocoDoDetalhe, estimarTokens } from './prompt.js';
+import { blocoDasRotinas, blocoDoDetalhe, estimarTokens } from './prompt.js';
 
 /**
  * S2-A03: medição dos tokens de entrada por rodada no C6 (`registrarUsoIA`), com o provedor
@@ -152,8 +152,15 @@ const DUAS = 2;
  * Medido (MEDIR_TOKENS=1; 4 caracteres por token): sem rotina 1.311; só a lista 1.624 (N=1) e
  * 2.524 (N=10 e N=30); seguindo 2.807 / 3.707; entrando (2 chamadas) 4.431 / 6.231; antes
  * (todas com o detalhe) 2.454 / 12.741 / 35.601.
+ *
+ * S2-AJ07 (saída de rotina, mesmo método): a decisão de continuar, ficar fora do roteiro, concluir
+ * ou sair vem no mesmo JSON (nenhuma chamada a mais) e só a regra do prompt cresce. Medido: só a
+ * lista 1.629 / 2.529 (+5); seguindo 2.831 / 3.731 (+24, +0,6%); entrando 4.460 / 6.260 (+29).
+ * A regra de uso com rotina em andamento custa 59 tokens a mais que a sem rotina (meta: até
+ * `META_REGRA_DE_SAIDA`).
  */
 const META_LISTA = 1_500;
+const META_REGRA_DE_SAIDA = 80;
 const META_DETALHE = 1_300;
 const FRACAO_SEGUINDO = 0.35;
 const FRACAO_LISTA = 0.15;
@@ -339,6 +346,25 @@ describe('S2-A03: tokens por rodada no C6 com N rotinas ativas (provedor falso)'
 
     expect(trinta.lista.tokens).toBe(dez.lista.tokens);
     expect(trinta.seguindo.tokens).toBe(dez.seguindo.tokens);
+  });
+
+  it('S2-AJ07: a regra de saída com rotina em andamento fica na meta, sem chamada a mais', async () => {
+    const [rotina] = rotinasMaximas(1).map((item) => ({ ...item, codigo: 'R1' }));
+    const com = blocoDasRotinas({ rotinas: [rotina], carregada: rotina, ferramentas: [] });
+    const sem = blocoDasRotinas({ rotinas: [rotina], carregada: null, ferramentas: [] });
+    const detalhe = `\n\n${blocoDoDetalhe(rotina, [])}`;
+
+    expect(estimarTokens(com) - estimarTokens(sem) - estimarTokens(detalhe)).toBeLessThanOrEqual(
+      META_REGRA_DE_SAIDA,
+    );
+
+    const foraDoRoteiro = await medir({
+      n: 1,
+      respostas: [decisao({ rotina: { codigo: 'R1', situacao: 'fora_do_roteiro' } })],
+      emAndamento: true,
+    });
+
+    expect(foraDoRoteiro.chamadas).toBe(1);
   });
 
   it('nenhuma rotina ativa: o pedido ao modelo é o mesmo de antes do S2-A02', async () => {

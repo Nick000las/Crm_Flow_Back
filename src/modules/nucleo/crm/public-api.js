@@ -35,6 +35,10 @@ import {
   moverEtapaDaOportunidade,
   resolverMovimentoDeEtapa,
 } from './services/api-publica-ferramentas.service.js';
+import {
+  etapasAbertasDaPessoa,
+  listarEtapasDosFunis,
+} from './services/api-publica-gatilhos.service.js';
 
 /**
  * A API pública do CRM (C3 e C7, docs/bot/contratos.md): a única porta do CRM
@@ -80,4 +84,8 @@ export const apiPublicaDoCrm = Object.freeze({
   criarTarefa,
   atribuirResponsavel,
   abrirCardDeServico,
+  // C15 v0 (S2-A09): gatilhos de etapa. Só metadado (funis, etapas, onde estão os negócios
+  // abertos): recebem o tenant, como `podeReceberMarketing`.
+  listarEtapasDosFunis,
+  etapasAbertasDaPessoa,
 });

@@ -201,11 +201,12 @@ describe('escolha do modelo', () => {
       'R2',
       'concluida',
     ],
-    [json({ decisao: 'responder', rotina: 'R1' }), 'R1', 'seguindo'],
+    // AJ07: situação ausente ou desconhecida vale `fora_do_roteiro` (continua, sem progresso).
+    [json({ decisao: 'responder', rotina: 'R1' }), 'R1', 'fora_do_roteiro'],
     [
       `\`\`\`json\n${json({ rotina: { codigo: 'R1', situacao: 'outra' } })}\n\`\`\``,
       'R1',
-      'seguindo',
+      'fora_do_roteiro',
     ],
   ])('lê %s', (texto, codigo, situacao) => {
     expect(lerEscolhaDaRotina(texto)).toEqual({ codigo, situacao });
@@ -240,6 +241,7 @@ describe('situação e saída da rotina (AJ07)', () => {
     ['concluída', escolha('concluida'), 'responder', false, SITUACOES_DA_ROTINA.CONCLUIDA],
     ['entrou', escolha('seguindo'), 'perguntar', true, SITUACOES_DA_ROTINA.ENTROU],
     ['seguindo', escolha('seguindo'), 'perguntar', false, SITUACOES_DA_ROTINA.SEGUINDO],
+    ['fora do roteiro', escolha('fora_do_roteiro'), 'responder', false, 'seguindo'],
   ])('%s', (_caso, escolhaDoModelo, decisao, entrou, esperado) => {
     expect(situacaoDaRotina({ carregada, escolha: escolhaDoModelo, decisao, entrou })).toBe(
       esperado,

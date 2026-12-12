@@ -308,6 +308,7 @@ describe('executar: o que cada ferramenta pede ao CRM', () => {
       tenantId: TENANT,
       conversaId: CONVERSA,
       usuarioId: DONO,
+      etapa: 'HUMANO',
     });
   });
 

@@ -8,6 +8,8 @@
  * @layer service
  */
 import { DECISOES_DO_BOT } from '#modules/nucleo/atendimento/bot/constants.js';
+import { separarProposta } from '#modules/nucleo/atendimento/bot/vendas/extracao.js';
+import { rotinaPreferidaPeloGancho } from '#modules/nucleo/atendimento/gatilhos-de-etapa/gancho-da-rotina.js';
 
 import {
   lerUltimoUsoDasRotinas,
@@ -19,7 +21,9 @@ import {
   ENCERRAMENTOS_DA_ROTINA,
   LIMITES_DAS_ROTINAS,
   MOTIVO_ROTINA_CONCLUIDA,
+  MOTIVOS_DA_SELECAO,
   PREFIXO_DO_LOG,
+  SAIDAS_DA_ROTINA,
   SITUACOES_DA_ROTINA,
   SITUACOES_DO_MODELO,
   SITUACOES_EM_ANDAMENTO,
@@ -42,10 +46,16 @@ import { comCodigos, escolherRotina, lerIndicacoesDaRotina, situacaoDaRotina } f
  *   já com o detalhe dela: no máximo duas chamadas, as duas medidas no C6; o custo é a soma.
  * - Com rotina carregada, o modelo só vê as ferramentas dela (interseção com as liberadas) e o
  *   motor recusa pedido fora dela; a autonomia é a menor entre rotina, tenant e modo (C13).
- * - Saída (AJ07): `concluida`, `saiu` (mudou de assunto ou trocou de rotina), transbordo, ou
- *   mais rodadas seguidas do que `TURNOS_SEM_SAIR`. Rotina desativada (mesmo se reativada depois)
- *   ou apagada no meio da conversa sai com registro (`saiu`, motivo na seleção). Terminar com
- *   "passar para a equipe" vira transbordo (`rotina_concluida`).
+ * - Saída (AJ07): a cada rodada o modelo diz, no mesmo JSON (sem chamada extra), se a rotina
+ *   segue (`seguindo`: avançou), fica (`fora_do_roteiro`: respondeu fora do roteiro e retoma),
+ *   terminou (`concluida`) ou saiu (`saiu`: mudou de assunto). Situação desconhecida, chave
+ *   ausente ou código inválido com rotina em andamento: continua como `fora_do_roteiro`.
+ *   Também sai por transbordo, troca de rotina, `TURNOS_SEM_PROGRESSO` rodadas seguidas sem
+ *   progresso (`progressoDaRodada`) ou o teto `TETO_DE_TURNOS`. Rotina desativada (mesmo se
+ *   reativada depois) ou apagada no meio da conversa sai com registro (`saiu`, motivo na
+ *   seleção). Terminar com "passar para a equipe" vira transbordo (`rotina_concluida`). O motivo
+ *   vai em `fontes.rotina.motivoDaSaida`; o progresso, em `fontes.rotina.progresso`. O texto do
+ *   cliente nunca é lido para decidir a saída.
  * - A seleção da rodada (oferecidas, em andamento, indicadas, descartadas, escolhida e o porquê)
  *   vai para `rodadas_bot.fontes.selecaoDeRotina`; a rotina usada, para `rotinas_uso`.
  * - Ler rotinas nunca derruba a rodada: erro = sem rotina, o bot segue como antes.
@@ -74,7 +84,11 @@ import { comCodigos, escolherRotina, lerIndicacoesDaRotina, situacaoDaRotina } f
  * }} ConsultaComRotina
  * @typedef {{
  *   id: string | null, versao: number, titulo: string, situacao: string, chamadas: number,
+ *   progresso: boolean, motivoDaSaida: string | null,
  * }} RotinaNaRodada
+ * @typedef {{
+ *   rotinaId: string | null, situacao: string, progresso?: boolean | null,
+ * }} UsoDaConversa  `progresso` nulo (linha antiga, sem o dado): conta como progresso
  */
 
 /** Sem rotina: o bot como antes do S2-A02. */
@@ -107,6 +121,49 @@ export function rodadasSeguidas(uso, rotinaId) {
   }
 
   return total;
+}
+
+/**
+ * Quantas rodadas seguidas (da mais recente para trás) ficaram na mesma rotina em andamento SEM
+ * progresso (AJ07). Para na primeira com progresso, de outra rotina ou fora de andamento. Linha
+ * sem o dado (`progresso` nulo, antes do AJ07) conta como progresso: nunca encerra por engano.
+ *
+ * @param {UsoDaConversa[]} uso
+ * @param {string} rotinaId
+ */
+export function rodadasSemProgresso(uso, rotinaId) {
+  let total = 0;
+
+  for (const linha of uso) {
+    if (
+      linha.rotinaId !== rotinaId ||
+      !SITUACOES_EM_ANDAMENTO.includes(linha.situacao) ||
+      linha.progresso !== false
+    ) {
+      break;
+    }
+
+    total += 1;
+  }
+
+  return total;
+}
+
+/**
+ * O motivo do encerramento da rotina em andamento pelos limites (AJ07), ou `null`: primeiro o
+ * de rodadas sem progresso, depois o teto de segurança.
+ *
+ * @param {UsoDaConversa[]} uso
+ * @param {string} rotinaId
+ */
+export function limiteAtingido(uso, rotinaId) {
+  if (rodadasSemProgresso(uso, rotinaId) >= LIMITES_DAS_ROTINAS.TURNOS_SEM_PROGRESSO) {
+    return ENCERRAMENTOS_DA_ROTINA.LIMITE_SEM_PROGRESSO;
+  }
+
+  return rodadasSeguidas(uso, rotinaId) >= LIMITES_DAS_ROTINAS.TETO_DE_TURNOS
+    ? ENCERRAMENTOS_DA_ROTINA.LIMITE_DE_TURNOS
+    : null;
 }
 
 /**
@@ -170,10 +227,9 @@ async function listaCurtaDoTenant(tenantId, ativas, obrigatoria) {
 /**
  * A rotina em andamento pela última linha de uso da conversa: segue (com a versão anterior, se
  * foi editada no meio) ou terminou antes da consulta (apagada, desativada, reativada depois de
- * desativada, ou no limite de rodadas seguidas).
+ * desativada, no limite de rodadas sem progresso ou no teto de rodadas seguidas).
  *
- * @param {{ rotinaId: string | null, situacao: string, versao: number, titulo: string,
- *   desativadaDepois: boolean }[]} uso
+ * @param {(UsoDaConversa & { versao: number, titulo: string, desativadaDepois: boolean })[]} uso
  * @param {{ id: string, versao: number, titulo: string }[]} ativas
  */
 function andamentoDaConversa(uso, ativas) {
@@ -202,15 +258,12 @@ function andamentoDaConversa(uso, ativas) {
     };
   }
 
-  if (rodadasSeguidas(uso, ativa.id) >= LIMITES_DAS_ROTINAS.TURNOS_SEM_SAIR) {
+  const limite = limiteAtingido(uso, ativa.id);
+
+  if (limite) {
     return {
       ...nada,
-      encerrada: {
-        id: ativa.id,
-        titulo: ativa.titulo,
-        versao: ativa.versao,
-        motivo: ENCERRAMENTOS_DA_ROTINA.LIMITE_DE_TURNOS,
-      },
+      encerrada: { id: ativa.id, titulo: ativa.titulo, versao: ativa.versao, motivo: limite },
     };
   }
 
@@ -251,9 +304,17 @@ export async function rotinasDaRodada(tenantId, conversaId) {
       return { rotinas, atual: null, encerrada: null };
     }
 
-    const uso = await lerUsoRecente(tenantId, conversaId, LIMITES_DAS_ROTINAS.TURNOS_SEM_SAIR + 1);
+    const uso = await lerUsoRecente(tenantId, conversaId, LIMITES_DAS_ROTINAS.TETO_DE_TURNOS + 1);
     const andamento = andamentoDaConversa(uso, lidas);
-    const rotinas = comCodigos(await listaCurtaDoTenant(tenantId, lidas, andamento.atualId));
+    // S2-A09 (C15 v0): a rotina preferida da etapa do negócio, só sem rotina em andamento (nunca
+    // troca a em andamento: uma rotina por conversa). Entra na lista curta e vira sugestão no
+    // prompt (`preferidaNaEtapa`); o modelo ainda decide.
+    const preferidaId = andamento.atualId
+      ? null
+      : await rotinaPreferidaPeloGancho(tenantId, conversaId);
+    const rotinas = comCodigos(
+      await listaCurtaDoTenant(tenantId, lidas, andamento.atualId ?? preferidaId),
+    ).map((rotina) => (rotina.id === preferidaId ? { ...rotina, preferidaNaEtapa: true } : rotina));
     const atual = rotinas.find((rotina) => rotina.id === andamento.atualId) ?? null;
 
     return {
@@ -301,7 +362,19 @@ function retratoDaSelecao({ preparo, indicadas, escolhida, carregada, chamadas }
     motivo: escolhida.motivo,
     escolhida: carregada ? oferecida(carregada) : null,
     chamadas,
+    ...preferidaDaSelecao(preparo.rotinas),
   };
+}
+
+/**
+ * S2-A09: a rotina sugerida pela etapa do negócio, só quando houve (a chave não existe sem ela).
+ *
+ * @param {(RotinaComCodigo & { preferidaNaEtapa?: boolean })[]} rotinas
+ */
+function preferidaDaSelecao(rotinas) {
+  const preferida = rotinas.find((rotina) => rotina.preferidaNaEtapa);
+
+  return preferida ? { preferidaNaEtapa: oferecida(preferida) } : {};
 }
 
 /**
@@ -379,15 +452,78 @@ export async function consultarComRotinas({ preparo, pedir }) {
 }
 
 /**
- * A rotina da rodada para a auditoria: a carregada com a situação final, ou a que terminou antes
- * da consulta (limite de rodadas: `limite_de_turnos`; desativada ou apagada: `saiu`). Sem
- * nenhuma das duas: `null`.
+ * A rodada trouxe dado novo da extração (C04)? Só o que iria ao CRM ou viraria pendência
+ * (`separarProposta`): campo vazio preenchido ou valor diferente do cadastro. Repetir o que já
+ * está no cadastro não conta. Determinístico: depende só do JSON do modelo e do cadastro.
+ *
+ * @param {{ dados?: Record<string, unknown>, campos?: any[], pessoa?: any } | null | undefined} vendas
+ */
+export function trouxeDadoNovo(vendas) {
+  if (!vendas?.dados || Object.keys(vendas.dados).length === 0) {
+    return false;
+  }
+
+  const { aGravar, pendencias } = separarProposta(vendas.dados, vendas.campos ?? [], vendas.pessoa);
+
+  return Object.keys(aGravar).length > 0 || pendencias.length > 0;
+}
+
+/**
+ * Progresso da rotina na rodada (AJ07), determinístico: entrou ou concluiu = progresso; seguindo
+ * com o modelo dizendo `seguindo` (avançou o passo a passo) ou com dado novo da extração =
+ * progresso; `fora_do_roteiro` (dito pelo modelo ou por situação ausente ou desconhecida) sem
+ * dado novo = sem progresso. Saiu, transbordou ou chegou ao limite: sem progresso (a rotina
+ * acabou; o valor não é lido depois).
+ *
+ * @param {{ situacao: string, escolha: EscolhaDoModelo | null, dadoNovo: boolean }} rodada
+ */
+export function progressoDaRodada({ situacao, escolha, dadoNovo }) {
+  if (situacao === SITUACOES_DA_ROTINA.ENTROU || situacao === SITUACOES_DA_ROTINA.CONCLUIDA) {
+    return true;
+  }
+
+  if (situacao !== SITUACOES_DA_ROTINA.SEGUINDO) {
+    return false;
+  }
+
+  return escolha?.situacao === SITUACOES_DO_MODELO.SEGUINDO || dadoNovo;
+}
+
+/**
+ * Por que a rotina carregada saiu nesta rodada (AJ07), ou `null` se continua.
+ *
+ * @param {string} situacao
+ * @param {ConsultaComRotina} consulta
+ */
+function motivoDaSaida(situacao, consulta) {
+  switch (situacao) {
+    case SITUACOES_DA_ROTINA.CONCLUIDA:
+      return SAIDAS_DA_ROTINA.CONCLUIDA;
+    case SITUACOES_DA_ROTINA.TRANSBORDOU:
+      return consulta.escolha?.situacao === SITUACOES_DO_MODELO.CONCLUIDA
+        ? SAIDAS_DA_ROTINA.CONCLUIDA
+        : SAIDAS_DA_ROTINA.TRANSBORDO;
+    case SITUACOES_DA_ROTINA.SAIU:
+      return consulta.selecao?.motivo === MOTIVOS_DA_SELECAO.TROCA || !consulta.escolha
+        ? SAIDAS_DA_ROTINA.TROCA
+        : SAIDAS_DA_ROTINA.MUDOU_DE_ASSUNTO;
+    default:
+      return null;
+  }
+}
+
+/**
+ * A rotina da rodada para a auditoria: a carregada com a situação final, o progresso e o motivo
+ * da saída, ou a que terminou antes da consulta (limite sem progresso ou teto:
+ * `limite_de_turnos`; desativada ou apagada: `saiu`). Sem nenhuma das duas: `null`.
  *
  * @param {ConsultaComRotina | null | undefined} consulta
  * @param {string} decisao  a decisão do modelo (depois das regras de saída)
+ * @param {{ vendas?: Parameters<typeof trouxeDadoNovo>[0] }} [extra]  os dados extraídos na
+ *   rodada (progresso por dado novo)
  * @returns {RotinaNaRodada | null}
  */
-export function rotinaNaRodada(consulta, decisao) {
+export function rotinaNaRodada(consulta, decisao, { vendas } = {}) {
   if (!consulta) {
     return null;
   }
@@ -395,37 +531,50 @@ export function rotinaNaRodada(consulta, decisao) {
   const { carregada, encerrada, chamadas } = consulta;
 
   if (carregada) {
+    const situacao = situacaoDaRotina({
+      carregada,
+      escolha: consulta.escolha,
+      decisao,
+      entrou: consulta.entrou,
+    });
+
     return {
       id: carregada.id,
       versao: carregada.versao,
       titulo: carregada.titulo,
-      situacao: situacaoDaRotina({
-        carregada,
-        escolha: consulta.escolha,
-        decisao,
-        entrou: consulta.entrou,
-      }),
+      situacao,
       chamadas,
+      progresso: progressoDaRodada({
+        situacao,
+        escolha: consulta.escolha,
+        dadoNovo: trouxeDadoNovo(vendas),
+      }),
+      motivoDaSaida: motivoDaSaida(situacao, consulta),
     };
   }
 
-  return encerrada
-    ? {
-        id: encerrada.id,
-        versao: encerrada.versao,
-        titulo: encerrada.titulo,
-        situacao:
-          encerrada.motivo === ENCERRAMENTOS_DA_ROTINA.LIMITE_DE_TURNOS
-            ? SITUACOES_DA_ROTINA.LIMITE_DE_TURNOS
-            : SITUACOES_DA_ROTINA.SAIU,
-        chamadas,
-      }
-    : null;
+  if (!encerrada) {
+    return null;
+  }
+
+  const pelosLimites =
+    encerrada.motivo === ENCERRAMENTOS_DA_ROTINA.LIMITE_SEM_PROGRESSO ||
+    encerrada.motivo === ENCERRAMENTOS_DA_ROTINA.LIMITE_DE_TURNOS;
+
+  return {
+    id: encerrada.id,
+    versao: encerrada.versao,
+    titulo: encerrada.titulo,
+    situacao: pelosLimites ? SITUACOES_DA_ROTINA.LIMITE_DE_TURNOS : SITUACOES_DA_ROTINA.SAIU,
+    chamadas,
+    progresso: false,
+    motivoDaSaida: encerrada.motivo,
+  };
 }
 
 /**
- * As fontes da auditoria (S1-D09) com a rotina da rodada (`rotina`: id, título, versão e
- * situação) e a seleção (`selecaoDeRotina`, S2-A03). Sem rotina ativa, as fontes como vieram.
+ * As fontes da auditoria (S1-D09) com a rotina da rodada (`rotina`: id, título, versão,
+ * situação, progresso e, se saiu, o motivo da saída) e a seleção (`selecaoDeRotina`, S2-A03). Sem rotina ativa, as fontes como vieram.
  *
  * @template {object} F
  * @param {F} fontes
@@ -444,6 +593,9 @@ export function fontesDaRotina(fontes, consulta, rotina) {
             titulo: rotina.titulo,
             versao: rotina.versao,
             situacao: rotina.situacao,
+            // AJ07: o progresso é lido na rodada seguinte (limite sem progresso).
+            progresso: rotina.progresso,
+            ...(rotina.motivoDaSaida ? { motivoDaSaida: rotina.motivoDaSaida } : {}),
           },
         }
       : {}),
