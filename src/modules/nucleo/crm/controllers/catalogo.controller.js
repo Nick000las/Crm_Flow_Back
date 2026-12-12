@@ -22,6 +22,7 @@ import {
   listarItens,
   obterItem,
 } from '../services/catalogo.service.js';
+import { registrarRotasCatalogoEstruturado } from './catalogo-estruturado.controller.js';
 
 /**
  * CONTROLLER: catálogo de produtos e serviços (CAT-01). Atrás da flag `crm.catalogo`.
@@ -72,4 +73,7 @@ export function registrarRotasCatalogo(app) {
 
     return sendSuccess(reply, await excluirItem(tenantId, id));
   });
+
+  // S2-AJ02: o catálogo estruturado (composição, preço especial, prazo, importação).
+  registrarRotasCatalogoEstruturado(app);
 }

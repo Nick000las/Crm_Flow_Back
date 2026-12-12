@@ -44,6 +44,11 @@ Documentação funcional por área (fonte de verdade de regras de negócio, flag
 - `pnpm crm:reconcile` (`scripts/reconcile.js --modulo=crm`) semeia campos padrão, listas e pipelines Vendas/Pós-venda. Alterações em metadados padrão do CRM devem permanecer idempotentes no reconcile.
 - Formulários públicos (`/public`) respeitam rate limit e geração de link via `FORMS_TOKEN_KEY`; alterações em LGPD/anonimização devem preservar a consistência descrita em [crm-historico-arquivo-e-lgpd.md](../../../docs/produto/crm-historico-arquivo-e-lgpd.md).
 
+## Dinheiro e orçamentos
+
+- Valores em centavos inteiros e percentuais em centésimos de ponto; descontos truncados no centavo e multiplicação em BigInt (`services/orcamento-calculo.service.js`). Total sempre calculado no back.
+- Teto de desconto: chave `atendimento.vendas.teto_desconto` lida pelo id via `#core/configuracao-tenant` (sem importar o atendimento); a conta é `#shared/dinheiro/teto-de-desconto.js`, a mesma do motor de ferramentas. Detalhes em [crm-orcamentos.md](../../../docs/produto/crm-orcamentos.md).
+
 ## Validação
 
 - Padrão: `pnpm check` (ou `pnpm test:unit` sem banco).

@@ -12,8 +12,12 @@ import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
 import { LIMITES_DOS_DOCUMENTOS, MENSAGENS_DOS_DOCUMENTOS } from '../constants.js';
-import { documentoParamSchema } from '../schemas/documentos.schema.js';
 import {
+  configuracaoDocumentoBodySchema,
+  documentoParamSchema,
+} from '../schemas/documentos.schema.js';
+import {
+  editarConfiguracaoDoDocumento,
   encerrarFilaDosDocumentos,
   enviarDocumento,
   excluirDocumentoDaBase,
@@ -69,6 +73,7 @@ async function lerArquivo(req) {
  * - `GET /atendimento/conhecimento/documentos/:id`: o documento e o estado.
  * - `DELETE /atendimento/conhecimento/documentos/:id`: apaga documento, trechos e original.
  * - `POST /atendimento/conhecimento/documentos/:id/reprocessar`: nova versão na fila.
+ * - `PUT /atendimento/conhecimento/documentos/:id`: validade, arquivamento e categoria (S2-C05).
  *
  * O plugin multipart vive só neste escopo.
  *
@@ -112,6 +117,21 @@ export function registrarRotasDeDocumentos(app) {
       const { id } = documentoParamSchema.parse(req.params);
 
       return sendSuccess(reply, await excluirDocumentoDaBase(req.tenantContext.tenantId, id));
+    });
+
+    escopo.put(`${BASE}/:id`, opcoes, async (req, reply) => {
+      const { id } = documentoParamSchema.parse(req.params);
+      const pedido = configuracaoDocumentoBodySchema.parse(req.body);
+
+      return sendSuccess(
+        reply,
+        await editarConfiguracaoDoDocumento(
+          req.tenantContext.tenantId,
+          req.tenantContext.userId ?? null,
+          id,
+          pedido,
+        ),
+      );
     });
 
     escopo.post(`${BASE}/:id/reprocessar`, opcoes, async (req, reply) => {

@@ -16,6 +16,7 @@ import {
   removerItem as removerItemRepository,
 } from '../adapters/crm-catalogo.repository.js';
 import { LIMITES_CATALOGO } from '../constants.js';
+import { estruturaParaOBot } from './catalogo-estruturado-formato.service.js';
 
 /**
  * @typedef {object} ItemDoCatalogo
@@ -78,6 +79,27 @@ export async function listarItens(tenantId, { busca, ativo, limite } = {}) {
   const linhas = await listarItensRepository(tenantId, { busca, ativo, limite: teto });
 
   return { itens: linhas.slice(0, teto).map(formatarItem), truncado: linhas.length > teto };
+}
+
+/**
+ * A lista do `listarCatalogo` (C3, bot): o item do C3 v2 mais o que o catálogo estruturado tem
+ * preenchido (S2-AJ02: composição, prazo, preço especial vigente no lugar do preço).
+ *
+ * @param {string} tenantId
+ * @param {{ busca?: string, ativo?: boolean, limite?: number }} [filtro]
+ * @returns {Promise<{ itens: (ItemDoCatalogo & Record<string, unknown>)[], truncado: boolean }>}
+ */
+export async function listarItensParaOBot(tenantId, { busca, ativo, limite } = {}) {
+  const teto = limite ?? LIMITES_CATALOGO.LIMITE_PADRAO;
+  const linhas = await listarItensRepository(tenantId, { busca, ativo, limite: teto });
+  const agora = new Date();
+
+  return {
+    itens: linhas
+      .slice(0, teto)
+      .map((linha) => ({ ...formatarItem(linha), ...estruturaParaOBot(linha, agora) })),
+    truncado: linhas.length > teto,
+  };
 }
 
 /**

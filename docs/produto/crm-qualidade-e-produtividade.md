@@ -100,6 +100,10 @@ Registro de ligações, reuniões, tarefas e afins dentro do lead. O tipo vem da
 - As atividades não geram evento no histórico do lead; elas têm lista própria.
 - Na mesclagem elas passam para o lead principal; na anonimização o título vira "Atividade anonimizada" e as notas são apagadas.
 
+### Pontuação da conversa (S2-E06)
+
+Além do "Lead score" por regras manuais (M14, acima), o CRM guarda a **pontuação da conversa** (0 a 100, faixa e explicação), calculada pelo atendimento e gravada pela API pública do CRM (`gravarScoreDoLead`, só o BOT). Fica em `modulo_crm.lead_pontuacao_conversa` (uma linha por pessoa, com as últimas 10 notas para a tendência) e some na anonimização. A leitura (`lerScoreDoLead`, `GET /crm/leads/:id/pontuacao-da-conversa`) respeita a visibilidade por funil. Aparece na lista de negócios como coluna, ordenação e filtro por faixa. Detalhes e LGPD em [Atendimento](atendimento.md) e no C3 v3 de [contratos](../bot/contratos.md).
+
 ### Próximo follow-up
 
 Um campo de data do sistema no lead ("Próximo follow-up"), editável como os demais campos de Camada 2, com visibilidade, rótulo e obrigatoriedade configuráveis. Hoje é só um dado informado: nada lembra o vendedor quando a data chega, e ele não interfere em esfriando, score nem notificações.

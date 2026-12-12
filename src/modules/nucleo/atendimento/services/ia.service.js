@@ -1,6 +1,8 @@
 /**
  * @file Orquestração de chamadas de LLM com controle de orçamento e medição de uso.
  */
+import { Buffer } from 'node:buffer';
+
 import { loadEnv } from '#core/config/env.js';
 import { AppError, erroDeValidacao } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -391,4 +393,139 @@ export async function gerarEmbeddingsIA(pedido, { config, provedor = { gerarEmbe
   });
 
   return { semIA: false, vetores: resposta.vetores, modelo, tokens, custoCentavos };
+}
+
+/**
+ * @typedef {{
+ *   descrever: (pedido: { baseUrl: string, apiKey: string, modelo: string, instrucao: string,
+ *     imagem: { buffer: Uint8Array, mime: string }, maxTokens?: number })
+ *     => Promise<{ texto: string, tokensEntrada: number, tokensSaida: number,
+ *       tokensCache: number, usageAusente: boolean }>,
+ * }} ProvedorDeVisao
+ * @typedef {{
+ *   semIA: false, texto: string, modelo: string,
+ *   tokens: { entrada: number, saida: number, cache: number }, custoCentavos: number,
+ * }} ImagemDescrita
+ */
+
+/** O provedor de visão real: o mesmo `/chat/completions`, com a imagem em `image_url` (data URL). */
+/** @type {ProvedorDeVisao} */
+const PROVEDOR_DE_VISAO_REAL = Object.freeze({
+  descrever: ({ baseUrl, apiKey, modelo, instrucao, imagem, maxTokens }) =>
+    chamarIA({
+      baseUrl,
+      apiKey,
+      modelo,
+      maxTokens,
+      mensagens: [
+        { role: 'system', content: instrucao },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Descreva esta imagem no JSON pedido.' },
+            {
+              type: 'image_url',
+              // `low`: custo fixo e baixo por imagem (a leitura de comprovante e print basta).
+              image_url: {
+                url: `data:${imagem.mime};base64,${Buffer.from(imagem.buffer).toString('base64')}`,
+                detail: 'low',
+              },
+            },
+          ],
+        },
+      ],
+    }),
+});
+
+/**
+ * Entende uma imagem (S2-D05, ENT-04), medindo o uso no C6 em tokens (os de imagem entram em
+ * `prompt_tokens`). Mesmas regras de `gerarRespostaIA`: `podeUsarIA` antes de tocar o provedor
+ * (barrado: `{ semIA: true, motivo }`), falha do provedor não registra uso. DIFERENÇA: sem
+ * `IA_MODELO_VISAO` (ou sem URL e chave) o recurso fica desligado, sem erro: devolve
+ * `{ semIA: true, motivo: 'visao_nao_configurada' }` e o bot segue como antes.
+ *
+ * A imagem e a descrição nunca vão para log nem para `uso_ia`; gravar a leitura é de quem chama.
+ * O provedor é injetável (`opcoes.provedor`): os testes usam um falso, sem rede.
+ *
+ * @param {{
+ *   tenantId: string, conversaId?: string | null, instrucao: string,
+ *   imagem: { buffer: Uint8Array, mime: string }, maxTokens?: number,
+ * }} pedido
+ * @param {{ config?: ConfigDaIA, provedor?: ProvedorDeVisao }} [opcoes]
+ * @returns {Promise<SemIA | ImagemDescrita>}
+ */
+export async function descreverImagemIA(
+  pedido,
+  { config, provedor = PROVEDOR_DE_VISAO_REAL } = {},
+) {
+  const { tenantId, conversaId = null, instrucao, imagem, maxTokens } = pedido ?? {};
+
+  if (!uuidSchema.safeParse(tenantId).success) {
+    throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
+  if (!(imagem?.buffer instanceof Uint8Array) || imagem.buffer.length === 0) {
+    throw erroDeValidacao('imagem', 'Informe a imagem a descrever.');
+  }
+
+  const { IA_BASE_URL: baseUrl, IA_API_KEY: apiKey, IA_MODELO_VISAO: modelo } = config ?? loadEnv();
+
+  // Antes do teto: sem visão configurada, nada a medir nem a barrar.
+  if (!baseUrl || !apiKey || !modelo || !precoDoModelo(modelo)) {
+    return { semIA: true, motivo: 'visao_nao_configurada' };
+  }
+
+  const permissao = await podeUsarIA(tenantId);
+
+  if (!permissao.permitido) {
+    return { semIA: true, motivo: /** @type {string} */ (permissao.motivo) };
+  }
+
+  /** @type {Awaited<ReturnType<ProvedorDeVisao['descrever']>>} */
+  let resposta;
+
+  try {
+    resposta = await provedor.descrever({ baseUrl, apiKey, modelo, instrucao, imagem, maxTokens });
+  } catch (erro) {
+    const { codigo } = /** @type {{ codigo?: string }} */ (erro ?? {});
+
+    console.error(
+      `[atendimento] leitura de imagem falhou (tenant ${tenantId}, modelo ${modelo}): ${codigo ?? 'erro'}`,
+    );
+
+    throw erro;
+  }
+
+  const { texto, tokensEntrada, tokensSaida, tokensCache, usageAusente } = resposta;
+
+  if (usageAusente) {
+    console.warn(
+      `[atendimento] leitura de imagem sem usage (tenant ${tenantId}, modelo ${modelo}): usage_ausente; uso registrado com 0`,
+    );
+  }
+
+  const custoCentavos = /** @type {number} */ (
+    custoEmCentavos({ modelo, tokensEntrada, tokensSaida, tokensCache })
+  );
+
+  await registrarUsoIA({
+    tenantId,
+    modulo: USO_IA.MODULO_PADRAO,
+    conversaId,
+    modelo,
+    unidade: USO_IA.UNIDADES.TOKENS,
+    tokensEntrada,
+    tokensSaida,
+    tokensCache,
+    custoEstimadoCentavos: custoCentavos,
+    em: new Date(),
+  });
+
+  return {
+    semIA: false,
+    texto,
+    modelo,
+    tokens: { entrada: tokensEntrada, saida: tokensSaida, cache: tokensCache },
+    custoCentavos,
+  };
 }

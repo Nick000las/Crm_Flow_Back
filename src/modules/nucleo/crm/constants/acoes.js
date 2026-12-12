@@ -20,6 +20,10 @@ export const ACOES_CRM = Object.freeze({
   TAG_ALTERAR: 'tag.alterar',
   FORMULARIO_GERAR_LINK: 'formulario.gerar_link',
   RESPONSAVEL_ATRIBUIR: 'responsavel.atribuir',
+  /** S2-D02: montar orçamento em rascunho (C3 v3, `criarOrcamentoRascunho`). */
+  ORCAMENTO_CRIAR: 'orcamento.criar',
+  /** S2-D04: enviar o orçamento ao cliente pela conversa (C3 v3, `prepararEnvioDoOrcamento`). */
+  ORCAMENTO_ENVIAR: 'orcamento.enviar',
   PESSOA_ARQUIVAR: 'pessoa.arquivar',
   PESSOA_EXCLUIR: 'pessoa.excluir',
   PESSOA_MESCLAR: 'pessoa.mesclar',
@@ -50,6 +54,8 @@ export const ACOES_LIBERAVEIS_BOT = Object.freeze([
   { acao: ACOES_CRM.TAG_ALTERAR, label: 'Adicionar e remover tags' },
   { acao: ACOES_CRM.FORMULARIO_GERAR_LINK, label: 'Gerar link de formulário' },
   { acao: ACOES_CRM.RESPONSAVEL_ATRIBUIR, label: 'Atribuir responsável' },
+  { acao: ACOES_CRM.ORCAMENTO_CRIAR, label: 'Montar orçamentos em rascunho' },
+  { acao: ACOES_CRM.ORCAMENTO_ENVIAR, label: 'Enviar orçamentos ao cliente' },
 ]);
 
 /**

@@ -10,7 +10,9 @@ import { getTenantClient } from '#core/db/tenantClient.js';
 import { ANONIMIZACAO, EVENTOS_PESSOA, TIPOS_EVENTO_LEAD } from '../constants.js';
 import { anonimizarFormulariosDasPessoas } from './crm-form-ciclo.repository.js';
 import { inserirEvento } from './crm-lead-events.repository.js';
+import { apagarObservacoesDasPessoas } from './crm-orcamentos.repository.js';
 import { publicarEventoDaPessoa } from './crm-outbox.repository.js';
+import { apagarPontuacoesDasPessoas } from './crm-pontuacao-conversa.repository.js';
 
 const FIRST_RESULT_INDEX = 0;
 
@@ -204,6 +206,12 @@ export function anonimizarLead(tenantId, leadId, { autorId, mantidos }) {
         AND lead_id = ANY (${ids}::UUID[])
         AND title IS NOT NULL
     `;
+
+    // S2-D02: as observações dos orçamentos são texto livre do atendente.
+    await apagarObservacoesDasPessoas(tx, tenantId, ids);
+
+    // S2-E06: a pontuação da conversa é dado pessoal derivado; some com a pessoa.
+    await apagarPontuacoesDasPessoas(tx, tenantId, ids);
 
     // Entrada do diff: `{ campo, campoId?, antes, depois }` — personalizado
     // tem `campo = 'customFields'` e o id do campo em `campoId`.

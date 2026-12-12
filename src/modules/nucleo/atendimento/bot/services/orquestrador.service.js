@@ -12,25 +12,55 @@ import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { botEstaLigado } from '#modules/nucleo/atendimento/configuracao/services/bot.service.js';
 import {
+  comConhecimento,
+  conhecimentoDaRodada,
+} from '#modules/nucleo/atendimento/conhecimento/busca-hibrida/busca-hibrida.publico.js';
+import {
   haHumanoNoHorario,
   obterContextoDoNegocio,
 } from '#modules/nucleo/atendimento/conhecimento/contexto.publico.js';
 import {
+  lerSemConteudo,
+  registrarLacunaSemFalhar,
+} from '#modules/nucleo/atendimento/conhecimento/lacunas/lacunas.publico.js';
+import {
   ATENDIMENTO_FEATURES,
   DEPENDENCIAS_DO_CRM,
-  DIRECOES_DA_MENSAGEM,
   JANELA_DE_SERVICO_MS,
   MODOS_DA_IA,
   STATUS_DA_CONVERSA,
   TIPOS_DE_ENVIO,
 } from '#modules/nucleo/atendimento/constants.js';
 import { enviarMensagem } from '#modules/nucleo/atendimento/envio/services/envio.service.js';
+import { comAgendaDoCliente } from '#modules/nucleo/atendimento/ferramentas/agenda/prompt-da-agenda.js';
+import { comArquivosEnviaveis } from '#modules/nucleo/atendimento/ferramentas/arquivos/prompt-dos-arquivos.js';
+import {
+  blocosDoOrcamento,
+  comBlocosDoOrcamento,
+} from '#modules/nucleo/atendimento/ferramentas/orcamento/prompt-do-orcamento.js';
 import { comFerramentas } from '#modules/nucleo/atendimento/ferramentas/pedidos.js';
+import {
+  lerAgendaDoCliente,
+  precisaDaAgendaDoCliente,
+} from '#modules/nucleo/atendimento/ferramentas/services/agenda-do-cliente.service.js';
+import {
+  lerArquivosEnviaveis,
+  precisaDosArquivosEnviaveis,
+} from '#modules/nucleo/atendimento/ferramentas/services/arquivos-do-prompt.service.js';
 import { modoObservacaoLigado } from '#modules/nucleo/atendimento/ferramentas/services/configuracao.service.js';
 import {
   ferramentasParaOModelo,
   processarPedidosDaRodada,
 } from '#modules/nucleo/atendimento/ferramentas/services/executor.service.js';
+import {
+  executarLeitura,
+  lacoDaRodada,
+  leiturasDoLaco,
+} from '#modules/nucleo/atendimento/ferramentas/services/laco-de-leitura.service.js';
+import {
+  lerOrcamentoDaRodada,
+  SEM_ORCAMENTO,
+} from '#modules/nucleo/atendimento/ferramentas/services/orcamento-da-rodada.service.js';
 import { lerTetoDeDesconto } from '#modules/nucleo/atendimento/ferramentas/services/valores.service.js';
 import {
   interativaDaRodada,
@@ -78,11 +108,17 @@ import { interpretarDecisao, montarMensagensParaIA } from '../decisao.js';
 import { lerIntencao } from '../entrada-do-cliente.js';
 import { LIMITES_DO_ESTADO } from '../estado-do-lead/constants.js';
 import { comEstadoDoLead, montarEstadoDoLead } from '../estado-do-lead/estado.js';
-import { humanoNaConversa } from '../humano-na-conversa.js';
 import { lerPoliticasDoTenant } from '../politicas/services/politicas.service.js';
-import { MOTIVO_BOT_PAUSADO_POR_LOOP } from '../protecao/constants.js';
+import {
+  comPrecedencia,
+  MOTIVO_DIVERGENCIA_DE_FONTES,
+  precedenciaDaRodada,
+} from '../precedencia/da-rodada.js';
 import * as protecao from '../protecao/prompt.js';
+import { QUEM_RESPONDE } from '../quem-responde.js';
+import { motivoDaRodadaIgnorada, quemRespondeNaRodada } from '../quem-responde-na-rodada.js';
 import { aplicarRegrasDeSaida, ehPrimeiraResposta } from '../regras/regras-de-resposta.js';
+import { comTravaComercial, travarAfirmacoes } from '../trava-comercial/trava.js';
 import { camposMarcadosPeloDono } from '../vendas/campos-marcados.js';
 import { MOTIVO_PRECO_FORA_DO_CATALOGO } from '../vendas/constants.js';
 import { comPedidoDeVendas, conferirVendas } from '../vendas/pedido.js';
@@ -109,7 +145,8 @@ import { aplicarTextosAutomaticos } from './textos-automaticos.service.js';
  *   (`rodadas_bot`, 0077), então reprocessar o mesmo job não manda duas respostas.
  * - O bot só age com a flag `atendimento.ia`, o bot ligado (geral e canal, S1-G01), a conversa
  *   não resolvida, com o bot (não pausada em `desativado`, sem humano na conversa e sem
- *   transbordo pendente) e a janela de 24 h aberta. Mensagem sem texto (figurinha, reação...)
+ *   transbordo pendente) e a janela de 24 h aberta, na ordem de precedência de `quemResponde`
+ *   (S2-AJ04, `bot/quem-responde.js`). Mensagem sem texto (figurinha, reação...)
  *   ou já seguida por outra com texto não abre rodada (a seguinte responde com o histórico
  *   todo). O job é atrasado para juntar as mensagens picadas (S1-C02).
  * - Uma resposta por rajada, com o áudio (R-27): com áudio recente da conversa ainda sem
@@ -176,59 +213,51 @@ function codigoDoErro(erro) {
 }
 
 /**
- * Por que esta mensagem não abre rodada; `null` se abre. Função pura.
+ * Por que esta mensagem não abre rodada; `null` se abre. Função pura: a decisão é a de
+ * `quemResponde` (S2-AJ04, a ordem de precedência única), traduzida nos códigos de sempre.
  *
- * "Humano na conversa" (TRA-07, S1-D07, `humanoNaConversa`): uma pessoa respondeu depois da
- * última devolução ao bot, ou a conversa transbordou e aguarda humano. O bot fica calado até
- * alguém devolver a conversa ao bot.
+ * "Humano na conversa" (TRA-07, S1-D07): uma pessoa respondeu depois da última devolução ao bot,
+ * ou a conversa transbordou e aguarda humano. O bot fica calado até alguém devolver a conversa.
  *
  * @param {SituacaoDaRodada} situacao
  * @param {Date} agora
+ * @param {import('../quem-responde-na-rodada.js').SinaisDoTenant} [sinais]  flag, chave do bot,
+ *   observação e anti-loop; sem eles, só as regras da mensagem e da conversa
  * @returns {string | null}
  */
-export function motivoParaIgnorar(situacao, agora) {
-  const { mensagem, conversa } = situacao;
+export function motivoParaIgnorar(situacao, agora, sinais) {
+  return motivoDaRodadaIgnorada(situacao, quemRespondeNaRodada(situacao, agora, sinais));
+}
 
-  if (mensagem.direcao !== DIRECOES_DA_MENSAGEM.ENTRADA) {
-    return MOTIVOS_PARA_IGNORAR.NAO_E_ENTRADA;
+/**
+ * Quem responde a mensagem da rodada (S2-AJ04), num ponto só. Os sinais do tenant (flag, chave
+ * do bot, observação e anti-loop) só são lidos se as regras de cima, da mensagem e da conversa,
+ * deixariam a conversa com o bot: elas vêm antes na precedência, então a leitura não mudaria nada.
+ *
+ * @param {Portas} portas
+ * @param {{ tenantId: string, situacao: SituacaoDaRodada, agora: Date }} rodada
+ */
+async function quemRespondeARodada(portas, { tenantId, situacao, agora }) {
+  const semOsDoTenant = quemRespondeNaRodada(situacao, agora);
+
+  if (semOsDoTenant.responde !== QUEM_RESPONDE.BOT) {
+    return semOsDoTenant;
   }
 
-  if (!mensagem.texto) {
-    return MOTIVOS_PARA_IGNORAR.SEM_TEXTO;
-  }
+  const { conversa } = situacao;
+  const [iaLiberada, observacao, botLigado, pausadoPorLoop] = await Promise.all([
+    featureAtiva(tenantId, ATENDIMENTO_FEATURES.IA),
+    typeof portas.observando === 'function' ? portas.observando(tenantId) : false,
+    portas.botLigado(tenantId, conversa.canalId),
+    portas.pausado(tenantId, conversa.id),
+  ]);
 
-  if (conversa.status === STATUS_DA_CONVERSA.RESOLVIDA) {
-    return MOTIVOS_PARA_IGNORAR.CONVERSA_RESOLVIDA;
-  }
-
-  if (conversa.modoIa === MODOS_DA_IA.DESATIVADO) {
-    return MOTIVOS_PARA_IGNORAR.BOT_PAUSADO;
-  }
-
-  if (humanoNaConversa(situacao)) {
-    return MOTIVOS_PARA_IGNORAR.CONVERSA_COM_HUMANO;
-  }
-
-  const janela = conversa.janelaExpiraEm ? new Date(conversa.janelaExpiraEm) : null;
-
-  if (!janela || janela.getTime() <= agora.getTime()) {
-    return MOTIVOS_PARA_IGNORAR.JANELA_FECHADA;
-  }
-
-  if (situacao.haEntradaMaisNova) {
-    return MOTIVOS_PARA_IGNORAR.MENSAGEM_SUPERADA;
-  }
-
-  if (situacao.rajadaJaRespondida) {
-    return MOTIVOS_PARA_IGNORAR.RAJADA_JA_RESPONDIDA;
-  }
-
-  // Por último: é o único motivo que não cala a rodada de vez (ela se adia; R-27).
-  if (situacao.audioSemTranscricao) {
-    return MOTIVOS_PARA_IGNORAR.AGUARDANDO_TRANSCRICAO;
-  }
-
-  return null;
+  return quemRespondeNaRodada(situacao, agora, {
+    iaLiberada: iaLiberada === true,
+    botLigado: botLigado === true,
+    observacao: observacao === true,
+    pausadoPorLoop: pausadoPorLoop === true,
+  });
 }
 
 /**
@@ -348,6 +377,8 @@ function portasReais() {
       tomarRodada(tenantId, { ...pedido, posseSegundos: LIMITES_DA_RODADA.POSSE_SEGUNDOS }),
     liberarRodada,
     registrarDecisao,
+    // Pergunta sem resposta (S2-C06): só com a rodada gravada; nunca derruba a rodada.
+    registrarLacuna: registrarLacunaSemFalhar,
     concluirEnvio: concluirEnvioDaRodada,
     falharEnvio: falharEnvioDaRodada,
     lerPessoa: lerPessoaPeloCrm,
@@ -384,6 +415,14 @@ function portasReais() {
     observando: observacaoDoTenant,
     lerTetoDeDesconto,
     lerPoliticas: lerPoliticasDoTenant,
+    // Laço de leitura (S2-B05) e agenda do cliente no prompt.
+    leiturasDoLaco,
+    executarLeitura,
+    lerAgendaDoCliente,
+    // Arquivos enviáveis (S2-D01): a lista curta no prompt, só com `enviar_arquivo` liberada.
+    lerArquivosEnviaveis,
+    // Orçamento (S2-D04): o vigente da pessoa e a lista curta do catálogo, pelo C3.
+    lerOrcamentoDaRodada,
   };
 }
 
@@ -479,6 +518,15 @@ function portasDeTeste(simulacao, agora) {
     lerTetoDeDesconto,
     // As políticas de verdade (S2-AJ05): o simulador mostra o efeito antes de publicar.
     lerPoliticas: lerPoliticasDoTenant,
+    // Laço de leitura (S2-B05): a consulta roda de verdade (só lê) e nada é gravado. A conversa
+    // simulada não tem pessoa: sem agenda do cliente.
+    leiturasDoLaco,
+    executarLeitura: (pedido) => executarLeitura({ ...pedido, teste: true }),
+    lerAgendaDoCliente: async () => null,
+    // Os arquivos de verdade: o dono vê no simulador o que o bot enxerga (nada é enviado).
+    lerArquivosEnviaveis,
+    // Orçamento (S2-D04): sem porta. O simulador não lê o CRM (nem a lista do catálogo pelo C3)
+    // e a conversa simulada não tem pessoa: prompt, trava e precedência sem orçamento.
   };
 
   return { portas, capturado };
@@ -497,6 +545,8 @@ function portasDeTeste(simulacao, agora) {
  *   Promise<boolean>} liberarRodada
  * @property {(tenantId: string, decisao: any) => Promise<boolean | string>} registrarDecisao
  *   `true` gravou; senão nada é entregue (posse perdida ou a conversa saiu do bot)
+ * @property {(tenantId: string, rodada: any) => Promise<unknown>} [registrarLacuna]  registra a
+ *   pergunta que a base de conhecimento não cobriu (S2-C06); porta ausente (simulador): nada
  * @property {(tenantId: string, pedido: { rodadaId: string, respostaMensagemId: string }) =>
  *   Promise<boolean>} concluirEnvio
  * @property {(tenantId: string, pedido: { rodadaId: string, motivo: string }) =>
@@ -540,7 +590,121 @@ function portasDeTeste(simulacao, agora) {
  *   desconto do tenant (S2-A10); porta ausente: sem a checagem do teto no texto
  * @property {(tenantId: string) => Promise<unknown>} [lerPoliticas]  as políticas do bot
  *   (S2-AJ05) para a linha do prompt; porta ausente ou erro: sem política, prompt como antes
+ * @property {(tenantId: string, ferramentas: any[], daRotina?: Record<string, string> | null) =>
+ *   Promise<string[]>} [leiturasDoLaco]  as leituras liberadas em "Faz sozinho" (S2-B05); porta
+ *   ausente: sem laço, a rodada como antes
+ * @property {(pedido: any) => Promise<any>} [executarLeitura]  uma leitura do laço (S2-B05)
+ * @property {(tenantId: string, conversa: { conversaId: string, pessoaId: string | null }) =>
+ *   Promise<string | null>} [lerAgendaDoCliente]  o bloco "Agendamentos do cliente" (S2-B05)
+ * @property {(tenantId: string, pedido: { pessoaId: string | null, ferramentas: string[] }) =>
+ *   Promise<import('#modules/nucleo/atendimento/ferramentas/services/orcamento-da-rodada.service.js').OrcamentoDaRodada>}
+ *   [lerOrcamentoDaRodada]  o orçamento vigente da pessoa e a lista curta do catálogo (S2-D04);
+ *   porta ausente ou erro: sem orçamento (prompt, trava e precedência como antes)
+ * @property {(tenantId: string) => Promise<string | null>} [lerArquivosEnviaveis]  o bloco "Arquivos
+ *   que você pode enviar" (S2-D01); porta ausente ou erro: sem o bloco
  */
+
+/**
+ * As leituras do laço (S2-B05) pela porta. Porta ausente (dublê antigo), modo observação ou erro:
+ * nenhuma, e a rodada segue como antes (uma chamada à IA).
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ * @param {any[]} ferramentas
+ * @param {boolean} observando
+ */
+async function leiturasPelaPorta(portas, tenantId, ferramentas, observando) {
+  if (observando || typeof portas.leiturasDoLaco !== 'function') {
+    return [];
+  }
+
+  try {
+    return await portas.leiturasDoLaco(tenantId, ferramentas);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * O orçamento da rodada (S2-D04) pela porta: o vigente da pessoa da conversa (fonte da trava e da
+ * precedência) e, com `montar_orcamento` oferecida, a lista curta do catálogo. Porta ausente ou
+ * erro: sem orçamento, e a rodada fica como antes.
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ * @param {{ leadId?: string | null }} conversa
+ * @param {any[]} ferramentas
+ */
+async function orcamentoPelaPorta(portas, tenantId, conversa, ferramentas) {
+  if (typeof portas.lerOrcamentoDaRodada !== 'function') {
+    return SEM_ORCAMENTO;
+  }
+
+  try {
+    return await portas.lerOrcamentoDaRodada(tenantId, {
+      pessoaId: conversa.leadId ?? null,
+      ferramentas: ferramentas.map((ferramenta) => ferramenta.nome),
+    });
+  } catch {
+    return SEM_ORCAMENTO;
+  }
+}
+
+/**
+ * Os arquivos enviáveis (S2-D01) pela porta, só quando a ferramenta `enviar_arquivo` foi oferecida.
+ * Porta ausente ou erro: sem o bloco (a ferramenta então não tem o que escolher).
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ * @param {any[]} ferramentas
+ */
+async function arquivosPelaPorta(portas, tenantId, ferramentas) {
+  const nomes = ferramentas.map((ferramenta) => ferramenta.nome);
+
+  if (typeof portas.lerArquivosEnviaveis !== 'function' || !precisaDosArquivosEnviaveis(nomes)) {
+    return null;
+  }
+
+  try {
+    return await portas.lerArquivosEnviaveis(tenantId);
+  } catch (erro) {
+    console.warn(
+      `${PREFIXO_DO_LOG} arquivos enviáveis não lidos (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+    );
+
+    return null;
+  }
+}
+
+/**
+ * Os agendamentos do cliente (S2-B05) pela porta, só quando uma ferramenta que mexe em reserva
+ * foi oferecida. Porta ausente ou erro: sem o bloco.
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ * @param {{ id: string, leadId: string | null }} conversa
+ * @param {any[]} ferramentas
+ */
+async function agendaPelaPorta(portas, tenantId, conversa, ferramentas) {
+  const nomes = ferramentas.map((ferramenta) => ferramenta.nome);
+
+  if (typeof portas.lerAgendaDoCliente !== 'function' || !precisaDaAgendaDoCliente(nomes)) {
+    return null;
+  }
+
+  try {
+    return await portas.lerAgendaDoCliente(tenantId, {
+      conversaId: conversa.id,
+      pessoaId: conversa.leadId ?? null,
+    });
+  } catch (erro) {
+    console.warn(
+      `${PREFIXO_DO_LOG} agenda do cliente não lida (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+    );
+
+    return null;
+  }
+}
 
 /**
  * As políticas do bot (S2-AJ05) pela porta. Porta ausente (dublê antigo) ou erro na leitura:
@@ -689,9 +853,11 @@ async function lerMemoriaDaConversa(portas, tenantId, conversaId) {
  * falha definitiva ou JSON inválido viram transbordo; falha transitória lança.
  *
  * @param {Portas} portas
- * @param {{ tenantId: string, situacao: SituacaoDaRodada, agora: Date }} pedido
+ * @param {{ tenantId: string, situacao: SituacaoDaRodada, agora: Date,
+ *   rodada?: { rodadaId: string, tentativas: number }, observando?: boolean }} pedido
+ *   `rodada` e `observando`: para o laço de leitura (S2-B05)
  */
-async function consultarIA(portas, { tenantId, situacao, agora }) {
+async function consultarIA(portas, { tenantId, situacao, agora, rodada, observando = false }) {
   const { conversa, mensagem } = situacao;
   const loop = await portas.conferirLoop({
     tenantId,
@@ -711,6 +877,13 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   const lendoRotinas = rotinasPelaPorta(portas, tenantId, conversa.id);
   // Teto de desconto (S2-A10) em paralelo; nunca rejeita.
   const lendoTeto = tetoPelaPorta(portas, tenantId);
+  // Base de conhecimento (S2-C03, C11 v2) em paralelo; nunca rejeita. Sem documento ativo ou
+  // pergunta trivial: sem bloco e sem fonte, a rodada idêntica à de antes.
+  const lendoConhecimento = conhecimentoDaRodada({
+    tenantId,
+    texto: mensagem.texto,
+    comTrechos: true,
+  });
   const [historico, pessoa, catalogo, liberados, tagsDoCrm, ferramentas, memoria, politicas] =
     await Promise.all([
       portas.lerHistorico(tenantId, conversa.id),
@@ -743,31 +916,98 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
     janelaPadrao: LIMITES_DA_RODADA.HISTORICO,
   });
   const rotinas = await lendoRotinas;
+  // Orçamento da conversa (S2-D04), o ponto único: o vigente vai à precedência e à trava como
+  // fonte do nível do catálogo, à auditoria (id, número e total) e, com as ferramentas do
+  // orçamento oferecidas, ao prompt. Sem orçamento, nada muda.
+  const orcamento = await orcamentoPelaPorta(portas, tenantId, conversa, ferramentas);
+  // Precedência entre fontes (S2-AJ08), o ponto único antes da IA: compara em código os fatos da
+  // regra do dono, do catálogo, da rotina em andamento e dos trechos achados; o trecho que diverge
+  // de fonte superior sai do prompt, e cada tipo com divergência ganha uma linha. Autoridades que
+  // divergem sobre valor, prazo ou "incluso" do que o cliente perguntou: transbordo sem chamar a
+  // IA. Sem divergência, tudo como antes (mesmo prompt, nada a mais na auditoria).
+  const precedencia = precedenciaDaRodada({
+    contexto,
+    catalogo,
+    rotina: rotinas.atual,
+    orcamento: orcamento.precedencia,
+    conhecimento: await lendoConhecimento,
+    textoDoCliente: mensagem.texto,
+  });
+  const { conhecimento } = precedencia;
+
+  if (precedencia.transbordar) {
+    return {
+      contextoVersao: contexto.versao,
+      modelo: null,
+      custoCentavos: null,
+      decisao: DECISOES_DO_BOT.TRANSBORDAR,
+      motivo: MOTIVO_DIVERGENCIA_DE_FONTES,
+      resposta: null,
+      avisarCliente: false,
+      fontes: {
+        ...montarFontes({ contexto, pessoa, catalogo, historico }),
+        ...(conhecimento.fontes ? { conhecimento: conhecimento.fontes } : {}),
+        ...(orcamento.fonte ? { orcamento: orcamento.fonte } : {}),
+        precedencia: precedencia.auditoria,
+      },
+    };
+  }
+
+  // Laço de leitura (S2-B05): as consultas liberadas em "Faz sozinho" voltam ao modelo na rodada.
+  // Agenda do cliente: só com ferramenta que mexe em reserva. Sem elas, nada é lido.
+  const [noLaco, agendaDoCliente, arquivosEnviaveis] = await Promise.all([
+    leiturasPelaPorta(portas, tenantId, ferramentas, observando),
+    agendaPelaPorta(portas, tenantId, conversa, ferramentas),
+    arquivosPelaPorta(portas, tenantId, ferramentas),
+  ]);
+  // Com rotina carregada, só as leituras que ela deixa em "Faz sozinho" (nunca amplia).
+  const lacoDaVez = (carregada) => {
+    const daRotina = carregada ? autonomiasDaRotina(carregada) : null;
+    const daVez = ferramentasDaRotina(ferramentas, carregada).map((ferramenta) => ferramenta.nome);
+
+    return noLaco.filter(
+      (nome) => daVez.includes(nome) && (!daRotina || daRotina[nome] === 'autonomo'),
+    );
+  };
   // O pedido sem ferramentas e rotinas; cada chamada à IA acrescenta as da rotina carregada.
-  const semFerramentas = comEstadoDoLead(
-    comPedidoDeVendas(
-      montarMensagensParaIA({
-        contexto,
-        humano: haHumanoNoHorario(contexto.horario, agora),
-        pessoa: pessoaMascarada,
-        catalogo,
-        historico: historico.slice(-estado.janela),
-        politicas,
-      }),
-      { campos, pessoa: pessoaMascarada, tags },
+  // Trechos da base de conhecimento (S2-C03) como dado delimitado; sem trecho, nada muda.
+  const semFerramentas = comPrecedencia(
+    comConhecimento(
+      comEstadoDoLead(
+        comPedidoDeVendas(
+          montarMensagensParaIA({
+            contexto,
+            humano: haHumanoNoHorario(contexto.horario, agora),
+            pessoa: pessoaMascarada,
+            catalogo,
+            historico: historico.slice(-estado.janela),
+            politicas,
+          }),
+          { campos, pessoa: pessoaMascarada, tags },
+        ),
+        estado.bloco,
+      ),
+      conhecimento.bloco,
     ),
-    estado.bloco,
+    precedencia.linhas,
   );
   // Rotina carregada (S2-A02): só as ferramentas dela (interseção) e o detalhe dela no prompt.
   const mensagensCom = (carregada) => {
     const daVez = ferramentasDaRotina(ferramentas, carregada);
+    const nomes = daVez.map((ferramenta) => ferramenta.nome);
+    const comAgenda = comBlocosDoOrcamento(
+      comArquivosEnviaveis(
+        comAgendaDoCliente(
+          comFerramentas(semFerramentas, daVez, { noLaco: lacoDaVez(carregada) }),
+          precisaDaAgendaDoCliente(nomes) ? agendaDoCliente : null,
+        ),
+        precisaDosArquivosEnviaveis(nomes) ? arquivosEnviaveis : null,
+      ),
+      blocosDoOrcamento(orcamento, nomes),
+    );
 
     return protecao.blindarMensagens(
-      comRotinas(comFerramentas(semFerramentas, daVez), {
-        rotinas: rotinas.rotinas,
-        carregada,
-        ferramentas: daVez.map((ferramenta) => ferramenta.nome),
-      }),
+      comRotinas(comAgenda, { rotinas: rotinas.rotinas, carregada, ferramentas: nomes }),
       { permitidos },
     );
   };
@@ -776,24 +1016,86 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
 
   // Lista curta das rotinas em toda rodada; o detalhe só da carregada (uma segunda chamada quando
   // o modelo entra numa rotina nova). Sem rotina ativa: uma chamada, como antes.
-  const { resposta, rotina: consulta } = await consultarComRotinas({
+  const pedirAIA = (mensagens) =>
+    gerarRespostaIA({
+      tenantId,
+      conversaId: portas.teste ? null : conversa.id,
+      mensagens,
+      maxTokens: LIMITES_DA_RODADA.MAX_TOKENS,
+    });
+  const { resposta: primeira, rotina: consulta } = await consultarComRotinas({
     preparo: rotinas,
-    pedir: (carregada) =>
-      gerarRespostaIA({
-        tenantId,
-        conversaId: portas.teste ? null : conversa.id,
-        mensagens: mensagensCom(carregada),
-        maxTokens: LIMITES_DA_RODADA.MAX_TOKENS,
-      }),
+    pedir: (carregada) => pedirAIA(mensagensCom(carregada)),
   });
   const oferecidas = ferramentasDaRotina(ferramentas, consulta.carregada);
+  // Laço de leitura (S2-B05, extensão do C13): no máximo uma ida e volta a mais, só quando o
+  // modelo pediu uma leitura do laço; o resultado volta como dado delimitado.
+  /** @type {any[]} */
+  const leituras = [];
+  const lido = await lacoDaRodada({
+    resposta: primeira,
+    elegiveis: lacoDaVez(consulta.carregada),
+    mensagens: mensagensCom(consulta.carregada),
+    executar: async (pedido) => {
+      const leitura = await portas.executarLeitura({
+        tenantId,
+        conversa: { id: conversa.id, modoIa: conversa.modoIa, pessoaId: conversa.leadId ?? null },
+        rodadaId: portas.teste ? null : (rodada?.rodadaId ?? null),
+        tentativa: rodada?.tentativas ?? 1,
+        pedido,
+      });
+
+      // O resultado também é fonte da trava comercial (S2-AJ09).
+      leituras.push(leitura);
+
+      return leitura;
+    },
+    pedir: pedirAIA,
+  });
+  // Trava de afirmações comerciais (S2-AJ09): valor, prazo, data de entrega, "incluso" ou conta
+  // sem fonte no texto que sairia regenera UMA vez; se repetir, transborda. Sem violação, nada
+  // muda (nenhuma chamada a mais); no modo observação, só registra.
+  const travada = await travarAfirmacoes({
+    resposta: lido.resposta,
+    mensagens: mensagensCom(consulta.carregada),
+    pedir: pedirAIA,
+    observando,
+    rodada: {
+      contexto,
+      catalogo,
+      historico,
+      campos,
+      pessoa,
+      tags,
+      tetoDeDesconto: await lendoTeto,
+      primeiraResposta: ehPrimeiraResposta(situacao, historico),
+      documentos: conhecimento.bloco ? [conhecimento.bloco] : [],
+      agendaDoCliente,
+      orcamento: orcamento.trava,
+      leituras,
+      textoDaPrimeira: primeira?.texto,
+    },
+  });
+  const { resposta } = travada;
 
   if (resposta.semIA) {
     return { ...base, decisao: DECISOES_DO_BOT.TRANSBORDAR, motivo: MOTIVOS_DA_RODADA.SEM_IA };
   }
 
-  // `fontes`: auditoria (S1-D09), ids e títulos do que o modelo recebeu, nunca o prompt.
-  const fontes = montarFontes({ contexto, pessoa, catalogo, historico });
+  // `fontes`: auditoria (S1-D09), ids e títulos do que o modelo recebeu, nunca o prompt. O laço
+  // de leitura (S2-B05) entra com as leituras, os códigos e as chamadas a mais.
+  const fontes = {
+    ...montarFontes({ contexto, pessoa, catalogo, historico }),
+    ...(lido.laco ? { lacoDeLeitura: lido.laco } : {}),
+    // Base de conhecimento (S2-C03): quais trechos (ids e pontuação), nunca o texto.
+    ...(conhecimento.fontes ? { conhecimento: conhecimento.fontes } : {}),
+    // Precedência entre fontes (S2-AJ08): só com divergência (fontes, vencedora, motivo, tipo).
+    ...(precedencia.auditoria ? { precedencia: precedencia.auditoria } : {}),
+    // Trava comercial (S2-AJ09): o que violou (forma canônica) e como terminou.
+    ...(travada.auditoria ? { travaComercial: travada.auditoria } : {}),
+    // Orçamento da conversa (S2-D04): id, número e total; nunca texto.
+    ...(orcamento.fonte ? { orcamento: orcamento.fonte } : {}),
+  };
   const comUso = {
     ...base,
     modelo: resposta.modelo,
@@ -807,6 +1109,7 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
             oferecidas: oferecidas.map((ferramenta) => ferramenta.nome),
             texto: resposta.texto,
             ...(consulta.carregada ? { daRotina: autonomiasDaRotina(consulta.carregada) } : {}),
+            ...(lido.jaLidas.length > 0 ? { jaLidas: lido.jaLidas } : {}),
           },
         }
       : {}),
@@ -842,7 +1145,9 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   // Desconto acima do teto (S2-A10) que também é promessa proibida (SEG-04): vale o transbordo
   // da regra (com o aviso fixo); senão, o silencioso do preço. Nos dois, o texto não sai.
   const pelaPromessa = conferida.soDescontoAcimaDoTeto ? pelasRegras() : null;
-  const comRegras =
+  // A trava comercial (S2-AJ09) que transbordou vale por último: o texto não sai.
+  const comRegras = comTravaComercial(
+    travada,
     conferida.motivo === MOTIVO_PRECO_FORA_DO_CATALOGO
       ? pelaPromessa?.decisao === DECISOES_DO_BOT.TRANSBORDAR
         ? pelaPromessa
@@ -852,7 +1157,8 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
             motivo: conferida.motivo,
             avisarCliente: false,
           }
-      : pelasRegras();
+      : pelasRegras(),
+  );
 
   // Saída da rotina (AJ07): terminar "passando para a equipe" vira transbordo; o progresso da
   // rodada (passo avançado ou dado novo extraído) conta para o limite sem progresso.
@@ -894,6 +1200,8 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
     interativa,
     vendas,
     intencao,
+    // Pergunta sem resposta (S2-C06): o modelo disse que a base não cobre (`"sem_conteudo": true`).
+    semConteudo: lerSemConteudo(resposta.texto),
     rotina,
   };
 }
@@ -904,8 +1212,9 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
  *
  * @param {Portas} portas
  * @param {{ tenantId: string, conversa: any, rodadaId: string,
- *   pedido: { oferecidas: string[], texto: string, daRotina?: Record<string, string> }
- *     | undefined, observacao?: boolean }} rodada  `observacao`: modo observação (S2-A08)
+ *   pedido: { oferecidas: string[], texto: string, daRotina?: Record<string, string>,
+ *     jaLidas?: string[] } | undefined, observacao?: boolean }} rodada  `observacao`: modo
+ *   observação (S2-A08); `jaLidas`: leituras que já rodaram no laço (S2-B05)
  */
 async function processarFerramentasDaRodada(
   portas,
@@ -923,6 +1232,7 @@ async function processarFerramentasDaRodada(
       texto: pedido.texto,
       oferecidas: pedido.oferecidas,
       ...(pedido.daRotina ? { daRotina: pedido.daRotina } : {}),
+      ...(pedido.jaLidas ? { jaLidas: pedido.jaLidas } : {}),
       // Modo observação (S2-A08): os pedidos viram `observada`; nada executa.
       ...(observacao ? { observacao: true } : {}),
     });
@@ -990,16 +1300,38 @@ async function enviarResposta(portas, { tenantId, conversaId, rodadaId, texto, i
 }
 
 /**
+ * Pergunta sem resposta (S2-C06): a rodada gravada que a base não cobriu entra na lista do dono.
+ * Porta ausente (simulador e dublês) ou erro: nada, a rodada segue.
+ *
+ * @param {Portas} portas
+ * @param {{ tenantId: string, rodadaId: string, texto: string | null, decidida: any }} pedido
+ */
+async function registrarLacunaDaRodada(portas, { tenantId, rodadaId, texto, decidida }) {
+  if (portas.teste || typeof portas.registrarLacuna !== 'function') {
+    return;
+  }
+
+  await portas.registrarLacuna(tenantId, {
+    rodadaId,
+    texto,
+    decisao: decidida.decisao,
+    motivo: decidida.motivo,
+    fontes: decidida.fontes,
+    semConteudo: decidida.semConteudo === true,
+  });
+}
+
+/**
  * Modo observação (S2-A08, SOM-09): grava a rodada com o que o bot faria (decisão, motivo e
  * resposta, `entrega: observacao`), a rotina usada e os pedidos de ferramenta como `observada`.
  * Não envia, não transborda, não guarda rascunho, não grava dados no CRM nem a intenção.
  *
  * @param {Portas} portas
  * @param {{ tenantId: string, conversa: any, rodada: { rodadaId: string, tentativas: number },
- *   decidida: any, ids: Record<string, string> }} pedido
+ *   decidida: any, ids: Record<string, string>, texto: string | null }} pedido
  * @returns {Promise<ResultadoDaRodada>}
  */
-async function registrarObservacao(portas, { tenantId, conversa, rodada, decidida, ids }) {
+async function registrarObservacao(portas, { tenantId, conversa, rodada, decidida, ids, texto }) {
   const gravou = await portas.registrarDecisao(tenantId, {
     ...rodada,
     estado: ESTADOS_DA_RODADA.CONCLUIDA,
@@ -1017,6 +1349,8 @@ async function registrarObservacao(portas, { tenantId, conversa, rodada, decidid
   if (gravou !== true) {
     return ignorar(gravou || MOTIVOS_PARA_IGNORAR.RODADA_JA_FEITA, ids);
   }
+
+  await registrarLacunaDaRodada(portas, { tenantId, rodadaId: rodada.rodadaId, texto, decidida });
 
   if (decidida.rotina && typeof portas.registrarRotina === 'function') {
     await portas.registrarRotina({
@@ -1088,30 +1422,19 @@ export async function responderMensagem(pedido, opcoes = {}) {
 
   await portas.obsoletarRascunhos(tenantId, situacao);
 
-  const motivo = motivoParaIgnorar(situacao, agora);
+  // Quem responde (S2-AJ04): a ordem de precedência única decide se o bot cala, e por quê.
+  const quem = await quemRespondeARodada(portas, { tenantId, situacao, agora });
+  const motivo = motivoDaRodadaIgnorada(situacao, quem);
   const esperaAudio = motivo === MOTIVOS_PARA_IGNORAR.AGUARDANDO_TRANSCRICAO;
 
   if (motivo && !esperaAudio) {
     return ignorar(motivo, ids);
   }
 
-  if (!(await featureAtiva(tenantId, ATENDIMENTO_FEATURES.IA))) {
-    return ignorar(MOTIVOS_PARA_IGNORAR.IA_DESLIGADA, ids);
-  }
-
   const { conversa } = situacao;
   // Modo observação (S2-A08, SOM-09): o bot pensa a resposta e registra o que faria, mas nada
   // sai e nada é feito. Vale com o bot desligado (é o jeito de avaliar antes de ligar).
-  const observando =
-    typeof portas.observando === 'function' && (await portas.observando(tenantId)) === true;
-
-  if (!observando && !(await portas.botLigado(tenantId, conversa.canalId))) {
-    return ignorar(MOTIVOS_PARA_IGNORAR.BOT_DESLIGADO, ids);
-  }
-
-  if (await portas.pausado(tenantId, conversa.id)) {
-    return ignorar(MOTIVO_BOT_PAUSADO_POR_LOOP, ids);
-  }
+  const observando = quem.observa;
 
   if (
     esperaAudio &&
@@ -1132,7 +1455,7 @@ export async function responderMensagem(pedido, opcoes = {}) {
   try {
     decidida =
       (await portas.transbordoAntesDaIA(tenantId, situacao.mensagem.texto)) ??
-      (await consultarIA(portas, { tenantId, situacao, agora }));
+      (await consultarIA(portas, { tenantId, situacao, agora, rodada, observando }));
   } catch (erro) {
     if (ehTransitorio(erro) && !tentativaFinal) {
       await portas.liberarRodada(tenantId, rodada);
@@ -1166,7 +1489,14 @@ export async function responderMensagem(pedido, opcoes = {}) {
   });
 
   if (observando) {
-    return registrarObservacao(portas, { tenantId, conversa, rodada, decidida, ids });
+    return registrarObservacao(portas, {
+      tenantId,
+      conversa,
+      rodada,
+      decidida,
+      ids,
+      texto: situacao.mensagem.texto,
+    });
   }
 
   const resposta = decidida.resposta ?? null;
@@ -1207,6 +1537,13 @@ export async function responderMensagem(pedido, opcoes = {}) {
     await registrarIntencao(tenantId, { conversaId: conversa.id, intencao: decidida.intencao });
   }
 
+  await registrarLacunaDaRodada(portas, {
+    tenantId,
+    rodadaId: rodada.rodadaId,
+    texto: situacao.mensagem.texto,
+    decidida,
+  });
+
   // Qual rotina a rodada usou e como saiu (S2-A02, AJ07), com o custo da rodada (C6).
   if (decidida.rotina && typeof portas.registrarRotina === 'function') {
     await portas.registrarRotina({
@@ -1237,7 +1574,8 @@ export async function responderMensagem(pedido, opcoes = {}) {
     rodadaId: rodada.rodadaId,
     decisao: decidida.decisao,
     entrega,
-    ...(portas.teste ? { resposta, vendas } : {}),
+    // Modo teste: `fontes` da rodada (não gravada) vira o "por que respondeu" do simulador (AJ06).
+    ...(portas.teste ? { resposta, vendas, fontes: decidida.fontes ?? null } : {}),
     ...(portas.teste && ferramentas.length > 0 ? { ferramentas } : {}),
     ...(portas.teste && decidida.rotina
       ? { rotina: { titulo: decidida.rotina.titulo, situacao: decidida.rotina.situacao } }

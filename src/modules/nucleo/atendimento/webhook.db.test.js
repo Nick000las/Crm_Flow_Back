@@ -55,6 +55,7 @@ import { baixarMidia } from './services/midia.service.js';
 const filas = vi.hoisted(() => ({
   enfileirarEntradas: vi.fn(),
   enfileirarMidia: vi.fn(),
+  enfileirarLeituraDeImagem: vi.fn(),
   encerrarFilas: vi.fn(),
 }));
 

@@ -23,8 +23,10 @@ import { registrarRotasLeads } from './controllers/leads.controller.js';
 import { registrarRotasLgpd } from './controllers/lgpd.controller.js';
 import { registrarRotasListas } from './controllers/listas.controller.js';
 import { registrarRotasOportunidades } from './controllers/oportunidades.controller.js';
+import { registrarRotasOrcamentos } from './controllers/orcamentos.controller.js';
 import { registrarRotasPermissoes } from './controllers/permissoes.controller.js';
 import { registrarRotasPipelines } from './controllers/pipelines.controller.js';
+import { registrarRotasPontuacaoDaConversa } from './controllers/pontuacao-conversa.controller.js';
 import { registrarRotasRegras } from './controllers/regras.controller.js';
 import { registrarRotasScore } from './controllers/score.controller.js';
 import { registrarRotasUsuarios } from './controllers/usuarios.controller.js';
@@ -77,6 +79,7 @@ export const crmModule = {
     registrarRotasListas(app);
     registrarRotasPipelines(app);
     registrarRotasOportunidades(app);
+    registrarRotasOrcamentos(app);
     registrarRotasLayout(app);
     registrarRotasAtividades(app);
     registrarRotasDuplicidade(app);
@@ -86,6 +89,7 @@ export const crmModule = {
     registrarRotasDistribuicao(app);
     registrarRotasPermissoes(app);
     registrarRotasScore(app);
+    registrarRotasPontuacaoDaConversa(app);
     registrarRotasLgpd(app);
     registrarRotasFormularios(app);
     registrarRotasForecast(app);

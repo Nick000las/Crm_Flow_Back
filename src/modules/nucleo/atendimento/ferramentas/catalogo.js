@@ -5,11 +5,19 @@
  * lista está vazia e o bot se comporta como antes.
  */
 import abrirCardServico from './abrir-card-servico.ferramenta.js';
+import agendarHorario from './agendar-horario.ferramenta.js';
 import atribuirResponsavel from './atribuir-responsavel.ferramenta.js';
+import cancelarAgendamento from './cancelar-agendamento.ferramenta.js';
+import confirmarAgendamento from './confirmar-agendamento.ferramenta.js';
+import consultarDisponibilidade from './consultar-disponibilidade.ferramenta.js';
 import criarTarefa from './criar-tarefa.ferramenta.js';
 import { definirFerramenta } from './definicao.js';
+import enviarArquivo from './enviar-arquivo.ferramenta.js';
+import enviarOrcamento from './enviar-orcamento.ferramenta.js';
 import etiquetar from './etiquetar.ferramenta.js';
+import montarOrcamento from './montar-orcamento.ferramenta.js';
 import moverEtapa from './mover-etapa.ferramenta.js';
+import remarcarAgendamento from './remarcar-agendamento.ferramenta.js';
 import transferirParaEquipe from './transferir-para-equipe.ferramenta.js';
 
 /**
@@ -25,6 +33,14 @@ const FERRAMENTAS_DO_ATENDIMENTO = Object.freeze([
   atribuirResponsavel, // S2-A05: responsável da equipe (nunca MASTER)
   abrirCardServico, // S2-A06: card no funil de serviço, idempotente
   transferirParaEquipe, // S2-AJ03: transbordo com resumo e motivo (etapa só pela decisão 7)
+  consultarDisponibilidade, // S2-B02: horários livres da agenda (C14), só leitura
+  agendarHorario, // S2-B02 (S2-B05: pendente até o "sim"): reserva na agenda (C14), decisão 7
+  confirmarAgendamento, // S2-B05: o "sim" do cliente confirma a pendente desta conversa
+  remarcarAgendamento, // S2-B05: só agendamento da pessoa da conversa; sempre pede aprovação
+  cancelarAgendamento, // S2-B05: só agendamento da pessoa da conversa; irreversível
+  enviarArquivo, // S2-D01: um arquivo da biblioteca, pela fila e pela janela de 24 h; teto sombra
+  montarOrcamento, // S2-D04: rascunho com itens do catálogo por id; desconto acima do teto: só o dono
+  enviarOrcamento, // S2-D04: PDF do orçamento pela fila e pela janela de 24 h; teto sombra
 ]);
 
 /** @type {Map<string, ReturnType<typeof definirFerramenta>>} */

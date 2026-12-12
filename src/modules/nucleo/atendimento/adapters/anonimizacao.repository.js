@@ -217,6 +217,21 @@ export function anonimizarDadosDoTitular(tenantId, pessoaId) {
       ),
     );
 
+    // O que o bot leu nas imagens (S2-D05, 0167): a foto some e a descrição também.
+    await tx.$executeRaw`
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      DELETE FROM modulo_atendimento.leituras_de_imagem li
+      WHERE
+        li.tenant_id = ${tenantId}::uuid
+        AND li.conversa_id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
+    `;
+
     // Texto que o bot redigiu (S1-C01, 0077): sai junto com as mensagens; a rodada fica.
     await tx.$executeRaw`
       WITH

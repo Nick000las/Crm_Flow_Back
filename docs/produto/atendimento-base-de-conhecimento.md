@@ -134,6 +134,7 @@ buscarPorPergunta({ tenantId, pergunta, limite?, pontuacaoMinima? }, opcoes?)
 
 - A consulta roda por `getTenantClient(tenantId)` (RLS) e também filtra por `tenant_id`. Só entram trechos de documentos fora do estado `erro`.
 - Teste 9 da sprint (`documentos.db.test.js`): o tenant B nunca recebe trecho do tenant A, nem pela busca nem pelo id.
+- **S2-C03:** o bot usa a busca **híbrida** (vetor + texto em português, RRF), em `conhecimento/busca-hibrida/busca-hibrida.publico.js` (`buscarConhecimento`, C11 v2), que também respeita arquivamento e validade (migration `0160`). Ver `docs/bot/contratos.md` (C11 v2) e `docs/produto/atendimento.md`.
 
 ## Segurança
 

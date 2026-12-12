@@ -13,6 +13,7 @@ import {
   MODULO_ATENDIMENTO,
   STATUS_DA_CONVERSA,
 } from '#modules/nucleo/atendimento/constants.js';
+import { modoObservacaoLigado } from '#modules/nucleo/atendimento/ferramentas/services/configuracao.service.js';
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { podeVerConversa } from '#modules/nucleo/atendimento/inbox/visibilidade.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
@@ -32,6 +33,7 @@ import {
   RETOMADA_DAS_PAUSAS,
 } from '../bot-na-conversa.constants.js';
 import { acoesDoBot, motivoDoBotCalado } from '../humano-na-conversa.js';
+import { quemResponde } from '../quem-responde.js';
 import { retomarBotPausadoPorLoop } from './anti-loop.service.js';
 
 /**
@@ -79,13 +81,38 @@ const iso = (data) => (data ? new Date(data).toISOString() : null);
 const pessoa = (id, nome) => (id ? { id, nome: nome ?? null } : null);
 
 /**
+ * @typedef {{ iaLiberada: boolean, botLigado: boolean, observacao: boolean }} SinaisDoTenant
+ */
+
+/**
+ * Quem responde a conversa (S2-AJ04): campo próprio, separado da etapa do negócio, pela mesma
+ * ordem de precedência da rodada do bot (sem as regras da mensagem nem a janela de 24 h).
+ *
+ * @param {Linha} linha
+ * @param {SinaisDoTenant} sinais
+ */
+function quemRespondeNaConversa(linha, sinais) {
+  return quemResponde({
+    conversaResolvida: linha.status === STATUS_DA_CONVERSA.RESOLVIDA,
+    modoIa: linha.modoIa,
+    pausadoAte: linha.pausadoAte ?? null,
+    humanoNaConversa: linha.saidaHumana === true,
+    aguardandoHumano: linha.transbordoPendente === true,
+    gatilhoDoTransbordo: linha.transbordoGatilho ?? null,
+    pausadoPorLoop: linha.pausadoPorLoop === true,
+    ...sinais,
+  });
+}
+
+/**
  * O estado no formato da resposta.
  *
  * @param {string} conversaId
  * @param {Linha} linha
  * @param {boolean} ligado  flag `atendimento.ia` e a chave do bot (geral e do canal, S1-G01)
+ * @param {SinaisDoTenant} [sinaisDoTenant]  para `quemResponde`; sem eles, vale `ligado` e sem observação
  */
-export function botDaResposta(conversaId, linha, ligado) {
+export function botDaResposta(conversaId, linha, ligado, sinaisDoTenant) {
   const sinais = {
     status: linha.status,
     modoIa: linha.modoIa,
@@ -115,6 +142,10 @@ export function botDaResposta(conversaId, linha, ligado) {
     humanoNaConversa: sinais.humanoNaConversa,
     pausadoPorLoop: linha.pausadoPorLoop,
     ...acoesDoBot(sinais, motivo),
+    quemResponde: quemRespondeNaConversa(
+      linha,
+      sinaisDoTenant ?? { iaLiberada: ligado, botLigado: ligado, observacao: false },
+    ),
   };
 }
 
@@ -180,11 +211,32 @@ async function estadoDepois(tenantId, conversaId) {
     throw erroNaoEncontrado(CONVERSA_NAO_ENCONTRADA);
   }
 
-  const ligado =
-    (await featureAtiva(tenantId, ATENDIMENTO_FEATURES.IA)) &&
-    (await botEstaLigado(tenantId, linha.canalId));
+  const iaLiberada = await featureAtiva(tenantId, ATENDIMENTO_FEATURES.IA);
+  const botLigado = iaLiberada && (await botEstaLigado(tenantId, linha.canalId));
+  const sinais = {
+    iaLiberada: iaLiberada === true,
+    botLigado: botLigado === true,
+    observacao: iaLiberada === true && (await observacaoSemFalhar(tenantId)),
+  };
 
-  return { bot: botDaResposta(conversaId, linha, ligado) };
+  return { bot: botDaResposta(conversaId, linha, sinais.botLigado, sinais) };
+}
+
+/**
+ * O modo observação do tenant (S2-A08). Erro na leitura: desligado, como na rodada do bot.
+ *
+ * @param {string} tenantId
+ */
+async function observacaoSemFalhar(tenantId) {
+  try {
+    return (await modoObservacaoLigado(tenantId)) === true;
+  } catch {
+    console.warn(
+      `${PREFIXO_DO_LOG} modo observação não lido no estado do bot (tenant ${tenantId})`,
+    );
+
+    return false;
+  }
 }
 
 /**

@@ -60,6 +60,7 @@ export function blocoDasRegras({ contexto, pessoa }) {
     'Regras de resposta:',
     '- Responda só com o que está na base acima (dados do negócio, perguntas frequentes, produtos e serviços) e no histórico. Não invente nem suponha.',
     '- Assunto do negócio que não está na base: não chute. Use "decisao": "transbordar" com "motivo": "sem_informacao"; o sistema avisa o cliente que a equipe vai verificar.',
+    '- Se a sua resposta disser que você não tem a informação pedida, inclua no mesmo objeto JSON o campo "sem_conteudo": true (só nesse caso; é como o dono descobre o que falta na base).',
     '- Mensagem ambígua ou sem um dado necessário: use "perguntar", com uma pergunta curta e objetiva por vez.',
     '- Use o histórico da conversa: não repita perguntas já respondidas nem peça de novo o que o cliente já disse.',
     '- Assunto sem relação com o negócio (política, tarefa escolar, conselho pessoal, outras empresas): recuse com educação em uma frase e ofereça ajuda com o que a empresa faz, com "decisao": "responder".',

@@ -393,7 +393,10 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
         r.id::text AS "respondendoA",
         m.created_at AS "criadaEm",
         to_char(m.created_at, ${FORMATO_DO_CURSOR}) AS "cursorEm",
-        m.seq::text AS seq
+        m.seq::text AS seq,
+        li.tipo AS "leituraTipo",
+        li.nota AS "leituraNota",
+        ob.numero AS "orcamentoNumero"
       FROM
         modulo_atendimento.mensagens m
         LEFT JOIN public.arquivos a ON a.tenant_id = m.tenant_id
@@ -401,6 +404,13 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
         LEFT JOIN public.usuarios u ON u.tenant_id = m.tenant_id
         AND u.id = m.usuario_id
         LEFT JOIN modulo_atendimento.persona p ON p.tenant_id = m.tenant_id
+        -- Leitura da imagem (S2-D05): a nota 'lido por IA' abaixo da foto.
+        LEFT JOIN modulo_atendimento.leituras_de_imagem li ON li.tenant_id = m.tenant_id
+        AND li.mensagem_id = m.id
+        AND li.estado = 'lida'
+        -- Orçamento enviado pelo bot (S2-D04): o rótulo 'Orçamento nº X enviado' na bolha.
+        LEFT JOIN modulo_atendimento.orcamentos_do_bot ob ON ob.tenant_id = m.tenant_id
+        AND ob.mensagem_id = m.id
         LEFT JOIN modulo_atendimento.mensagens r ON r.tenant_id = m.tenant_id
         AND r.canal_id = m.canal_id
         AND r.external_id = m.conteudo_saida ->> 'respondendoA'

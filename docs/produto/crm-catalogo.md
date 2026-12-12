@@ -62,7 +62,104 @@ A lista vem em `{ itens, truncado }`: o `limite` padrão e máximo é 200 e `tru
 
 ## Estado
 
-| Feature                | Back   | Front         | Flag           | Origem      |
-| ---------------------- | ------ | ------------- | -------------- | ----------- |
-| CRUD do catálogo       | pronto | S1-B12-front  | `crm.catalogo` | S1-B12-back |
-| `listarCatalogo` (bot) | pronto | não se aplica | `crm.catalogo` | S1-B13      |
+| Feature                | Back   | Front                                    | Flag           | Origem      |
+| ---------------------- | ------ | ---------------------------------------- | -------------- | ----------- |
+| CRUD do catálogo       | pronto | S1-B12-front                             | `crm.catalogo` | S1-B12-back |
+| `listarCatalogo` (bot) | pronto | não se aplica                            | `crm.catalogo` | S1-B13      |
+| Catálogo estruturado   | pronto | S2-AJ02 (tela "Catálogo" do Atendimento) | `crm.catalogo` | S2-AJ02     |
+
+## Catálogo estruturado (S2-AJ02)
+
+> Estado em 12/12/2026. Decisão 1 dos ajustes: **preço e composição** do que o bot e o orçamento
+> dizem vêm do catálogo estruturado; o RAG (documentos, S2-C03) fica para FAQ e política.
+
+### Modelo por item
+
+Mesma tabela `modulo_crm.catalogo_item`, evoluída pela migration `0183` (colunas novas) e com a
+trilha `modulo_crm.catalogo_item_auditoria` (`0184`). O id é o mesmo de sempre (estável): o
+orçamento (`crm_orcamento_item.catalogo_item_id`) e o bot continuam apontando certo.
+
+| Campo (API)                         | Coluna                                        | Regra                                                                                                                                                                                                                                              |
+| ----------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                | `id`                                          | uuid estável                                                                                                                                                                                                                                       |
+| `nome`                              | `nome`                                        | 1 a 120, único por empresa sem diferenciar maiúscula                                                                                                                                                                                               |
+| `tipo`                              | `tipo`                                        | `produto` ou `servico` (padrão `produto`)                                                                                                                                                                                                          |
+| `codigo`                            | `codigo`                                      | SKU opcional, até 40, único por empresa sem diferenciar maiúscula                                                                                                                                                                                  |
+| `categoria`                         | `categoria`                                   | até 60                                                                                                                                                                                                                                             |
+| `descricaoCurta`                    | `descricao_curta`                             | até 200; é o que vai ao prompt                                                                                                                                                                                                                     |
+| `descricao`                         | `descricao`                                   | até 2000 (a de antes)                                                                                                                                                                                                                              |
+| `preco`                             | `preco_centavos`, `a_partir_de`               | centavos inteiros; `null` = sob consulta                                                                                                                                                                                                           |
+| `moeda`                             | `moeda`                                       | só `BRL`                                                                                                                                                                                                                                           |
+| `unidade`                           | `unidade`                                     | unidade de venda (hora, kit, m²), até 30                                                                                                                                                                                                           |
+| `precoEspecial`                     | `preco_especial_centavos`, `_inicio`, `_fim`  | exige preço e é menor que ele; `fim` > `inicio`; vigente = sem início ou já começou, e sem fim ou ainda não acabou                                                                                                                                 |
+| `precoVigente`                      | calculado                                     | o especial vigente ou o normal, com `especial: true/false`                                                                                                                                                                                         |
+| `composicao`                        | `composicao` (JSONB)                          | até 30 componentes `{ nome, inclusao: incluso \| opcional \| nao_incluso, precoAdicionalCentavos, quantidade }`; opcional exige preço adicional (0 vale), os outros não têm preço; nome não repete (o mesmo componente nunca é incluso e opcional) |
+| `prazo`                             | `prazo_texto`, `prazo_valor`, `prazo_unidade` | texto até 120 + número (1 a 9999) e `dias`/`horas` juntos, opcionais                                                                                                                                                                               |
+| `ativo`, `arquivado`, `arquivadoEm` | `ativo`, `arquivado_em`                       | arquivar = inativo + data (o banco proíbe arquivado ativo); desarquivar volta inativo                                                                                                                                                              |
+| `ordem`                             | `ordem`                                       | 0 a 9999; a lista e o bot ordenam por ordem e nome                                                                                                                                                                                                 |
+| `versao`, `atualizadoPor`           | `versao`, `updated_by`                        | a versão sobe em toda mudança (trigger, inclusive pela rota antiga)                                                                                                                                                                                |
+
+Teto: **500 itens por empresa** (arquivados contam), conferido no service (409) e garantido no banco
+por trigger com trava por tenant. RLS `tenant_isolation` nas duas tabelas; a auditoria é append-only
+(o `app_tenant` só lê e insere) e guarda só os NOMES dos campos que mudaram.
+
+### Migração (estratégia)
+
+Evoluir em lugar, sem mover dado: só `ADD COLUMN` com padrão ou nulo. Os itens de antes ficam com
+tipo `produto`, moeda `BRL`, composição vazia, sem preço especial, sem prazo, ordem 0 e versão 1, e a
+leitura nova (`formatarItemEstruturado`) é o leitor de compatibilidade. Idempotente (`IF NOT EXISTS`,
+constraints recriadas, `CREATE OR REPLACE`); verificado reaplicando as duas migrations duas vezes num
+banco com itens antigos, sem diferença nas colunas da 0090. O desfazer está em comentário no fim da
+`0183` e da `0184` (perde só o que foi preenchido nas colunas novas). Escolhido em vez de tabela nova +
+adapter porque mantém um único lugar de verdade e não quebra o orçamento nem o `listarCatalogo`.
+
+### Rotas novas (tela "Catálogo" do Atendimento)
+
+Flag `crm.catalogo`. Leitura: qualquer papel. Escrita, auditoria e importação: DONO e MASTER.
+
+| Método e caminho                                         | O que faz                                                                                                                                                                               |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /crm/catalogo/itens`                                | `busca`, `tipo`, `categoria`, `estado` (`atuais` padrão, `ativos`, `inativos`, `arquivados`, `todos`), `limite` (padrão e máx. 500) → `{ itens, truncado, total, limites, categorias }` |
+| `GET /crm/catalogo/itens/:id`                            | um item                                                                                                                                                                                 |
+| `POST /crm/catalogo/itens`                               | cria (201); 409 nome, código ou teto                                                                                                                                                    |
+| `PUT /crm/catalogo/itens/:id`                            | salva o item inteiro com `versao`; 409 `fields.versao` se alguém salvou antes                                                                                                           |
+| `POST /crm/catalogo/itens/:id/arquivar` e `/desarquivar` | arquiva ou volta (inativo)                                                                                                                                                              |
+| `GET /crm/catalogo/itens/:id/auditoria`                  | `{ eventos: [{ acao, versao, usuarioId, campos, criadoEm }] }`, até 50                                                                                                                  |
+| `POST /crm/catalogo/importacao/previa`                   | `{ texto }` → prévia linha a linha (`criar`, `atualizar`, `erro` com a coluna), `podeImportar`                                                                                          |
+| `POST /crm/catalogo/importacao`                          | `{ texto }` → `{ criados, atualizados }`; tudo ou nada                                                                                                                                  |
+| `GET /crm/catalogo/exportacao`                           | `{ nomeDoArquivo, conteudo }` (CSV `;` com BOM)                                                                                                                                         |
+
+Importação: CSV com `;` ou `,`, ou tabela colada (TAB); 1ª linha é o cabeçalho (apelidos aceitos,
+sem acento); até 500 linhas e 500 000 caracteres. Colunas: `nome; tipo; codigo; categoria;
+descricao_curta; descricao; preco; a_partir_de; unidade; preco_especial; especial_inicio;
+especial_fim; inclusos; opcionais; nao_inclusos; prazo; prazo_valor; prazo_unidade; ativo; ordem`.
+Listas com `|`; opcional como `Suporte (+50,00)`; quantidade como `2x Cabo`. Atualiza pelo código
+ou, sem código, pelo nome. O exportado reimporta sem perda (testado no banco). As rotas antigas
+`/crm/catalogo` (CAT-01) continuam iguais.
+
+### Consumidores
+
+- **Bot (C3 `listarCatalogo`)**: cada item ganha só os campos estruturados preenchidos (`tipo`,
+  `categoria`, `descricaoCurta`, `unidade`, `composicao`, `prazo`); com preço especial vigente,
+  `preco` é o especial e `precoCheio`/`especialAte` vão junto. Inativos e arquivados não vêm.
+- **Prompt** (`bot/vendas/catalogo.js`): linha compacta `- Kit Pro (R$ 1.200,00): resumo; inclui:
+A, B; opcional: C (+R$ 50,00); não inclui: D; prazo: 5 dias úteis`; o item relevante à última
+  pergunta do cliente primeiro; teto de 40 itens e 6 000 caracteres (~1 500 tokens), descrição
+  cortada em 160. Medição (4 caracteres por token): 10 itens curtos 230 → 230 tokens; 50 itens com
+  descrição de 380 caracteres 5 065 → 1 532 (32 itens no prompt); 50 kits com composição e prazo
+  5 040 → 1 584 (27 itens). O que fica de fora do prompt continua sendo fonte da trava.
+- **Trava (S2-AJ09)** e **precedência (S2-AJ08)**: o item vira frases ("X inclui A.", "X não inclui
+  B.", "C é opcional no X, cobrado à parte: R$ 50,00.", "Prazo do X: …") pelos pontos de extensão que
+  elas já têm (`montarFontesDaTrava`, entrada de catálogo de `textosDasFontes`); valores autorizados
+  incluem o preço normal e o adicional de cada opcional. Regra de preço (VEN-04): idem.
+- **Orçamento (S2-D02)**: `buscarItensDoCatalogoPorIds` devolve o preço VIGENTE.
+- **Ferramentas do bot (S2-D04)**: `listarItensDoCatalogo(ator, { ids?, ativos? })` na API pública
+  do CRM (C3), no formato `ItemEstruturado`.
+
+### Pendências
+
+- Política de exibição de preço por item ou etapa (mostrar, só após diagnóstico, ocultar) e mídia
+  nativa por item, citadas no AJ02 original, não entraram nesta entrega.
+- Variantes (tamanho, cor) como itens filhos não existem: cada variante é um item.
+- A tela antiga do CRM (Configurações → Catálogo) e o seletor do orçamento seguem nas rotas antigas
+  e mostram o preço normal; o orçamento aceita o preço vigente.

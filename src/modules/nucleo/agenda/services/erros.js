@@ -1,6 +1,7 @@
 /**
  * @file Erros tipados da agenda: cada fábrica devolve um `AppError` público (404, 409 ou 400 com
- * `fields`), para os services falarem de domínio sem montar resposta HTTP.
+ * `fields`), para os services falarem de domínio sem montar resposta HTTP. A reserva (S2-B02,
+ * C14) acrescenta o 409 de horário indisponível com `details.motivo` (lista fechada).
  */
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -65,3 +66,49 @@ export const erroFusoDoTenant = () =>
   invalido('tenant', 'O fuso horário da empresa não está configurado');
 export const erroExpedienteSobreposto = () =>
   invalido('intervalos', 'Há intervalos do expediente que se sobrepõem no mesmo dia');
+
+export const erroReservaNaoEncontrada = () => naoEncontrado('Reserva não encontrada');
+export const erroHorarioInvalido = (campo = 'inicio') =>
+  invalido(campo, 'Informe o horário em ISO 8601 com fuso ou AAAA-MM-DDTHH:MM (hora local)');
+export const erroMinutoQuebrado = (campo = 'inicio') =>
+  invalido(campo, 'O horário deve cair em minuto cheio');
+export const erroDuracaoInvalida = (campo = 'duracaoMinutos') =>
+  invalido(campo, 'Informe o serviço ou a duração, de 5 a 1440 minutos');
+export const erroFimNaoBateComServico = () =>
+  invalido('fim', 'O fim não bate com a duração do serviço');
+export const erroConsultaSemAlvo = () => invalido('recursoId', 'Informe o recurso ou o serviço');
+export const erroCampoInvalido = (campo, mensagem) => invalido(campo, mensagem);
+export const erroRecursoComReservas = () =>
+  conflito('id', 'O recurso tem reservas; desative em vez de excluir');
+
+/**
+ * 409 do horário que não pode ser reservado. `details.motivo` é um de
+ * `MOTIVOS_DE_INDISPONIBILIDADE`, para quem chama explicar ao cliente sem ler a mensagem.
+ *
+ * @param {string} motivo
+ */
+export function erroHorarioIndisponivel(motivo) {
+  return new AppError({
+    statusCode: HTTP_STATUS.CONFLICT,
+    code: ERROR_CODES.RESOURCE_CONFLICT,
+    message: 'Esse horário não está disponível',
+    fields: { inicio: ['Esse horário não está disponível'] },
+    details: { motivo },
+  });
+}
+
+/**
+ * 409 de uma mudança que o estado da reserva não permite (`details.motivo`: `cancelada`,
+ * `expirada`, `chave_reutilizada`).
+ *
+ * @param {string} motivo
+ * @param {string} mensagem
+ */
+export function erroEstadoDaReserva(motivo, mensagem) {
+  return new AppError({
+    statusCode: HTTP_STATUS.CONFLICT,
+    code: ERROR_CODES.RESOURCE_CONFLICT,
+    message: mensagem,
+    details: { motivo },
+  });
+}

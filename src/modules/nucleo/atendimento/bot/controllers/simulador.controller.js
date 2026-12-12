@@ -29,6 +29,6 @@ export function registrarRotasDoSimulador(app) {
     const { tenantId } = req.tenantContext;
     const simulacao = simuladorBodySchema.parse(req.body);
 
-    return sendSuccess(reply, await simularConversa(tenantId, simulacao));
+    return sendSuccess(reply, await simularConversa(tenantId, simulacao, { comFonte: true }));
   });
 }

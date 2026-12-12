@@ -1,6 +1,7 @@
 /**
  * @file Conversões puras entre instante e relógio local de um fuso IANA (data, dia da semana,
  * minutos do dia), com horário de verão: hora que não existe vira `null`. Sem banco nem HTTP.
+ * `lerInstante` (S2-B02) lê o horário que vem de fora: com fuso explícito ou no relógio local.
  */
 import { TEMPO } from '../constants.js';
 
@@ -117,4 +118,71 @@ export function chaveDoDia({ ano, mes, dia }) {
 /** Chave `AAAA-MM-DD` do dia local em que o instante cai no fuso. */
 export function chaveDoDiaLocal(instanteMs, fuso) {
   return chaveDoDia(partesLocais(instanteMs, fuso));
+}
+
+/** `AAAA-MM-DD` (dia local) e `AAAA-MM-DDTHH:MM[:SS]` sem fuso (hora local). */
+const DIA_LOCAL = /^(\d{4})-(\d{2})-(\d{2})$/u;
+const HORA_LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/u;
+/** ISO 8601 com fuso explícito (`Z` ou `±HH:MM`). */
+const COM_FUSO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/u;
+
+/** @param {RegExpExecArray} achado */
+function diaDoTexto(achado) {
+  const [, ano, mes, dia] = Array.from(achado, Number);
+  const conferido = new Date(Date.UTC(ano, mes - 1, dia));
+  const existe =
+    conferido.getUTCFullYear() === ano &&
+    conferido.getUTCMonth() === mes - 1 &&
+    conferido.getUTCDate() === dia;
+
+  return existe ? { ano, mes, dia } : null;
+}
+
+/**
+ * O instante de um horário vindo de fora (C14). Aceita `Date`, ms, ISO com fuso (`Z`,
+ * `-03:00`), `AAAA-MM-DDTHH:MM` sem fuso (hora no relógio do `fuso` do tenant) e
+ * `AAAA-MM-DD` (meia-noite local). Hora local que não existe (salto do horário de verão),
+ * data impossível ou texto fora desses formatos: `null`.
+ *
+ * @param {Date | number | string} valor
+ * @param {string} fuso  IANA do tenant
+ * @returns {number | null}  ms desde a época
+ */
+export function lerInstante(valor, fuso) {
+  if (valor instanceof Date || typeof valor === 'number') {
+    const ms = new Date(valor).getTime();
+
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  if (typeof valor !== 'string') {
+    return null;
+  }
+
+  const soDia = DIA_LOCAL.exec(valor);
+  const comHora = soDia ? null : HORA_LOCAL.exec(valor);
+  const achado = soDia ?? comHora;
+
+  if (achado) {
+    const dia = diaDoTexto(achado);
+    const [, , , , hora = 0, minuto = 0, segundo = 0] = comHora ? Array.from(comHora, Number) : [];
+    const dentroDoDia =
+      hora < TEMPO.MINUTOS_POR_DIA / TEMPO.MINUTOS_POR_HORA &&
+      minuto < TEMPO.MINUTOS_POR_HORA &&
+      (Number.isNaN(segundo) || segundo === 0);
+
+    if (!dia || !dentroDoDia) {
+      return null;
+    }
+
+    return instanteLocal(dia, hora * TEMPO.MINUTOS_POR_HORA + minuto, fuso);
+  }
+
+  if (!COM_FUSO.test(valor)) {
+    return null;
+  }
+
+  const ms = new Date(valor).getTime();
+
+  return Number.isNaN(ms) ? null : ms;
 }

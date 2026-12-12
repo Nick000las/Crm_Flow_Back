@@ -1,5 +1,5 @@
 /**
- * @file ADAPTER: `modulo_crm.catalogo_item` (migration 0090). Toda leitura e escrita passa por
+ * @file ADAPTER: `modulo_crm.catalogo_item` (migrations 0090 e 0183). Toda leitura e escrita passa por
  * `getTenantClient` (RLS) e ainda filtra `tenant_id`. Também serve ao `listarCatalogo` da API
  * pública (S1-B13), com `ativo: true`.
  */
@@ -29,8 +29,9 @@ function trechoLiteral(busca) {
 }
 
 /**
- * Itens do tenant por nome. Pede uma linha a mais que o `limite` para quem chama saber se
- * houve corte (`truncado`).
+ * Itens do tenant por `ordem` e nome (S2-AJ02: a ordem do dono vem antes; sem ordem, por nome),
+ * já com as colunas estruturadas da 0183 que o bot lê (`estruturaParaOBot`). Pede uma linha a
+ * mais que o `limite` para quem chama saber se houve corte (`truncado`).
  *
  * @param {string} tenantId
  * @param {{ busca?: string, ativo?: boolean, limite: number }} filtro
@@ -50,7 +51,21 @@ export function listarItens(tenantId, { busca, ativo, limite }) {
         a_partir_de,
         ativo,
         created_at,
-        updated_at
+        updated_at,
+        tipo,
+        categoria,
+        descricao_curta,
+        unidade,
+        preco_especial_centavos,
+        preco_especial_inicio,
+        preco_especial_fim,
+        composicao,
+        prazo_texto,
+        prazo_valor,
+        prazo_unidade,
+        arquivado_em,
+        ordem,
+        versao
       FROM
         modulo_crm.catalogo_item
       WHERE
@@ -65,6 +80,7 @@ export function listarItens(tenantId, { busca, ativo, limite }) {
           OR descricao ILIKE ${trecho}::text
         )
       ORDER BY
+        ordem,
         lower(nome),
         id
       LIMIT

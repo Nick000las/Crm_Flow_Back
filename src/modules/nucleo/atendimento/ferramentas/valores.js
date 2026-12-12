@@ -5,8 +5,17 @@
  * teto do dono são recusados com `ErroDeFerramenta` (código fechado, só o caminho do campo).
  * Funções puras; o teto vem de quem chama (`services/valores.service.js` lê o do tenant).
  */
+import {
+  descontoCabeNoTeto,
+  tetoDefinido,
+  tetoDoProduto,
+} from '#shared/dinheiro/teto-de-desconto.js';
+
 import { CODIGOS_DA_FERRAMENTA, LIMITES_DOS_VALORES } from './constants.js';
 import { ErroDeFerramenta } from './erros.js';
+
+// A conta do teto é compartilhada com o orçamento do CRM (S2-D02): uma regra só.
+export { tetoDefinido, tetoDoProduto };
 
 const C = CODIGOS_DA_FERRAMENTA;
 const L = LIMITES_DOS_VALORES;
@@ -132,26 +141,6 @@ export function percentualEmCentesimos(percentual, campo) {
 }
 
 /**
- * O teto que vale para o produto: o próprio dele, se o dono definiu; senão o geral. `null` = sem
- * teto (nenhum desconto passa).
- *
- * @param {TetoDeDesconto | null | undefined} teto
- * @param {string | null | undefined} produtoId
- * @returns {number | null}
- */
-export function tetoDoProduto(teto, produtoId) {
-  const doProduto = produtoId
-    ? teto?.porProduto?.find((item) => item.produtoId === produtoId)
-    : undefined;
-
-  if (doProduto) {
-    return doProduto.percentualMaximo;
-  }
-
-  return typeof teto?.percentualMaximo === 'number' ? teto.percentualMaximo : null;
-}
-
-/**
  * Confere um desconto contra o teto. Recusa (`valor_invalido`) preço cheio ou final inválido,
  * final maior que o cheio, percentual e final que não batem; e (`desconto_acima_do_teto`)
  * qualquer desconto acima do teto do produto ou do geral. Sem teto, só desconto zero passa.
@@ -190,11 +179,13 @@ export function validarDesconto(pedido, teto) {
 
   const descontoCentavos = cheio - final;
   const tetoPercentual = tetoDoProduto(teto, pedido.produtoId);
-  const tetoEmCentesimos =
-    tetoPercentual === null ? 0 : percentualEmCentesimos(tetoPercentual, 'teto');
+
+  if (tetoPercentual !== null) {
+    percentualEmCentesimos(tetoPercentual, 'teto');
+  }
 
   // desconto / cheio <= teto  ⇔  desconto × 100 % <= teto × cheio (inteiros, sem arredondar).
-  if (descontoCentavos * CEM_POR_CENTO > tetoEmCentesimos * cheio) {
+  if (!descontoCabeNoTeto({ descontoCentavos, cheioCentavos: cheio, tetoPercentual })) {
     throw new ErroDeFerramenta(C.DESCONTO_ACIMA_DO_TETO, { campos: [campo] });
   }
 
@@ -283,13 +274,4 @@ export function conferirValores(ferramenta, entrada, teto) {
   }
 
   return resultado;
-}
-
-/**
- * Se o dono definiu algum teto (geral ou por produto).
- *
- * @param {TetoDeDesconto | null | undefined} teto
- */
-export function tetoDefinido(teto) {
-  return typeof teto?.percentualMaximo === 'number' || (teto?.porProduto?.length ?? 0) > 0;
 }

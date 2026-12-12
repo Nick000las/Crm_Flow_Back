@@ -230,6 +230,8 @@ describe('resultado: nada vai à Meta nem é gravado no CRM', () => {
       envioSimulado: { tipo: 'texto', texto },
       motivoSemIA: null,
       vendas: null,
+      // "Por que respondeu isso" (S2-AJ06): o item do catálogo do teste aparece como fonte.
+      fonte: expect.objectContaining({ catalogo: [{ id: null, titulo: 'Corte Fictício' }] }),
     });
 
     const { tenantId, conversaId, mensagens } = mocks.gerarRespostaIA.mock.calls[0][0];
@@ -348,5 +350,28 @@ describe('limite de taxa por empresa', () => {
     const outra = await simular(CORPO, { 'x-tenant': OUTRO_TENANT });
 
     expect(outra.statusCode).toBe(HTTP_STATUS.OK);
+  });
+});
+
+describe('por que o bot respondeu isso (S2-AJ06)', () => {
+  it('devolve o resumo de fontes sem a auditoria crua e sem gravar nada', async () => {
+    mocks.obterContextoDoNegocio.mockResolvedValue({
+      ...CONTEXTO,
+      instrucoes: 'Seja breve.',
+      faq: [{ id: 'f1', pergunta: 'Horário?', resposta: 'Das 9h às 18h.' }],
+    });
+
+    const resposta = await simular();
+    const dados = resposta.json().data;
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
+    expect(dados.fonte.regrasDoDono).toEqual({ instrucoes: true });
+    expect(dados.fonte.faq).toEqual([{ id: 'f1', titulo: 'Horário?' }]);
+    expect(dados.fonte.documentos).toEqual([]);
+    expect(dados.fonte.precedencia).toBeNull();
+    expect(dados.fonte.travaComercial).toBeNull();
+    expect(dados).not.toHaveProperty('fontes');
+    expect(dados).not.toHaveProperty('rodadaId');
+    nadaSaiu();
   });
 });

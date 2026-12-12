@@ -211,6 +211,7 @@ describe('mapeamento de tipos da Meta', () => {
       recebidaEm: new Date(SEGUNDOS * MS),
       janelaAte: new Date(SEGUNDOS * MS + JANELA_DE_SERVICO_MS),
       midia: null,
+      respostaId: null,
       origem: null,
     });
   });
@@ -262,6 +263,7 @@ describe('mapeamento de tipos da Meta', () => {
         tipoExterno: type,
         conteudo: null,
         midia: null,
+        respostaId: null,
       });
     },
   );

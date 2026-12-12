@@ -23,13 +23,15 @@
  * - `constants/distribuicao.js`: distribuição automática (regras, rodízio);
  * - `constants/permissoes.js`: permissão por campo (acessos, papéis);
  * - `constants/score.js`: pontuação de leads (faixas padrão, limites);
+ * - `constants/pontuacao-conversa.js`: pontuação do lead pela conversa (S2-E06);
  * - `constants/lgpd.js`: base legal, origem do registro e anonimização;
  * - `constants/formularios.js`: campos elegíveis, política de escrita e limites;
  * - `constants/forecast.js`: o que o forecast precisa e os limites dele;
  * - `constants/acoes.js`: permissões por ação e o ator BOT (C2);
  * - `constants/api-publica.js`: a API pública para o atendimento (C3, C7);
  * - `constants/catalogo.js`: limites do catálogo de produtos e serviços (CAT-01);
- * - `constants/destino-oportunidade.js`: destino da oportunidade do Assistente e segunda venda (S1-B07).
+ * - `constants/destino-oportunidade.js`: destino da oportunidade do Assistente e segunda venda (S1-B07);
+ * - `constants/orcamentos.js`: orçamentos do negócio, teto de desconto e eventos (S2-D02).
  */
 export * from './constants/acesso.js';
 export * from './constants/acoes.js';
@@ -52,8 +54,10 @@ export * from './constants/lgpd.js';
 export * from './constants/lista-oportunidades.js';
 export * from './constants/listas.js';
 export * from './constants/oportunidades.js';
+export * from './constants/orcamentos.js';
 export * from './constants/permissoes.js';
 export * from './constants/pipelines.js';
 export * from './constants/planilha.js';
+export * from './constants/pontuacao-conversa.js';
 export * from './constants/regras.js';
 export * from './constants/score.js';

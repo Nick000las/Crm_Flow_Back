@@ -5,6 +5,7 @@
  * desconto que a resposta oferece (em % ou repetindo o valor que o cliente pediu) nunca passa do
  * teto do dono, por mais que o cliente insista. Funções puras.
  */
+import { precosDoItem, precosExtrasDoItem } from './catalogo.js';
 import { LIMITES_DE_VENDAS, PADROES_DE_DESCONTO, PADROES_DE_PRECO } from './constants.js';
 
 const CENTAVOS_POR_REAL = 100;
@@ -17,7 +18,8 @@ const CENTESIMOS = 100;
 
 /**
  * @typedef {{ centavos: number, indice: number }} ValorCitado
- * @typedef {{ preco: { centavos: number, aPartirDe: boolean } | null }} ItemComPreco
+ * @typedef {{ preco: { centavos: number, aPartirDe: boolean } | null }
+ *   & Partial<import('./catalogo.js').ItemDoCatalogoDoBot>} ItemComPreco
  * @typedef {{
  *   centavos: number, motivo: 'fora_do_catalogo' | 'sem_a_partir_de' | 'desconto_acima_do_teto',
  * }} PrecoProibido
@@ -105,6 +107,11 @@ export function precosProibidos(resposta, { catalogo, autorizados }) {
   for (const item of catalogo) {
     if (item.preco) {
       (item.preco.aPartirDe ? aPartirDe : fixos).add(item.preco.centavos);
+    }
+
+    // S2-AJ02: o preço normal (com preço especial vigente) e o adicional de cada opcional.
+    for (const centavos of precosExtrasDoItem(item)) {
+      fixos.add(centavos);
     }
   }
 
@@ -205,7 +212,7 @@ export function descontosAcimaDoTeto(resposta, { catalogo, doDono, doCliente, te
   }
 
   const citados = valoresEmReais(resposta).map((valor) => valor.centavos);
-  const doCatalogo = new Set(catalogo.flatMap((item) => (item.preco ? [item.preco.centavos] : [])));
+  const doCatalogo = new Set(catalogo.flatMap(precosDoItem));
   const daBase = new Set(doDono.flatMap(valoresEmReais).map((valor) => valor.centavos));
   const pedidosPeloCliente = new Set(
     doCliente.flatMap(valoresEmReais).map((valor) => valor.centavos),

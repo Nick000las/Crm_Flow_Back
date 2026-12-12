@@ -25,6 +25,7 @@ import {
  *   pausadoPorId: string | null, pausadoPorNome: string | null, devolvidoEm: Date | null,
  *   devolvidoPorId: string | null, devolvidoPorNome: string | null, aguardandoHumano: boolean,
  *   pausadoPorLoop: boolean, saidaHumana: boolean, transbordoPendente: boolean,
+ *   transbordoGatilho: string | null,
  * }} LinhaDoBotNaConversa
  */
 
@@ -54,6 +55,9 @@ export function lerBotDaConversa(tenantId, conversaId) {
           v.bot_devolvido_por::text AS "devolvidoPorId",
           ud.nome AS "devolvidoPorNome",
           v.aguardando_humano_desde IS NOT NULL AS "aguardandoHumano",
+          CASE
+            WHEN v.aguardando_humano_desde IS NOT NULL THEN v.transbordo_gatilho
+          END AS "transbordoGatilho",
           EXISTS (
             SELECT
               1

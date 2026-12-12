@@ -162,7 +162,7 @@ function trechoBate(inicio, { posicao, bytes, mascara }) {
  * @param {Uint8Array} conteudo
  * @param {string} assinatura
  */
-function conteudoBate(conteudo, assinatura) {
+export function conteudoBate(conteudo, assinatura) {
   if (assinatura === ASSINATURA_DE_TEXTO) {
     return !conteudo.includes(BYTE_NULO);
   }

@@ -15,7 +15,11 @@ describe('montarFontes (S1-D09)', () => {
     contexto: CONTEXTO,
     pessoa: { campos: { nome: 'Maria Souza', cidade: '', plano: null } },
     catalogo: [{ id: 'c1', nome: 'Corte', preco: PRECO }],
-    historico: [{ id: 'm1', texto: 'meu CPF é 123' }, { texto: 'sem id' }],
+    historico: [
+      { id: 'm1', texto: 'meu CPF é 123' },
+      { texto: 'sem id' },
+      { id: 'm2', texto: 'print', leituraDeImagem: true },
+    ],
   });
 
   it('guarda ids, títulos, chaves de campo e preço', () => {
@@ -25,7 +29,9 @@ describe('montarFontes (S1-D09)', () => {
       catalogo: [{ id: 'c1', titulo: 'Corte', preco: PRECO }],
       instrucoes: true,
       camposDaPessoa: ['nome'],
-      mensagens: ['m1'],
+      mensagens: ['m1', 'm2'],
+      // S2-D05: a fonte `imagem` são só os ids das mensagens cuja leitura entrou no prompt.
+      imagens: ['m2'],
     });
   });
 

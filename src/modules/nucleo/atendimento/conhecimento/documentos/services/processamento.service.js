@@ -6,6 +6,7 @@
 import { setTimeout as esperar } from 'node:timers/promises';
 
 import { AppError } from '#core/errors/app-error.js';
+import { invalidarConhecimentoDoTenant } from '#modules/nucleo/atendimento/conhecimento/busca-hibrida/busca-hibrida.publico.js';
 import { gerarEmbeddingsIA } from '#modules/nucleo/atendimento/services/ia.service.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
@@ -199,6 +200,11 @@ async function processar({ tenantId, documentoId, versao, tipo, arquivoId }, opc
       embedding: embeddings.vetores[indice],
     })),
   });
+
+  // A busca híbrida (S2-C03) guarda "o tenant tem documento?": o novo entra já na próxima rodada.
+  if (gravou) {
+    await invalidarConhecimentoDoTenant(tenantId);
+  }
 
   return { gravou, trechos: trechos.length, tokens: embeddings.tokens };
 }

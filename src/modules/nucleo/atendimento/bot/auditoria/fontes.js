@@ -17,6 +17,7 @@ import { LIMITES_DA_AUDITORIA } from './constants.js';
  *   instrucoes: boolean,
  *   camposDaPessoa: string[],
  *   mensagens: string[],
+ *   imagens: string[],
  * }} FontesDaResposta
  */
 
@@ -32,7 +33,7 @@ const preenchido = (valor) => valor !== null && valor !== undefined && valor !==
  *   pessoa: import('../decisao.js').PessoaDaRodada,
  *   catalogo: { id?: string, nome: string,
  *     preco: { centavos: number, aPartirDe: boolean } | null }[],
- *   historico: { id?: string }[],
+ *   historico: { id?: string, leituraDeImagem?: boolean }[],
  * }} entrada  o mesmo que foi para `montarMensagensParaIA`
  * @returns {FontesDaResposta}
  */
@@ -58,5 +59,9 @@ export function montarFontes({ contexto, pessoa, catalogo, historico }) {
     mensagens: (historico ?? [])
       .slice(-LIMITES_DA_RODADA.HISTORICO)
       .flatMap((mensagem) => (mensagem.id ? [mensagem.id] : [])),
+    // Fonte `imagem` (S2-D05): as mensagens cuja leitura de imagem entrou no prompt, só os ids.
+    imagens: (historico ?? [])
+      .slice(-LIMITES_DA_RODADA.HISTORICO)
+      .flatMap((mensagem) => (mensagem.id && mensagem.leituraDeImagem ? [mensagem.id] : [])),
   };
 }

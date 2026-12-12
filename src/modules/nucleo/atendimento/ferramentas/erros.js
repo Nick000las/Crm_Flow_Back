@@ -30,6 +30,8 @@ export const MENSAGENS_DA_FERRAMENTA = Object.freeze({
   [C.VALOR_INVALIDO]: 'O valor pedido para a ferramenta é inválido',
   [C.DESCONTO_ACIMA_DO_TETO]: 'O desconto passa do teto definido pelo dono',
   [C.SEM_TETO_DE_DESCONTO]: 'Defina um teto de desconto para liberar esta ação',
+  [C.FORA_DA_JANELA]:
+    'O cliente não escreve há mais de 24 horas: o WhatsApp só permite enviar um modelo aprovado agora. Espere ele responder',
 });
 
 /** Status e código HTTP de cada código do motor. */
@@ -54,6 +56,7 @@ const HTTP_DO_CODIGO = Object.freeze({
   [C.VALOR_INVALIDO]: [HTTP_STATUS.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR],
   [C.DESCONTO_ACIMA_DO_TETO]: [HTTP_STATUS.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR],
   [C.SEM_TETO_DE_DESCONTO]: [HTTP_STATUS.FORBIDDEN, ERROR_CODES.FORBIDDEN],
+  [C.FORA_DA_JANELA]: [HTTP_STATUS.UNPROCESSABLE_ENTITY, ERROR_CODES.JANELA_FECHADA],
 });
 
 /**

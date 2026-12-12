@@ -15,6 +15,28 @@ import {
 } from './humano-na-conversa.sql.js';
 
 /**
+ * O texto da mensagem para o bot (alias `m`): a legenda, ou a transcrição do áudio, ou, na imagem
+ * que o bot entendeu (S2-D05), a leitura (já mascarada, entre marcas de dado) depois da legenda.
+ * Imagem sem leitura (recurso desligado, limite, falha) fica como sempre: só a legenda.
+ */
+const LEITURA_DA_IMAGEM = Prisma.sql`(
+  SELECT
+    l.texto_do_bot
+  FROM
+    modulo_atendimento.leituras_de_imagem l
+  WHERE
+    l.tenant_id = m.tenant_id
+    AND l.mensagem_id = m.id
+    AND l.estado = 'lida'
+)`;
+const TEXTO_DA_MENSAGEM = Prisma.sql`COALESCE(
+  NULLIF(btrim(concat_ws(chr(10), NULLIF(btrim(m.conteudo), ''), ${LEITURA_DA_IMAGEM})), ''),
+  NULLIF(btrim(m.transcricao), '')
+)`;
+/** A mensagem tem leitura de imagem entrando no prompt (a fonte `imagem` da auditoria). */
+const TEM_LEITURA_DE_IMAGEM = Prisma.sql`(${LEITURA_DA_IMAGEM} IS NOT NULL)`;
+
+/**
  * ADAPTER: tudo por `getTenantClient` (RLS) e com `tenant_id` explícito. A posse da rodada é
  * o número `tentativas`: toda gravação confere o número, então a execução que perdeu a posse
  * (prazo vencido e outra retomou) não grava nada.
@@ -60,7 +82,7 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
           m.id::text AS "mensagemId",
           m.direcao,
           m.tipo,
-          COALESCE(NULLIF(btrim(m.conteudo), ''), NULLIF(btrim(m.transcricao), '')) AS texto,
+          ${TEXTO_DA_MENSAGEM} AS texto,
           v.id::text AS "conversaId",
           v.canal_id::text AS "canalId",
           v.status,
@@ -107,11 +129,40 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
             WHERE
               a.tenant_id = v.tenant_id
               AND a.conversa_id = v.id
-              AND a.id <> m.id
               AND a.direcao = 'entrada'
-              AND a.tipo = 'audio'
-              AND NULLIF(btrim(a.transcricao), '') IS NULL
               AND a.erro_codigo IS NULL
+              AND (
+                (
+                  a.id <> m.id
+                  AND a.tipo = 'audio'
+                  AND NULLIF(btrim(a.transcricao), '') IS NULL
+                )
+                -- Imagem à espera da leitura (S2-D05): só com a chave do tenant ligada e
+                -- enquanto não houver leitura nem a marca de "não lida" (que a libera).
+                OR (
+                  a.tipo = 'imagem'
+                  AND COALESCE(
+                    (
+                      SELECT
+                        cb.entender_imagens
+                      FROM
+                        modulo_atendimento.config_bot cb
+                      WHERE
+                        cb.tenant_id = a.tenant_id
+                    ),
+                    FALSE
+                  )
+                  AND NOT EXISTS (
+                    SELECT
+                      1
+                    FROM
+                      modulo_atendimento.leituras_de_imagem li
+                    WHERE
+                      li.tenant_id = a.tenant_id
+                      AND li.mensagem_id = a.id
+                  )
+                )
+              )
               AND a.created_at >= CURRENT_TIMESTAMP - make_interval(secs => ${ESPERA_DA_TRANSCRICAO.TETO_SEGUNDOS})
           ) AS "audioSemTranscricao",
           EXISTS (
@@ -174,7 +225,7 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
  * @param {string} tenantId
  * @param {{ conversaId: string, limite: number }} pedido
  * @returns {Promise<{ id: string, direcao: 'entrada' | 'saida', tipo: string,
- *   texto: string | null }[]>}
+ *   texto: string | null, leituraDeImagem: boolean }[]>}
  */
 export function lerHistorico(tenantId, { conversaId, limite }) {
   return getTenantClient(tenantId, async (tx) => {
@@ -184,7 +235,8 @@ export function lerHistorico(tenantId, { conversaId, limite }) {
           id::text,
           direcao,
           tipo,
-          texto
+          texto,
+          "leituraDeImagem"
         FROM
           (
             SELECT
@@ -193,7 +245,8 @@ export function lerHistorico(tenantId, { conversaId, limite }) {
                 WHEN m.tipo_externo = ${TIPOS_EXTERNOS_DA_META.FIGURINHA} THEN 'figurinha'
                 ELSE m.tipo
               END AS tipo,
-              COALESCE(NULLIF(btrim(m.conteudo), ''), NULLIF(btrim(m.transcricao), '')) AS texto,
+              ${TEXTO_DA_MENSAGEM} AS texto,
+              ${TEM_LEITURA_DE_IMAGEM} AS "leituraDeImagem",
               m.created_at,
               m.id
             FROM

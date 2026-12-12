@@ -18,10 +18,12 @@ const mocks = vi.hoisted(() => ({
   guardarArquivo: vi.fn(),
   excluirArquivo: vi.fn(),
   enfileirarTranscricao: vi.fn(),
+  enfileirarLeituraDeImagem: vi.fn(),
 }));
 
 vi.mock('../adapters/filas.repository.js', () => ({
   enfileirarTranscricao: mocks.enfileirarTranscricao,
+  enfileirarLeituraDeImagem: mocks.enfileirarLeituraDeImagem,
 }));
 
 vi.mock('../adapters/canais.repository.js', () => ({
@@ -169,7 +171,7 @@ describe('baixarMidia', () => {
     expect(mocks.marcarMidiaIndisponivel).not.toHaveBeenCalled();
   });
 
-  it('só áudio enfileira a transcrição (imagem não)', async () => {
+  it('áudio enfileira a transcrição; imagem enfileira a leitura (S2-D05), e uma não faz a outra', async () => {
     vi.stubGlobal('fetch', fetchFalso());
 
     mocks.buscarMidiaDaMensagem.mockResolvedValue({
@@ -178,8 +180,16 @@ describe('baixarMidia', () => {
       erroCodigo: null,
     });
 
+    mocks.guardarArquivo.mockResolvedValue({ arquivoId: ARQUIVO });
     await baixarMidia(JOB, { graphUrl: GRAPH });
     expect(mocks.enfileirarTranscricao).not.toHaveBeenCalled();
+
+    expect(mocks.enfileirarLeituraDeImagem).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      mensagemId: MENSAGEM,
+    });
+
+    mocks.enfileirarLeituraDeImagem.mockClear();
 
     vi.stubGlobal('fetch', fetchFalso({ metadados: { mime_type: 'audio/ogg' } }));
 
@@ -196,6 +206,8 @@ describe('baixarMidia', () => {
       tenantId: TENANT,
       mensagemId: MENSAGEM,
     });
+
+    expect(mocks.enfileirarLeituraDeImagem).not.toHaveBeenCalled();
   });
 
   it('áudio já guardado (job repetido): enfileira de novo, que é idempotente', async () => {
