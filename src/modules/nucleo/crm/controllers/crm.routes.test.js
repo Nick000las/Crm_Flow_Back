@@ -173,6 +173,8 @@ vi.mock('../services/permissoes.service.js', () => ({
 vi.mock('../services/acoes.service.js', () => ({
   obterAcoesDoAssistente: vi.fn().mockResolvedValue({ liberaveis: [], proibidas: [] }),
   salvarAcoesDoAssistente: vi.fn().mockResolvedValue({ liberaveis: [], proibidas: [] }),
+  // A fachada da API pública (C13) exporta o `podeExecutar`.
+  podeExecutar: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock('../services/distribuicao.service.js', () => ({

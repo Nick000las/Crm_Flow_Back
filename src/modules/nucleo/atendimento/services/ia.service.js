@@ -7,7 +7,12 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { uuidSchema } from '#shared/validators/index.js';
 
-import { chamarIA, transcreverAudio } from '../adapters/ia-openai-compat.provider.js';
+import {
+  chamarIA,
+  ErroDaIA,
+  gerarEmbeddings,
+  transcreverAudio,
+} from '../adapters/ia-openai-compat.provider.js';
 import { USO_IA } from '../constants.js';
 import { custoEmCentavos, precoDoModelo, segundosEmMinutos } from './uso-ia.calculo.js';
 import { podeUsarIA, registrarUsoIA } from './uso-ia.service.js';
@@ -252,4 +257,138 @@ export async function transcreverAudioIA(pedido, { config } = {}) {
   });
 
   return { semIA: false, texto: resposta.texto, modelo, minutos, custoCentavos };
+}
+
+/** Dimensões do vetor guardado (`vector(1536)`, migration 0121; D-S2-5). */
+const DIMENSOES_DO_EMBEDDING = 1_536;
+
+/**
+ * @typedef {{
+ *   gerarEmbeddings: (pedido: { baseUrl: string, apiKey: string, modelo: string, textos: string[] })
+ *     => Promise<{ vetores: number[][], tokens: number, usageAusente: boolean }>,
+ * }} ProvedorDeEmbeddings
+ * @typedef {{
+ *   semIA: false, vetores: number[][], modelo: string, tokens: number, custoCentavos: number,
+ * }} EmbeddingsGerados
+ */
+
+/** @param {unknown} vetores @param {number} quantidade */
+function vetoresValidos(vetores, quantidade) {
+  return (
+    Array.isArray(vetores) &&
+    vetores.length === quantidade &&
+    vetores.every(
+      (vetor) =>
+        Array.isArray(vetor) &&
+        vetor.length === DIMENSOES_DO_EMBEDDING &&
+        vetor.every((valor) => typeof valor === 'number' && Number.isFinite(valor)),
+    )
+  );
+}
+
+/**
+ * Embeddings de uma lista de textos (S2-C01, base de conhecimento), medindo o uso no C6 em
+ * tokens. Mesmas regras de `gerarRespostaIA`: `podeUsarIA` antes do provedor (barrado:
+ * `{ semIA: true, motivo }`, sem chamar nem gravar), modelo ausente ou fora da tabela é 503,
+ * falha do provedor não registra uso. O vetor precisa ter 1.536 dimensões (senão `ErroDaIA`
+ * definitivo, sem registrar). Os textos nunca vão para log nem para `uso_ia`.
+ *
+ * Configuração: `IA_MODELO_EMBEDDINGS` (D-S2-5: `text-embedding-3-small`), com
+ * `IA_EMBEDDINGS_BASE_URL`/`IA_EMBEDDINGS_API_KEY` opcionais (o padrão são `IA_BASE_URL` e
+ * `IA_API_KEY`), para usar a OpenAI nos embeddings mesmo com outro provedor na conversa.
+ *
+ * @param {{ tenantId: string, textos: string[], modulo?: string }} pedido
+ * @param {{ config?: ConfigDaIA, provedor?: ProvedorDeEmbeddings }} [opcoes]
+ *   `provedor` injeta um falso nos testes (nenhuma chamada de rede); o padrão é o adapter HTTP
+ * @returns {Promise<SemIA | EmbeddingsGerados>}
+ */
+export async function gerarEmbeddingsIA(pedido, { config, provedor = { gerarEmbeddings } } = {}) {
+  const { tenantId, textos, modulo = USO_IA.MODULO_PADRAO } = pedido ?? {};
+
+  if (!uuidSchema.safeParse(tenantId).success) {
+    throw erroDeValidacao('tenantId', 'Tenant inválido.');
+  }
+
+  const textosValidos =
+    Array.isArray(textos) &&
+    textos.length > 0 &&
+    textos.every((texto) => typeof texto === 'string' && texto.trim().length > 0);
+
+  if (!textosValidos) {
+    throw erroDeValidacao('textos', 'Informe ao menos um texto não vazio.');
+  }
+
+  const permissao = await podeUsarIA(tenantId);
+
+  if (!permissao.permitido) {
+    return { semIA: true, motivo: /** @type {string} */ (permissao.motivo) };
+  }
+
+  const ambiente = config ?? loadEnv();
+  const baseUrl = ambiente.IA_EMBEDDINGS_BASE_URL ?? ambiente.IA_BASE_URL;
+  const apiKey = ambiente.IA_EMBEDDINGS_API_KEY ?? ambiente.IA_API_KEY;
+  const modelo = ambiente.IA_MODELO_EMBEDDINGS;
+
+  if (!baseUrl || !apiKey || !modelo) {
+    console.error(
+      `[atendimento] embeddings sem configuração (IA_MODELO_EMBEDDINGS e a URL e a chave da IA)`,
+    );
+
+    throw erroDeConfiguracao('Os embeddings da base de conhecimento não estão configurados.');
+  }
+
+  if (precoDoModelo(modelo)?.unidade !== USO_IA.UNIDADES.TOKENS) {
+    console.error(`[atendimento] embeddings recusados: modelo ${modelo} fora da tabela de preços`);
+
+    throw erroDeConfiguracao('O modelo de embeddings não está na tabela de preços.');
+  }
+
+  /** @type {Awaited<ReturnType<ProvedorDeEmbeddings['gerarEmbeddings']>>} */
+  let resposta;
+
+  try {
+    resposta = await provedor.gerarEmbeddings({ baseUrl, apiKey, modelo, textos });
+  } catch (erro) {
+    const { codigo } = /** @type {{ codigo?: string }} */ (erro ?? {});
+
+    console.error(
+      `[atendimento] embeddings falharam (tenant ${tenantId}, modelo ${modelo}): ${codigo ?? 'erro'}`,
+    );
+
+    throw erro;
+  }
+
+  if (!vetoresValidos(resposta?.vetores, textos.length)) {
+    console.error(
+      `[atendimento] embeddings inválidos (tenant ${tenantId}, modelo ${modelo}): dimensao_invalida`,
+    );
+
+    throw new ErroDaIA('dimensao_invalida', false);
+  }
+
+  if (resposta.usageAusente) {
+    console.warn(
+      `[atendimento] embeddings sem usage (tenant ${tenantId}, modelo ${modelo}): usage_ausente; uso registrado com 0`,
+    );
+  }
+
+  const tokens = resposta.tokens;
+  const custoCentavos = /** @type {number} */ (
+    custoEmCentavos({ modelo, tokensEntrada: tokens, tokensSaida: 0 })
+  );
+
+  await registrarUsoIA({
+    tenantId,
+    modulo,
+    conversaId: null,
+    modelo,
+    unidade: USO_IA.UNIDADES.TOKENS,
+    tokensEntrada: tokens,
+    tokensSaida: 0,
+    tokensCache: 0,
+    custoEstimadoCentavos: custoCentavos,
+    em: new Date(),
+  });
+
+  return { semIA: false, vetores: resposta.vetores, modelo, tokens, custoCentavos };
 }

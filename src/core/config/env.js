@@ -246,6 +246,19 @@ const envSchema = z
     IA_MODELO: textoOpcional(),
     // C6 v2: modelo de transcrição de áudio (whisper-1 em produção); sem ele, transcrever responde 503.
     IA_MODELO_TRANSCRICAO: textoOpcional(),
+    // S2-C01 (D-S2-5): embeddings da base de conhecimento (text-embedding-3-small). Sem o
+    // modelo (ou sem URL e chave), o documento fica `erro` com `ia_nao_configurada`. URL e
+    // chave próprias são opcionais: o padrão são `IA_BASE_URL` e `IA_API_KEY`.
+    IA_MODELO_EMBEDDINGS: textoOpcional(),
+    IA_EMBEDDINGS_BASE_URL: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z
+        .string()
+        .url('IA_EMBEDDINGS_BASE_URL deve ser uma URL')
+        .refine(iaBaseUrlSegura, 'IA_EMBEDDINGS_BASE_URL deve usar https (http só em localhost)')
+        .optional(),
+    ),
+    IA_EMBEDDINGS_API_KEY: textoOpcional(),
     // Teto total da plataforma, em bytes; sem ela, o padrão do core.
     STORAGE_COTA_BYTES: z.preprocess(
       (valor) => (valor === '' ? undefined : valor),

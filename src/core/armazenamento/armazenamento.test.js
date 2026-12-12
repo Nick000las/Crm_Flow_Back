@@ -186,6 +186,24 @@ describe('guardarArquivo', () => {
     expect(repo.inserirArquivo).not.toHaveBeenCalled();
   });
 
+  it('TXT só entra com tiposSobPedido; com ele, guarda como documento', async () => {
+    const texto = { mime: 'text/plain', nome: 'faq.txt', buffer: Buffer.from('Preços e prazos') };
+
+    await expect(guardarArquivo(entradaPng(texto))).rejects.toMatchObject({
+      details: { motivo: RECUSAS.TIPO_NAO_ACEITO },
+    });
+
+    const { estado } = await guardarArquivo(
+      entradaPng({ ...texto, tiposSobPedido: ['text/plain'] }),
+    );
+
+    expect(estado).toBe(ESTADOS_DO_ARQUIVO.DISPONIVEL);
+
+    expect(repo.inserirArquivo).toHaveBeenCalledWith(
+      expect.objectContaining({ mime: 'text/plain' }),
+    );
+  });
+
   it('sem provedor: indisponível com sem_provedor, sem lançar', async () => {
     configurarArmazenamento({ config: {}, provedor: null });
 

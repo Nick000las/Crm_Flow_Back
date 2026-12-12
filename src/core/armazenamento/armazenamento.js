@@ -36,12 +36,12 @@ import {
   EXCLUSAO_PENDENTE,
   LOTE_DE_EXCLUSAO,
   MOTIVOS_DE_INDISPONIVEL,
-  TIPOS_ACEITOS,
   TTL_URL,
 } from './constants.js';
 import { provedorDoAmbiente } from './provedores/s3.js';
 import {
   conferirAssinatura,
+  definicaoDoTipo,
   disposicaoDoMime,
   lerConteudo,
   validarExtensao,
@@ -161,20 +161,23 @@ function validarEntrada({ tenantId, modulo, tamanho, retencaoDias }) {
 /**
  * Guarda um arquivo: valida tipo, tamanho e assinatura, confere a cota, envia
  * ao provedor e grava a linha (e o uso). O `tamanho` informado só serve para
- * recusar cedo: vale o contado na leitura.
+ * recusar cedo: vale o contado na leitura. `tiposSobPedido` libera, só nesta
+ * chamada, MIMEs de `TIPOS_SOB_PEDIDO` (DOCX e TXT da base de conhecimento).
  *
  * @param {{
  *   tenantId: string, modulo: string, mime: string, tamanho?: number, nome?: string,
  *   stream?: AsyncIterable<Uint8Array | string>, buffer?: Uint8Array, retencaoDias?: number,
+ *   tiposSobPedido?: readonly string[],
  * }} entrada
  * @returns {Promise<{ arquivoId: string, estado: string }>}
  */
 export async function guardarArquivo(entrada) {
-  const { tenantId, modulo, mime, tamanho, nome, stream, buffer, retencaoDias } = entrada ?? {};
+  const { tenantId, modulo, mime, tamanho, nome, stream, buffer, retencaoDias, tiposSobPedido } =
+    entrada ?? {};
 
   validarEntrada({ tenantId, modulo, tamanho, retencaoDias });
 
-  const tipo = validarMime(mime);
+  const tipo = validarMime(mime, tiposSobPedido ?? []);
 
   validarExtensao(tipo, nome);
 
@@ -264,7 +267,9 @@ function cabecalhoDeDisposicao(arquivoId, mime) {
     return disposicao;
   }
 
-  return `${disposicao}; filename="${arquivoId}.${TIPOS_ACEITOS[mime].extensoes[0]}"`;
+  const extensao = definicaoDoTipo(mime)?.extensoes[0] ?? 'bin';
+
+  return `${disposicao}; filename="${arquivoId}.${extensao}"`;
 }
 
 /**

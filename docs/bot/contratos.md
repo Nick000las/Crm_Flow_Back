@@ -246,6 +246,7 @@ excluirArquivo({ tenantId, arquivoId })
 - Código: `src/core/armazenamento/` (`guardarArquivo`, `urlAssinada`, `excluirArquivo`, mais `excluirPorIds` e `excluirArquivosDoTenant`), tabela `public.arquivos` (`0054`), adapter S3 com o SDK da AWS; autorização pelo gancho `Module.autorizarArquivo`.
 - Desvios: tipos aceitos são imagem, áudio, vídeo e PDF, até 16 MB, com conferência de extensão e da assinatura dos bytes; a cota é **da plataforma** (padrão 10 GB, `STORAGE_COTA_BYTES`) com uso por tenant, e o alerta de 80% e 100% vai por e-mail aos MASTER (100% uma vez por dia); `GET /admin/armazenamento` mostra o uso; arquivo com retenção vencida dá 404; URL com TTL máximo de 300 s.
 - Teste 5: no lugar do MinIO, um S3 falso que implementa a mesma interface do adapter, mais um teste de fumaça opcional contra o B2 real (`STORAGE_SMOKE=1`), **ainda não rodado** (falta a conta e o bucket). Excluir empresa apaga antes os objetos dela; se algum não sair, a empresa não é excluída (B8). Os demais testes de aceite passam.
+- S2-C01: `guardarArquivo` aceita `tiposSobPedido` (lista de MIME de `TIPOS_SOB_PEDIDO`: DOCX e `text/plain`). Só quem pede recebe; a mídia do canal segue recusando os dois. A assinatura de TXT é "sem byte nulo". Ver [base de conhecimento](../produto/atendimento-base-de-conhecimento.md).
 
 ---
 
@@ -278,6 +279,7 @@ podeUsarIA(tenantId) // -> { permitido: boolean, motivo?: 'teto_mensal' }
 - Código: `atendimento/services/uso-ia.service.js` (`registrarUsoIA`, `obterUsoMensal`, `podeUsarIA`), ponto único `atendimento/services/ia.service.js` (`gerarRespostaIA`) e adapter `ia-openai-compat.provider.js` (`IA_BASE_URL`, `IA_API_KEY`, `IA_MODELO`); tabelas `uso_ia`, `config_ia` e `aviso_ia` (`0073`).
 - Desvios: `podeUsarIA` tem dois motivos a mais, `ia_desligada` (módulo ou flag `atendimento.ia`) e `teto_nao_definido`; **sem teto definido pelo MASTER, a IA fica bloqueada** (não há padrão); custo em fração de centavo (4 casas); câmbio fixo de R$ 6,00 por US$ na tabela versionada `PRECOS_IA` (versão 2026-11-29: `gpt-4o-mini` com o preço oficial, modelos da Groq a custo zero); modelo fora da tabela é recusado; mês no fuso do tenant; avisos ao DONO em 80% e 100%, 1 vez por mês cada.
 - Rotas: `GET /atendimento/uso-ia` (gestão), `GET /admin/atendimento/uso-ia` e `PUT /admin/tenants/:id/atendimento/teto-ia` (MASTER, pelo gancho novo `Module.registerAdminRoutes`). Embeddings ficam para o marco do RAG; a carteira recarregável fica para depois. Os 4 testes de aceite passam.
+- **Embeddings (S2-C01, D-S2-5):** `gerarEmbeddingsIA({ tenantId, textos, modulo? }, { config?, provedor? })` no mesmo ponto único → `{ semIA: true, motivo } | { semIA: false, vetores, modelo, tokens, custoCentavos }`. Passa por `podeUsarIA`, confere 1.536 dimensões e registra uma linha em tokens por chamada (sem texto). Modelo `text-embedding-3-small` em `PRECOS_IA` versão `2026-12-11` (US$ 0,02 por 1M tokens, a conferir). Configuração: `IA_MODELO_EMBEDDINGS`, mais `IA_EMBEDDINGS_BASE_URL` e `IA_EMBEDDINGS_API_KEY` opcionais (sem elas valem as do chat). Sem configuração: 503. O provedor é injetável; nos testes, um falso determinístico.
 
 ---
 
@@ -1141,7 +1143,7 @@ Validados na **gravação** (400 com o campo), para o contexto nunca estourar o 
 
 ### Fica de fora
 
-- Upload de PDF e RAG (BC-03, Sprint 2): sem embeddings, sem busca semântica; a FAQ vai inteira no contexto.
+- Upload de PDF e RAG (BC-03, Sprint 2): sem embeddings, sem busca semântica; a FAQ vai inteira no contexto. **Atualização S2-C01:** documentos (PDF, DOCX, TXT), trechos e embeddings existem em `conhecimento/documentos/` (migration `0121`), **fora** do `ContextoDoNegocio`: o RAG (S2-C02) usa `busca.publico.js` (`buscarTrechosSimilares`, `buscarPorPergunta`), e o texto do documento entra no prompt como dado, nunca como instrução. Ver [base de conhecimento](../produto/atendimento-base-de-conhecimento.md).
 - Versão histórica da base (desfazer edição), FAQ por canal, base por idioma.
 - Sugestão de FAQ pela IA (BC-07).
 
@@ -1290,6 +1292,140 @@ Lida na hora do aviso, a partir de `conversas.usuario_atribuido_id`:
 | D-C12-4 | Mudança de papel durante a sessão: as salas só mudam na reconexão.                                          | Aceitar: o access token é curto; a API relê com o papel atual de qualquer forma.                                                                |
 | D-C12-5 | Flag do inbox (`atendimento.inbox`) para aceitar conexão no namespace?                                      | Sim, nova flag do S1-E01; sem ela, `FORBIDDEN` na conexão.                                                                                      |
 | D-C12-6 | Rascunho do bot (Bloco D) é visível ao OPERADOR que não é o responsável, em conversa sem dono?              | Sim: segue a regra da conversa (sem dono, todo OPERADOR vê), e o primeiro a aprovar assume.                                                     |
+
+---
+
+## C13 — Ferramentas do agente (motor de execução)
+
+> **Implementado (S2-A01, 11/12/2026).** Dono: Atendimento (bot). Consumidores: quem escreve ferramentas (S2-A04 a A07, S2-AJ03, agenda S2-B05, orçamento, arquivos S2-D01). Migration `0113`. Código em `src/modules/nucleo/atendimento/ferramentas/`.
+
+**Problema:** o bot só responde texto. Para agir (mover etapa, criar tarefa, agendar), o modelo precisa pedir ações, e cada ação tem de passar por validação, permissão do BOT (C2), autonomia escolhida pelo dono, aprovação humana quando pedida e auditoria, sem que nada vindo do modelo ou do cliente vire SQL, shell ou instrução.
+
+### Definição de uma ferramenta
+
+Um arquivo `atendimento/ferramentas/<nome>.ferramenta.js` exporta a definição; ela entra em `FERRAMENTAS_DO_ATENDIMENTO` (`catalogo.js`). Hoje a lista está **vazia**: sem ferramenta, o bot se comporta exatamente como antes.
+
+```js
+export default {
+  nome: 'mover_oportunidade', // ^[a-z][a-z0-9_]{1,59}$, estável (chave da configuração)
+  descricao: 'Move a oportunidade...', // vai ao modelo, até 500
+  entrada: z.object({ etapaId: z.string().uuid().describe('etapa de destino') }), // o motor aplica .strict()
+  saida: z.object({ movida: z.boolean() }), // saída fora do schema = saida_invalida
+  modulo: 'crm', // módulo que precisa estar contratado
+  feature: 'crm.assistente', // opcional: flag que precisa estar ligada
+  acaoC2: 'oportunidade.mover', // opcional: ação exigida do BOT (C2)
+  papel: 'BOT', // padrão; hoje só o BOT executa
+  autonomiaPadrao: 'sombra', // sugestão da tela ao liberar ('sombra' | 'autonomo')
+  autonomiaMaxima: 'autonomo', // teto; 'sombra' = sempre pede aprovação
+  reversivel: true, // false limita o teto a 'sombra'
+  idempotente: true, // repetir com a mesma chave não duplica o efeito
+  timeoutMs: 10_000, // padrão 10 s, máximo 30 s
+  executar: async ({
+    tenantId,
+    conversaId,
+    pessoaId,
+    ator,
+    entrada,
+    chaveIdempotencia,
+    sinal,
+    registrarCusto,
+  }) => {
+    /* API pública do dono */
+  },
+  resumoParaHumano: (entrada, saida) => 'Mover para "Orçamento enviado"', // opcional, para quem aprova
+};
+```
+
+- `definirFerramenta(def)` confere a definição no boot (chave desconhecida, nome fora do formato, timeout acima do teto: lança `TypeError`). `registrarFerramenta`, `obterFerramenta`, `listarFerramentas` em `catalogo.js`.
+- `executar` recebe o tenant e o ator **do motor** (o BOT do tenant, `{ tenantId, usuarioId, papel: 'BOT', origem: 'bot' }`), nunca do modelo. Toda escrita passa pela API pública do módulo dono (C3, C14...), que aplica RLS e o C2 de novo. `chaveIdempotencia` é o id da chamada; `sinal` é abortado no timeout; `registrarCusto(centavos)` soma custo extra (C6) à auditoria.
+- Uma ferramenta não chama outra.
+
+### Autonomia
+
+Por tenant e por ferramenta (`ferramentas_config`), configurada pelo DONO: `desligado` ("Nunca faz", o padrão: sem linha), `sombra` ("Pede minha aprovação") e `autonomo` ("Faz sozinho"). O pedido "sugere / pede confirmação / executa" do S2-A01 fica assim: sugerir e pedir confirmação humana são o mesmo nível, `sombra` (vira sugestão que só executa quando uma pessoa aprova); executar é `autonomo`.
+
+**Autonomia efetiva** = a do tenant, limitada pelo teto da ferramenta e pelo modo da conversa: fora do `autopilot`, tudo é `sombra`. Como o piloto roda em modo sombra (decisão do dono), **nenhuma ferramenta executa sem aprovação humana**. A confirmação do cliente ("posso confirmar?", agenda) não é do motor: fica na rotina e na própria ferramenta (S2-B05).
+
+### Execução (`ferramentas/services/executor.service.js`)
+
+```js
+ferramentasParaOModelo(tenantId) // -> Ferramenta[] liberadas e disponíveis (sem catálogo, nem consulta o banco)
+processarPedidosDaRodada({ tenantId, conversa: { id, modoIa, pessoaId }, rodadaId, texto, oferecidas, teste? })
+  // -> [{ nome, situacao: 'executada'|'sugerida'|'recusada'|'falhou'|'executaria', codigo?, chamadaId? }]; nunca lança
+pedirFerramenta({ tenantId, conversa, rodadaId, pedido: { nome, entrada, ordem }, teste? }) // um pedido
+executarChamada({ tenantId, chamadaId, conversa, ferramenta, entrada, ator, aprovadaPor? }) // nunca lança
+conferirLiberacao(tenantId, ferramenta) // lança ErroDeFerramenta; -> { doTenant, ator }
+validarEntrada(ferramenta, entrada)     // lança ErroDeFerramenta (só os caminhos, nunca os valores)
+autonomiaEfetiva({ doTenant, teto, modoIa })
+```
+
+Ordem das checagens (a primeira que falha recusa e audita; nada executa): ferramenta existe → entrada até 8 KB → schema `strict` → módulo contratado (`moduloAtivo`) → flag (`featureAtiva`) → liberada pelo tenant → BOT do tenant existe → `podeExecutar(ator, acaoC2)` do C2 (exposto na API pública do CRM). Depois: `sombra` grava a chamada como `sugerida` e para; `autonomo` executa com timeout, valida a saída pelo schema e pelo limite de 16 KB e grava `executada` ou `falhou`. Erro 403 vindo da API do dono vira `sem_permissao`; qualquer outro, `falha_na_execucao` (a mensagem original nunca é guardada).
+
+### Aprovação (`ferramentas/services/aprovacao.service.js`)
+
+```js
+listarChamadas(leitor, conversaId); // -> { itens: ItemDaChamada[] }
+aprovarChamada(leitor, conversaId, chamadaId); // -> ItemDaChamada (executada | recusada | falhou)
+rejeitarChamada(leitor, conversaId, chamadaId); // -> ItemDaChamada (rejeitada)
+```
+
+- Ler: quem vê a conversa (EQP-06, MASTER incluso). Decidir: DONO e OPERADOR; MASTER leva 403. Conversa fora do alcance ou de outro tenant: 404.
+- Só a chamada `sugerida` aceita decisão (senão 409 `ja_decidida`). O índice único da decisão deixa uma só: duas aprovações ao mesmo tempo executam uma vez.
+- Aprovar grava `aprovada` (quem e quando), confere tudo de novo (entrada, módulo, flag, liberação, C2) e executa **como o BOT**, com `aprovadaPor` no evento. Permissão retirada depois da sugestão: `recusada`.
+
+### Rotas
+
+- `GET /atendimento/configuracao/ferramentas` (DONO e MASTER, flag `atendimento.ia`): `{ itens: [{ nome, descricao, modulo, feature, acaoC2, reversivel, autonomiaPadrao, autonomiaMaxima, autonomia }] }`.
+- `PUT /atendimento/configuracao/ferramentas/:nome` com `{ autonomia }` (só DONO): acima do teto, 400; ferramenta inexistente, 404.
+- `GET /atendimento/conversas/:conversaId/ferramentas`, `POST .../ferramentas/:chamadaId/aprovar` e `.../rejeitar` (equipe do inbox, flag `atendimento.inbox`). Item: `{ id, conversaId, rodadaId, ferramenta, autonomia, modoIa, situacao, codigo, entrada (saneada), saida, resumo, criadaEm, atualizadaEm, decisao: { por: { id, nome }, em } | null }`.
+
+### Erros (lista fechada, `CODIGOS_DA_FERRAMENTA`)
+
+`ErroDeFerramenta { codigo, campos }` no motor; na rota, `AppError` com `details.codigo` (e `chamadaId`):
+
+| Código                                                  | HTTP                                                   |
+| ------------------------------------------------------- | ------------------------------------------------------ |
+| `ferramenta_desconhecida`                               | 404 `RESOURCE_NOT_FOUND`                               |
+| `entrada_invalida`, `entrada_grande_demais`             | 400 `VALIDATION_ERROR` (`details.campos`: só caminhos) |
+| `modulo_nao_contratado`                                 | 403 `MODULE_NOT_ENABLED`                               |
+| `feature_desligada`                                     | 403 `FEATURE_NOT_ENABLED`                              |
+| `ferramenta_nao_liberada`, `sem_permissao`              | 403 `FORBIDDEN`                                        |
+| `ator_indisponivel`, `limite_da_rodada`, `ja_decidida`  | 409 `RESOURCE_CONFLICT`                                |
+| `tempo_esgotado`, `falha_na_execucao`, `saida_invalida` | 503 `EXTERNAL_SERVICE_UNAVAILABLE`                     |
+
+`tempo_esgotado` quer dizer "pode ter acontecido": a ferramenta deve ser idempotente pela `chaveIdempotencia`, e o motor nunca reexecuta sozinho.
+
+### No loop do bot (orquestrador)
+
+- O bloco "Ferramentas que você pode pedir" só entra no prompt de sistema quando há ferramenta liberada e disponível ao tenant; sem nenhuma, o prompt e a decisão são os de antes. O modelo pede acrescentando `"ferramentas": [{ "nome", "entrada" }]` ao mesmo JSON da decisão; sem ferramentas oferecidas, essa chave é ignorada.
+- Os pedidos são processados depois que a rodada foi gravada (`registrarDecisao` = `true`), no máximo 3 por rodada (os excedentes: `limite_da_rodada`), em sequência. A entrega da rodada não muda: no modo sombra continua rascunho; a ferramenta vira sugestão ao lado dele.
+- Simulador (modo teste): faz as checagens e devolve `ferramentas: [{ nome, situacao }]` (`sugerida`, `executaria` ou `recusada`); nada grava nem executa.
+
+### Auditoria e outbox
+
+- `ferramentas_chamadas` (o pedido, imutável: ferramenta, conversa, rodada, autonomia efetiva, modo do bot, entrada validada, `chave_idempotencia` = `rodada:<rodadaId>:<ordem>`, única por tenant) e `ferramentas_auditoria` (um passo por linha: `sugerida`, `recusada`, `aprovada`, `rejeitada`, `executada`, `falhou`; `usuario_id` de quem decidiu, `codigo`, `saida` saneada, `custo_centavos`, `duracao_ms`). A situação é o último passo. O custo da IA que pediu a ferramenta fica na rodada (`rodadas_bot`, C6).
+- Append-only: o `app_tenant` só lê e insere; um gatilho recusa qualquer UPDATE, exceto apagar `entrada`/`saida` (anonimização do titular, C4, já ligada em `anonimizacao.repository.js`) e zerar `usuario_id` do usuário excluído. Pedido recusado guarda a entrada só saneada; na leitura, a entrada sai sempre saneada (documentos mascarados, textos cortados).
+- Evento `conversa.ferramenta_executada` no outbox do C1 (`{ versao, conversaId, chamadaId, ferramenta, aprovadaPor? }`, chave `conversa.ferramenta_executada:<chamadaId>`), na mesma transação do passo `executada`. Sugestão, recusa e falha não publicam.
+
+### Segurança
+
+Nada do modelo vira SQL ou shell: o nome é só chave de um mapa em memória (o desconhecido vai para a auditoria reduzido a código), a entrada passa pelo schema `strict` com limite de bytes, e toda query é parametrizada. O bloco do prompt lembra que o texto do cliente é dado e nunca escolhe ferramenta nem parâmetro. Log só com ids e códigos.
+
+### Tenant e RLS
+
+As três tabelas têm `tenant_id`, RLS e FK de tenant; chamada aponta para conversa e rodada do mesmo tenant (FK composta, `CASCADE`). O tenant vem da rodada (ou do token na aprovação), nunca do modelo.
+
+### Testes de aceite
+
+`ferramentas/ferramentas.test.js` (definição, pedidos, saneamento, erros), `ferramentas/services/executor.service.test.js` (teste 7: não liberada, desligada, fora do C2, módulo, flag e sem BOT recusam sem executar; sombra e conversa em modo sombra viram sugestão; irreversível nunca executa sozinha; entrada inválida, `strict` e grande demais; limite da rodada; timeout com sinal abortado; falha e saída inválida; idempotência; modo teste), `bot/services/orquestrador.ferramentas.test.js` (sem ferramenta, prompt e entrega iguais; com ferramenta, bloco e pedido ao motor sem mudar a entrega) e `ferramentas/ferramentas.db.test.js` (`CRM_DB_TESTS=1`: recusa auditada, sugestão aprovada executa uma vez com evento no outbox, aprovação concorrente, rejeição, MASTER 403, C2 retirado, autopilot e idempotência da rodada, timeout, módulo não contratado, isolamento entre tenants e append-only).
+
+### Decisões em aberto (C13)
+
+| #       | Decisão                                                                    | Recomendação                                                                                |
+| ------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| D-C13-1 | Avisar o inbox em tempo real (C12) quando nasce uma sugestão de ferramenta | Sim, junto da tela S2-A14; hoje a lista vem pelo `GET` da conversa                          |
+| D-C13-2 | A rotina ativa (S2-A02) também filtra as ferramentas que o modelo vê       | Sim: `ferramentasParaOModelo` ganha o filtro da rotina                                      |
+| D-C13-3 | Flag própria (`atendimento.ferramentas`) como kill switch do motor         | Não por ora: a liberação por tenant já é default-deny e o motor depende de `atendimento.ia` |
 
 ---
 

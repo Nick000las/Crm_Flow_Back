@@ -189,3 +189,75 @@ export async function transcreverAudio({
     duracaoSegundos: typeof duration === 'number' && Number.isFinite(duration) ? duration : null,
   };
 }
+
+/**
+ * Embeddings de uma lista de textos (`POST /embeddings`, `encoding_format=float`), na ordem
+ * pedida (a resposta traz `index`). Os textos nunca são logados. Resposta sem a lista completa
+ * ou com vetor inválido é `ErroDaIA` definitivo.
+ *
+ * @param {{
+ *   baseUrl: string, apiKey: string, modelo: string, textos: string[], timeoutMs?: number,
+ * }} pedido
+ * @returns {Promise<{ vetores: number[][], tokens: number, usageAusente: boolean }>}
+ */
+export async function gerarEmbeddings({
+  baseUrl,
+  apiKey,
+  modelo,
+  textos,
+  timeoutMs = IA_PROVEDOR.TIMEOUT_MS,
+}) {
+  let resposta;
+
+  try {
+    resposta = await globalThis.fetch(
+      `${baseUrl.replace(/\/+$/, '')}${IA_PROVEDOR.CAMINHO_EMBEDDINGS}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ model: modelo, input: textos, encoding_format: 'float' }),
+        signal: globalThis.AbortSignal.timeout(timeoutMs),
+      },
+    );
+  } catch (erro) {
+    throw new ErroDaIA(/** @type {Error} */ (erro)?.name ?? 'rede', true, erro);
+  }
+
+  if (!resposta.ok) {
+    throw new ErroDaIA(`http_${resposta.status}`, statusTransitorio(resposta.status));
+  }
+
+  let json;
+
+  try {
+    json = await resposta.json();
+  } catch (erro) {
+    throw new ErroDaIA('json_invalido', true, erro);
+  }
+
+  const itens = Array.isArray(json?.data) ? json.data : [];
+  /** @type {(number[] | undefined)[]} */
+  const vetores = Array.from({ length: textos.length }, () => undefined);
+
+  for (const item of itens) {
+    if (Number.isInteger(item?.index) && Array.isArray(item?.embedding)) {
+      vetores[item.index] = item.embedding;
+    }
+  }
+
+  if (itens.length !== textos.length || vetores.some((vetor) => !vetor)) {
+    throw new ErroDaIA('resposta_sem_embeddings', false);
+  }
+
+  const usage = json?.usage;
+
+  return {
+    vetores: /** @type {number[][]} */ (vetores),
+    tokens: contagem(usage?.prompt_tokens ?? usage?.total_tokens),
+    usageAusente: !usage || typeof usage !== 'object',
+  };
+}

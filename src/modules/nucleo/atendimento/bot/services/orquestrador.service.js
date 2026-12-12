@@ -25,6 +25,11 @@ import {
   TIPOS_DE_ENVIO,
 } from '#modules/nucleo/atendimento/constants.js';
 import { enviarMensagem } from '#modules/nucleo/atendimento/envio/services/envio.service.js';
+import { comFerramentas } from '#modules/nucleo/atendimento/ferramentas/pedidos.js';
+import {
+  ferramentasParaOModelo,
+  processarPedidosDaRodada,
+} from '#modules/nucleo/atendimento/ferramentas/services/executor.service.js';
 import { gerarRespostaIA } from '#modules/nucleo/atendimento/services/ia.service.js';
 import { ROLES } from '#shared/constants/index.js';
 import { uuidSchema } from '#shared/validators/index.js';
@@ -346,6 +351,8 @@ function portasReais() {
     obsoletarRascunhos,
     transbordoAntesDaIA,
     adiar: adiarRespostaDoBot,
+    ferramentasDisponiveis: ferramentasParaOModelo,
+    processarFerramentas: processarPedidosDaRodada,
   };
 }
 
@@ -428,6 +435,9 @@ function portasDeTeste(simulacao, agora) {
     textosAutomaticos: (pedido) => aplicarTextosAutomaticos({ ...pedido, teste: true }),
     // A conversa simulada não tem áudio pendente; se tivesse, responde na hora.
     adiar: async () => false,
+    // Ferramentas (C13): as liberadas de verdade, mas só "o que faria"; nada grava nem executa.
+    ferramentasDisponiveis: ferramentasParaOModelo,
+    processarFerramentas: (pedido) => processarPedidosDaRodada({ ...pedido, teste: true }),
   };
 
   return { portas, capturado };
@@ -471,7 +481,28 @@ function portasDeTeste(simulacao, agora) {
  * @property {(tenantId: string, texto: string | null) => Promise<any>} transbordoAntesDaIA
  * @property {(pedido: { tenantId: string, mensagemId: string, adiamento: number }) =>
  *   Promise<boolean>} adiar  põe a rodada de novo na fila, à espera da transcrição (R-27)
+ * @property {(tenantId: string) => Promise<any[]>} [ferramentasDisponiveis]  as ferramentas
+ *   liberadas para o modelo (C13); sem nenhuma, o prompt não muda
+ * @property {(pedido: any) => Promise<any[]>} [processarFerramentas]  os pedidos de ferramenta
+ *   da rodada gravada (C13): recusa, sugestão (modo sombra) ou execução, auditados
  */
+
+/**
+ * As ferramentas da rodada (C13) pela porta; porta ausente (dublê antigo) ou erro: nenhuma, e o
+ * bot segue como antes do C13.
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ */
+async function ferramentasDaRodada(portas, tenantId) {
+  try {
+    return typeof portas.ferramentasDisponiveis === 'function'
+      ? await portas.ferramentasDisponiveis(tenantId)
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Erro que vale tentar de novo (rede ou 5xx da IA, banco fora). Falha definitiva da IA
@@ -527,13 +558,15 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   }
 
   const contexto = await obterContextoDoNegocio(tenantId);
-  const [historico, pessoa, catalogo, liberados, tagsDoCrm] = await Promise.all([
+  const [historico, pessoa, catalogo, liberados, tagsDoCrm, ferramentas] = await Promise.all([
     portas.lerHistorico(tenantId, conversa.id),
     portas.lerPessoa(tenantId, conversa.leadId),
     portas.lerCatalogo(tenantId),
     portas.lerCampos(tenantId),
     // Tags (S1-B09): só com pessoa ligada (no teste, a pessoa do dublê).
     conversa.leadId || portas.teste ? lerTagsComSeguranca(portas, tenantId) : [],
+    // Ferramentas (C13): só as liberadas ao tenant; sem nenhuma, nada muda no prompt.
+    ferramentasDaRodada(portas, tenantId),
   ]);
   // Extração (C04) só do que o dono marcou na configuração (G03).
   const campos = camposMarcadosPeloDono(liberados, contexto.campos);
@@ -545,15 +578,18 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   const permitidos = protecao.documentosDaBase(contexto);
   const pessoaMascarada = protecao.mascararPessoa(pessoa);
   const mensagens = protecao.blindarMensagens(
-    comPedidoDeVendas(
-      montarMensagensParaIA({
-        contexto,
-        humano: haHumanoNoHorario(contexto.horario, agora),
-        pessoa: pessoaMascarada,
-        catalogo,
-        historico,
-      }),
-      { campos, pessoa: pessoaMascarada, tags },
+    comFerramentas(
+      comPedidoDeVendas(
+        montarMensagensParaIA({
+          contexto,
+          humano: haHumanoNoHorario(contexto.horario, agora),
+          pessoa: pessoaMascarada,
+          catalogo,
+          historico,
+        }),
+        { campos, pessoa: pessoaMascarada, tags },
+      ),
+      ferramentas,
     ),
     { permitidos },
   );
@@ -578,6 +614,15 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
     modelo: resposta.modelo,
     custoCentavos: resposta.custoCentavos,
     fontes,
+    // Os pedidos de ferramenta (C13) só contam se o modelo recebeu ferramentas.
+    ...(ferramentas.length > 0
+      ? {
+          pedidoDeFerramentas: {
+            oferecidas: ferramentas.map((ferramenta) => ferramenta.nome),
+            texto: resposta.texto,
+          },
+        }
+      : {}),
   };
   const validada = interpretarDecisao(resposta.texto);
 
@@ -622,6 +667,36 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   };
 
   return { ...comUso, ...comRegras, resposta: mascarada, vendas, intencao };
+}
+
+/**
+ * Os pedidos de ferramenta da rodada já gravada (C13). Sem pedido (o modelo não recebeu
+ * ferramentas) ou sem a porta: nada. No modo sombra viram sugestões; nunca lança.
+ *
+ * @param {Portas} portas
+ * @param {{ tenantId: string, conversa: any, rodadaId: string,
+ *   pedido: { oferecidas: string[], texto: string } | undefined }} rodada
+ */
+async function processarFerramentasDaRodada(portas, { tenantId, conversa, rodadaId, pedido }) {
+  if (!pedido || typeof portas.processarFerramentas !== 'function') {
+    return [];
+  }
+
+  try {
+    return await portas.processarFerramentas({
+      tenantId,
+      conversa: { id: conversa.id, modoIa: conversa.modoIa, pessoaId: conversa.leadId ?? null },
+      rodadaId: portas.teste ? null : rodadaId,
+      texto: pedido.texto,
+      oferecidas: pedido.oferecidas,
+    });
+  } catch (erro) {
+    console.warn(
+      `${PREFIXO_DO_LOG} ferramentas da rodada não processadas: rodada ${rodadaId} (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+    );
+
+    return [];
+  }
 }
 
 /**
@@ -834,11 +909,18 @@ export async function responderMensagem(pedido, opcoes = {}) {
     vendas: decidida.vendas,
     agora,
   });
+  const ferramentas = await processarFerramentasDaRodada(portas, {
+    tenantId,
+    conversa,
+    rodadaId: rodada.rodadaId,
+    pedido: decidida.pedidoDeFerramentas,
+  });
   const base = {
     rodadaId: rodada.rodadaId,
     decisao: decidida.decisao,
     entrega,
     ...(portas.teste ? { resposta, vendas } : {}),
+    ...(portas.teste && ferramentas.length > 0 ? { ferramentas } : {}),
   };
   const comTeste = (resultado) =>
     portas.teste ? { ...resultado, envioSimulado: capturado?.envio ?? null } : resultado;

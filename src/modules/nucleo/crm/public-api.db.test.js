@@ -216,6 +216,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'listarTagsDoBot',
         'moverOportunidade',
         'obterDestinoOportunidade',
+        'podeExecutar',
         'podeReceberMarketing',
         'registrarAtividade',
         'registrarOportunidadeDaAcao',

@@ -54,7 +54,15 @@ export const ASSINATURAS = Object.freeze({
   ],
   // #!AMR
   AMR: [[{ posicao: 0, bytes: [0x23, 0x21, 0x41, 0x4d, 0x52] }]],
+  // PK\x03\x04: ZIP (o DOCX é um ZIP).
+  ZIP: [[{ posicao: 0, bytes: [0x50, 0x4b, 0x03, 0x04] }]],
 });
+
+/**
+ * Tipo sem número mágico (texto puro): no lugar da assinatura, o conteúdo não pode ter byte
+ * nulo, que denuncia binário.
+ */
+export const ASSINATURA_DE_TEXTO = 'TEXTO';
 
 /** Quantos bytes iniciais bastam para conferir qualquer assinatura acima. */
 export const BYTES_DA_ASSINATURA = 12;
@@ -80,6 +88,26 @@ export const TIPOS_ACEITOS = Object.freeze({
     grupo: GRUPOS_DE_TIPO.DOCUMENTO,
     extensoes: ['pdf'],
     assinatura: 'PDF',
+  },
+});
+
+/**
+ * Tipos aceitos só quando o módulo pede (`guardarArquivo({ tiposSobPedido })`): a base de
+ * conhecimento do atendimento (S2-C01) guarda DOCX e TXT, que a mídia da conversa continua
+ * recusando. Mesma forma de `TIPOS_ACEITOS`; `assinatura` pode ser `ASSINATURA_DE_TEXTO`.
+ *
+ * @type {Readonly<Record<string, { grupo: string, extensoes: readonly string[], assinatura: string }>>}
+ */
+export const TIPOS_SOB_PEDIDO = Object.freeze({
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
+    grupo: GRUPOS_DE_TIPO.DOCUMENTO,
+    extensoes: ['docx'],
+    assinatura: 'ZIP',
+  },
+  'text/plain': {
+    grupo: GRUPOS_DE_TIPO.DOCUMENTO,
+    extensoes: ['txt'],
+    assinatura: ASSINATURA_DE_TEXTO,
   },
 });
 

@@ -29,6 +29,8 @@ export const EVENTOS_DA_CONVERSA = Object.freeze({
   PESSOA_VINCULADA: 'conversa.pessoa_vinculada',
   /** A intenção do cliente mudou (classificada pelo bot). */
   INTENCAO_DEFINIDA: 'conversa.intencao_definida',
+  /** Uma ferramenta do bot executou (sozinha ou aprovada por uma pessoa; S2-A01, C13). */
+  FERRAMENTA_EXECUTADA: 'conversa.ferramenta_executada',
 });
 
 /** `atendimento_event.entidade`: todo evento é da conversa; a mensagem vai no payload. */

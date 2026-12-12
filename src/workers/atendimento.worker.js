@@ -23,6 +23,8 @@ import { retomarPausasVencidas } from '#modules/nucleo/atendimento/bot/services/
 import { encerrarPorInatividade } from '#modules/nucleo/atendimento/bot/services/inatividade.service.js';
 import { responderMensagem } from '#modules/nucleo/atendimento/bot/services/orquestrador.service.js';
 import { INATIVIDADE } from '#modules/nucleo/atendimento/bot/textos/constants.js';
+import { FILA_DE_DOCUMENTOS } from '#modules/nucleo/atendimento/conhecimento/documentos/constants.js';
+import { processarDocumento } from '#modules/nucleo/atendimento/conhecimento/documentos/services/processamento.service.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '#modules/nucleo/atendimento/constants.js';
 import { FILA_DE_ENVIO } from '#modules/nucleo/atendimento/envio/constants.js';
 import {
@@ -340,6 +342,33 @@ async function main() {
     console.error('[atendimento-transcricao] erro de conexão:', codigoDoErro(erro)),
   );
 
+  // S2-C01: extração, trechos e embeddings dos documentos da base de conhecimento.
+  const documentos = new Worker(
+    FILA_DE_DOCUMENTOS.NOME,
+    (job) => processarDocumento(job.data, { tentativaFinal: ultimaTentativa(job) }),
+    {
+      connection: conexao(),
+      concurrency: FILA_DE_DOCUMENTOS.CONCORRENCIA,
+      lockDuration: FILA_DE_DOCUMENTOS.TRAVA_MS,
+    },
+  );
+
+  documentos.on('completed', (job, relatorio) =>
+    console.info(
+      `[atendimento-documentos] documento ${job.data.documentoId} v${job.data.versao}: ${relatorio?.resultado}${relatorio?.motivo ? ` (${relatorio.motivo})` : ''}`,
+    ),
+  );
+
+  documentos.on('failed', (job, erro) =>
+    console.error(
+      `[atendimento-documentos] documento ${job?.data.documentoId} (tenant ${job?.data.tenantId}) falhou (tentativa ${job?.attemptsMade}): ${codigoDoErro(erro)}`,
+    ),
+  );
+
+  documentos.on('error', (erro) =>
+    console.error('[atendimento-documentos] erro de conexão:', codigoDoErro(erro)),
+  );
+
   const bot = new Worker(
     FILA_DO_BOT.NOME,
     (job) => responderMensagem(job.data, { tentativaFinal: ultimaTentativa(job) }),
@@ -397,6 +426,7 @@ async function main() {
       envio.close(),
       transcricao.close(),
       bot.close(),
+      documentos.close(),
     ]);
 
     redisDoLimite.disconnect();
