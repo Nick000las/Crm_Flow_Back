@@ -204,3 +204,34 @@ export function eventoFerramentaExecutada({ conversaId, chamadaId, ferramenta, a
     aprovadaPor,
   });
 }
+
+/**
+ * Uma etiqueta do catálogo foi posta na conversa (S2-A07). Só quando o vínculo é novo: repetir
+ * não publica de novo. Só o id da etiqueta, nunca o nome.
+ *
+ * @param {{ conversaId: string, etiquetaId: string, origem: string,
+ *   usuarioId?: string | null }} etiquetagem
+ */
+export function eventoConversaEtiquetada({ conversaId, etiquetaId, origem, usuarioId }) {
+  return montar(EVENTOS_DA_CONVERSA.ETIQUETADA, null, {
+    conversaId,
+    etiquetaId,
+    origem,
+    usuarioId,
+  });
+}
+
+/**
+ * Uma etiqueta foi tirada da conversa (S2-A07). Só quando o vínculo existia.
+ *
+ * @param {{ conversaId: string, etiquetaId: string, origem: string,
+ *   usuarioId?: string | null }} remocao
+ */
+export function eventoEtiquetaRemovida({ conversaId, etiquetaId, origem, usuarioId }) {
+  return montar(EVENTOS_DA_CONVERSA.ETIQUETA_REMOVIDA, null, {
+    conversaId,
+    etiquetaId,
+    origem,
+    usuarioId,
+  });
+}

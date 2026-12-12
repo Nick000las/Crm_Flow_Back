@@ -117,6 +117,15 @@ const ferramentaExecutada = z
   .object({ ...base, chamadaId: id, ferramenta: codigo, aprovadaPor: id.optional() })
   .strict();
 
+const etiquetaDaConversa = z
+  .object({
+    ...base,
+    etiquetaId: id,
+    origem: origem(ORIGENS_DO_EVENTO.PESSOA, ORIGENS_DO_EVENTO.BOT),
+    usuarioId: id.optional(),
+  })
+  .strict();
+
 /** O schema do payload, por `tipo`. Tipo fora daqui não é gravado. */
 export const PAYLOAD_DO_EVENTO = Object.freeze({
   [EVENTOS_DA_CONVERSA.ABERTA]: conversaAberta,
@@ -130,4 +139,6 @@ export const PAYLOAD_DO_EVENTO = Object.freeze({
   [EVENTOS_DA_CONVERSA.PESSOA_VINCULADA]: pessoaVinculada,
   [EVENTOS_DA_CONVERSA.INTENCAO_DEFINIDA]: intencaoDefinida,
   [EVENTOS_DA_CONVERSA.FERRAMENTA_EXECUTADA]: ferramentaExecutada,
+  [EVENTOS_DA_CONVERSA.ETIQUETADA]: etiquetaDaConversa,
+  [EVENTOS_DA_CONVERSA.ETIQUETA_REMOVIDA]: etiquetaDaConversa,
 });

@@ -10,7 +10,9 @@ import {
   eventoBotPausado,
   eventoConversaAberta,
   eventoConversaAtribuida,
+  eventoConversaEtiquetada,
   eventoConversaResolvida,
+  eventoEtiquetaRemovida,
   eventoFerramentaExecutada,
   eventoIntencaoDefinida,
   eventoMensagemEnviada,
@@ -73,6 +75,17 @@ describe('eventos da conversa: builders (S2-E01)', () => {
       chamadaId: randomUUID(),
       ferramenta: 'mover_etapa',
       aprovadaPor: usuarioId,
+    }),
+    eventoConversaEtiquetada({
+      conversaId,
+      etiquetaId: randomUUID(),
+      origem: ORIGENS_DO_EVENTO.PESSOA,
+      usuarioId,
+    }),
+    eventoEtiquetaRemovida({
+      conversaId,
+      etiquetaId: randomUUID(),
+      origem: ORIGENS_DO_EVENTO.BOT,
     }),
   ];
 

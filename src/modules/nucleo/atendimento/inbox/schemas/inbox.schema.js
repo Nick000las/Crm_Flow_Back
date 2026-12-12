@@ -6,6 +6,7 @@
 import { z } from 'zod';
 
 import { STATUS_DA_CONVERSA } from '#modules/nucleo/atendimento/constants.js';
+import { filtroDeEtiquetasSchema } from '#modules/nucleo/atendimento/etiquetas/schemas/etiquetas.schema.js';
 
 import { ESCOPOS_DA_LISTA, PAGINACAO_DO_INBOX, RECORTES_DA_LISTA } from '../constants.js';
 
@@ -23,8 +24,9 @@ const limite = (padrao, maximo) =>
 const cursor = z.string().trim().min(1, 'Cursor inválido').optional();
 
 /**
- * `?escopo=minhas|sem_dono|todas&status=aberta,pausada&limite=20&cursor=...`. `status` aceita
- * um ou mais valores separados por vírgula; sem ele, todos.
+ * `?escopo=minhas|sem_dono|todas&status=aberta,pausada&etiquetas=id,id&etiquetasModo=e|ou&limite=20
+ * &cursor=...`. `status` aceita um ou mais valores separados por vírgula; sem ele, todos.
+ * `etiquetas` (INB-20) filtra pelas etiquetas de conversa: `etiquetasModo=e` exige todas, `ou` (padrão), ao menos uma.
  */
 export const listarConversasQuerySchema = z
   .object({
@@ -52,6 +54,7 @@ export const listarConversasQuerySchema = z
       .refine((lista) => !lista || lista.every((valor) => STATUS_ACEITOS.includes(valor)), {
         message: 'Status inválido',
       }),
+    ...filtroDeEtiquetasSchema,
     limite: limite(PAGINACAO_DO_INBOX.CONVERSAS_PADRAO, PAGINACAO_DO_INBOX.CONVERSAS_MAXIMO),
     cursor,
   })

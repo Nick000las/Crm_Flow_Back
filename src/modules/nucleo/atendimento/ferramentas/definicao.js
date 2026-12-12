@@ -15,6 +15,15 @@ import {
 } from './constants.js';
 
 /**
+ * @typedef {object} ContextoDaConfirmacao
+ * @property {string} tenantId
+ * @property {string} conversaId
+ * @property {string | null} pessoaId
+ * @property {{ tenantId: string, usuarioId: string, papel: 'BOT', origem: 'bot' }} ator
+ * @property {Record<string, unknown>} entrada  já validada pelo schema de entrada
+ */
+
+/**
  * O contexto que o motor entrega ao `executar`. A ferramenta só fala com o mundo por ele: o
  * tenant e o ator vêm do motor (nunca do modelo), e toda escrita passa pela API pública do
  * módulo dono (C3, C14...), que aplica RLS e o C2 de novo.
@@ -28,6 +37,8 @@ import {
  * @property {string} chaveIdempotencia  o id da chamada: repetir com ela não duplica o efeito
  * @property {AbortSignal} sinal  abortado no timeout
  * @property {(centavos: number) => void} registrarCusto  custo extra da execução (C6), em centavos
+ * @property {string | null} aprovadaPor  quem aprovou a sugestão (pessoa da equipe); `null` quando
+ *   a ferramenta rodou sozinha. Só a aprovação humana libera o que exige confirmação (decisão 7)
  *
  * @typedef {object} DefinicaoDeFerramenta
  * @property {string} nome  `^[a-z][a-z0-9_]{1,59}$`, estável (é a chave da configuração)
@@ -45,6 +56,10 @@ import {
  * @property {boolean} [idempotente]  repetir com a mesma chave não duplica o efeito
  * @property {number} [timeoutMs]  até 30 s; padrão 10 s
  * @property {(ctx: ContextoDaExecucao) => Promise<unknown>} executar
+ * @property {(ctx: ContextoDaConfirmacao) => Promise<boolean>} [confirmacaoObrigatoria]  decide,
+ *   com a entrada já validada, se ESTE pedido exige uma pessoa aprovando mesmo com a autonomia
+ *   `autonomo` (ex.: mover para Ganho). Só restringe: erro ou resposta que não seja `false` vale
+ *   como `true`
  * @property {(entrada: any, saida?: any) => string} [resumoParaHumano]  frase curta para quem
  *   aprova (sem dado sensível)
  */
@@ -72,6 +87,7 @@ const definicaoSchema = z
       .max(LIMITES_DAS_FERRAMENTAS.TIMEOUT_MAXIMO_MS)
       .optional(),
     executar: z.function(),
+    confirmacaoObrigatoria: z.function().optional(),
     resumoParaHumano: z.function().optional(),
   })
   .strict();
@@ -93,8 +109,8 @@ export function menorAutonomia(a, b) {
  * nunca na conversa. A entrada passa a ser `strict` (chave a mais do modelo é recusada).
  *
  * @param {DefinicaoDeFerramenta} definicao
- * @returns {Readonly<Required<Omit<DefinicaoDeFerramenta, 'resumoParaHumano'>> &
- *   Pick<DefinicaoDeFerramenta, 'resumoParaHumano'>>}
+ * @returns {Readonly<Required<Omit<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria'>> &
+ *   Pick<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria'>>}
  */
 export function definirFerramenta(definicao) {
   const lida = definicaoSchema.safeParse(definicao);
@@ -123,6 +139,7 @@ export function definirFerramenta(definicao) {
     idempotente: valida.idempotente ?? false,
     timeoutMs: valida.timeoutMs ?? LIMITES_DAS_FERRAMENTAS.TIMEOUT_PADRAO_MS,
     executar: definicao.executar,
+    confirmacaoObrigatoria: definicao.confirmacaoObrigatoria,
     resumoParaHumano: definicao.resumoParaHumano,
   });
 }

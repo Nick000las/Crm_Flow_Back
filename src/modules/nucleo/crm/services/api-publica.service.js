@@ -153,7 +153,7 @@ const PRIMEIRA = 0;
  * @param {unknown} valor
  * @returns {T}
  */
-function validar(schema, valor) {
+export function validar(schema, valor) {
   const resultado = schema.safeParse(valor);
 
   if (resultado.success) {
@@ -183,7 +183,7 @@ function validar(schema, valor) {
  * @param {Ator} ator
  * @returns {Promise<Ator>}
  */
-async function validarAtor(ator) {
+export async function validarAtor(ator) {
   const valido = validar(atorSchema, ator);
 
   await garantirCrmAtivo(valido.tenantId);
@@ -662,7 +662,7 @@ export async function listarCatalogo(ator, entrada) {
  * @param {Record<string, any>} oportunidade
  * @returns {ResumoDaOportunidade}
  */
-function resumoDaOportunidade(oportunidade) {
+export function resumoDaOportunidade(oportunidade) {
   return {
     id: oportunidade.id,
     pipelineId: oportunidade.pipelineId,

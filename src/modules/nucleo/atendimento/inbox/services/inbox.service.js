@@ -17,6 +17,7 @@ import {
 import { ARQUIVO_DISPONIVEL } from '#modules/nucleo/atendimento/envio/constants.js';
 import { motivoDoErro } from '#modules/nucleo/atendimento/envio/motivo-do-erro.js';
 import { janelaDaConversaGravada } from '#modules/nucleo/atendimento/envio/services/janela.service.js';
+import { listarEtiquetasDasConversas } from '#modules/nucleo/atendimento/etiquetas/adapters/etiquetas.repository.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import {
@@ -243,9 +244,9 @@ const iso = (data) => (data ? data.toISOString() : null);
  * A linha do repository no formato da resposta.
  *
  * @param {any} linha
- * @param {{ pessoas: Map<string, { nome: string | null, situacao: string }>, oportunidades: Map<string, object | null>, comTelefone: boolean }} contexto
+ * @param {{ pessoas: Map<string, { nome: string | null, situacao: string }>, oportunidades: Map<string, object | null>, comTelefone: boolean, etiquetas: Map<string, object[]> }} contexto
  */
-function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone }) {
+function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etiquetas }) {
   const pessoa = linha.pessoaId ? pessoas.get(linha.pessoaId) : undefined;
 
   return {
@@ -288,6 +289,8 @@ function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone }) {
       : null,
     // S1-D01: o rascunho do bot pendente (o texto vem de `GET .../rascunho`).
     rascunhoPendenteId: linha.rascunhoPendenteId ?? null,
+    // S2-A07 (INB-20): as etiquetas da conversa, por nome (inclui as desativadas depois de postas).
+    etiquetas: etiquetas.get(linha.id) ?? [],
   };
 }
 
@@ -308,13 +311,19 @@ const statusDeSaida = (direcao, status) =>
  */
 async function conversasDaResposta(leitor, linhas) {
   const pessoaIds = linhas.map((linha) => linha.pessoaId).filter(Boolean);
-  const [pessoas, oportunidades, comTelefone] = await Promise.all([
+  const [pessoas, oportunidades, comTelefone, etiquetas] = await Promise.all([
     pessoasDoCrm(leitor, pessoaIds),
     oportunidadesDoCrm(leitor, pessoaIds),
     telefoneVisivel(leitor),
+    listarEtiquetasDasConversas(
+      leitor.tenantId,
+      linhas.map((linha) => linha.id),
+    ),
   ]);
 
-  return linhas.map((linha) => conversaDaResposta(linha, { pessoas, oportunidades, comTelefone }));
+  return linhas.map((linha) =>
+    conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etiquetas }),
+  );
 }
 
 /**
@@ -344,7 +353,7 @@ function pagina(linhas, limite, ordem) {
  * O `recorte` (INB-03, `com_bot` ou `aguardando_humano`) soma-se ao escopo e ao status.
  *
  * @param {Leitor} leitor
- * @param {{ escopo: string, recorte?: string, status?: string[], limite: number, cursor?: string }} filtro
+ * @param {{ escopo: string, recorte?: string, status?: string[], etiquetas?: string[], etiquetasModo?: string, limite: number, cursor?: string }} filtro
  * @returns {Promise<{ itens: object[], proximoCursor: string | null }>}
  */
 export async function listarConversas(leitor, filtro) {
@@ -353,6 +362,8 @@ export async function listarConversas(leitor, filtro) {
     recorte: recorteDoLeitor(leitor, filtro.escopo),
     recorteDoBot: filtro.recorte ?? null,
     status: filtro.status,
+    etiquetas: filtro.etiquetas,
+    etiquetasModo: filtro.etiquetasModo,
     posicao,
     quantos: filtro.limite + 1,
     tamanhoDoResumo: RESUMO_DA_ULTIMA_MENSAGEM,

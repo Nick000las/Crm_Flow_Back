@@ -4,7 +4,12 @@
  * `FERRAMENTAS_DO_ATENDIMENTO` (uma por `<nome>.ferramenta.js`, a partir do S2-A04); hoje a
  * lista está vazia e o bot se comporta como antes.
  */
+import abrirCardServico from './abrir-card-servico.ferramenta.js';
+import atribuirResponsavel from './atribuir-responsavel.ferramenta.js';
+import criarTarefa from './criar-tarefa.ferramenta.js';
 import { definirFerramenta } from './definicao.js';
+import etiquetar from './etiquetar.ferramenta.js';
+import moverEtapa from './mover-etapa.ferramenta.js';
 
 /**
  * As ferramentas de produção. Cada item é o `default` de um `<nome>.ferramenta.js` desta pasta,
@@ -12,7 +17,13 @@ import { definirFerramenta } from './definicao.js';
  *
  * @type {readonly import('./definicao.js').DefinicaoDeFerramenta[]}
  */
-const FERRAMENTAS_DO_ATENDIMENTO = Object.freeze([]);
+const FERRAMENTAS_DO_ATENDIMENTO = Object.freeze([
+  etiquetar, // S2-A07 (INB-20): etiqueta de conversa do catálogo do tenant
+  moverEtapa, // S2-A04: mover o negócio de etapa (decisão 7)
+  criarTarefa, // S2-A05: tarefa na ficha, para o atendente
+  atribuirResponsavel, // S2-A05: responsável da equipe (nunca MASTER)
+  abrirCardServico, // S2-A06: card no funil de serviço, idempotente
+]);
 
 /** @type {Map<string, ReturnType<typeof definirFerramenta>>} */
 const catalogo = new Map();

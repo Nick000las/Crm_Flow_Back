@@ -39,6 +39,13 @@ const mocks = vi.hoisted(() => ({
   processarPedidosDaRodada: vi.fn(),
 }));
 
+// Rotinas (S2-A02): nenhuma ativa, a rodada fica como antes (e o teste não toca o banco).
+vi.mock('#modules/nucleo/atendimento/rotinas/adapters/rotinas.repository.js', () => ({
+  listarRotinasAtivas: async () => [],
+  lerUsoRecente: async () => [],
+  registrarUsoDaRotina: async () => 0,
+}));
+
 vi.mock('../../ferramentas/services/executor.service.js', () => ({
   ferramentasParaOModelo: mocks.ferramentasParaOModelo,
   processarPedidosDaRodada: mocks.processarPedidosDaRodada,

@@ -35,6 +35,10 @@ vi.mock('../adapters/inbox.repository.js', () => ({
   listarMensagensDaConversa: vi.fn(),
 }));
 
+vi.mock('#modules/nucleo/atendimento/etiquetas/adapters/etiquetas.repository.js', () => ({
+  listarEtiquetasDasConversas: vi.fn(async () => new Map()),
+}));
+
 vi.mock('../adapters/tempo-real.repository.js', () => ({
   buscarResponsavelDaConversa: vi.fn(),
 }));
@@ -300,6 +304,7 @@ describe('listarConversas', () => {
       atividadeEm: DATA.toISOString(),
       transbordo: null,
       rascunhoPendenteId: null,
+      etiquetas: [],
     });
   });
 

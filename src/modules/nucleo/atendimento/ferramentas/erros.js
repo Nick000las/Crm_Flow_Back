@@ -26,6 +26,7 @@ export const MENSAGENS_DA_FERRAMENTA = Object.freeze({
   [C.FALHA_NA_EXECUCAO]: 'A ferramenta falhou',
   [C.SAIDA_INVALIDA]: 'A ferramenta devolveu um resultado inválido',
   [C.JA_DECIDIDA]: 'Esta sugestão já foi decidida por alguém. Atualize a conversa',
+  [C.FORA_DA_ROTINA]: 'A rotina em andamento não permite esta ferramenta',
 });
 
 /** Status e código HTTP de cada código do motor. */
@@ -46,6 +47,7 @@ const HTTP_DO_CODIGO = Object.freeze({
   ],
   [C.SAIDA_INVALIDA]: [HTTP_STATUS.SERVICE_UNAVAILABLE, ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE],
   [C.JA_DECIDIDA]: [HTTP_STATUS.CONFLICT, ERROR_CODES.RESOURCE_CONFLICT],
+  [C.FORA_DA_ROTINA]: [HTTP_STATUS.FORBIDDEN, ERROR_CODES.FORBIDDEN],
 });
 
 /**

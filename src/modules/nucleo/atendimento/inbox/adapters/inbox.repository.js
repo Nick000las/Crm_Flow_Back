@@ -106,7 +106,7 @@ function conversaDoInbox(tamanhoDoResumo) {
 }
 
 /** @param {RecorteDeResponsavel} recorte */
-function condicaoDoResponsavel({ todos, usuarioId, semDono }) {
+export function condicaoDoResponsavel({ todos, usuarioId, semDono }) {
   if (todos) {
     return Prisma.sql`TRUE`;
   }
@@ -131,6 +131,34 @@ function condicaoDoResponsavel({ todos, usuarioId, semDono }) {
 /** @param {string[] | undefined} status */
 const condicaoDoStatus = (status) =>
   status?.length ? Prisma.sql`v.status = ANY(${status}::text[])` : Prisma.sql`TRUE`;
+
+/**
+ * Filtro por etiqueta de conversa (INB-20): `ou` traz a conversa com ao menos uma das etiquetas,
+ * `e`, a que tem todas. Id que não é do tenant nunca casa (a RLS e o `tenant_id` do vínculo).
+ *
+ * @param {string[] | undefined} etiquetas  ids, sem repetição
+ * @param {string} [modo]  `e` ou `ou`
+ */
+function condicaoDasEtiquetas(etiquetas, modo) {
+  if (!etiquetas?.length) {
+    return Prisma.sql`TRUE`;
+  }
+
+  const vinculadas = Prisma.sql`
+    SELECT
+      COUNT(*)
+    FROM
+      modulo_atendimento.conversa_etiquetas ce
+    WHERE
+      ce.tenant_id = v.tenant_id
+      AND ce.conversa_id = v.id
+      AND ce.etiqueta_id = ANY (${etiquetas}::UUID[])
+  `;
+
+  return modo === 'e'
+    ? Prisma.sql`(${vinculadas}) = ${etiquetas.length}`
+    : Prisma.sql`(${vinculadas}) > 0`;
+}
 
 /** Há rascunho do bot pendente na conversa `v` (S1-D01). */
 const COM_RASCUNHO_PENDENTE = Prisma.sql`
@@ -181,11 +209,20 @@ const condicaoDoCursorDaConversa = (posicao) =>
  * quem chama pede uma a mais para saber se há próxima página.
  *
  * @param {string} tenantId
- * @param {{ recorte: RecorteDeResponsavel, recorteDoBot?: string | null, status?: string[], posicao: Posicao | null, quantos: number, tamanhoDoResumo: number }} consulta
+ * @param {{ recorte: RecorteDeResponsavel, recorteDoBot?: string | null, status?: string[], etiquetas?: string[], etiquetasModo?: string, posicao: Posicao | null, quantos: number, tamanhoDoResumo: number }} consulta
  * @returns {Promise<any[]>}
  */
 export function listarConversasDoInbox(tenantId, consulta) {
-  const { recorte, recorteDoBot, status, posicao, quantos, tamanhoDoResumo } = consulta;
+  const {
+    recorte,
+    recorteDoBot,
+    status,
+    etiquetas,
+    etiquetasModo,
+    posicao,
+    quantos,
+    tamanhoDoResumo,
+  } = consulta;
 
   return getTenantClient(
     tenantId,
@@ -196,6 +233,7 @@ export function listarConversasDoInbox(tenantId, consulta) {
         AND ${condicaoDoResponsavel(recorte)}
         AND ${condicaoDoRecorteDoBot(recorteDoBot)}
         AND ${condicaoDoStatus(status)}
+        AND ${condicaoDasEtiquetas(etiquetas, etiquetasModo)}
         AND ${condicaoDoCursorDaConversa(posicao)}
       ORDER BY
         COALESCE(v.ultima_mensagem_em, v.created_at) DESC,
