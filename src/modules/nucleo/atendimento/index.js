@@ -12,6 +12,7 @@ import {
 } from './controllers/uso-ia.controller.js';
 import { registrarEnvio } from './envio/registro.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
+import { apiPublicaDoAtendimento } from './public-api.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
@@ -43,6 +44,8 @@ export const atendimentoModule = {
   // C4 (B8): apaga conteúdo, mídia e identificação do contato da pessoa
   // anonimizada no CRM, chamado pelo job do core (`#core/anonimizacao`).
   anonimizarTitular,
+  // O que o core e outros módulos podem chamar (hoje: os sinais do guia, M3).
+  apiPublica: apiPublicaDoAtendimento,
   // Autenticação e módulo contratado já são aplicados por `#api/app.js` a todo
   // módulo, antes destas rotas. O cadastro de canais é DONO/MASTER e exige a
   // flag `atendimento.canal_whatsapp`; o uso de IA, a `atendimento.ia`. O

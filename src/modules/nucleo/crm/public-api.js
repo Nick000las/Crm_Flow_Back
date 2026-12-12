@@ -1,6 +1,7 @@
 /**
  * @file Fachada da API pública interna do CRM exposta a outros módulos via registro.
  */
+import { lerSinaisDeOnboarding } from './adapters/crm-onboarding.repository.js';
 import {
   adicionarTags,
   aplicarTagsPeloBot,
@@ -34,7 +35,8 @@ import {
  * `obterApiPublica('crm')` (`#core/registry/modules.js`), nunca por import.
  *
  * Toda função recebe o `Ator` (C2) e o tenant vem só dele; a exceção é
- * `podeReceberMarketing(tenantId, pessoaId)`. As regras estão em
+ * `podeReceberMarketing(tenantId, pessoaId)` e `sinaisDeOnboarding(tenantId)`
+ * (os itens do guia, M3, lidos pelo core). As regras estão em
  * `services/api-publica.service.js`.
  *
  * @type {import('#core/types/module.js').ApiPublica}
@@ -64,4 +66,5 @@ export const apiPublicaDoCrm = Object.freeze({
   podeReceberMarketing,
   registrarOptOut,
   resumirOportunidadesAbertas,
+  sinaisDeOnboarding: lerSinaisDeOnboarding,
 });

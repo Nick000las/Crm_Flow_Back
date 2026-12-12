@@ -11,6 +11,7 @@ import {
   proximaPosicao,
   reordenarOpcoes,
 } from '../adapters/crm-options.repository.js';
+import { marcarPipelineEditado } from '../adapters/crm-pipelines.repository.js';
 import { CATEGORIAS_STATUS, TIPOS_LISTA } from '../constants.js';
 import { opcoesSemeadas } from '../testing/listas.fixture.js';
 import { agruparPorLista, invalidarSchemaCampos } from './field-schema.service.js';
@@ -28,6 +29,8 @@ import {
 vi.mock('../adapters/crm-options.repository.js', async () =>
   (await import('../testing/listas.fixture.js')).mockRepositorioOpcoes(),
 );
+
+vi.mock('../adapters/crm-pipelines.repository.js', () => ({ marcarPipelineEditado: vi.fn() }));
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ garantirFeature: vi.fn() }));
 
@@ -50,6 +53,7 @@ const PROBABILIDADE_DO_ABERTO = 50;
 const FORA_DO_PERDIDO = 20;
 const DIAS_PARA_ESFRIAR = 2;
 const CHAMADAS_ESPERADAS = 2;
+const QUATRO_MUDANCAS = 4;
 
 /** @param {string} kind @param {string} key */
 const opcao = (kind, key) => listas[kind].find((item) => item.key === key);
@@ -361,6 +365,42 @@ describe('excluirOpcao', () => {
     await expect(excluirOpcao(TENANT, TIPOS_LISTA.FONTE_LEAD, evento.id)).rejects.toThrow(
       /ao menos uma opção/,
     );
+  });
+});
+
+// M3 (decisão do dono, 11/12): mexer nos status marca o funil como editado
+// pelo usuário — o item "funil configurado" do guia. Sem pipeline, o padrão.
+describe('marca de edição do funil (M3)', () => {
+  it('criar, renomear, reordenar e excluir status marcam o pipeline padrão', async () => {
+    const perdido = opcao(TIPOS_LISTA.STATUS, 'perdido');
+    const ids = listas.status.map((item) => item.id);
+
+    listas.status.push({ ...perdido, id: 'outro-perdido', key: 'desistiu', label: 'Desistiu' });
+
+    await criarOpcao(TENANT, TIPOS_LISTA.STATUS, {
+      label: 'Visita',
+      category: CATEGORIAS_STATUS.ABERTO,
+    });
+
+    atualizarOpcaoRepository.mockResolvedValueOnce({ ...perdido, label: 'Não fechou' });
+    await atualizarOpcao(TENANT, TIPOS_LISTA.STATUS, perdido.id, { label: 'Não fechou' });
+    await reordenarLista(TENANT, TIPOS_LISTA.STATUS, [...ids, 'outro-perdido'].reverse());
+    excluirOpcaoRepository.mockResolvedValueOnce({ id: 'outro-perdido' });
+    await excluirOpcao(TENANT, TIPOS_LISTA.STATUS, 'outro-perdido');
+
+    expect(marcarPipelineEditado.mock.calls).toEqual(
+      Array(QUATRO_MUDANCAS).fill([TENANT, undefined]),
+    );
+  });
+
+  it('outra lista não marca, e status recusado na validação também não', async () => {
+    await criarOpcao(TENANT, TIPOS_LISTA.FONTE_LEAD, { label: 'Feira' });
+
+    await expect(
+      criarOpcao(TENANT, TIPOS_LISTA.STATUS, { label: 'Sem categoria' }),
+    ).rejects.toThrow();
+
+    expect(marcarPipelineEditado).not.toHaveBeenCalled();
   });
 });
 

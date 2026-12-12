@@ -14,7 +14,7 @@ import {
   contarEsfriandoPorResponsavel,
   definirDiasPorStatus,
 } from '../adapters/crm-inatividade.repository.js';
-import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
+import { buscarPipelines, marcarPipelineEditado } from '../adapters/crm-pipelines.repository.js';
 import { agendarNotificacaoEsfriando } from '../adapters/manutencao-queue.adapter.js';
 import { listarDonosAtivosDoTenant } from '../adapters/usuarios.repository.js';
 import {
@@ -97,7 +97,11 @@ export async function salvarInatividade(tenantId, { status }, pipelineId) {
     }
   }
 
-  await definirDiasPorStatus(tenantId, status, pipelineId);
+  // Dias por status é edição de status pelo usuário: marca o funil como
+  // configurado (guia, M3). Sem mudança real, não marca.
+  if ((await definirDiasPorStatus(tenantId, status, pipelineId)) > 0) {
+    await marcarPipelineEditado(tenantId, pipelineId);
+  }
 
   return buscarDiasPorStatus(tenantId, pipelineId);
 }

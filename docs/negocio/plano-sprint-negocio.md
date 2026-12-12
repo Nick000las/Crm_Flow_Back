@@ -316,19 +316,62 @@ Handoff: `docs/negocio/handoff-front-m2.md`.
 
 ### M3: onboarding (checklist de primeiro valor)
 
-**Decisões pendentes**
-- A definição de "primeiro valor" é a sugerida (WhatsApp conectado, funil configurado e primeiro lead respondido)?
-- O que conta como "funil configurado", já que o pipeline padrão sempre existe? Por exemplo: pipeline editado, etapas renomeadas, ou nada disso.
-- O que conta como "lead respondido": primeira mensagem de saída humana, ou do bot também?
-- A data em que o tenant atingiu o primeiro valor fica gravada para métrica? Ela seria usada na aba Master do M7.
-- Os dados de suporte (canal, horário, meta) aparecem no produto? Se sim, configurados pelo MASTER?
+**Decisões do dono (11/12):** o portão do M3 está fechado.
+- **Itens, pesos e obrigatórios** (total 100; os obrigatórios somam 60 e formam o "primeiro valor"):
 
-**Desenho:** `src/core/onboarding/`, com o checklist calculado a partir de consultas feitas pela API pública de cada módulo (`obterApiPublica`). O resultado sai em `GET /onboarding` e é resumido no `/auth/me`.
+  | Chave | Peso | Obrigatório | Fica feito quando |
+  | --- | --- | --- | --- |
+  | `whatsapp_conectado` | 25 | sim | um canal de WhatsApp ativo |
+  | `lead_respondido` | 20 | sim | uma saída humana ou do bot (`manual`, `ia`) enviada de verdade; texto automático e template não contam |
+  | `funil_configurado` | 15 | sim | marca de edição no pipeline (`edited_at`), gravada quando o usuário mexe no funil; o reconcile nunca grava |
+  | `bot_configurado` | 12 | não | bot ligado **e** persona salva |
+  | `horario_configurado` | 8 | não | um intervalo de horário de atendimento |
+  | `campos_crm` | 8 | não | um campo personalizado ativo |
+  | `usuario_convidado` | 6 | não | outro DONO ou OPERADOR ativo (convite enviado já conta) |
+  | `formulario_publicado` | 6 | não | formulário ativo com versão publicada |
+- **Quem vê:** só o DONO. OPERADOR (e MASTER, nas rotas do tenant) recebe 403.
+- **Estado:** calculado dos dados (`feito`, `pendente`, `nao_se_aplica`), sem marcação manual.
+- **Módulo não contratado:** o item vira `nao_se_aplica` e o peso dele vai para os outros na proporção, fechando 100. Um obrigatório nessa situação não segura a dispensa.
+- **Dispensa:** só com os obrigatórios feitos (senão 409); depois o guia some.
+- **Conclusão:** gravada uma vez, na primeira de: score em 100 ou dispensa. Grava data, score e motivo.
+- **Painel do MASTER:** score e conclusão de cada tenant.
+- **Score de vertical:** em aberto, fora do score geral.
+- **Tenants existentes:** o funil começa como "não editado".
 
-**Aceite**
-- [ ] Cada item do checklist muda de estado de acordo com um dado real, com um teste por item.
-- [ ] Um tenant sem o módulo não quebra: o item correspondente aparece como "não se aplica".
-- [ ] A data do primeiro valor é gravada uma vez só.
+**Desenho (entregue)**
+- **Migration `0108_onboarding_tenant`:** `public.onboarding_tenant` (conclusão, score, motivo, dispensa), RLS com `WITH CHECK`, FK com CASCADE, GRANT `SELECT, INSERT, UPDATE` (sem DELETE: nenhuma rota apaga). Trigger recusa reescrever conclusão ou dispensa já gravadas; CHECKs de coerência.
+- **Migration `0109_crm_pipeline_editado`:** `crm_pipeline.edited_at`, gravada ao criar ou editar pipeline, ao criar, editar, reordenar ou excluir status (pela tela de pipelines ou de listas) e ao mudar os dias de inatividade de um status.
+- **`src/core/onboarding/`:** `constants.js` (registro dos itens), `checklist.js` (validação do registro e cálculo puro: peso efetivo inteiro pelo maior resto), `onboarding.js` (estados pela API pública de cada módulo, `sinaisDeOnboarding`; conclusão; dispensa; resumo em cache de 30 s que, se falhar, vira `null` sem derrubar a sessão).
+- **Módulos:** `sinaisDeOnboarding(tenantId)` na API pública do CRM e na nova API pública do atendimento.
+- **Rotas:** `GET /onboarding` e `POST /onboarding/dispensar` (DONO); `GET /admin/tenants/:id/onboarding` e o campo `onboarding` em `GET /admin/tenants` (MASTER). O `/auth/me` (e `/me`, `/auth/session`) ganha `onboarding: { score, oculto, obrigatoriosFeitos }`.
+
+**Aceite (11/12/2026, com evidência)**
+- [x] Cada item muda de estado com o dado real, com um teste por item: `onboarding.db.test.js` (um teste por chave, com os casos que não contam).
+- [x] O pipeline padrão sem edição não conta: testes de banco "tenant novo…" e "o reconcile de novo não marca…".
+- [x] A resposta do bot conta: teste de banco "a resposta do bot conta" (e automático, template e envio com falha não contam).
+- [x] Módulo não contratado vira `nao_se_aplica` e o score fecha em 100: `checklist.test.js` (todas as 3⁸ combinações somam 100) e teste de banco "sem o atendimento contratado…".
+- [x] Dispensar com obrigatório pendente dá 409; com os obrigatórios feitos, o guia some: testes de banco "obrigatório pendente → 409…" e "com os obrigatórios feitos…".
+- [x] A conclusão é gravada uma vez, com score e motivo, e não é sobrescrita: testes de banco de dispensa, de "chegar a 100…" e "o banco recusa reescrever…".
+- [x] OPERADOR 403; MASTER vê o score de qualquer tenant: `onboarding.routes.test.js` e teste de banco "HTTP…" e "painel do MASTER…".
+- [x] Um tenant não vê o de outro: teste de banco "RLS…" e "a linha sai junto com o tenant", mais `rls-coverage` e `tenant-fk-coverage`.
+
+**Evidência**
+
+| Item | Evidência |
+| --- | --- |
+| Testes antes da lógica | Vermelho com stubs: 29 falhas unitárias pelo motivo esperado (rota ausente, "não implementado", código de erro inexistente). O teste de banco foi escrito antes, mas a primeira execução já foi com a migration aplicada: não há registro do vermelho de banco. |
+| Banco (Neon, `CRM_DB_TESTS=1`) | `onboarding.db.test.js` 25 de 25; com `rls-coverage`, `tenant-fk-coverage`, `tenant-isolation`, `pipelines.db.test.js`, `public-api.db.test.js` do CRM e `src/core/legal`: 111 de 111. Migrations 0108 e 0109 aplicadas. Sem sobras (0 tenants SMOKE m3, 0 linhas órfãs). O `public-api.db.test.js` do CRM precisa de `--hookTimeout=120000` no Neon (latência; não é do M3). |
+| Suíte completa | `npx vitest run` depois das correções da revisão: 254 arquivos, 3483 testes, saída 0. Banco depois das correções (com o M2 e as coberturas): 111 de 111. |
+| Lint | Sem erro nos arquivos do marco (conferido sobre o conteúdo com LF). Os erros `sql-format` espalhados pelo repositório vêm das quebras CRLF da cópia de trabalho no Windows; o mesmo arquivo commitado passa limpo. |
+| Revisão Sonnet, rodada 1 | Sem crítico nem alto. Aplicados: #1 (falha do guia derrubava `/auth/me` e a listagem do MASTER: agora vira `null` e loga), #3 (dias de inatividade por status não marcavam o funil), #5 (cache do resumo ao gravar a conclusão). Aceitos como risco: #4 (listagem do MASTER calcula cada tenant, em lotes de 5 e cache de 30 s; medir quando houver muitos tenants), #6 (a marca é gravada logo depois da mudança, fora da mesma transação; excluir o único pipeline editado volta o item a pendente, porque o estado vem dos dados), #7 em parte, #8 (o projeto não usa `FORCE ROW LEVEL SECURITY` em nenhuma tabela). #2 ficou para o dono (abaixo). |
+| Revisão Sonnet, rodada 2 | Nada crítico, alto ou médio. Aplicado: o handoff diz que `onboarding` pode vir `null` se o cálculo falhar. Aceito: a falha não é cacheada (só pesa se um módulo deixar de calcular um item). |
+
+**Para o dono decidir (da revisão)**
+- **Quando a conclusão "100%" é gravada:** hoje ela é gravada na primeira vez que o sistema calcula o guia e vê 100 (ao abrir o guia, no `/auth/me` do DONO ou na listagem do MASTER). A data é a dessa primeira observação, até 30 s depois de ver 100. Se a conta chegar a 100 e cair (ex.: WhatsApp desconectado) antes de alguém olhar, a conclusão não é gravada. Opções: manter assim, ou um job periódico que confere os tenants.
+
+**Ainda em aberto, fora do M3:** os dados de suporte (canal, horário e meta de primeira resposta) não entraram nas decisões de 11/12.
+
+Handoff: `docs/negocio/handoff-front-m3.md`.
 
 ### M5: exportação
 

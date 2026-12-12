@@ -37,6 +37,8 @@ export const ERROR_CODES = Object.freeze({
   // autenticada, menos /me, /auth/me, /auth/logout e /legal/*. `details` diz o que falta
   // e se o usuário espera o DONO (`aguardandoDono`). O front mostra só a tela de aceite.
   ACEITE_LEGAL_PENDENTE: 'ACEITE_LEGAL_PENDENTE',
+  // M3: 409 ao dispensar o guia com item obrigatório pendente; `details.pendentes` traz as chaves.
+  ONBOARDING_OBRIGATORIOS_PENDENTES: 'ONBOARDING_OBRIGATORIOS_PENDENTES',
   FEATURE_NOT_ENABLED: 'FEATURE_NOT_ENABLED',
   EMAIL_UNAVAILABLE: 'EMAIL_UNAVAILABLE',
   QUEUE_UNAVAILABLE: 'QUEUE_UNAVAILABLE',

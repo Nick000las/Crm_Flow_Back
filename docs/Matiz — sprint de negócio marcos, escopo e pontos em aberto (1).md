@@ -109,6 +109,10 @@ O marco entrega um caminho curto do cadastro ao primeiro valor e um suporte com 
 
 **Pronto quando:** um tenant novo chega ao primeiro valor com o checklist, e o suporte tem canal, horário e meta escritos.
 
+- [x] Checklist de início no produto, com score e o marco de primeiro valor (WhatsApp conectado, funil configurado e lead respondido). Back pronto em 11/12/2026 (plano: docs/negocio/plano-sprint-negocio.md, M3); falta a tela no front.
+- [ ] Um tenant novo chega ao primeiro valor com o checklist (depende do front).
+- [ ] Suporte com canal, horário e meta escritos.
+
 ## Marco 4 — Operação
 
 O marco entrega o mínimo de controle e transparência para o cliente confiar os dados à Matiz.
@@ -362,7 +366,7 @@ Estas são as perguntas que travam os marcos; marque as que forem respondidas.
 **Marcos 3 e 4 — Onboarding, suporte e operação**
 
 - [ ] Meta de primeira resposta e horário de atendimento; quem atende no Sprint 2.
-- [ ] Marco de primeiro valor sugerido serve?
+- [x] Marco de primeiro valor sugerido serve? — Decidido (11/12): sim; são os três obrigatórios do checklist (lead respondido vale humano ou bot; funil conta só se o usuário editou).
 - [ ] Frequência de backup no Neon.
 - [ ] O suporte precisa abrir a conta do cliente?
 

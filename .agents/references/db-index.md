@@ -16,6 +16,7 @@
 - `public.cobrancas_arquivadas` (Prisma: `CobrancaArquivada`) — id, alvoTenantId, tenantNome, valorCentavos, status, origem, forma, gatewayChargeId, …
 - `public.documentos_legais` (Prisma: `DocumentoLegal`) — id, tipo, versao, conteudo, conteudoSha256, vigenteDesde, publicadoPor, publicadoPorEmail, …
 - `public.aceites_legais` (Prisma: `AceiteLegal`) — id, documentoId, tipo, alvoTenantId, tenantNome, usuarioId, usuarioEmail, papel, …
+- `public.onboarding_tenant` (Prisma: `OnboardingTenant`) — tenantId, concluidoEm, scoreConclusao, motivoConclusao, dispensadoEm, criadoEm
 - `public.payment_webhook_events` (Prisma: `PaymentWebhookEvent`) — id, gateway, eventId, eventType, payload, processado, processadoEm, createdAt
 - `public.wallets` (Prisma: `Wallet`) — id, tenantId, saldoCentavos, autoRecarga, autoRecargaValorCentavos, limiteAlertaPct, createdAt, updatedAt
 - `public.wallet_ledger` (Prisma: `WalletLedger`) — id, tenantId, walletId, tipo, valorCentavos, descricao, referenciaExterna, createdAt
@@ -24,7 +25,7 @@
 
 ## Tabelas Ativas por Schema (`prisma/migrations/`)
 
-### `public` (24)
+### `public` (25)
 
 - `public.aceites_legais` — origem: `0107_documentos_legais`
 - `public.anonimizacao_pendente` — origem: `0055_core_anonimizacao_pendente`
@@ -41,6 +42,7 @@
 - `public.evento_cursor` — origem: `0050_core_eventos_cursor`
 - `public.evento_falho` — origem: `0050_core_eventos_cursor`
 - `public.notificacoes` — origem: `0023_crm_inatividade`
+- `public.onboarding_tenant` — origem: `0108_onboarding_tenant`
 - `public.payment_webhook_events` — origem: `0001_init`
 - `public.quality_rating_history` — origem: `0001_init`
 - `public.tenant_alteracoes` — origem: `0105_tenant_cobranca`

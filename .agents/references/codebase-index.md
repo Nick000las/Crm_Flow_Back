@@ -17,6 +17,7 @@
 - `src/api/routes/health.routes.js` — Centraliza o transporte HTTP de health routes, na área de aplicação, preservando os contratos da API.
 - `src/api/routes/legal.routes.js` — Aceite dos documentos legais pelo usuário (M2 da sprint de negócio). Do core: vale para todo tenant. Estas rotas respondem mesmo com aceite…
 - `src/api/routes/notificacoes.routes.js` — Notificações in-app do usuário logado (sino do shell). Do core, não de um módulo: qualquer módulo gera (`#core/notificacoes`), e o usuário…
+- `src/api/routes/onboarding.routes.js` — Guia de configuração do tenant (M3 da sprint de negócio). Do core: os itens vêm dos módulos contratados pela API pública de cada um.
 - `src/api/server.js` — Centraliza o transporte HTTP de server, na área de aplicação, preservando os contratos da API.
 
 ## Infraestrutura Compartilhada (`src/core/`)
@@ -62,6 +63,9 @@
 - `src/core/legal/portao-legal.js` — Portão dos aceites legais (M2 da sprint de negócio): o que cada usuário ainda precisa aceitar e o bloqueio das rotas até aceitar. Roda em t…
 - `src/core/notificacoes/notificacoes.js` — Notificação in-app (sino do shell) — do core, pra servir qualquer módulo (decisão D5, docs/produto/plataforma.md).
 - `src/core/notificacoes/notificacoes.repository.js` — Marcar de novo não muda a data da primeira leitura.
+- `src/core/onboarding/checklist.js` — Checklist de onboarding (M3 da sprint de negócio): registro dos itens e cálculo puro do score. Sem I/O: os estados chegam prontos de `onboa…
+- `src/core/onboarding/constants.js` — Constantes do guia de configuração (M3 da sprint de negócio): estados, motivos de conclusão e os itens com peso (decisão do dono, 11/12).
+- `src/core/onboarding/onboarding.js` — Onboarding do tenant (M3 da sprint de negócio): estado de cada item a partir dos dados reais, dispensa e conclusão gravada uma vez.
 - `src/core/quadros/registro.js` — Regras que olham todos os módulos juntos, conferidas ao subir: tipo repetido deixaria um provedor inalcançável, e quadro sem provedor da su…
 - `src/core/queue/connection.js` — Conexão Redis compartilhada pelas filas BullMQ (infra cross-cutting, mesmo critério de `#core/db/tenantClient.js` — não é exclusiva de um m…
 - `src/core/realtime/socket-server.js` — Transporte compartilhado. A autorização e os eventos pertencem aos módulos.
@@ -218,6 +222,7 @@
 - `src/modules/nucleo/crm/adapters/crm-lead-events.repository.js` — ADAPTER: `crm_lead_event` (M6) — append-only (trigger no banco).
 - `src/modules/nucleo/crm/adapters/crm-lead-read-model.js` — A pessoa aparece se tiver ao menos uma oportunidade visível, ou nenhuma (D4). Na lixeira, olha as que foram junto com ela.
 - `src/modules/nucleo/crm/adapters/crm-lgpd.repository.js` — ADAPTER: base legal LGPD (M15, migration 0028) — a configuração do tenant e a anonimização do lead (pedido do titular).
+- `src/modules/nucleo/crm/adapters/crm-onboarding.repository.js` — ADAPTER: sinais do guia de configuração (M3 da sprint de negócio) que vêm do CRM.
 - `src/modules/nucleo/crm/adapters/crm-oportunidades.repository.js` — ADAPTER: oportunidades (`modulo_crm.crm_deal`, migration 0037).
 - `src/modules/nucleo/crm/adapters/crm-options.repository.js` — ADAPTER: listas configuráveis (`modulo_crm.crm_option`, migration 0016 — docs/produto/crm-pessoas-e-campos.md M3). Único lugar que lê ou gr…
 - `src/modules/nucleo/crm/adapters/crm-outbox.repository.js` — ADAPTER: outbox `modulo_crm.crm_event` (migration 0037).
@@ -370,6 +375,7 @@
 - `src/modules/nucleo/atendimento/adapters/graph-api.provider.js` — Cliente HTTP da Graph API do WhatsApp Business para mídia e envio.
 - `src/modules/nucleo/atendimento/adapters/ia-openai-compat.provider.js` — Provedor HTTP compatível com OpenAI para chamadas de LLM no atendimento.
 - `src/modules/nucleo/atendimento/adapters/midia.repository.js` — Repositório de vínculo e estado de download de mídias no atendimento.
+- `src/modules/nucleo/atendimento/adapters/onboarding.repository.js` — ADAPTER: sinais do guia de configuração (M3 da sprint de negócio) que vêm do atendimento.
 - `src/modules/nucleo/atendimento/adapters/retencao.repository.js` — Repositório de retenção e expiração de conversas e mídias do atendimento.
 - `src/modules/nucleo/atendimento/adapters/transcricao.repository.js` — Repositório da transcrição de áudio: lê e grava `mensagens.transcricao`.
 - `src/modules/nucleo/atendimento/adapters/uso-ia.repository.js` — Repositório de medição, limites e alertas de uso de IA por tenant.
@@ -543,6 +549,7 @@
 - `src/modules/nucleo/atendimento/inbox/tempo-real.publico.js` — A única porta do tempo real da conversa (C12) para quem está fora do inbox: o `avisarConversa`, os tipos e códigos aceitos e o encerramento…
 - `src/modules/nucleo/atendimento/inbox/visibilidade.js` — Regra única de quem vê uma conversa (EQP-06): gestão vê tudo; o OPERADOR vê as suas e as sem dono. Funções puras, usadas pelo socket (C12),…
 - `src/modules/nucleo/atendimento/index.js` — Definição e registro público do módulo de atendimento (rotas, webhooks, reconcile e anonimização).
+- `src/modules/nucleo/atendimento/public-api.js` — Fachada da API pública interna do atendimento exposta ao core e a outros módulos via registro.
 - `src/modules/nucleo/atendimento/resumo-da-conversa/adapters/resumo-da-conversa.repository.js` — ADAPTER: marca do resumo da conversa (`conversas.resumo_ate`, migration 0104), o trecho a resumir e as conversas de fim de ciclo (S1-B10).
 - `src/modules/nucleo/atendimento/resumo-da-conversa/constants.js` — Constantes do resumo da conversa na ficha da pessoa (S1-B10, CRM-06): limites do trecho, do texto e do job de fim de ciclo.
 - `src/modules/nucleo/atendimento/resumo-da-conversa/resumo.js` — Montagem do resumo da conversa para a ficha (S1-B10): o pedido ao modelo, a leitura da resposta e a alternativa sem IA. Funções puras. Tudo…

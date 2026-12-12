@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pendenciasLegais } from '#core/legal/portao-legal.js';
+import { resumoOnboarding } from '#core/onboarding/onboarding.js';
 import { listarFeaturesAtivas } from '#core/tenant/feature-flags.js';
 import { listarModulosAtivos } from '#core/tenant/module-access.js';
 import { statusDoTenant } from '#core/tenant/status-acesso.js';
@@ -26,6 +27,7 @@ import {
 
 vi.mock('#core/tenant/module-access.js', () => ({ listarModulosAtivos: vi.fn() }));
 vi.mock('#core/tenant/feature-flags.js', () => ({ listarFeaturesAtivas: vi.fn() }));
+vi.mock('#core/onboarding/onboarding.js', () => ({ resumoOnboarding: vi.fn() }));
 
 vi.mock('#core/email/smtp.js', () => ({
   sendLoginMfaCode: vi.fn(),
@@ -48,6 +50,8 @@ vi.mock('../repositories/login.repository.js', () => ({
   setMfaAtivo: vi.fn(),
 }));
 
+const SCORE_ONBOARDING = 45;
+
 describe('getSessionUser', () => {
   it('junta o contexto do token com módulos e features do tenant', async () => {
     const tenantContext = { tenantId: 't-1', userId: 'u-1', role: 'DONO' };
@@ -56,6 +60,7 @@ describe('getSessionUser', () => {
     listarFeaturesAtivas.mockResolvedValue(['crm.layout']);
     statusDoTenant.mockResolvedValue(TENANT_STATUS.ACTIVE);
     pendenciasLegais.mockResolvedValue({ pendentes: [], aguardandoDono: false });
+    resumoOnboarding.mockResolvedValue(null);
 
     await expect(getSessionUser(tenantContext)).resolves.toEqual({
       ...tenantContext,
@@ -63,6 +68,7 @@ describe('getSessionUser', () => {
       featuresAtivas: ['crm.layout'],
       tenantStatus: TENANT_STATUS.ACTIVE,
       legal: { pendentes: [], aguardandoDono: false },
+      onboarding: null,
     });
 
     expect(listarFeaturesAtivas).toHaveBeenCalledWith('t-1');
@@ -84,6 +90,20 @@ describe('getSessionUser', () => {
 
     await expect(getSessionUser(tenantContext)).resolves.toMatchObject({ legal });
     expect(pendenciasLegais).toHaveBeenCalledWith(tenantContext);
+  });
+
+  // M3 (dono, 11/12): o resumo do guia (só o DONO o vê; para os outros é null).
+  it('devolve o resumo do onboarding', async () => {
+    const tenantContext = { tenantId: 't-1', userId: 'u-1', role: 'DONO' };
+    const onboarding = { score: SCORE_ONBOARDING, oculto: false, obrigatoriosFeitos: false };
+
+    listarModulosAtivos.mockResolvedValue([]);
+    listarFeaturesAtivas.mockResolvedValue([]);
+    pendenciasLegais.mockResolvedValue({ pendentes: [], aguardandoDono: false });
+    resumoOnboarding.mockResolvedValue(onboarding);
+
+    await expect(getSessionUser(tenantContext)).resolves.toMatchObject({ onboarding });
+    expect(resumoOnboarding).toHaveBeenCalledWith(tenantContext);
   });
 });
 

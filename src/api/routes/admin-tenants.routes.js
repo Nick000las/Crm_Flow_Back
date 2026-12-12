@@ -5,6 +5,7 @@
 import { z } from 'zod';
 
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
+import { calcularOnboarding, resumosDosTenants } from '#core/onboarding/onboarding.js';
 import { listarPagamentosAdmin, registrarPagamentoManual } from '#core/tenant/cobranca.js';
 import { listarCatalogoFeatures, TenantManagement } from '#core/tenant/management.js';
 import { provisionarTenant } from '#core/tenant/provisioning.js';
@@ -132,10 +133,15 @@ export function registerAdminTenantRoutes(app) {
     return sendSuccess(reply, resultado, HTTP_STATUS.CREATED);
   });
 
+  // M3: cada tenant vem com o score do guia e a conclusão, quando houver.
   app.get('/admin/tenants', protegida, async (req, reply) => {
     const tenants = await TenantManagement.listTenants();
+    const onboarding = await resumosDosTenants(tenants.map((tenant) => tenant.id));
 
-    return sendSuccess(reply, tenants);
+    return sendSuccess(
+      reply,
+      tenants.map((tenant) => ({ ...tenant, onboarding: onboarding.get(tenant.id) })),
+    );
   });
 
   app.get('/admin/tenants/:id', protegida, async (req, reply) => {
@@ -175,6 +181,14 @@ export function registerAdminTenantRoutes(app) {
     });
 
     return sendSuccess(reply, tenant);
+  });
+
+  app.get('/admin/tenants/:id/onboarding', protegida, async (req, reply) => {
+    const { id } = idParamSchema.parse(req.params);
+
+    await TenantManagement.getTenantById(id);
+
+    return sendSuccess(reply, await calcularOnboarding(id));
   });
 
   app.get('/admin/tenants/:id/alteracoes', protegida, async (req, reply) => {

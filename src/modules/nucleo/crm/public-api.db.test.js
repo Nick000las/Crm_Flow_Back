@@ -223,6 +223,8 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'registrarResumoDaConversa',
         'removerTags',
         'resumirOportunidadesAbertas',
+        // M3 da sprint de negócio: os itens do guia que o core lê.
+        'sinaisDeOnboarding',
       ].sort(),
     );
   });

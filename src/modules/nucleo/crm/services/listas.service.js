@@ -15,6 +15,7 @@ import {
   proximaPosicao,
   reordenarOpcoes,
 } from '../adapters/crm-options.repository.js';
+import { marcarPipelineEditado } from '../adapters/crm-pipelines.repository.js';
 import {
   CATEGORIAS_OBRIGATORIAS,
   CATEGORIAS_STATUS,
@@ -127,7 +128,7 @@ export async function criarOpcao(
     throw erroDeConflito('label', 'Já existe uma opção com esse nome');
   }
 
-  await invalidarSchemaCampos(tenantId);
+  await aposMudarLista(tenantId, kind, pipelineId);
 
   return criada;
 }
@@ -184,7 +185,7 @@ export async function atualizarOpcao(tenantId, kind, opcaoId, mudancas, { pipeli
     throw opcaoNaoEncontrada();
   }
 
-  await invalidarSchemaCampos(tenantId);
+  await aposMudarLista(tenantId, kind, pipelineId);
 
   return atualizada;
 }
@@ -216,7 +217,7 @@ export async function reordenarLista(tenantId, kind, ids, { pipelineId } = {}) {
   }
 
   await reordenarOpcoes(tenantId, kind, ids);
-  await invalidarSchemaCampos(tenantId);
+  await aposMudarLista(tenantId, kind, pipelineId);
 
   return opcoesDaLista(tenantId, kind, pipelineId);
 }
@@ -260,7 +261,7 @@ export async function excluirOpcao(tenantId, kind, opcaoId, { pipelineId } = {})
     throw opcaoNaoEncontrada();
   }
 
-  await invalidarSchemaCampos(tenantId);
+  await aposMudarLista(tenantId, kind, pipelineId);
 
   return { removido: true };
 }
@@ -457,6 +458,23 @@ export async function gravarTagsNovas(tenantId, tagsNovas) {
 // ---------------------------------------------------------------------------
 // Regras internas
 // ---------------------------------------------------------------------------
+
+/**
+ * Depois de mudar uma lista: o schema em cache cai, e mexer em status marca o
+ * pipeline (sem `pipelineId`, o padrão) como editado pelo usuário — o item
+ * "funil configurado" do guia (M3).
+ *
+ * @param {string} tenantId
+ * @param {string} kind
+ * @param {string} [pipelineId]
+ */
+async function aposMudarLista(tenantId, kind, pipelineId) {
+  if (kind === TIPOS_LISTA.STATUS) {
+    await marcarPipelineEditado(tenantId, pipelineId);
+  }
+
+  await invalidarSchemaCampos(tenantId);
+}
 
 /**
  * @param {string} tenantId

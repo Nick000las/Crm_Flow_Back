@@ -139,12 +139,13 @@ export function inserirPipelineDentroDoLimite(tenantId, { nome, tipo }, limite, 
 
     const [criado] = await tx.$queryRaw`
       INSERT INTO
-        modulo_crm.crm_pipeline (tenant_id, name, type, position)
+        modulo_crm.crm_pipeline (tenant_id, name, type, position, edited_at)
       SELECT
         ${tenantId}::uuid,
         ${nome},
         ${tipo},
-        total
+        total,
+        CURRENT_TIMESTAMP
       FROM
         (
           SELECT
@@ -268,7 +269,8 @@ export function salvarPipeline(tenantId, id, dados) {
         auto_create_from_pipeline_id = ${dados.origemId}::uuid,
         auto_create_initial_status = ${dados.statusInicial},
         auto_create_owner_rule = ${dados.regraDoDono},
-        auto_create_owner_id = ${dados.donoId}::uuid
+        auto_create_owner_id = ${dados.donoId}::uuid,
+        edited_at = CURRENT_TIMESTAMP
       WHERE
         tenant_id = ${tenantId}::uuid
         AND id = ${id}::uuid
@@ -278,6 +280,30 @@ export function salvarPipeline(tenantId, id, dados) {
 
     return salvo;
   });
+}
+
+/**
+ * Marca de edição pelo usuário (`edited_at`, migration 0109): o item "funil
+ * configurado" do guia (M3). Quem chama é o service, depois de uma mudança do
+ * usuário nos status; o reconcile nunca marca.
+ *
+ * @param {string} tenantId
+ * @param {string} [pipelineId]  sem ele, o padrão (status da tela de listas)
+ */
+export function marcarPipelineEditado(tenantId, pipelineId) {
+  const alvo = pipelineId ? Prisma.sql`id = ${pipelineId}::uuid` : Prisma.sql`is_default`;
+
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$executeRaw`
+      UPDATE modulo_crm.crm_pipeline
+      SET
+        edited_at = CURRENT_TIMESTAMP
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND ${alvo}
+    `,
+  );
 }
 
 /**

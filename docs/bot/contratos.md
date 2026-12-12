@@ -132,6 +132,11 @@ gerarLinkFormulario(ator, pessoaId, formId, { oportunidadeId? })
 // Opt-out (ver C7)
 podeReceberMarketing(tenantId, pessoaId) // -> { permitido: boolean, motivo?: 'opt_out'|'anonimizada'|'arquivada' }
 registrarOptOut(ator, pessoaId, { origem: 'whatsapp'|'instagram' })
+
+// Guia de configuração (M3 da sprint de negócio, docs/negocio/plano-sprint-negocio.md).
+// Leitura de sistema, chamada pelo core (`#core/onboarding`), por isso recebe tenantId.
+// O atendimento expõe a mesma função na API pública dele.
+sinaisDeOnboarding(tenantId) // -> { funil_configurado, campos_crm, formulario_publicado }: boolean
 ```
 
 **Regras:**
@@ -329,7 +334,7 @@ Resumo de quem usa o quê:
 ### Interface
 
 ```js
-// Todas recebem `ator` (C2) e o tenant vem só dele. Exceções: podeReceberMarketing (tenantId).
+// Todas recebem `ator` (C2) e o tenant vem só dele. Exceções: podeReceberMarketing e sinaisDeOnboarding (tenantId).
 
 // ---- MUDA (compatível) ------------------------------------------------------
 

@@ -17,6 +17,7 @@ import { registerContaRoutes } from '#api/routes/conta.routes.js';
 import { registerHealthRoutes } from '#api/routes/health.routes.js';
 import { registerLegalRoutes } from '#api/routes/legal.routes.js';
 import { registerNotificacoesRoutes } from '#api/routes/notificacoes.routes.js';
+import { registerOnboardingRoutes } from '#api/routes/onboarding.routes.js';
 import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { registerJwt } from '#core/auth/plugin.js';
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
@@ -137,6 +138,7 @@ export async function buildApp(options = {}) {
   registerContaRoutes(app);
   registerAdminDocumentosLegaisRoutes(app);
   registerLegalRoutes(app);
+  registerOnboardingRoutes(app);
   registerAnonimizacoesRoutes(app);
 
   await registrarRotasDeAdmin(app, modules);

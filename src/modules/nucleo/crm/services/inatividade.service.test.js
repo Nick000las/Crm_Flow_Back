@@ -10,7 +10,7 @@ import {
   contarEsfriandoPorResponsavel,
   definirDiasPorStatus,
 } from '../adapters/crm-inatividade.repository.js';
-import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
+import { buscarPipelines, marcarPipelineEditado } from '../adapters/crm-pipelines.repository.js';
 import { listarDonosAtivosDoTenant } from '../adapters/usuarios.repository.js';
 import {
   dataEHoraLocal,
@@ -33,7 +33,11 @@ vi.mock('../adapters/crm-inatividade.repository.js', () => ({
   definirDiasPorStatus: vi.fn(),
 }));
 
-vi.mock('../adapters/crm-pipelines.repository.js', () => ({ buscarPipelines: vi.fn() }));
+vi.mock('../adapters/crm-pipelines.repository.js', () => ({
+  buscarPipelines: vi.fn(),
+  marcarPipelineEditado: vi.fn(),
+}));
+
 vi.mock('../adapters/usuarios.repository.js', () => ({ listarDonosAtivosDoTenant: vi.fn() }));
 
 vi.mock('../adapters/manutencao-queue.adapter.js', () => ({
@@ -71,6 +75,19 @@ describe('configuração dos dias por status', () => {
   it('grava o mapa e devolve a lista atualizada', async () => {
     await expect(salvarInatividade(TENANT, { status: { novo: DIAS } })).resolves.toBe(STATUS);
     expect(definirDiasPorStatus).toHaveBeenCalledWith(TENANT, { novo: DIAS }, undefined);
+  });
+
+  // M3: mudar os dias de um status marca o funil como editado; sem mudança real, não.
+  it('com mudança marca o pipeline como editado; sem mudança, não', async () => {
+    buscarPipelines.mockResolvedValueOnce([{ id: 'pipe-1' }]);
+    definirDiasPorStatus.mockResolvedValueOnce(1);
+    await salvarInatividade(TENANT, { status: { novo: DIAS } }, 'pipe-1');
+    expect(marcarPipelineEditado).toHaveBeenCalledWith(TENANT, 'pipe-1');
+
+    marcarPipelineEditado.mockClear();
+    definirDiasPorStatus.mockResolvedValueOnce(0);
+    await salvarInatividade(TENANT, { status: { novo: DIAS } });
+    expect(marcarPipelineEditado).not.toHaveBeenCalled();
   });
 
   it('status inexistente ou fechado (ganho/perdido) com dias → 400; desligar um fechado passa', async () => {

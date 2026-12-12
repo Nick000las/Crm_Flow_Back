@@ -39,6 +39,7 @@ model Tenant {
   qualityRatings     QualityRatingHistory[]
   auditLogs          AuditLog[]
   codigosVerificacao CodigoVerificacao[]
+  onboarding         OnboardingTenant?
 
   @@map("tenants")
 }
@@ -246,6 +247,20 @@ model AceiteLegal {
 
   @@index([alvoTenantId, aceitoEm(sort: Desc)], map: "idx_aceites_legais_alvo")
   @@map("aceites_legais")
+}
+
+// M3: guia de configuração. Os itens são calculados dos dados; aqui fica só
+// a conclusão (gravada uma vez, trigger no SQL) e a dispensa.
+model OnboardingTenant {
+  tenantId        String    @id @map("tenant_id") @db.Uuid
+  concluidoEm     DateTime? @map("concluido_em") @db.Timestamptz(6)
+  scoreConclusao  Int?      @map("score_conclusao") @db.SmallInt
+  motivoConclusao String?   @map("motivo_conclusao") @db.VarChar(20)
+  dispensadoEm    DateTime? @map("dispensado_em") @db.Timestamptz(6)
+  criadoEm        DateTime  @default(now()) @map("criado_em") @db.Timestamptz(6)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("onboarding_tenant")
 }
 
 model PaymentWebhookEvent {
