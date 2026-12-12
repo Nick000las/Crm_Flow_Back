@@ -16,6 +16,20 @@ export function signAccessToken(app, ctx) {
 }
 
 /**
+ * Token da sessão de impersonação (M4): um access token com `impersonacao`
+ * no payload e validade própria (nunca além do fim da sessão aprovada). Não
+ * há refresh: o MASTER pede outro em `POST /admin/impersonacoes/:id/sessao`.
+ *
+ * @param {import('fastify').FastifyInstance} app
+ * @param {TenantContext} ctx
+ * @param {number} segundos
+ * @returns {string}
+ */
+export function signImpersonationToken(app, ctx, segundos) {
+  return app.jwt.access.sign(ctx, { expiresIn: segundos });
+}
+
+/**
  * @param {import('fastify').FastifyInstance} app
  * @param {string} userId
  * @returns {string}

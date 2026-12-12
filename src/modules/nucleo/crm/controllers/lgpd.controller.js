@@ -2,6 +2,7 @@
  * @file CONTROLLER: base legal LGPD (M15).
  */
 import { requireRole } from '#core/auth/rbac.js';
+import { ROTA_BLOQUEADA_NA_IMPERSONACAO } from '#core/impersonacao/constants.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { sendSuccess } from '#shared/http/response.js';
 
@@ -31,6 +32,8 @@ import {
 export function registrarRotasLgpd(app) {
   const comFlag = exigirFeature(CRM_FEATURES.LGPD);
   const apenasGestao = { preHandler: [requireRole(PAPEIS_GESTAO), comFlag] };
+  // LGPD fica fora da sessão de suporte (M4).
+  const semSuporte = { ...apenasGestao, config: ROTA_BLOQUEADA_NA_IMPERSONACAO };
 
   app.get('/crm/configuracoes/lgpd', { preHandler: [comFlag] }, async (req, reply) => {
     const { tenantId } = req.tenantContext;
@@ -38,14 +41,14 @@ export function registrarRotasLgpd(app) {
     return sendSuccess(reply, await obterConfigLgpd(tenantId));
   });
 
-  app.put('/crm/configuracoes/lgpd', apenasGestao, async (req, reply) => {
+  app.put('/crm/configuracoes/lgpd', semSuporte, async (req, reply) => {
     const { tenantId } = req.tenantContext;
     const body = salvarLgpdBodySchema.parse(req.body);
 
     return sendSuccess(reply, await salvarConfigLgpd(tenantId, body));
   });
 
-  app.post('/crm/leads/:id/anonimizar', apenasGestao, async (req, reply) => {
+  app.post('/crm/leads/:id/anonimizar', semSuporte, async (req, reply) => {
     const { tenantId, userId } = req.tenantContext;
     const { id: leadId } = leadIdParamSchema.parse(req.params);
 

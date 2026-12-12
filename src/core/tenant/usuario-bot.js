@@ -1,7 +1,9 @@
 /**
- * @file Usuário técnico do Assistente (C2, docs/bot/contratos.md): um por tenant, com papel `BOT`, sem senha e sem login. Existe para dar auto…
+ * @file Usuários técnicos do tenant, sem senha e sem login: o do Assistente (C2, papel `BOT`)
+ * e o do suporte (M4, papel `SUPORTE`).
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { USUARIO_SUPORTE } from '#core/impersonacao/constants.js';
 import { ROLES } from '#shared/constants/index.js';
 
 /**
@@ -39,32 +41,71 @@ export function emailDoBot(tenantId) {
 }
 
 /**
- * Cria o bot do tenant se ele não existir. Idempotente e seguro contra
- * corrida: o INSERT concorrente cai no `ON CONFLICT DO NOTHING` e a leitura
- * seguinte acha o que o outro gravou. Bot desativado continua desativado.
+ * Cria o usuário técnico do tenant com este papel se ele não existir.
+ * Idempotente e seguro contra corrida: o INSERT concorrente cai no `ON
+ * CONFLICT DO NOTHING` (índice único parcial por papel) e a leitura seguinte
+ * acha o que o outro gravou. Um desativado continua desativado.
  *
- * @param {string} tenantId
- * @returns {Promise<string>} o id do bot
+ * @param {{ tenantId: string, nome: string, email: string, role: string, ativo: boolean }} usuario
+ * @returns {Promise<string>} o id
  */
-export async function garantirUsuarioBot(tenantId) {
+async function garantirUsuarioTecnico({ tenantId, nome, email, role, ativo }) {
   await getTenantClient(
     tenantId,
     (tx) => tx.$executeRaw`
       INSERT INTO
         usuarios (tenant_id, nome, email, role, ativo)
       VALUES
-        (${tenantId}::uuid, ${NOME_DO_BOT}, ${emailDoBot(tenantId)}, ${ROLES.BOT}, TRUE)
+        (${tenantId}::uuid, ${nome}, ${email}, ${role}, ${ativo})
       ON CONFLICT DO NOTHING
     `,
   );
 
-  const id = await buscarUsuarioBot(tenantId);
+  const id = await buscarUsuarioTecnico(tenantId, role);
 
   if (!id) {
-    throw new Error(`Usuário técnico do Assistente não foi criado no tenant ${tenantId}`);
+    throw new Error(`Usuário técnico ${role} não foi criado no tenant ${tenantId}`);
   }
 
   return id;
+}
+
+/**
+ * Id do usuário técnico do tenant com este papel (ativo ou não), ou `null`.
+ *
+ * @param {string} tenantId
+ * @param {string} role
+ * @returns {Promise<string | null>}
+ */
+function buscarUsuarioTecnico(tenantId, role) {
+  return getTenantClient(tenantId, (tx) =>
+    tx.$queryRaw`
+      SELECT
+        id::text
+      FROM
+        usuarios
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND role = ${role}
+    `.then((rows) => rows[PRIMEIRA_LINHA]?.id ?? null),
+  );
+}
+
+/**
+ * Cria o bot do tenant se ele não existir (ativo). Bot desativado continua
+ * desativado.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<string>} o id do bot
+ */
+export function garantirUsuarioBot(tenantId) {
+  return garantirUsuarioTecnico({
+    tenantId,
+    nome: NOME_DO_BOT,
+    email: emailDoBot(tenantId),
+    role: ROLES.BOT,
+    ativo: true,
+  });
 }
 
 /**
@@ -74,15 +115,33 @@ export async function garantirUsuarioBot(tenantId) {
  * @returns {Promise<string | null>}
  */
 export function buscarUsuarioBot(tenantId) {
-  return getTenantClient(tenantId, (tx) =>
-    tx.$queryRaw`
-      SELECT
-        id::text
-      FROM
-        usuarios
-      WHERE
-        tenant_id = ${tenantId}::uuid
-        AND role = ${ROLES.BOT}
-    `.then((rows) => rows[PRIMEIRA_LINHA]?.id ?? null),
-  );
+  return buscarUsuarioTecnico(tenantId, ROLES.BOT);
+}
+
+/**
+ * `suporte+<tenantId>@suporte.invalid`.
+ *
+ * @param {string} tenantId
+ */
+export function emailDoSuporte(tenantId) {
+  return `${USUARIO_SUPORTE.PREFIXO_EMAIL}${tenantId.toLowerCase()}@${USUARIO_SUPORTE.DOMINIO_EMAIL}`;
+}
+
+/**
+ * Usuário técnico "Suporte Matiz" (M4): autor do que o suporte faz numa
+ * impersonação no modo `acao`. Nasce e fica inativo (CHECK da migration
+ * 0110), então nenhuma lista, seletor, destinatário nem login o considera; o
+ * acesso dele vem só do token da sessão aprovada pelo DONO.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<string>} o id
+ */
+export function garantirUsuarioSuporte(tenantId) {
+  return garantirUsuarioTecnico({
+    tenantId,
+    nome: USUARIO_SUPORTE.NOME,
+    email: emailDoSuporte(tenantId),
+    role: ROLES.SUPORTE,
+    ativo: false,
+  });
 }

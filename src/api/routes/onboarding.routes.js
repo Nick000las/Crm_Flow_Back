@@ -3,6 +3,7 @@
  * módulos contratados pela API pública de cada um.
  */
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
+import { ROTA_BLOQUEADA_NA_IMPERSONACAO } from '#core/impersonacao/constants.js';
 import { calcularOnboarding, dispensarOnboarding } from '#core/onboarding/onboarding.js';
 import { ROLES } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
@@ -21,7 +22,11 @@ export function registerOnboardingRoutes(app) {
     sendSuccess(reply, await calcularOnboarding(req.tenantContext.tenantId)),
   );
 
-  app.post('/onboarding/dispensar', soDono, async (req, reply) =>
+  // O suporte não dispensa o guia pelo cliente (M4).
+  app.post(
+    '/onboarding/dispensar',
+    { ...soDono, config: ROTA_BLOQUEADA_NA_IMPERSONACAO },
+    async (req, reply) =>
     sendSuccess(reply, await dispensarOnboarding(req.tenantContext.tenantId)),
   );
 }

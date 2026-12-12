@@ -4,6 +4,7 @@
  * oculto nem escreve campo "só ver"/oculto. DONO e MASTER ignoram.
  */
 import { requireRole } from '#core/auth/rbac.js';
+import { ROTA_DE_LEITURA } from '#core/impersonacao/constants.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
@@ -82,7 +83,7 @@ export function registrarRotasLeads(app) {
 
   // POST (não GET): filtro combinado com campos customizados não cabe bem
   // em query string (docs/produto/crm-busca-e-dados-em-massa.md).
-  app.post('/crm/leads/search', async (req, reply) => {
+  app.post('/crm/leads/search', { config: ROTA_DE_LEITURA }, async (req, reply) => {
     const { tenantId, role } = req.tenantContext;
     const body = pesquisarLeadsBodySchema.parse(req.body ?? {});
 

@@ -6,6 +6,7 @@ import { clearInterval, setInterval } from 'node:timers';
 import { Worker } from 'bullmq';
 
 import { MODULES } from '#api/modules.js';
+import { purgarAcessosAntigos } from '#core/acessos/acessos.js';
 import { processarPendencias } from '#core/anonimizacao/anonimizacao.js';
 import { ANONIMIZACAO_PENDENTE } from '#core/anonimizacao/constants.js';
 import { codigoDoErro } from '#core/anonimizacao/regras.js';
@@ -15,6 +16,9 @@ import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { limparEventosProcessados, sincronizarConsumidores } from '#core/eventos/eventos.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
+import { encerrarChecagens } from '#core/status/checagens.js';
+import { TEMPOS_STATUS } from '#core/status/constants.js';
+import { executarChecagens, purgarChecagens } from '#core/status/status.js';
 import {
   CNPJ_FILA,
   IMPORT_FILA,
@@ -65,6 +69,11 @@ import {
  * dos outros módulos (C4, `#core/anonimizacao`), uma rodada por vez. O
  * gancho de cada módulo roda aqui, por isso o processo registra os módulos e
  * configura o armazenamento (a mídia do atendimento sai pelo provedor).
+ *
+ * Também a cada minuto, a checagem da página de status (M4, `#core/status`:
+ * uma linha por componente e minuto, então duas instâncias não duplicam); e
+ * de hora em hora, a purga do log de acessos (6 meses) e das checagens
+ * antigas.
  */
 
 const FAILURE_EXIT_CODE = 1;
@@ -119,6 +128,37 @@ async function processarAnonimizacoes() {
     console.error('[anonimizacao] rodada das pendências falhou:', codigoDoErro(erro));
   } finally {
     anonimizando = false;
+  }
+}
+
+/** Uma checagem de status por vez neste processo. */
+let checando = false;
+
+async function checarStatus() {
+  if (checando) {
+    return;
+  }
+
+  checando = true;
+
+  try {
+    await executarChecagens();
+  } catch (erro) {
+    console.error('[status] checagem falhou:', /** @type {Error} */ (erro).message);
+  } finally {
+    checando = false;
+  }
+}
+
+async function purgarRegistrosDaPlataforma() {
+  try {
+    const [acessos, checagens] = await Promise.all([purgarAcessosAntigos(), purgarChecagens()]);
+
+    if (acessos + checagens > 0) {
+      console.info(`[plataforma] purga: ${acessos} acesso(s), ${checagens} checagem(ns)`);
+    }
+  } catch (erro) {
+    console.error('[plataforma] purga falhou:', /** @type {Error} */ (erro).message);
   }
 }
 
@@ -211,8 +251,20 @@ async function main() {
 
   void processarAnonimizacoes();
 
+  const status = setInterval(() => void checarStatus(), TEMPOS_STATUS.INTERVALO_CHECAGEM_MS);
+  const purgas = setInterval(
+    () => void purgarRegistrosDaPlataforma(),
+    TEMPOS_STATUS.INTERVALO_PURGA_MS,
+  );
+
+  void checarStatus();
+  void purgarRegistrosDaPlataforma();
+
   const encerrar = async () => {
     clearInterval(anonimizacoes);
+    clearInterval(status);
+    clearInterval(purgas);
+    await encerrarChecagens();
     await Promise.all([importacao.close(), manutencao.close(), cnpj.close()]);
     await disconnectDatabase();
   };

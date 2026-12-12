@@ -5,6 +5,7 @@
 import { z } from 'zod';
 
 import { authenticateHook } from '#core/auth/rbac.js';
+import { ROTA_BLOQUEADA_NA_IMPERSONACAO } from '#core/impersonacao/constants.js';
 import { aceitarDocumentoLegal } from '#core/legal/aceites-legais.js';
 import { buscarDocumentoLegal, listarDocumentosAgendados } from '#core/legal/documentos-legais.js';
 import { pendenciasLegais, ROTA_SEM_ACEITE_LEGAL } from '#core/legal/portao-legal.js';
@@ -43,7 +44,10 @@ export function registerLegalRoutes(app) {
     return sendSuccess(reply, await buscarDocumentoLegal(id));
   });
 
-  app.post('/legal/aceites', livre, async (req, reply) => {
+  // O suporte nunca aceita pelo cliente (M4).
+  const aceite = { ...livre, config: { ...ROTA_SEM_ACEITE_LEGAL, ...ROTA_BLOQUEADA_NA_IMPERSONACAO } };
+
+  app.post('/legal/aceites', aceite, async (req, reply) => {
     const { documentoId } = aceiteBodySchema.parse(req.body);
     const { aceite, criado } = await aceitarDocumentoLegal({
       ...req.tenantContext,

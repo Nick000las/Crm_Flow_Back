@@ -17,8 +17,12 @@ async function main() {
   // The app imports Prisma clients at module evaluation time.
   const { buildApp } = await import('#api/app.js');
   const app = await buildApp({ config, logger: true });
+  // Batimento para a página de status (M4): só o processo HTTP, não o app de teste.
+  const { iniciarBatimento } = await import('#core/status/batimento.js');
+  const pararBatimento = iniciarBatimento();
 
   const shutdown = async () => {
+    pararBatimento();
     await app.close();
   };
 

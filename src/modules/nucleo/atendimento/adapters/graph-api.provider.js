@@ -4,6 +4,7 @@
 import { Blob } from 'node:buffer';
 import { Readable } from 'node:stream';
 
+import { COMPONENTE_EXTERNO, registrarResultadoExterno } from '#core/status/sinais.js';
 import { HTTP_STATUS, TIME_UNITS } from '#shared/constants/index.js';
 
 import { GRAPH_API } from '../constants.js';
@@ -52,6 +53,18 @@ export class ErroDaGraph extends Error {
   }
 }
 
+/**
+ * Sinal para a página de status (M4): só rede e 5xx são queda da Meta; 4xx
+ * (token, número, template) e 429 (limite do número) são do tenant.
+ *
+ * @param {number | null} status  `null` = falha de rede
+ */
+const sinalDaMeta = (status) =>
+  void registrarResultadoExterno(
+    COMPONENTE_EXTERNO.WHATSAPP,
+    status !== null && status < HTTP_STATUS.INTERNAL_SERVER_ERROR,
+  );
+
 /** @param {number} status */
 const statusTransitorio = (status) =>
   status === HTTP_STATUS.TOO_MANY_REQUESTS || status >= HTTP_STATUS.INTERNAL_SERVER_ERROR;
@@ -72,8 +85,12 @@ async function pedir(url, token) {
       signal: globalThis.AbortSignal.timeout(GRAPH_API.TIMEOUT_MS),
     });
   } catch (erro) {
+    sinalDaMeta(null);
+
     throw new ErroDaGraph(/** @type {Error} */ (erro)?.name ?? 'rede', true, erro);
   }
+
+  sinalDaMeta(resposta.status);
 
   if (!resposta.ok) {
     throw new ErroDaGraph(`http_${resposta.status}`, statusTransitorio(resposta.status));
@@ -232,8 +249,12 @@ async function postar(url, token, { corpo, json }) {
     const antesDoEnvio = conexao !== null && CONEXAO_ANTES_DO_ENVIO.includes(conexao);
     const nome = /** @type {Error} */ (erro)?.name;
 
+    sinalDaMeta(null);
+
     throw new ErroDaGraph(conexao ?? nome ?? 'rede', true, erro, { antesDoEnvio });
   }
+
+  sinalDaMeta(resposta.status);
 
   if (!resposta.ok) {
     const detalhes = {

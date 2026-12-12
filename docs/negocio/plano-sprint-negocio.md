@@ -151,7 +151,7 @@ Fonte: a versão nova do documento do dono (`docs/Matiz — … em aberto (1).md
 
 ## 3. Marcos de implementação
 
-A ordem é 1 (feito) → 2 → 3 → 5 → 6 → 7 → 9, com o 8 em paralelo ao 9 (decisão do dono, 10/12). O M9 depende do M1, do núcleo do M7, da régua do M6 e da camada S2-A18. O plano derivado vai para `docs/negocio/plano-sprint-negocio.md`, e os checkboxes também são marcados no documento original.
+A ordem é 1 (feito) → 2 → 3 → 4 (sem backup, decisão de 11/12) → 5 → 6 → 7 → 9, com o 8 em paralelo ao 9 (decisão do dono, 10/12). O M9 depende do M1, do núcleo do M7, da régua do M6 e da camada S2-A18. O plano derivado vai para `docs/negocio/plano-sprint-negocio.md`, e os checkboxes também são marcados no documento original.
 
 ### M1: status do tenant, bloqueio e pagamento manual
 
@@ -372,6 +372,83 @@ Handoff: `docs/negocio/handoff-front-m2.md`.
 **Ainda em aberto, fora do M3:** os dados de suporte (canal, horário e meta de primeira resposta) não entraram nas decisões de 11/12.
 
 Handoff: `docs/negocio/handoff-front-m3.md`.
+
+### M4: operação (impersonação, log de acessos e página de status)
+
+**Decisões do dono (11/12):** a M4 volta para esta sprint, **sem o backup** (fica para depois).
+- **Impersonação:**
+  - só o MASTER pede, com motivo (10 a 500 caracteres), modo (`leitura` ou `acao`) e duração (até 24 h);
+  - o DONO é avisado no sino e aprova (podendo reduzir o modo e a duração, nunca aumentar) ou recusa;
+  - o pedido sem resposta expira em 24 h; a sessão aprovada expira sozinha, e o DONO revoga quando quiser;
+  - o DONO vê o histórico do que o suporte fez;
+  - no modo `acao`, o suporte age como o usuário técnico **"Suporte Matiz"** (um por tenant, como o do bot): não loga, não aparece em lista, não recebe notificação nem conversa; a trilha guarda qual MASTER agiu;
+  - mesmo no modo `acao`, ficam bloqueados: senha e MFA; aprovar ou revogar impersonação; aceitar termos legais; convidar, remover usuário ou trocar papel; anonimização e LGPD; exportar dados; dispensar o onboarding.
+- **Log de acessos:** login, falha de login, MFA, refresh, logout e bloqueios, com IP e dispositivo; só o MASTER vê; guardado por 6 meses.
+- **Página de status:** feita por nós, com o provider plugável (para ligar uma ferramenta externa, como Sentry, depois). Padrão de mercado: componentes com 5 estados, incidentes com linha do tempo, manutenção programada, histórico de 90 dias e inscrição (o envio do aviso fica para a M6).
+  - Checagem automática a cada minuto. API, banco e fila: 3 falhas seguidas = fora; resposta acima de 2 s = degradado. WhatsApp e IA, pela taxa de erro dos últimos 15 minutos: acima de 5% = degradado, acima de 25% = parcial, acima de 90% = fora.
+  - Incidente aberto pelo MASTER sobrepõe o automático.
+  - Disponibilidade: fração de minutos operacionais por dia, em 90 dias.
+
+**Desenho**
+- **Migration `0110_impersonacao`:** papel `SUPORTE` em `usuarios.role` (um por tenant, índice único parcial; CHECK obriga `ativo = FALSE`, então toda lista, seletor e destinatário, que já filtram `ativo`, o deixa de fora, e o login o recusa); `public.impersonacoes` (pedido, resposta, modo, duração, expiração) e `public.impersonacao_acoes` (método, rota, status, quando), com `tenant_id`, FK com CASCADE e RLS `USING` + `WITH CHECK`; a trilha recusa UPDATE.
+- **Migration `0111_log_acessos`:** `public.log_acessos`, global (`alvo_tenant_id` sem FK, sem GRANT ao tenant), com índices para a consulta do MASTER e a purga.
+- **Migration `0112_status_plataforma`:** `status_checagens` (uma linha por componente e minuto: duas instâncias do job gravam uma só), `status_incidentes`, `status_atualizacoes` (só acrescenta) e `status_inscricoes` (token guardado em hash). Todas globais.
+- **`src/core/impersonacao/`:** regras puras (estado efetivo, redução de modo e duração), pedido, aprovação, sessão e trilha. O token de impersonação leva `impersonacao: { id, modo }`; o `authenticateHook` confere a sessão a cada requisição (cache curto, invalidado ao revogar), pula o portão legal e aplica o modo e os bloqueios (`config` da rota). A trilha é gravada no `onResponse`.
+- **`src/core/acessos/`:** `registrarAcesso` (falha ao gravar nunca derruba o login) e a consulta do MASTER; purga diária de mais de 6 meses.
+- **`src/core/status/`:** registro de componentes e checagens (congelado e validado ao subir, como `#core/quadros/registro.js`), classificação pura pelos limiares, destinos plugáveis (o interno grava no banco), sinais do WhatsApp e da IA por contador de janela no Redis, batimento da API. O job roda no `crm.worker`, onde já rodam as tarefas do core.
+- **Rotas:** MASTER: `POST /admin/tenants/:id/impersonacoes`, `GET /admin/tenants/:id/impersonacoes`, `POST /admin/impersonacoes/:id/{sessao,cancelar,encerrar}`, `GET /admin/impersonacoes/:id/acoes`, `GET /admin/acessos`, `GET /admin/tenants/:id/acessos`, `/admin/status/*` (incidentes, atualizações, manutenções). DONO: `GET /impersonacoes`, `POST /impersonacoes/:id/{aprovar,recusar,revogar}`, `GET /impersonacoes/:id/acoes`. Público: `GET /public/status`, `GET /public/status/historico`, `GET /public/status/incidentes/:id`, `GET /public/status/feed.atom`, `POST /public/status/inscricoes`, `POST /public/status/inscricoes/cancelar`.
+
+**Aceite (testes escritos antes)**
+- [x] O MASTER pede a impersonação com motivo, modo e duração; o DONO é avisado no sino; o OPERADOR recebe 403 nas rotas do DONO. Evidência: `impersonacao.db.test.js` "pedido": "o MASTER pede…", "o DONO e o OPERADOR não pedem…".
+- [x] Sem aprovação não há sessão; o pedido expira em 24 h. Evidência: `impersonacao.db.test.js` "sem aprovação não há sessão; o pedido expira em 24 h"; `regras.test.js`.
+- [x] O DONO aprova podendo reduzir modo e duração, nunca aumentar (400). Evidência: `impersonacao.db.test.js` "o DONO reduz modo e duração, nunca aumenta (400)"; `regras.test.js`.
+- [x] Modo `leitura`: leitura funciona e escrita dá 403 `IMPERSONACAO_SOMENTE_LEITURA` (as buscas por POST são leitura). Evidência: `impersonacao.db.test.js` "modo leitura…" (inclui o logout, que vale no modo leitura).
+- [x] Modo `acao`: a escrita sai com autoria "Suporte Matiz"; as ações da lista bloqueada dão 403 `IMPERSONACAO_ACAO_BLOQUEADA`. Evidência: `impersonacao.db.test.js` "modo ação…": 10 rotas bloqueadas, inclusive aprovar, recusar e revogar.
+- [x] A sessão expira sozinha; depois de revogada, a requisição seguinte já é recusada. Evidência: `impersonacao.db.test.js` "revogada pelo DONO…", "a sessão expira sozinha…".
+- [x] O DONO vê a trilha (método, rota, status, quando, qual MASTER); a trilha não pode ser alterada. Evidência: `impersonacao.db.test.js` "trilha" (2 testes).
+- [x] O "Suporte Matiz" não loga e não aparece em lista. Evidência: `impersonacao.db.test.js` "não loga e não aparece na lista de usuários"; CHECK `chk_usuarios_suporte_inativo`.
+- [x] Um tenant não vê a impersonação de outro. Evidência: `impersonacao.db.test.js` "isolamento".
+- [x] Login, falha, MFA, refresh, logout e bloqueio entram no log com IP e dispositivo, sem senha nem código; e-mail inexistente não grava o e-mail digitado. Evidência: `acessos.db.test.js` (6 testes). O `mfa_enviado` e o `mfa_falha` têm código, mas não têm teste dedicado.
+- [x] Só o MASTER lê o log de acessos; falha ao gravar o log não derruba o login; a purga apaga o que passou de 6 meses. Evidência: `acessos.db.test.js` "só o MASTER lê…", "a purga…"; `acessos.test.js` "falha ao gravar não derruba…".
+- [x] A página de status responde sem login: estado geral, componentes, incidentes ativos e manutenções. Evidência: `status.db.test.js` "responde sem login…".
+- [x] A classificação segue os limiares decididos (tabela de casos). Evidência: `calculo.test.js` (39 casos); `status.db.test.js` "lento = degradado…", "WhatsApp e IA pela taxa de erro".
+- [x] Incidente do MASTER sobrepõe o automático, com linha do tempo até a resolução; manutenção programada entra em andamento no horário. Evidência: `status.db.test.js` "incidente do MASTER sobrepõe…", "manutenção programada…".
+- [x] O histórico de 90 dias bate com os minutos gravados. Evidência: `status.db.test.js` "o histórico de 90 dias bate…".
+- [x] Duas checagens do mesmo minuto gravam uma linha. Evidência: `status.db.test.js` "grava uma linha por componente e minuto…".
+- [x] A inscrição não revela se o e-mail já existia; o cancelamento é por token. Evidência: `status.db.test.js` "não revela se o e-mail já existia…".
+- [x] Um destino registrado recebe as checagens e os incidentes (provider plugável). Evidência: `status.db.test.js` "um destino registrado…"; `destinos.test.js`.
+- [x] `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam. Evidência: `src/core/db/__tests__` verdes em 11/12, com as 5 tabelas globais novas em `TABELAS_GLOBAIS`.
+
+**Fechamento (11/12/2026)**
+- **Evidência vermelha:** guardada antes da lógica, com as falhas esperadas: regras (23), cálculo (35), impersonação no banco (18), acessos no banco (8) e status no banco (12). Os testes de `sinais`, `destinos`, `checagens`, `batimento` e `acessos.test.js` foram escritos junto com o código ou depois.
+- **Revisão Sonnet, rodada 1:** nenhum item crítico. Corrigido:
+  - consulta auxiliar no login com MFA que podia derrubar o login;
+  - checagem pendurada que travava as rodadas seguintes (agora tem timeout de 10 s);
+  - Redis fora marcava a API como fora (agora o minuto fica sem linha);
+  - aviso `medicaoAtrasada` quando o monitor para;
+  - `Cache-Control` público só em GET com 200;
+  - manutenção vencida que ocupava o limite de incidentes abertos;
+  - caracteres de controle no feed;
+  - token de suporte com menos de 1 s;
+  - logout no modo leitura;
+  - testes de aprovar e recusar na sessão.
+- **Não corrigido, com o motivo:**
+  - `POST /crm/forecast/data-prevista` continua bloqueado no modo leitura, porque grava;
+  - o resumo de IA (POST) continua bloqueado no modo leitura, porque gera custo;
+  - a lista bloqueada é por marcação de rota: hoje nenhuma rota escapa, mas uma rota nova de usuário, convite ou papel precisa ser marcada;
+  - não há trigger de transição em `impersonacoes`: a transição é garantida pelo `UPDATE … WHERE estado`;
+  - um login bloqueado (429) agora grava no banco.
+- **`pnpm test:lint`:** falha só no frontmatter de `.agents/skills/flow-backend/SKILL.md`, que é anterior à M4 e não foi mexido. A cópia de trabalho está em CRLF, e o teste espera LF.
+- **Para o dono decidir:**
+  - quando a medição atrasa (monitor parado), o componente vira `fora`, ou só mostra o aviso (como hoje)?
+  - os minutos sem checagem contam como indisponibilidade no histórico? Hoje ficam fora da conta;
+  - um lead criado pelo suporte nasce com o "Suporte Matiz" como responsável, ou sem responsável e indo para a distribuição?
+  - padrões técnicos a confirmar:
+    - mínimo de 10 chamadas na janela para o WhatsApp e a IA mudarem de estado (abaixo disso ficam `operacional`);
+    - 1 e 2 falhas seguidas = `degradado`;
+    - timeout de 10 s;
+    - o incidente do MASTER vale mesmo quando o automático está pior;
+  - inverter a lista bloqueada para uma lista de permitidas no modo ação?
 
 ### M5: exportação
 

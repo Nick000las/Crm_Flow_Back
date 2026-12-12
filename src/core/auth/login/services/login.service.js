@@ -406,6 +406,24 @@ export async function disableMfa({ userId, senha }) {
   return setMfaAtivo({ userId, ativo: false });
 }
 
+/**
+ * De quem é a tentativa, para o log de acessos (M4): o usuário e o tenant
+ * pelo e-mail ou pelo id, ou `null` quando não existe (o e-mail digitado
+ * nunca vai para o log).
+ *
+ * @param {{ email?: string, userId?: string }} chave
+ * @returns {Promise<{ usuarioId: string, tenantId: string } | null>}
+ */
+export async function quemTentou({ email, userId }) {
+  const usuario = email
+    ? await getUserEmailAndPassword({ email })
+    : userId
+      ? await getUserById({ userId })
+      : null;
+
+  return usuario ? { usuarioId: usuario.id, tenantId: usuario.tenantId } : null;
+}
+
 /** @param {{ id: string, tenantId: string, role: string }} usuario */
 function toTenantContext(usuario) {
   return {

@@ -3,6 +3,7 @@
  * Rotas próprias porque `quadroRef` é opaco (as de `/kanban/boards` exigem uuid) e o quadro não
  * tem linha em `boards`.
  */
+import { ROTA_DE_LEITURA } from '#core/impersonacao/constants.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
@@ -36,6 +37,8 @@ import {
  */
 export function registrarRotasQuadros(app) {
   const comFlag = { preHandler: [exigirFeature(KANBAN_FEATURES.QUADROS_ENTIDADE)] };
+  // Leitura com filtro no corpo: a sessão de suporte só leitura usa (M4).
+  const leitura = { ...comFlag, config: ROTA_DE_LEITURA };
   const QUADRO = '/kanban/quadros/:boardType/:quadroRef';
 
   app.get(`${QUADRO}/colunas`, comFlag, async (req, reply) => {
@@ -44,14 +47,14 @@ export function registrarRotasQuadros(app) {
     return sendSuccess(reply, await listarColunas(req.tenantContext, quadro));
   });
 
-  app.post(`${QUADRO}/resumo`, comFlag, async (req, reply) => {
+  app.post(`${QUADRO}/resumo`, leitura, async (req, reply) => {
     const quadro = quadroParamsSchema.parse(req.params);
     const body = resumoColunaBodySchema.parse(req.body);
 
     return sendSuccess(reply, await resumirColuna(req.tenantContext, quadro, body));
   });
 
-  app.post(`${QUADRO}/cards/busca`, comFlag, async (req, reply) => {
+  app.post(`${QUADRO}/cards/busca`, leitura, async (req, reply) => {
     const quadro = quadroParamsSchema.parse(req.params);
     const body = buscarCardsBodySchema.parse(req.body);
 

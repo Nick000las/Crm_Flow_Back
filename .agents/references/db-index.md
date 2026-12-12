@@ -17,6 +17,13 @@
 - `public.documentos_legais` (Prisma: `DocumentoLegal`) — id, tipo, versao, conteudo, conteudoSha256, vigenteDesde, publicadoPor, publicadoPorEmail, …
 - `public.aceites_legais` (Prisma: `AceiteLegal`) — id, documentoId, tipo, alvoTenantId, tenantNome, usuarioId, usuarioEmail, papel, …
 - `public.onboarding_tenant` (Prisma: `OnboardingTenant`) — tenantId, concluidoEm, scoreConclusao, motivoConclusao, dispensadoEm, criadoEm
+- `public.impersonacoes` (Prisma: `Impersonacao`) — id, tenantId, solicitanteUsuarioId, solicitanteEmail, motivo, modoPedido, duracaoPedidaMinutos, estado, …
+- `public.impersonacao_acoes` (Prisma: `ImpersonacaoAcao`) — id, tenantId, impersonacaoId, metodo, rota, parametros, statusCode, criadoEm
+- `public.log_acessos` (Prisma: `LogAcesso`) — id, alvoTenantId, usuarioId, evento, escopo, motivo, ip, dispositivo, …
+- `public.status_checagens` (Prisma: `StatusChecagem`) — componente, minuto, estado, latenciaMs, detalhe
+- `public.status_incidentes` (Prisma: `StatusIncidente`) — id, tipo, titulo, impacto, estado, componentes, inicioPrevisto, fimPrevisto, …
+- `public.status_atualizacoes` (Prisma: `StatusAtualizacao`) — id, incidenteId, estado, mensagem, criadoPor, criadoEm
+- `public.status_inscricoes` (Prisma: `StatusInscricao`) — id, email, tokenHash, confirmadoEm, canceladoEm, criadoEm
 - `public.payment_webhook_events` (Prisma: `PaymentWebhookEvent`) — id, gateway, eventId, eventType, payload, processado, processadoEm, createdAt
 - `public.wallets` (Prisma: `Wallet`) — id, tenantId, saldoCentavos, autoRecarga, autoRecargaValorCentavos, limiteAlertaPct, createdAt, updatedAt
 - `public.wallet_ledger` (Prisma: `WalletLedger`) — id, tenantId, walletId, tipo, valorCentavos, descricao, referenciaExterna, createdAt
@@ -25,7 +32,7 @@
 
 ## Tabelas Ativas por Schema (`prisma/migrations/`)
 
-### `public` (25)
+### `public` (32)
 
 - `public.aceites_legais` — origem: `0107_documentos_legais`
 - `public.anonimizacao_pendente` — origem: `0055_core_anonimizacao_pendente`
@@ -41,10 +48,17 @@
 - `public.evento_consumidor` — origem: `0050_core_eventos_cursor`
 - `public.evento_cursor` — origem: `0050_core_eventos_cursor`
 - `public.evento_falho` — origem: `0050_core_eventos_cursor`
+- `public.impersonacao_acoes` — origem: `0110_impersonacao`
+- `public.impersonacoes` — origem: `0110_impersonacao`
+- `public.log_acessos` — origem: `0111_log_acessos`
 - `public.notificacoes` — origem: `0023_crm_inatividade`
 - `public.onboarding_tenant` — origem: `0108_onboarding_tenant`
 - `public.payment_webhook_events` — origem: `0001_init`
 - `public.quality_rating_history` — origem: `0001_init`
+- `public.status_atualizacoes` — origem: `0112_status_plataforma`
+- `public.status_checagens` — origem: `0112_status_plataforma`
+- `public.status_incidentes` — origem: `0112_status_plataforma`
+- `public.status_inscricoes` — origem: `0112_status_plataforma`
 - `public.tenant_alteracoes` — origem: `0105_tenant_cobranca`
 - `public.tenant_module_features` — origem: `0001_init`
 - `public.tenant_modules` — origem: `0001_init`

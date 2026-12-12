@@ -40,6 +40,8 @@ model Tenant {
   auditLogs          AuditLog[]
   codigosVerificacao CodigoVerificacao[]
   onboarding         OnboardingTenant?
+  impersonacoes      Impersonacao[]
+  impersonacaoAcoes  ImpersonacaoAcao[]
 
   @@map("tenants")
 }
@@ -261,6 +263,125 @@ model OnboardingTenant {
   tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@map("onboarding_tenant")
+}
+
+// M4 (migration 0110): impersonação pedida pelo MASTER e aprovada pelo DONO.
+// `expirada` não é gravado: vem de `expira_em`. CHECKs (o DONO só reduz modo
+// e duração) só existem no SQL.
+model Impersonacao {
+  id                   String             @id @default(uuid()) @db.Uuid
+  tenantId             String             @map("tenant_id") @db.Uuid
+  solicitanteUsuarioId String             @map("solicitante_usuario_id") @db.Uuid
+  solicitanteEmail     String             @map("solicitante_email") @db.VarChar(255)
+  motivo               String             @db.VarChar(500)
+  modoPedido           String             @map("modo_pedido") @db.VarChar(10)
+  duracaoPedidaMinutos Int                @map("duracao_pedida_minutos")
+  estado               String             @default("pendente") @db.VarChar(12)
+  modo                 String?            @db.VarChar(10)
+  duracaoMinutos       Int?               @map("duracao_minutos")
+  respondidoPor        String?            @map("respondido_por") @db.Uuid
+  respondidoEm         DateTime?          @map("respondido_em") @db.Timestamptz(6)
+  expiraEm             DateTime           @map("expira_em") @db.Timestamptz(6)
+  encerradoEm          DateTime?          @map("encerrado_em") @db.Timestamptz(6)
+  encerradoPor         String?            @map("encerrado_por") @db.Uuid
+  criadoEm             DateTime           @default(now()) @map("criado_em") @db.Timestamptz(6)
+  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  acoes                ImpersonacaoAcao[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, criadoEm(sort: Desc)], map: "idx_impersonacoes_tenant_criado")
+  @@map("impersonacoes")
+}
+
+// M4 (migration 0110): trilha do que o suporte fez; UPDATE recusado (trigger).
+model ImpersonacaoAcao {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  impersonacaoId String       @map("impersonacao_id") @db.Uuid
+  metodo         String       @db.VarChar(10)
+  rota           String       @db.VarChar(300)
+  parametros     Json         @default("{}") @db.JsonB
+  statusCode     Int          @map("status_code") @db.SmallInt
+  criadoEm       DateTime     @default(now()) @map("criado_em") @db.Timestamptz(6)
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  impersonacao   Impersonacao @relation(fields: [tenantId, impersonacaoId], references: [tenantId, id], onDelete: Cascade, onUpdate: NoAction, map: "fk_impersonacao_acoes_impersonacao")
+
+  @@index([tenantId, impersonacaoId, criadoEm(sort: Desc)], map: "idx_impersonacao_acoes_impersonacao")
+  @@map("impersonacao_acoes")
+}
+
+// M4 (migration 0111): log de acessos, global, só o MASTER lê, 6 meses.
+model LogAcesso {
+  id             String   @id @default(uuid()) @db.Uuid
+  alvoTenantId   String?  @map("alvo_tenant_id") @db.Uuid
+  usuarioId      String?  @map("usuario_id") @db.Uuid
+  evento         String   @db.VarChar(30)
+  escopo         String?  @db.VarChar(10)
+  motivo         String?  @db.VarChar(60)
+  ip             String?  @db.VarChar(64)
+  dispositivo    String?  @db.VarChar(300)
+  impersonacaoId String?  @map("impersonacao_id") @db.Uuid
+  criadoEm       DateTime @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  @@index([alvoTenantId, criadoEm(sort: Desc)], map: "idx_log_acessos_tenant")
+  @@index([usuarioId, criadoEm(sort: Desc)], map: "idx_log_acessos_usuario")
+  @@index([criadoEm], map: "idx_log_acessos_criado")
+  @@map("log_acessos")
+}
+
+// M4 (migration 0112): página de status. Globais, só o core escreve.
+model StatusChecagem {
+  componente String   @db.VarChar(30)
+  minuto     DateTime @db.Timestamptz(6)
+  estado     String   @db.VarChar(12)
+  latenciaMs Int?     @map("latencia_ms")
+  detalhe    String?  @db.VarChar(120)
+
+  @@id([componente, minuto])
+  @@index([minuto], map: "idx_status_checagens_minuto")
+  @@map("status_checagens")
+}
+
+model StatusIncidente {
+  id             String              @id @default(uuid()) @db.Uuid
+  tipo           String              @db.VarChar(12)
+  titulo         String              @db.VarChar(200)
+  impacto        String              @db.VarChar(12)
+  estado         String              @db.VarChar(14)
+  componentes    String[]
+  inicioPrevisto DateTime?           @map("inicio_previsto") @db.Timestamptz(6)
+  fimPrevisto    DateTime?           @map("fim_previsto") @db.Timestamptz(6)
+  criadoPor      String?             @map("criado_por") @db.Uuid
+  criadoEm       DateTime            @default(now()) @map("criado_em") @db.Timestamptz(6)
+  resolvidoEm    DateTime?           @map("resolvido_em") @db.Timestamptz(6)
+  atualizacoes   StatusAtualizacao[]
+
+  @@map("status_incidentes")
+}
+
+model StatusAtualizacao {
+  id          String          @id @default(uuid()) @db.Uuid
+  incidenteId String          @map("incidente_id") @db.Uuid
+  estado      String          @db.VarChar(14)
+  mensagem    String          @db.VarChar(2000)
+  criadoPor   String?         @map("criado_por") @db.Uuid
+  criadoEm    DateTime        @default(now()) @map("criado_em") @db.Timestamptz(6)
+  incidente   StatusIncidente @relation(fields: [incidenteId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([incidenteId, criadoEm], map: "idx_status_atualizacoes_incidente")
+  @@map("status_atualizacoes")
+}
+
+// O índice único parcial (um e-mail por inscrição ativa) só existe no SQL.
+model StatusInscricao {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @db.VarChar(255)
+  tokenHash    String    @unique @map("token_hash") @db.Char(64)
+  confirmadoEm DateTime? @map("confirmado_em") @db.Timestamptz(6)
+  canceladoEm  DateTime? @map("cancelado_em") @db.Timestamptz(6)
+  criadoEm     DateTime  @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  @@map("status_inscricoes")
 }
 
 model PaymentWebhookEvent {

@@ -1,6 +1,7 @@
 /**
  * @file Provedor HTTP compatível com OpenAI para chamadas de LLM no atendimento.
  */
+import { COMPONENTE_EXTERNO, registrarResultadoExterno } from '#core/status/sinais.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { IA_PROVEDOR } from '../constants.js';
@@ -44,6 +45,19 @@ export class ErroDaIA extends Error {
 const statusTransitorio = (status) =>
   status === HTTP_STATUS.TOO_MANY_REQUESTS || status >= HTTP_STATUS.INTERNAL_SERVER_ERROR;
 
+/**
+ * Sinal para a página de status (M4): rede, 429 e 5xx contam como erro do
+ * provedor (a chave é da plataforma, então o limite atinge todos); outro
+ * 4xx é do pedido.
+ *
+ * @param {number | null} status  `null` = falha de rede ou timeout
+ */
+const sinalDoProvedor = (status) =>
+  void registrarResultadoExterno(
+    COMPONENTE_EXTERNO.IA,
+    status !== null && !statusTransitorio(status),
+  );
+
 /** Inteiro não negativo; qualquer outra coisa (ausente, texto, negativo) vira 0. @param {unknown} valor */
 const contagem = (valor) =>
   typeof valor === 'number' && Number.isInteger(valor) && valor > 0 ? valor : 0;
@@ -86,8 +100,12 @@ export async function chamarIA({
       signal: globalThis.AbortSignal.timeout(timeoutMs),
     });
   } catch (erro) {
+    sinalDoProvedor(null);
+
     throw new ErroDaIA(/** @type {Error} */ (erro)?.name ?? 'rede', true, erro);
   }
+
+  sinalDoProvedor(resposta.status);
 
   if (!resposta.ok) {
     throw new ErroDaIA(`http_${resposta.status}`, statusTransitorio(resposta.status));
@@ -163,8 +181,12 @@ export async function transcreverAudio({
       },
     );
   } catch (erro) {
+    sinalDoProvedor(null);
+
     throw new ErroDaIA(/** @type {Error} */ (erro)?.name ?? 'rede', true, erro);
   }
+
+  sinalDoProvedor(resposta.status);
 
   if (!resposta.ok) {
     throw new ErroDaIA(`http_${resposta.status}`, statusTransitorio(resposta.status));

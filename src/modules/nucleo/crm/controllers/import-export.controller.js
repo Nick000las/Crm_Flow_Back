@@ -6,6 +6,7 @@ import multipart from '@fastify/multipart';
 
 import { requireRole } from '#core/auth/rbac.js';
 import { AppError } from '#core/errors/app-error.js';
+import { ROTA_BLOQUEADA_NA_IMPERSONACAO, ROTA_DE_LEITURA } from '#core/impersonacao/constants.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { sendSuccess } from '#shared/http/response.js';
@@ -44,7 +45,7 @@ export async function registrarRotasImportExport(app) {
 
   app.addHook('onClose', async () => encerrarImportacao());
 
-  app.post('/crm/import/preview', apenasGestao, async (req, reply) => {
+  app.post('/crm/import/preview', { ...apenasGestao, config: ROTA_DE_LEITURA }, async (req, reply) => {
     const { tenantId } = req.tenantContext;
     const { arquivo } = await lerMultipart(req);
 
@@ -74,7 +75,7 @@ export async function registrarRotasImportExport(app) {
     return sendSuccess(reply, await obterStatusImportacao(tenantId, jobId));
   });
 
-  app.post('/crm/export', apenasGestao, async (req, reply) => {
+  app.post('/crm/export', { ...apenasGestao, config: ROTA_BLOQUEADA_NA_IMPERSONACAO }, async (req, reply) => {
     const { tenantId, userId } = req.tenantContext;
     const body = exportarLeadsBodySchema.parse(req.body ?? {});
     const arquivo = await exportarLeads(tenantId, body, userId);

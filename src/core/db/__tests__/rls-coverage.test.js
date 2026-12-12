@@ -60,6 +60,14 @@ describeWithDatabase('Cobertura de RLS multi-tenant', () => {
     // (prova), por isso `alvo_tenant_id` sem FK e o `app_tenant` sem GRANT.
     { schema: 'public', tabela: 'documentos_legais' },
     { schema: 'public', tabela: 'aceites_legais' },
+    // M4: log de acessos (migration 0111), retido 6 meses e lido só pelo
+    // MASTER; e a página de status da plataforma (migration 0112), pública
+    // pela API e escrita pelo admin. Nenhuma recebe GRANT do `app_tenant`.
+    { schema: 'public', tabela: 'log_acessos' },
+    { schema: 'public', tabela: 'status_checagens' },
+    { schema: 'public', tabela: 'status_incidentes' },
+    { schema: 'public', tabela: 'status_atualizacoes' },
+    { schema: 'public', tabela: 'status_inscricoes' },
   ];
 
   it.each(TABELAS_GLOBAIS)(

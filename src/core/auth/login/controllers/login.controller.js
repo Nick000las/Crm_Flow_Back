@@ -3,6 +3,8 @@
  * httpOnly distintos por área. Tenant e MASTER sobrevivem ao F5 sem sobrescrever a outra
  * sessão.
  */
+import { dadosDaRequisicao, registrarAcesso } from '#core/acessos/acessos.js';
+import { ESCOPO_ACESSO as ESCOPO, EVENTO_ACESSO as EVENTO } from '#core/acessos/constants.js';
 import {
   LOGIN_MFA,
   LOGIN_RATE_LIMIT,
@@ -19,6 +21,7 @@ import {
   verifyRefreshToken,
 } from '#core/auth/jwt.js';
 import { AppError } from '#core/errors/app-error.js';
+import { ajustesDaSessaoDeSuporte } from '#core/impersonacao/impersonacao.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { sendSuccess } from '#shared/http/response.js';
@@ -48,10 +51,63 @@ import {
   getUserContext,
   getUserSettings as getUserSettingsService,
   identifyEmail,
+  quemTentou,
   resendLoginMfaCode,
   verifyActivationCode as verifyActivationCodeService,
   verifyLoginMfaCode,
 } from '../services/login.service.js';
+
+/** Erros que são bloqueio, não credencial errada (M1 e S0-01). */
+const CODIGOS_DE_BLOQUEIO = Object.freeze([
+  ERROR_CODES.TENANT_SUSPENSO,
+  ERROR_CODES.TENANT_CANCELADO,
+  ERROR_CODES.RATE_LIMITED,
+]);
+
+/**
+ * Grava no log de acessos (M4). Nunca lança (`registrarAcesso`).
+ *
+ * @param {import('fastify').FastifyRequest} request
+ * @param {{ evento: string, usuarioId?: string | null, tenantId?: string | null, escopo?: string, motivo?: string }} acesso
+ */
+function registrar(request, acesso) {
+  return registrarAcesso({ ...dadosDaRequisicao(request), ...acesso });
+}
+
+/**
+ * Falha de uma etapa do login: bloqueio (tenant, limite) ou a falha da etapa.
+ * O usuário vem de `quem` (e-mail ou id), se existir.
+ *
+ * @param {import('fastify').FastifyRequest} request
+ * @param {unknown} erro
+ * @param {{ eventoDaFalha: string, quem: { email?: string, userId?: string } }} contexto
+ */
+async function registrarFalha(request, erro, { eventoDaFalha, quem }) {
+  const motivo = erro instanceof AppError ? erro.code : 'INTERNAL_ERROR';
+
+  await registrar(request, {
+    evento: CODIGOS_DE_BLOQUEIO.includes(motivo) ? EVENTO.LOGIN_BLOQUEADO : eventoDaFalha,
+    motivo,
+    ...(await quemTentouSemFalhar(quem)),
+  });
+}
+
+/**
+ * Usuário e tenant para a linha do log. Falha na consulta não derruba o
+ * login: a linha ainda vale (IP, motivo).
+ *
+ * @param {{ email?: string, userId?: string }} quem
+ */
+async function quemTentouSemFalhar(quem) {
+  try {
+    return await quemTentou(quem);
+  } catch {
+    return null;
+  }
+}
+
+/** @param {{ role: string }} contexto */
+const escopoDe = (contexto) => (contexto.role === ROLES.MASTER ? ESCOPO.ADMIN : ESCOPO.TENANT);
 
 const ACTIVATION_COOKIE_NAME = 'activation_token';
 const ACTIVATION_COOKIE_PATH = '/auth/activation';
@@ -105,12 +161,12 @@ export async function loginWithPassword(request, response) {
   const body = passwordLoginBodySchema.parse(request.body);
   const tentativa = { email: body.email, ip: request.ip };
 
-  // Bloqueado: responde 429 sem nem consultar a senha.
-  await exigirSenhaLiberada(tentativa);
-
   let resultado;
 
   try {
+    // Bloqueado: responde 429 sem nem consultar a senha.
+    await exigirSenhaLiberada(tentativa);
+
     resultado = await authenticateWithPassword({
       ...body,
       emailConfig: request.server.config,
@@ -120,12 +176,22 @@ export async function loginWithPassword(request, response) {
       await registrarFalhaComLog(request, tentativa);
     }
 
+    await registrarFalha(request, error, {
+      eventoDaFalha: EVENTO.LOGIN_FALHA,
+      quem: { email: body.email },
+    });
+
     throw error;
   }
 
   await zerarFalhasDeSenha(tentativa);
 
   if (resultado.mfaRequired) {
+    await registrar(request, {
+      evento: EVENTO.MFA_ENVIADO,
+      ...(await quemTentouSemFalhar({ userId: resultado.userId })),
+    });
+
     const mfaToken = signLoginMfaToken(request.server, resultado);
 
     response.setCookie(MFA_COOKIE_NAME, mfaToken, {
@@ -230,10 +296,21 @@ export async function verifyMfaCode(request, response) {
     });
   }
 
-  const tenantContext = await verifyLoginMfaCode({
-    ...payload,
-    verificationCode,
-  });
+  let tenantContext;
+
+  try {
+    tenantContext = await verifyLoginMfaCode({
+      ...payload,
+      verificationCode,
+    });
+  } catch (error) {
+    await registrarFalha(request, error, {
+      eventoDaFalha: EVENTO.MFA_FALHA,
+      quem: { userId: payload.userId },
+    });
+
+    throw error;
+  }
 
   response.clearCookie(MFA_COOKIE_NAME, { path: MFA_COOKIE_PATH });
 
@@ -382,6 +459,11 @@ export async function refreshAccessToken(request, response) {
       clearRefreshCookie(response, scope);
     }
 
+    await registrar(request, {
+      evento: EVENTO.REFRESH_FALHA,
+      motivo: ERROR_CODES.AUTH_INVALID_REFRESH_TOKEN,
+    });
+
     throw new AppError({
       statusCode: HTTP_STATUS.UNAUTHORIZED,
       code: ERROR_CODES.AUTH_INVALID_REFRESH_TOKEN,
@@ -389,8 +471,26 @@ export async function refreshAccessToken(request, response) {
     });
   }
 
-  const tenantContext = await getUserContext({
-    userId: payload.userId,
+  let tenantContext;
+
+  try {
+    tenantContext = await getUserContext({
+      userId: payload.userId,
+    });
+  } catch (error) {
+    await registrarFalha(request, error, {
+      eventoDaFalha: EVENTO.REFRESH_FALHA,
+      quem: { userId: payload.userId },
+    });
+
+    throw error;
+  }
+
+  await registrar(request, {
+    evento: EVENTO.REFRESH,
+    usuarioId: tenantContext.userId,
+    tenantId: tenantContext.tenantId,
+    escopo: escopoDe(tenantContext),
   });
 
   if (veioDoCookie) {
@@ -440,6 +540,16 @@ async function respondWithSession(request, response, { restore = false } = {}) {
 
   let context = request.tenantContext;
 
+  // Sessão de suporte (M4): o token já foi conferido no hook e não se
+  // renova aqui (vale até o fim da sessão aprovada); o "Suporte Matiz" é
+  // inativo, então o usuário não sai do banco.
+  if (context?.impersonacao) {
+    return sendSuccess(response, {
+      accessToken: request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? null,
+      user: { ...(await getSessionUser(context)), ...ajustesDaSessaoDeSuporte() },
+    });
+  }
+
   if (!context) {
     const token = request.cookies[refreshCookieName(scope)];
 
@@ -463,6 +573,14 @@ async function respondWithSession(request, response, { restore = false } = {}) {
 
     context = await getUserContext({ userId: payload.userId });
     assertSessionScope(context, scope);
+
+    // Sessão restaurada pelo cookie (F5): é um refresh (M4).
+    await registrar(request, {
+      evento: EVENTO.REFRESH,
+      usuarioId: context.userId,
+      tenantId: context.tenantId,
+      escopo: scope,
+    });
 
     if (restore) {
       setRefreshCookie(request, response, token, scope);
@@ -508,6 +626,10 @@ function assertSessionScope(context, scope) {
  * @param {import('fastify').FastifyReply} response
  */
 export async function getUserSettings(request, response) {
+  if (request.tenantContext.impersonacao) {
+    return sendSuccess(response, ajustesDaSessaoDeSuporte());
+  }
+
   const data = await getUserSettingsService({
     userId: request.tenantContext.userId,
   });
@@ -522,12 +644,24 @@ export async function getUserSettings(request, response) {
  * @param {import('fastify').FastifyReply} response
  */
 export async function logout(request, response) {
+  // A sessão de suporte não tem cookie: sair não mexe nas sessões do navegador.
+  if (request.tenantContext.impersonacao) {
+    return sendSuccess(response, {});
+  }
+
   const scope =
     request.body?.scope ?? (request.tenantContext.role === ROLES.MASTER ? 'admin' : 'tenant');
 
   sessionQuerySchema.parse({ scope });
   assertSessionScope(request.tenantContext, scope);
   clearRefreshCookie(response, scope);
+
+  await registrar(request, {
+    evento: EVENTO.LOGOUT,
+    usuarioId: request.tenantContext.userId,
+    tenantId: request.tenantContext.tenantId,
+    escopo: scope,
+  });
 
   return sendSuccess(response, {});
 }
@@ -542,12 +676,20 @@ export async function logout(request, response) {
  * @param {import('fastify').FastifyReply} response
  * @param {import('#core/types/module.js').TenantContext} tenantContext
  */
-function sendAuthTokens(request, response, tenantContext) {
+async function sendAuthTokens(request, response, tenantContext) {
   const { accessToken, refreshToken } = createAuthTokens(request.server, tenantContext);
   const scope = request.body?.scope ?? (tenantContext.role === ROLES.MASTER ? 'admin' : 'tenant');
 
   assertSessionScope(tenantContext, scope);
   setRefreshCookie(request, response, refreshToken, scope);
+
+  // Toda entrada (senha, MFA, ativação) passa aqui: um registro só (M4).
+  await registrar(request, {
+    evento: EVENTO.LOGIN_SUCESSO,
+    usuarioId: tenantContext.userId,
+    tenantId: tenantContext.tenantId,
+    escopo: scope,
+  });
 
   return sendSuccess(response, { accessToken });
 }

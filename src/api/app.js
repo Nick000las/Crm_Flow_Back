@@ -8,6 +8,7 @@ import Fastify from 'fastify';
 import { Redis } from 'ioredis';
 
 import { MODULES } from '#api/modules.js';
+import { registerAdminAcessosRoutes } from '#api/routes/admin-acessos.routes.js';
 import { registerAdminArmazenamentoRoutes } from '#api/routes/admin-armazenamento.routes.js';
 import { registerAdminDocumentosLegaisRoutes } from '#api/routes/admin-documentos-legais.routes.js';
 import { registerAdminTenantRoutes } from '#api/routes/admin-tenants.routes.js';
@@ -15,9 +16,11 @@ import { registerAnonimizacoesRoutes } from '#api/routes/anonimizacoes.routes.js
 import { registerAuthRoutes } from '#api/routes/auth.routes.js';
 import { registerContaRoutes } from '#api/routes/conta.routes.js';
 import { registerHealthRoutes } from '#api/routes/health.routes.js';
+import { registerImpersonacaoRoutes } from '#api/routes/impersonacao.routes.js';
 import { registerLegalRoutes } from '#api/routes/legal.routes.js';
 import { registerNotificacoesRoutes } from '#api/routes/notificacoes.routes.js';
 import { registerOnboardingRoutes } from '#api/routes/onboarding.routes.js';
+import { registerAdminStatusRoutes, registerStatusPublicRoutes } from '#api/routes/status.routes.js';
 import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { registerJwt } from '#core/auth/plugin.js';
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
@@ -27,6 +30,7 @@ import { loadEnv, parseCorsOrigins } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
 import { registerErrorHandlers } from '#core/errors/error-handler.js';
+import { acaoDaRequisicao, registrarAcao } from '#core/impersonacao/impersonacao.js';
 import { assertProvedoresValidos } from '#core/quadros/registro.js';
 import { registerRealtime } from '#core/realtime/socket-server.js';
 import { registrarModulos } from '#core/registry/modules.js';
@@ -114,6 +118,7 @@ export async function buildApp(options = {}) {
 
   registerJwt(app, config);
   registerErrorHandlers(app);
+  registrarTrilhaDeSuporte(app);
   await registerRealtime(app);
 
   const modules = MODULES.map(assertModule);
@@ -140,6 +145,10 @@ export async function buildApp(options = {}) {
   registerLegalRoutes(app);
   registerOnboardingRoutes(app);
   registerAnonimizacoesRoutes(app);
+  registerImpersonacaoRoutes(app);
+  registerAdminAcessosRoutes(app);
+  registerAdminStatusRoutes(app);
+  await registrarPaginaDeStatus(app, config);
 
   await registrarRotasDeAdmin(app, modules);
   await registrarRotasPublicas(app, modules, config);
@@ -173,6 +182,29 @@ export async function buildApp(options = {}) {
 }
 
 /**
+ * Trilha da impersonação (M4): cada resposta a um token de suporte vira uma
+ * linha que o DONO lê, inclusive as recusadas (403). Falha ao gravar não
+ * muda a resposta já enviada; vai para o log.
+ *
+ * @param {import('fastify').FastifyInstance} app
+ */
+function registrarTrilhaDeSuporte(app) {
+  app.addHook('onResponse', async (req, reply) => {
+    const ctx = req.tenantContext;
+
+    if (!ctx?.impersonacao) {
+      return;
+    }
+
+    try {
+      await registrarAcao(ctx, acaoDaRequisicao(req, reply.statusCode));
+    } catch (erro) {
+      req.log.error({ err: erro, impersonacaoId: ctx.impersonacao.id }, 'Trilha do suporte não gravada');
+    }
+  });
+}
+
+/**
  * Rotas de admin dos módulos (`registerAdminRoutes`), sob `/admin`, num
  * escopo próprio: login e papel MASTER em toda rota, e nada de
  * `exigirModuloAtivo` (o MASTER age sobre a empresa que a rota nomeia).
@@ -201,6 +233,30 @@ async function registrarRotasDeAdmin(app, modules) {
       }
     },
     { prefix: PREFIXO_ADMIN },
+  );
+}
+
+/**
+ * Página de status pública (M4), sob `/public/status`, com o mesmo limite
+ * por IP das outras rotas públicas, num escopo à parte (a página pode ir
+ * para cache e buscador, ao contrário dos formulários).
+ *
+ * @param {import('fastify').FastifyInstance} app
+ * @param {ReturnType<typeof loadEnv>} config
+ */
+async function registrarPaginaDeStatus(app, config) {
+  await app.register(
+    async (publico) => {
+      await registrarLimitePorIp(publico, config, {
+        max: LIMITE_PUBLICO.POR_IP,
+        janela: LIMITE_PUBLICO.JANELA,
+        nameSpace: 'limite-status-',
+        rotulo: 'Limite da página de status sem Redis',
+      });
+
+      registerStatusPublicRoutes(publico);
+    },
+    { prefix: `${PREFIXO_PUBLICO}/status` },
   );
 }
 

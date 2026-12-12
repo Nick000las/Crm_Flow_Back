@@ -2,6 +2,10 @@
  * @file RBAC governa ação humana direta (Bloco 8.1) — diferente do Human-in-the-Loop (Bloco
  * 6.2).
  */
+import { AppError } from '#core/errors/app-error.js';
+import { MODO_IMPERSONACAO } from '#core/impersonacao/constants.js';
+import { conferirSessao } from '#core/impersonacao/impersonacao.js';
+import { bloqueioNaSessao } from '#core/impersonacao/regras.js';
 import { exigirAceitesLegais, ROTA_SEM_ACEITE_LEGAL } from '#core/legal/portao-legal.js';
 import { ROLES_VALIDOS } from '#core/types/module.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -21,12 +25,19 @@ const CHAVE_SEM_ACEITE_LEGAL = Object.keys(ROTA_SEM_ACEITE_LEGAL)[0];
  * menos as marcadas com `config: ROTA_SEM_ACEITE_LEGAL` (sessão, logout e
  * as do aceite). O MASTER é isento (`portao-legal.js`).
  *
+ * Token de impersonação (M4): a sessão é conferida a cada requisição (401
+ * `IMPERSONACAO_ENCERRADA` se revogada, encerrada, expirada ou com o tenant
+ * bloqueado), o modo e os bloqueios valem pela `config` da rota (403), e o
+ * portão legal não se aplica: o suporte nunca aceita termos pelo cliente.
+ *
  * @param {import('fastify').FastifyRequest} req
  * @param {import('fastify').FastifyReply} reply
  */
 export async function authenticateHook(req, reply) {
+  let payload;
+
   try {
-    const payload = await req.accessJwtVerify();
+    payload = await req.accessJwtVerify();
 
     if (!isTenantContext(payload)) {
       throw new Error('Payload JWT inválido');
@@ -45,9 +56,51 @@ export async function authenticateHook(req, reply) {
     });
   }
 
+  if (payload.impersonacao) {
+    return aplicarSessaoDeSuporte(req, payload.impersonacao);
+  }
+
   if (!req.routeOptions.config?.[CHAVE_SEM_ACEITE_LEGAL]) {
     await exigirAceitesLegais(req.tenantContext);
   }
+}
+
+/**
+ * @param {import('fastify').FastifyRequest} req
+ * @param {{ id: string, modo: string, masterId: string }} sessao
+ */
+async function aplicarSessaoDeSuporte(req, { id, modo, masterId }) {
+  const { expiraEm } = await conferirSessao({ id, tenantId: req.tenantContext.tenantId });
+
+  req.tenantContext.impersonacao = { id, modo, masterId, expiraEm };
+
+  const codigo = bloqueioNaSessao({
+    modo,
+    metodo: req.method,
+    config: req.routeOptions.config,
+  });
+
+  if (codigo) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: codigo,
+      message:
+        codigo === ERROR_CODES.IMPERSONACAO_SOMENTE_LEITURA
+          ? 'Esta sessão de suporte é só de leitura'
+          : 'O suporte não pode fazer esta ação',
+    });
+  }
+}
+
+/** @param {unknown} sessao */
+function isSessaoDeSuporte(sessao) {
+  const valor = /** @type {Record<string, unknown>} */ (sessao);
+
+  return (
+    typeof valor?.id === 'string' &&
+    typeof valor.masterId === 'string' &&
+    Object.values(MODO_IMPERSONACAO).includes(/** @type {string} */ (valor.modo))
+  );
 }
 
 /** @param {unknown} payload */
@@ -57,6 +110,16 @@ function isTenantContext(payload) {
   }
 
   const value = /** @type {Partial<TenantContext>} */ (payload);
+
+  // Sessão de suporte (M4): sempre num tenant, com o papel DONO.
+  if (value.impersonacao !== undefined) {
+    return (
+      isSessaoDeSuporte(value.impersonacao) &&
+      typeof value.tenantId === 'string' &&
+      typeof value.userId === 'string' &&
+      value.role === 'DONO'
+    );
+  }
 
   return (
     (typeof value.tenantId === 'string' || (value.tenantId === null && value.role === 'MASTER')) &&

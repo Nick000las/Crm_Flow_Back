@@ -39,6 +39,14 @@ export const ERROR_CODES = Object.freeze({
   ACEITE_LEGAL_PENDENTE: 'ACEITE_LEGAL_PENDENTE',
   // M3: 409 ao dispensar o guia com item obrigatório pendente; `details.pendentes` traz as chaves.
   ONBOARDING_OBRIGATORIOS_PENDENTES: 'ONBOARDING_OBRIGATORIOS_PENDENTES',
+  // M4 (impersonação): 403 no modo leitura ao escrever; 403 nas ações que o suporte nunca faz
+  // (senha, MFA, aceite legal, LGPD, exportação...); 401 com a sessão revogada, encerrada ou
+  // expirada; 409 ao pedir com outra pendente ou ativa, ou ao abrir sessão sem aprovação.
+  IMPERSONACAO_SOMENTE_LEITURA: 'IMPERSONACAO_SOMENTE_LEITURA',
+  IMPERSONACAO_ACAO_BLOQUEADA: 'IMPERSONACAO_ACAO_BLOQUEADA',
+  IMPERSONACAO_ENCERRADA: 'IMPERSONACAO_ENCERRADA',
+  IMPERSONACAO_EM_ANDAMENTO: 'IMPERSONACAO_EM_ANDAMENTO',
+  IMPERSONACAO_NAO_APROVADA: 'IMPERSONACAO_NAO_APROVADA',
   FEATURE_NOT_ENABLED: 'FEATURE_NOT_ENABLED',
   EMAIL_UNAVAILABLE: 'EMAIL_UNAVAILABLE',
   QUEUE_UNAVAILABLE: 'QUEUE_UNAVAILABLE',

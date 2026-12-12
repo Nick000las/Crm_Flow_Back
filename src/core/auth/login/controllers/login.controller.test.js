@@ -34,6 +34,12 @@ vi.mock('../services/login.service.js', () => ({
   getUserContext: vi.fn(),
   getSessionUser: vi.fn(),
   getUserSettings: vi.fn(),
+  quemTentou: vi.fn().mockResolvedValue(null),
+}));
+
+vi.mock('#core/acessos/acessos.js', () => ({
+  dadosDaRequisicao: vi.fn(() => ({ ip: '127.0.0.1', dispositivo: 'vitest' })),
+  registrarAcesso: vi.fn().mockResolvedValue(undefined),
 }));
 
 const FRONTEND_ORIGIN = 'http://localhost:5173';

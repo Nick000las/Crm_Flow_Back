@@ -11,7 +11,7 @@ A sprint de negócio tem sete marcos; os três primeiros (cobrança, legal, onbo
 | 1 | Cobrança e status do tenant | cobrar e suspender os primeiros clientes | máquina de estados, painel interno |
 | 2 | Legal | o cliente aceita termos antes de pagar | revisão de advogado |
 | 3 | Onboarding e suporte | primeiro valor do cliente novo | meta de resposta definida |
-| 4 | Operação (fora desta sprint) | confiança e proteção da Matiz | frequência de backup |
+| 4 | Operação (nesta sprint desde 11/12, sem o backup) | confiança e proteção da Matiz | frequência de backup |
 | 5 | Exportação | cláusula de saída do contrato | permissão de exportação |
 | 6 | E-mail e lembretes | avisos da plataforma e lembretes do tenant, por mensagem ou e-mail | domínio de envio, método do e-mail do tenant |
 | 7 | Financeiro base | financeiro do cliente e da própria Matiz | núcleo de lançamentos, marco 1 |
@@ -20,7 +20,7 @@ A sprint de negócio tem sete marcos; os três primeiros (cobrança, legal, onbo
 
 As integrações com o Asaas e a revisão jurídica entram dentro dos marcos 1 e 2, não como marcos à parte.
 
-**Decidido em 10/12:** a Operação (marco 4) fica fora desta sprint e será desenhada depois, com o sócio. O marco 2 (Legal) já pode ser escrito, com revisão posterior. Ainda não há CNPJ, então não existe conta no Asaas: o código fica pronto e a ativação é só cadastrar a conta e preencher as variáveis de ambiente (chave da API, segredo do webhook, ambiente sandbox ou produção).
+**Decidido em 10/12:** a Operação (marco 4) fica fora desta sprint e será desenhada depois, com o sócio. **Revisto em 11/12:** a Operação volta para esta sprint, sem o backup (impersonação com aprovação do DONO, log de acessos e página de status). O marco 2 (Legal) já pode ser escrito, com revisão posterior. Ainda não há CNPJ, então não existe conta no Asaas: o código fica pronto e a ativação é só cadastrar a conta e preencher as variáveis de ambiente (chave da API, segredo do webhook, ambiente sandbox ou produção).
 
 ## Marco 1 — Cobrança e status do tenant
 
@@ -119,10 +119,10 @@ O marco entrega o mínimo de controle e transparência para o cliente confiar os
 
 **Entra**
 
-- Painel interno de gestão dos tenants (já previsto no marco 1), com registro de quem abriu qual tenant e quando, se houver impersonação.
-- Registro de acessos e exportações de dados por tenant.
-- Backup automático do tenant, com a frequência escrita no contrato.
-- Página de status pública.
+- [x] Painel interno de gestão dos tenants (já previsto no marco 1), com registro de quem abriu qual tenant e quando, se houver impersonação. Back pronto em 11/12/2026: o MASTER pede, o DONO aprova (pode reduzir modo e duração), a sessão expira sozinha, o DONO revoga e vê a trilha (plano: docs/negocio/plano-sprint-negocio.md, M4); falta a tela no front.
+- [ ] Registro de acessos e exportações de dados por tenant. Acessos: back pronto em 11/12/2026 (login, falha, MFA, refresh, logout e bloqueio, com IP e dispositivo, 6 meses, só o MASTER). Exportações: o registro entra no marco 5.
+- [ ] Backup automático do tenant, com a frequência escrita no contrato. Fora desta sprint (decisão de 11/12).
+- [x] Página de status pública. Back pronto em 11/12/2026: checagem a cada minuto, incidentes e manutenções do MASTER, histórico de 90 dias, feed Atom e inscrição (o aviso por e-mail sai no marco 6); falta a tela no front.
 - SLA de disponibilidade só depois de ter como medir.
 - Certificação (ISO 27001, SOC 2) só quando cliente grande pedir.
 
@@ -368,7 +368,7 @@ Estas são as perguntas que travam os marcos; marque as que forem respondidas.
 - [ ] Meta de primeira resposta e horário de atendimento; quem atende no Sprint 2.
 - [x] Marco de primeiro valor sugerido serve? — Decidido (11/12): sim; são os três obrigatórios do checklist (lead respondido vale humano ou bot; funil conta só se o usuário editou).
 - [ ] Frequência de backup no Neon.
-- [ ] O suporte precisa abrir a conta do cliente?
+- [x] O suporte precisa abrir a conta do cliente? — Decidido (11/12): sim, só o MASTER, com aprovação do DONO a cada pedido (modo leitura ou ação, até 24 h, revogável); no modo ação age como "Suporte Matiz", com uma lista de ações bloqueadas.
 
 **Marco 5 — Exportação**
 

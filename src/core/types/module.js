@@ -216,15 +216,21 @@ function assertProvedores(chaveDoModulo, contrato, provedores, identificadores, 
  * Papel de `usuarios.role` (espelha `ROLES` em `#shared/constants/index.js`).
  * `BOT` é o usuário técnico do Assistente (C2): existe só como `Ator`, nunca
  * num `TenantContext`. Não há JWT de BOT (`ROLES_VALIDOS` não o aceita).
+ * `SUPORTE` é o usuário técnico do suporte (M4): também nunca loga; numa
+ * impersonação o token leva o id dele com o papel `DONO`.
  *
- * @typedef {'MASTER' | 'DONO' | 'OPERADOR' | 'BOT'} Role
+ * @typedef {'MASTER' | 'DONO' | 'OPERADOR' | 'BOT' | 'SUPORTE'} Role
  *
- * Quem fez a requisição, vindo do JWT. `role` nunca é `BOT`.
+ * Quem fez a requisição, vindo do JWT. `role` nunca é `BOT` nem `SUPORTE`.
+ * `impersonacao` só existe na sessão de suporte aprovada pelo DONO (M4,
+ * `#core/impersonacao`): `userId` é o do "Suporte Matiz" e `masterId` quem
+ * pediu.
  *
  * @typedef {object} TenantContext
  * @property {string} tenantId
  * @property {string} userId
- * @property {Exclude<Role, 'BOT'>} role
+ * @property {Exclude<Role, 'BOT' | 'SUPORTE'>} role
+ * @property {{ id: string, modo: string, masterId: string, expiraEm?: string }} [impersonacao]
  */
 
 /**

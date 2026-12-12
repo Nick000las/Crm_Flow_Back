@@ -23,6 +23,7 @@ import {
   recoverPassword,
 } from '#core/auth/login/controllers/password-recovery.controller.js';
 import { authenticateHook } from '#core/auth/rbac.js';
+import { ROTA_BLOQUEADA_NA_IMPERSONACAO, ROTA_DE_LEITURA } from '#core/impersonacao/constants.js';
 import { ROTA_SEM_ACEITE_LEGAL } from '#core/legal/portao-legal.js';
 
 /**
@@ -62,9 +63,17 @@ export function registerAuthRoutes(app) {
 
   app.post('/auth/refresh', refreshAccessToken);
 
-  app.put('/auth/mfa', { preHandler: authenticateHook }, enableMfa);
+  app.put(
+    '/auth/mfa',
+    { preHandler: authenticateHook, config: ROTA_BLOQUEADA_NA_IMPERSONACAO },
+    enableMfa,
+  );
 
-  app.delete('/auth/mfa', { preHandler: authenticateHook }, disableMfa);
+  app.delete(
+    '/auth/mfa',
+    { preHandler: authenticateHook, config: ROTA_BLOQUEADA_NA_IMPERSONACAO },
+    disableMfa,
+  );
 
   app.get(
     '/auth/me',
@@ -74,5 +83,10 @@ export function registerAuthRoutes(app) {
 
   app.get('/auth/settings', { preHandler: authenticateHook }, getUserSettings);
 
-  app.post('/auth/logout', { preHandler: authenticateHook, config: ROTA_SEM_ACEITE_LEGAL }, logout);
+  // Sair não escreve nada (na sessão de suporte devolve `{}`): vale também no modo leitura.
+  app.post(
+    '/auth/logout',
+    { preHandler: authenticateHook, config: { ...ROTA_SEM_ACEITE_LEGAL, ...ROTA_DE_LEITURA } },
+    logout,
+  );
 }
