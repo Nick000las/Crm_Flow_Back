@@ -10,6 +10,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
 import { PAPEIS_DAS_ROTINAS } from '../constants.js';
+import { listarModelosDeRotina } from '../modelos.js';
 import {
   ativaSchema,
   criarRotinaSchema,
@@ -35,6 +36,7 @@ import {
  * - `POST /atendimento/configuracao/rotinas` (201) e `PUT .../:id` (com `versao`)
  * - `PUT .../:id/ativa` com `{ ativa }`, `DELETE .../:id`, `GET .../:id/versoes`
  * - `POST /atendimento/configuracao/rotinas/previa`
+ * - `GET /atendimento/configuracao/rotinas/modelos`: os exemplos prontos (S2-A11), só leitura
  *
  * @param {import('fastify').FastifyInstance} app
  */
@@ -46,6 +48,11 @@ export function registrarRotasDasRotinas(app) {
 
   app.get(base, doDono, async (req, reply) =>
     sendSuccess(reply, await listarRotinasDoTenant(req.tenantContext.tenantId)),
+  );
+
+  // Só leitura, sem tenant: os textos dos exemplos moram aqui (o front não os duplica).
+  app.get(`${base}/modelos`, doDono, async (_req, reply) =>
+    sendSuccess(reply, { itens: listarModelosDeRotina() }),
   );
 
   app.post(`${base}/previa`, doDono, async (req, reply) => {

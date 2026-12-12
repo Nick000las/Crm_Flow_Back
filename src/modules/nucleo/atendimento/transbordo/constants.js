@@ -122,3 +122,63 @@ export const PEDIDO_DO_RESUMO = [
 
 /** Quem fala, no trecho que vai ao modelo. */
 export const FALANTES = Object.freeze({ CLIENTE: 'Cliente', EMPRESA: 'Empresa' });
+
+// Transferência pela ferramenta `transferir_para_equipe` (S2-AJ03 b, C13).
+
+/**
+ * Por que o bot passou a conversa para a equipe (lista fechada da ferramenta). O código vai a
+ * `transbordos.motivo` e a `conversas.transbordo_motivo`; `pedido_do_cliente` mantém o gatilho
+ * de mesmo nome (TRA-01), os demais entram como `regra`.
+ */
+export const MOTIVOS_DA_TRANSFERENCIA = Object.freeze({
+  /** Qualificado: o que precisa, prazo e porte já ditos; pronto para a proposta. */
+  LEAD_QUALIFICADO: 'lead_qualificado',
+  /** Pediu orçamento ou proposta formal. */
+  PEDIU_ORCAMENTO: 'pediu_orcamento',
+  /** Quer fechar, pagar ou assinar. */
+  QUER_FECHAR: 'quer_fechar',
+  /** Quer marcar visita, reunião ou demonstração. */
+  QUER_AGENDAR: 'quer_agendar',
+  /** Pergunta técnica ou caso que pede um especialista da equipe. */
+  PRECISA_DE_ESPECIALISTA: 'precisa_de_especialista',
+  /** O cliente pediu para falar com uma pessoa. */
+  PEDIDO_DO_CLIENTE: 'pedido_do_cliente',
+  OUTRO: 'outro',
+});
+
+/** O motivo em português, para quem aprova e para a tela do transbordo. */
+export const ROTULOS_DA_TRANSFERENCIA = Object.freeze({
+  lead_qualificado: 'lead qualificado',
+  pediu_orcamento: 'pediu orçamento',
+  quer_fechar: 'quer fechar',
+  quer_agendar: 'quer agendar',
+  precisa_de_especialista: 'precisa de um especialista',
+  pedido_do_cliente: 'pediu uma pessoa',
+  outro: 'outro motivo',
+});
+
+/** Limites da entrada da ferramenta. O resumo cabe inteiro na auditoria (500, C13). */
+export const LIMITES_DA_TRANSFERENCIA = Object.freeze({
+  RESUMO_MINIMO: 20,
+  RESUMO_MAXIMO: 500,
+  ETAPA: 120,
+  /** Caracteres do resumo na frase de quem aprova. */
+  RESUMO_NA_APROVACAO: 300,
+  TIMEOUT_MS: 15_000,
+});
+
+/** O que aconteceu com a etapa pedida junto da transferência. */
+export const SITUACOES_DA_ETAPA = Object.freeze({
+  /** Sem `etapaDestino`: a transferência não mexe no negócio. */
+  NAO_PEDIDA: 'nao_pedida',
+  MOVIDA: 'movida',
+  /** Já estava nela: nada gravado. */
+  MESMA_ETAPA: 'mesma_etapa',
+  /** Ganho, perdido ou etapa que para o bot sem uma pessoa aprovando (decisão 7). */
+  RECUSADA: 'recusada',
+  /** Conversa sem pessoa, sem negócio aberto, etapa inexistente, sem permissão ou erro do CRM. */
+  NAO_MOVIDA: 'nao_movida',
+});
+
+/** O nome da ferramenta (chave da configuração do C13). */
+export const FERRAMENTA_DE_TRANSFERENCIA = 'transferir_para_equipe';

@@ -276,7 +276,14 @@ describe('situação e saída da rotina (AJ07)', () => {
   it('encerrada pelo limite de rodadas: `limite_de_turnos`', () => {
     expect(
       rotinaNaRodada(
-        { carregada: null, escolha: null, entrou: false, chamadas: 1, encerrada: carregada },
+        {
+          carregada: null,
+          escolha: null,
+          entrou: false,
+          chamadas: 1,
+          encerrada: { ...carregada, motivo: 'limite_de_turnos' },
+          selecao: null,
+        },
         'responder',
       ),
     ).toMatchObject({ id: ROTINA.id, situacao: SITUACOES_DA_ROTINA.LIMITE_DE_TURNOS });

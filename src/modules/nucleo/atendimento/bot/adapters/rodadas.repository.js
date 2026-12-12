@@ -79,6 +79,8 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
               AND r.conversa_id = v.id
               AND r.mensagem_id <> m.id
               AND r.decisao IS NOT NULL
+              -- Modo observação (S2-A08): nada saiu, o bot não falou.
+              AND r.entrega IS DISTINCT FROM 'observacao'
             ORDER BY
               r.created_at DESC,
               r.id DESC

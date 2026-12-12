@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerErrorHandlers } from '#core/errors/error-handler.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
+import { LIMITES_DAS_INTERATIVAS } from '../interativas.js';
 import { registrarRotinas } from '../registro.js';
 import {
   apagarRotinaDoTenant,
@@ -64,6 +65,7 @@ beforeEach(async () => {
 
 const ROTAS = [
   ['GET', URL],
+  ['GET', `${URL}/modelos`],
   ['POST', URL],
   ['POST', `${URL}/previa`],
   ['GET', `${URL}/${ID}`],
@@ -164,6 +166,76 @@ describe('delegação', () => {
 
     expect(apagarRotinaDoTenant).toHaveBeenCalledWith(TENANT, ID);
     expect(previaDaRotina).toHaveBeenCalledWith(TENANT, expect.objectContaining(CORPO));
+  });
+});
+
+describe('modelos prontos (S2-A11)', () => {
+  it('GET /modelos devolve os dois exemplos, sem tocar no service nem no banco', async () => {
+    const resposta = await app.inject({ method: 'GET', url: `${URL}/modelos` });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.OK);
+
+    const { itens } = resposta.json().data;
+
+    expect(itens.map((item) => item.titulo)).toEqual(['Recomendar produto', 'Responder objeções']);
+    expect(itens[0]).toHaveProperty('explicacao');
+
+    expect(itens[0].ferramentas.every((ferramenta) => ferramenta.autonomia === 'sombra')).toBe(
+      true,
+    );
+
+    expect(obterRotina).not.toHaveBeenCalled();
+  });
+});
+
+describe('botões e lista (S2-A12)', () => {
+  const botoes = {
+    tipo: 'botoes',
+    corpo: 'Escolha',
+    opcoes: [{ titulo: 'Sim' }, { titulo: 'Não' }],
+  };
+
+  it('POST aceita `interativas` e entrega ao service com o código pela posição', async () => {
+    criarRotina.mockResolvedValue({ id: ID });
+
+    const resposta = await app.inject({
+      method: 'POST',
+      url: URL,
+      payload: { ...CORPO, interativas: [botoes] },
+    });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.CREATED);
+
+    expect(criarRotina.mock.calls[0][1].conteudo.interativas).toEqual([
+      expect.objectContaining({ id: 'I1', tipo: 'botoes', rotuloDoBotao: null }),
+    ]);
+  });
+
+  it('PUT sem `interativas` (cliente antigo) não manda o campo: o service mantém as atuais', async () => {
+    editarRotina.mockResolvedValue({ id: ID });
+
+    await app.inject({ method: 'PUT', url: `${URL}/${ID}`, payload: { ...CORPO, versao: VERSAO } });
+
+    expect(editarRotina.mock.calls[0][2].conteudo.interativas).toBeUndefined();
+  });
+
+  it.each([
+    ['4 botões', { ...botoes, opcoes: ['a', 'b', 'c', 'd'].map((titulo) => ({ titulo })) }],
+    [
+      'botão com 21 letras',
+      { ...botoes, opcoes: [{ titulo: 'a'.repeat(LIMITES_DAS_INTERATIVAS.TITULO_DO_BOTAO + 1) }] },
+    ],
+    ['tipo desconhecido', { ...botoes, tipo: 'carrossel' }],
+  ])('%s: 400 que ensina, sem chamar o service', async (_caso, interativa) => {
+    const resposta = await app.inject({
+      method: 'POST',
+      url: URL,
+      payload: { ...CORPO, interativas: [interativa] },
+    });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(Object.keys(resposta.json().error.fields)[0]).toContain('interativas');
+    expect(criarRotina).not.toHaveBeenCalled();
   });
 });
 

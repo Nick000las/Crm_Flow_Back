@@ -109,7 +109,18 @@ export const MOTIVOS_CAMPO_DO_BOT = Object.freeze({
   CAMPO_INEXISTENTE: 'campo_inexistente',
   CAMPO_FORA_DA_EXTRACAO: 'campo_fora_da_extracao',
   VALOR_INVALIDO: 'valor_invalido',
+  /**
+   * S2-AJ03 (`protegerPreenchidos`): o campo já tem outro valor que uma pessoa (ou o sistema)
+   * gravou; o Assistente nunca sobrescreve. Pendência, com o valor extraído.
+   */
+  CAMPO_PREENCHIDO: 'campo_preenchido',
 });
+
+/**
+ * S2-AJ03: o alvo da leitura de autoria (`lerAutoresDosCampos`) que representa a criação da
+ * pessoa (o campo que nunca mudou foi escrito por quem a criou).
+ */
+export const ALVO_DA_CRIACAO = '(criacao)';
 
 /**
  * Chaves que a extração nunca grava, mesmo liberadas ao BOT: as que têm função
@@ -154,6 +165,7 @@ export const MENSAGENS_CAMPOS_DO_BOT = Object.freeze({
   VALOR_INVALIDO: 'Valor inválido para o tipo do campo',
   NAO_LIBERADO: 'Campo não liberado ao Assistente: fica para o atendente',
   POSSIVEL_DUPLICIDADE: 'Outra pessoa já tem este dado: fica para o atendente',
+  CAMPO_PREENCHIDO: 'O campo já foi preenchido por uma pessoa: fica para o atendente',
 });
 
 /** S1-E06: busca para vínculo manual. Limites do contrato C3 v2. */

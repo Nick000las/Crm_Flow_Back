@@ -184,6 +184,48 @@ rodar('Rascunho do modo sombra (S1-D01) no banco (CRM_DB_TESTS=1)', { timeout: T
     expect((await estadoDe(pendente?.id)).estado).toBe('aprovado');
   });
 
+  it('2b. rascunho com botões (S2-A12): a posse devolve a mensagem do dono e a leitura mostra', async () => {
+    const mensagemId = await mensagem();
+    const rodada = await rodadaSombra(mensagemId, 'Qual plano?');
+    const interativa = {
+      id: 'I1',
+      tipo: 'botoes',
+      corpo: 'Qual plano?',
+      rotuloDoBotao: null,
+      opcoes: [
+        { titulo: 'Básico', descricao: null },
+        { titulo: 'Completo', descricao: null },
+      ],
+    };
+
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.rodadas_bot
+      SET fontes = ${JSON.stringify({ interativa })}::jsonb
+      WHERE id = ${rodada}::uuid
+    `;
+
+    const criado = await criarRascunho(tenantA, { conversaId: conversaA, rodadaId: rodada });
+    const pendente = await lerRascunhoPendente(tenantA, conversaA);
+
+    expect(pendente?.interativa).toMatchObject({ tipo: 'botoes' });
+
+    const posse = await tomarParaEnvio(tenantA, {
+      conversaId: conversaA,
+      rascunhoId: /** @type {string} */ (criado?.id),
+      usuarioId: dona,
+      textoEditado: null,
+    });
+
+    expect(posse).toMatchObject({ texto: 'Qual plano?', interativa: { id: 'I1', tipo: 'botoes' } });
+
+    // Termina o rascunho para não atrapalhar os próximos testes.
+    await concluirEnvioDoRascunho(tenantA, {
+      rascunhoId: /** @type {string} */ (criado?.id),
+      estado: 'aprovado',
+      mensagemId: await mensagem({ direcao: 'saida', tipoEnvio: 'ia', texto: 'Qual plano?' }),
+    });
+  });
+
   it('3. cliente escreveu de novo: a aprovação não toma a posse e a conferência marca obsoleto', async () => {
     const rascunho = await criarRascunho(tenantA, {
       conversaId: conversaA,

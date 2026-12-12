@@ -32,13 +32,18 @@ import { menorAutonomia } from '../definicao.js';
 import { codigoDoErroDeFerramenta, ErroDeFerramenta } from '../erros.js';
 import { lerPedidosDeFerramenta } from '../pedidos.js';
 import { bytesDoJson, nomeParaAuditoria, sanearParaAuditoria } from '../saneamento.js';
+import { conferirValoresDoPedido } from './valores.service.js';
 
 /**
  * Regras (C13):
  *
  * - Ordem das checagens: ferramenta existe → tamanho e schema da entrada (`strict`) → módulo
  *   contratado → flag → liberada pelo tenant (sem linha = `desligado`) → BOT do tenant existe →
- *   ação do C2. A primeira que falha recusa com o código dela; nada executa.
+ *   ação do C2 → valores em dinheiro (S2-A10: moeda, centavos, desconto até o teto do tenant).
+ *   A primeira que falha recusa com o código dela; nada executa. Os valores são conferidos de
+ *   novo logo antes de executar (o teto pode ter baixado entre a sugestão e a aprovação).
+ * - Modo observação (S2-A08, SOM-09): as mesmas checagens, e a chamada é gravada como
+ *   `observada` com a autonomia que valeria. Nada executa nem pode ser aprovado.
  * - Autonomia efetiva = a do tenant, limitada pelo teto da ferramenta (`reversivel: false` =
  *   `sombra`) e pelo modo da conversa: fora do `autopilot`, tudo é `sombra`. No piloto (modo
  *   sombra, sem autopilot) nenhuma ferramenta executa sem uma pessoa aprovar.
@@ -300,6 +305,9 @@ export async function executarChamada(pedido) {
   const inicio = Date.now();
 
   try {
+    // Trava de valores (S2-A10) no último passo antes do efeito: nenhum desconto passa do teto.
+    await conferirValoresDoPedido(tenantId, ferramenta, entrada);
+
     const { saida, custoCentavos } = await rodarComTimeout(ferramenta, {
       tenantId,
       conversaId: conversa.id,
@@ -363,9 +371,9 @@ export async function executarChamada(pedido) {
  * @param {{
  *   tenantId: string, conversa: ConversaDaChamada, rodadaId: string | null,
  *   pedido: import('../pedidos.js').PedidoDeFerramenta, teste?: boolean,
- *   recusa?: string | null, tetoDaRotina?: string | null,
+ *   recusa?: string | null, tetoDaRotina?: string | null, observacao?: boolean,
  * }} entrada  `tetoDaRotina`: a autonomia que a rotina em andamento dá à ferramenta (S2-A02);
- *   só restringe
+ *   só restringe. `observacao` (S2-A08): grava como `observada`, nunca executa
  * @returns {Promise<ResultadoDoPedido>}
  */
 export async function pedirFerramenta({
@@ -376,6 +384,7 @@ export async function pedirFerramenta({
   teste = false,
   recusa = null,
   tetoDaRotina = null,
+  observacao = false,
 }) {
   const ferramenta = obterFerramenta(pedido.nome);
   const nome = ferramenta?.nome ?? nomeParaAuditoria(pedido.nome);
@@ -398,6 +407,10 @@ export async function pedirFerramenta({
 
     const entrada = validarEntrada(ferramenta, pedido.entrada);
     const { doTenant, ator } = await conferirLiberacao(tenantId, ferramenta);
+
+    // Valores em dinheiro (S2-A10): recusa antes de virar sugestão; a aprovação não conserta.
+    await conferirValoresDoPedido(tenantId, ferramenta, entrada);
+
     const efetiva = autonomiaEfetiva({
       doTenant,
       teto: ferramenta.autonomiaMaxima,
@@ -441,6 +454,23 @@ export async function pedirFerramenta({
   }
 
   const sombra = avaliado.autonomia !== AUTONOMIAS.AUTONOMO;
+
+  if (observacao && !teste) {
+    // Modo observação: só o registro do que faria, com a autonomia que valeria.
+    const observada = await registrarChamada(tenantId, {
+      ...base,
+      autonomia: avaliado.autonomia,
+      modoIa: conversa.modoIa,
+      entrada: avaliado.entrada,
+      passo: { tipo: PASSOS_DA_CHAMADA.OBSERVADA },
+    });
+
+    return {
+      nome,
+      situacao: observada.situacao ?? PASSOS_DA_CHAMADA.OBSERVADA,
+      chamadaId: observada.chamadaId,
+    };
+  }
 
   if (teste) {
     return { nome, situacao: sombra ? PASSOS_DA_CHAMADA.SUGERIDA : SITUACAO_EXECUTARIA };
@@ -504,8 +534,8 @@ function recusaDaRotina(daRotina, pedido) {
  * @param {{
  *   tenantId: string, conversa: ConversaDaChamada, rodadaId: string | null,
  *   texto: string | null, oferecidas: string[], teste?: boolean,
- *   daRotina?: Record<string, string> | null,
- * }} rodada
+ *   daRotina?: Record<string, string> | null, observacao?: boolean,
+ * }} rodada  `observacao` (S2-A08): os pedidos viram `observada`; nada executa
  * @returns {Promise<ResultadoDoPedido[]>}
  */
 export async function processarPedidosDaRodada({
@@ -516,6 +546,7 @@ export async function processarPedidosDaRodada({
   oferecidas,
   teste = false,
   daRotina = null,
+  observacao = false,
 }) {
   if (!Array.isArray(oferecidas) || oferecidas.length === 0) {
     return [];
@@ -539,6 +570,7 @@ export async function processarPedidosDaRodada({
           teste,
           recusa: /** @type {string | null} */ (recusa) ?? recusaDaRotina(daRotina, pedido),
           tetoDaRotina: daRotina ? (daRotina[/** @type {any} */ (pedido).nome] ?? null) : null,
+          observacao,
         }),
       );
     } catch (erro) {

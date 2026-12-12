@@ -13,6 +13,7 @@ import {
 import { registrarEnvio } from './envio/registro.js';
 import { registrarEtiquetas } from './etiquetas/registro.js';
 import { fonteDeEventosDoAtendimento } from './eventos/services/eventos-fonte.service.js';
+import { CONFIGURACOES_DO_MOTOR } from './ferramentas/configuracoes.js';
 import { registrarFerramentas } from './ferramentas/registro.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
 import { registrarRotinas } from './rotinas/registro.js';
@@ -41,6 +42,8 @@ export const atendimentoModule = {
   key: MODULO_ATENDIMENTO,
   name: 'Atendimento',
   featureFlags: Object.values(ATENDIMENTO_FEATURES),
+  // Configuração por tenant (S2-A18): modo observação (S2-A08) e teto de desconto (S2-A10).
+  configuracoes: CONFIGURACOES_DO_MOTOR,
   reconciliar: reconciliarTenant,
   // O outbox `atendimento_event` (S2-E01), lido pelos consumidores de `#core/eventos` (C1).
   fonteDeEventos: fonteDeEventosDoAtendimento,

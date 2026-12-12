@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { NOME_DA_FERRAMENTA } from '#modules/nucleo/atendimento/ferramentas/constants.js';
 
 import { AO_TERMINAR, AUTONOMIAS_NA_ROTINA, LIMITES_DAS_ROTINAS } from '../constants.js';
+import { interativasSchema } from '../interativas.js';
 
 const L = LIMITES_DAS_ROTINAS;
 
@@ -84,6 +85,8 @@ export const criarRotinaSchema = z
     quandoTermina: quandoTermina.optional(),
     aoTerminar: aoTerminar.default(AO_TERMINAR.VOLTAR_AO_FLUXO),
     ferramentas: ferramentas.default([]),
+    // S2-A12: opcional. Ausente = sem mensagens com botões (na edição, mantém as que já existem).
+    interativas: interativasSchema.optional(),
   })
   .strict();
 

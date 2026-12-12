@@ -15,13 +15,14 @@ import { getTenantClient } from '#core/db/tenantClient.js';
  * @typedef {{
  *   id: string, titulo: string, quandoUsar: string, passos: string,
  *   quandoTermina: string | null, aoTerminar: string,
- *   ferramentas: { nome: string, autonomia: string }[], ativa: boolean, versao: number,
- *   criadaEm: Date, atualizadaEm: Date, atualizadoPorId: string | null,
+ *   ferramentas: { nome: string, autonomia: string }[], interativas?: unknown, ativa: boolean,
+ *   versao: number, criadaEm: Date, atualizadaEm: Date, atualizadoPorId: string | null,
  *   atualizadoPorNome: string | null,
  * }} LinhaDaRotina
  * @typedef {{
  *   titulo: string, quandoUsar: string, passos: string, quandoTermina: string | null,
  *   aoTerminar: string, ferramentas: { nome: string, autonomia: string }[],
+ *   interativas?: object[] | null,
  * }} ConteudoDaRotina
  */
 
@@ -61,6 +62,7 @@ function selecionarRotinas(tx, tenantId, id) {
       r.quando_termina AS "quandoTermina",
       r.ao_terminar AS "aoTerminar",
       r.ferramentas,
+      r.interativas,
       r.ativa,
       r.versao,
       r.created_at AS "criadaEm",
@@ -141,6 +143,7 @@ export function listarRotinasAtivas(tenantId, limite) {
         quando_termina AS "quandoTermina",
         ao_terminar AS "aoTerminar",
         ferramentas,
+        interativas,
         versao
       FROM
         modulo_atendimento.rotinas
@@ -231,6 +234,7 @@ export async function inserirRotina(tx, tenantId, dados) {
           quando_termina,
           ao_terminar,
           ferramentas,
+          interativas,
           criado_por,
           atualizado_por
         )
@@ -243,6 +247,7 @@ export async function inserirRotina(tx, tenantId, dados) {
           ${dados.quandoTermina},
           ${dados.aoTerminar},
           ${JSON.stringify(dados.ferramentas)}::JSONB,
+          ${JSON.stringify(dados.interativas ?? [])}::JSONB,
           ${dados.usuarioId}::UUID,
           ${dados.usuarioId}::UUID
         )
@@ -273,6 +278,7 @@ export async function atualizarRotina(tx, tenantId, id, dados) {
       quando_termina = ${dados.quandoTermina},
       ao_terminar = ${dados.aoTerminar},
       ferramentas = ${JSON.stringify(dados.ferramentas)}::JSONB,
+      interativas = COALESCE(${dados.interativas ? JSON.stringify(dados.interativas) : null}::JSONB, interativas),
       atualizado_por = ${dados.usuarioId}::UUID,
       versao = versao + 1
     WHERE
@@ -345,6 +351,7 @@ export function registrarVersao(tx, tenantId, { rotinaId, acao, usuarioId }) {
         quando_termina,
         ao_terminar,
         ferramentas,
+        interativas,
         ativa,
         usuario_id
       )
@@ -359,6 +366,7 @@ export function registrarVersao(tx, tenantId, { rotinaId, acao, usuarioId }) {
       quando_termina,
       ao_terminar,
       ferramentas,
+      interativas,
       ativa,
       ${usuarioId}::UUID
     FROM
@@ -407,28 +415,76 @@ export function listarVersoes(tenantId, rotinaId, limite) {
 
 /**
  * As últimas linhas de uso de rotina da conversa, mais recente primeiro (o service decide se há
- * rotina em andamento e há quantas rodadas).
+ * rotina em andamento e há quantas rodadas), com a versão e o título gravados e se a rotina foi
+ * desativada depois da linha (S2-A03: reativada no meio da conversa não retoma sozinha).
  *
  * @param {string} tenantId
  * @param {string} conversaId
  * @param {number} limite
- * @returns {Promise<{ rotinaId: string | null, situacao: string }[]>}
+ * @returns {Promise<{ rotinaId: string | null, situacao: string, versao: number, titulo: string,
+ *   desativadaDepois: boolean }[]>}
  */
 export function lerUsoRecente(tenantId, conversaId, limite) {
   return getTenantClient(tenantId, (tx) => {
     return tx.$queryRaw`
       SELECT
-        rotina_id::TEXT AS "rotinaId",
-        situacao
+        u.rotina_id::TEXT AS "rotinaId",
+        u.situacao,
+        u.rotina_versao AS versao,
+        u.rotina_titulo AS titulo,
+        EXISTS (
+          SELECT
+            1
+          FROM
+            modulo_atendimento.rotinas_versoes v
+          WHERE
+            v.tenant_id = u.tenant_id
+            AND v.rotina_id = u.rotina_id
+            AND v.acao = 'desativada'
+            AND v.created_at > u.created_at
+        ) AS "desativadaDepois"
       FROM
-        modulo_atendimento.rotinas_uso
+        modulo_atendimento.rotinas_uso u
       WHERE
-        tenant_id = ${tenantId}::UUID
-        AND conversa_id = ${conversaId}::UUID
+        u.tenant_id = ${tenantId}::UUID
+        AND u.conversa_id = ${conversaId}::UUID
       ORDER BY
-        created_at DESC
+        u.created_at DESC
       LIMIT
         ${limite}
+    `;
+  });
+}
+
+/**
+ * O último uso de cada rotina dada no tenant (S2-A03: ordem da lista curta quando há mais ativas
+ * do que o limite). Rotina nunca usada: `usadaEm` nulo.
+ *
+ * @param {string} tenantId
+ * @param {string[]} ids
+ * @returns {Promise<{ rotinaId: string, usadaEm: Date | null }[]>}
+ */
+export function lerUltimoUsoDasRotinas(tenantId, ids) {
+  return getTenantClient(tenantId, (tx) => {
+    return tx.$queryRaw`
+      SELECT
+        r.id::TEXT AS "rotinaId",
+        ultimo.em AS "usadaEm"
+      FROM
+        unnest(${ids}::UUID[]) AS r (id)
+        LEFT JOIN LATERAL (
+          SELECT
+            u.created_at AS em
+          FROM
+            modulo_atendimento.rotinas_uso u
+          WHERE
+            u.tenant_id = ${tenantId}::UUID
+            AND u.rotina_id = r.id
+          ORDER BY
+            u.created_at DESC
+          LIMIT
+            1
+        ) ultimo ON TRUE
     `;
   });
 }
@@ -438,7 +494,7 @@ export function lerUsoRecente(tenantId, conversaId, limite) {
  *
  * @param {string} tenantId
  * @param {{
- *   conversaId: string, rodadaId: string, rotinaId: string, rotinaVersao: number,
+ *   conversaId: string, rodadaId: string, rotinaId: string | null, rotinaVersao: number,
  *   rotinaTitulo: string, situacao: string, chamadasIa: number, custoCentavos: number | null,
  * }} uso
  */

@@ -228,7 +228,13 @@ export const camposExtraidosSchema = z
 
 /** De onde veio a extração: só para o histórico. */
 export const origemDaExtracaoSchema = z
-  .object({ conversaId: uuid('Id de conversa inválido').optional() })
+  .object({
+    conversaId: uuid('Id de conversa inválido').optional(),
+    // S2-AJ03: a rodada do bot que extraiu (vai ao histórico) e a proteção do que uma pessoa
+    // preencheu (o campo preenchido só é trocado se o último a escrevê-lo foi o próprio BOT).
+    rodadaId: uuid('Id de rodada inválido').optional(),
+    protegerPreenchidos: z.boolean().optional(),
+  })
   .strict()
   .default({});
 

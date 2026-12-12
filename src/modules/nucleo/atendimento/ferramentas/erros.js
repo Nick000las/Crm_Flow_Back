@@ -27,6 +27,9 @@ export const MENSAGENS_DA_FERRAMENTA = Object.freeze({
   [C.SAIDA_INVALIDA]: 'A ferramenta devolveu um resultado inválido',
   [C.JA_DECIDIDA]: 'Esta sugestão já foi decidida por alguém. Atualize a conversa',
   [C.FORA_DA_ROTINA]: 'A rotina em andamento não permite esta ferramenta',
+  [C.VALOR_INVALIDO]: 'O valor pedido para a ferramenta é inválido',
+  [C.DESCONTO_ACIMA_DO_TETO]: 'O desconto passa do teto definido pelo dono',
+  [C.SEM_TETO_DE_DESCONTO]: 'Defina um teto de desconto para liberar esta ação',
 });
 
 /** Status e código HTTP de cada código do motor. */
@@ -48,6 +51,9 @@ const HTTP_DO_CODIGO = Object.freeze({
   [C.SAIDA_INVALIDA]: [HTTP_STATUS.SERVICE_UNAVAILABLE, ERROR_CODES.EXTERNAL_SERVICE_UNAVAILABLE],
   [C.JA_DECIDIDA]: [HTTP_STATUS.CONFLICT, ERROR_CODES.RESOURCE_CONFLICT],
   [C.FORA_DA_ROTINA]: [HTTP_STATUS.FORBIDDEN, ERROR_CODES.FORBIDDEN],
+  [C.VALOR_INVALIDO]: [HTTP_STATUS.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR],
+  [C.DESCONTO_ACIMA_DO_TETO]: [HTTP_STATUS.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR],
+  [C.SEM_TETO_DE_DESCONTO]: [HTTP_STATUS.FORBIDDEN, ERROR_CODES.FORBIDDEN],
 });
 
 /**

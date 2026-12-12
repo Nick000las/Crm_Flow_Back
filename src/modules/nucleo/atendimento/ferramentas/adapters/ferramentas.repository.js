@@ -58,15 +58,36 @@ export function lerAutonomiasDoTenant(tenantId) {
 }
 
 /**
- * Grava a autonomia da ferramenta no tenant (cria ou troca).
+ * Grava a autonomia da ferramenta no tenant (cria ou troca) e, se mudou, a linha do histórico
+ * (S2-A08: quem mudou e quando, append-only), na mesma transação. A linha atual fica travada até
+ * o fim: duas trocas ao mesmo tempo gravam o "de" certo.
  *
  * @param {string} tenantId
  * @param {{ ferramenta: string, autonomia: string, usuarioId: string | null }} config
+ * @returns {Promise<{ anterior: string | null, mudou: boolean }>}
  */
 export function gravarAutonomiaDoTenant(tenantId, { ferramenta, autonomia, usuarioId }) {
-  return getTenantClient(
-    tenantId,
-    (tx) => tx.$executeRaw`
+  return getTenantClient(tenantId, async (tx) => {
+    // Trava (tenant, ferramenta) mesmo sem linha: a primeira escolha também passa uma de cada vez.
+    await tx.$queryRaw`
+      SELECT
+        pg_advisory_xact_lock(hashtextextended (${`ferramentas_config:${tenantId}:${ferramenta}`}, 0))::TEXT AS travada
+    `;
+
+    const atuais = /** @type {{ autonomia: string }[]} */ (
+      await tx.$queryRaw`
+        SELECT
+          autonomia
+        FROM
+          modulo_atendimento.ferramentas_config
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND ferramenta = ${ferramenta}
+      `
+    );
+    const anterior = atuais[0]?.autonomia ?? null;
+
+    await tx.$executeRaw`
       INSERT INTO
         modulo_atendimento.ferramentas_config (tenant_id, ferramenta, autonomia, atualizado_por)
       VALUES
@@ -75,6 +96,55 @@ export function gravarAutonomiaDoTenant(tenantId, { ferramenta, autonomia, usuar
       SET
         autonomia = EXCLUDED.autonomia,
         atualizado_por = EXCLUDED.atualizado_por
+    `;
+
+    const mudou = (anterior ?? 'desligado') !== autonomia;
+
+    if (mudou) {
+      await tx.$executeRaw`
+        INSERT INTO
+          modulo_atendimento.ferramentas_config_historico (tenant_id, ferramenta, autonomia_anterior, autonomia, usuario_id)
+        VALUES
+          (${tenantId}::uuid, ${ferramenta}, ${anterior}, ${autonomia}, ${usuarioId}::uuid)
+      `;
+    }
+
+    return { anterior, mudou };
+  });
+}
+
+/**
+ * O histórico das trocas de autonomia do tenant, da mais nova para a mais antiga, com o nome de
+ * quem mudou (nulo: usuário excluído).
+ *
+ * @param {string} tenantId
+ * @param {{ limite: number }} consulta
+ * @returns {Promise<{ id: string, ferramenta: string, de: string | null, para: string,
+ *   usuarioId: string | null, usuarioNome: string | null, em: Date }[]>}
+ */
+export function listarHistoricoDeAutonomia(tenantId, { limite }) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        h.id::text,
+        h.ferramenta,
+        h.autonomia_anterior AS de,
+        h.autonomia AS para,
+        h.usuario_id::text AS "usuarioId",
+        u.nome AS "usuarioNome",
+        h.created_at AS em
+      FROM
+        modulo_atendimento.ferramentas_config_historico h
+        LEFT JOIN public.usuarios u ON u.tenant_id = h.tenant_id
+        AND u.id = h.usuario_id
+      WHERE
+        h.tenant_id = ${tenantId}::uuid
+      ORDER BY
+        h.created_at DESC,
+        h.id DESC
+      LIMIT
+        ${limite}
     `,
   );
 }

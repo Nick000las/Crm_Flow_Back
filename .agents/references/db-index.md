@@ -115,7 +115,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (38)
+### `modulo_atendimento` (39)
 
 - `modulo_atendimento.atendimento_event` — origem: `0111_atendimento_eventos`
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
@@ -139,6 +139,7 @@
 - `modulo_atendimento.ferramentas_auditoria` — origem: `0113_atendimento_ferramentas`
 - `modulo_atendimento.ferramentas_chamadas` — origem: `0113_atendimento_ferramentas`
 - `modulo_atendimento.ferramentas_config` — origem: `0113_atendimento_ferramentas`
+- `modulo_atendimento.ferramentas_config_historico` — origem: `0127_atendimento_autonomia_e_observacao`
 - `modulo_atendimento.horario_atendimento` — origem: `0099_atendimento_horario`
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
 - `modulo_atendimento.pausas_bot` — origem: `0086_atendimento_pausas_bot`

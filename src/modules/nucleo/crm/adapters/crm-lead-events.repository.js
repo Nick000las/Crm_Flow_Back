@@ -150,3 +150,62 @@ export function listarEventosDoLead(
     return { itens, total: contagem.total };
   });
 }
+
+/**
+ * S2-AJ03: quem escreveu por último cada campo pedido (`alvos`: a chave do nativo ou
+ * `customFields:<id da definição>`), pelo `diff` do histórico; e quem criou a pessoa, no alvo
+ * `ALVO_DA_CRIACAO`. Campo sem linha não mudou desde a criação. `autorId` nulo: sistema (job,
+ * import) ou usuário removido.
+ *
+ * @param {string} tenantId
+ * @param {string} leadId
+ * @param {string[]} alvos
+ * @param {string} alvoDaCriacao
+ * @returns {Promise<{ alvo: string, autorId: string | null }[]>}
+ */
+export function lerAutoresDosCampos(tenantId, leadId, alvos, alvoDaCriacao) {
+  return getTenantClient(
+    tenantId,
+    (tx) =>
+      tx.$queryRaw`
+        SELECT DISTINCT
+          ON (x.alvo) x.alvo,
+          x.autor_id::text AS "autorId"
+        FROM
+          (
+            SELECT
+              CASE
+                WHEN d.item ->> 'campo' = ${CAMPO_PERSONALIZADO_NO_DIFF} THEN ${`${CAMPO_PERSONALIZADO_NO_DIFF}:`} || (d.item ->> 'campoId')
+                ELSE d.item ->> 'campo'
+              END AS alvo,
+              e.autor_id,
+              e.created_at,
+              e.id
+            FROM
+              modulo_crm.crm_lead_event e
+              CROSS JOIN LATERAL jsonb_array_elements(e.diff) AS d (item)
+            WHERE
+              e.tenant_id = ${tenantId}::uuid
+              AND e.lead_id = ${leadId}::uuid
+            UNION ALL
+            SELECT
+              ${alvoDaCriacao},
+              e.autor_id,
+              e.created_at,
+              e.id
+            FROM
+              modulo_crm.crm_lead_event e
+            WHERE
+              e.tenant_id = ${tenantId}::uuid
+              AND e.lead_id = ${leadId}::uuid
+              AND e.tipo = ${TIPOS_EVENTO_LEAD.CRIADO}
+          ) x
+        WHERE
+          x.alvo = ANY (${[...alvos, alvoDaCriacao]}::TEXT[])
+        ORDER BY
+          x.alvo,
+          x.created_at DESC,
+          x.id DESC
+      `,
+  );
+}

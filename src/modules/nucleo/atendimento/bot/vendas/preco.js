@@ -1,18 +1,27 @@
 /**
  * @file Regra de preço do bot (S1-C10, VEN-04), conferida no texto de saída: todo valor em
  * reais que a resposta cita tem de estar no catálogo (com "a partir de" quando o catálogo diz)
- * ou já estar na base do negócio ou na fala do cliente. Funções puras.
+ * ou já estar na base do negócio ou na fala do cliente. Teto de desconto (S2-A10, VEN-08): o
+ * desconto que a resposta oferece (em % ou repetindo o valor que o cliente pediu) nunca passa do
+ * teto do dono, por mais que o cliente insista. Funções puras.
  */
-import { LIMITES_DE_VENDAS, PADROES_DE_PRECO } from './constants.js';
+import { LIMITES_DE_VENDAS, PADROES_DE_DESCONTO, PADROES_DE_PRECO } from './constants.js';
 
 const CENTAVOS_POR_REAL = 100;
 const MILHAR = /^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/u;
 const A_PARTIR_DE = /a\s+partir\s+d[eo]/iu;
 
+/** 100 % em centésimos de ponto (10,25 % = 1025). */
+const CEM_POR_CENTO = 10_000;
+const CENTESIMOS = 100;
+
 /**
  * @typedef {{ centavos: number, indice: number }} ValorCitado
  * @typedef {{ preco: { centavos: number, aPartirDe: boolean } | null }} ItemComPreco
- * @typedef {{ centavos: number, motivo: 'fora_do_catalogo' | 'sem_a_partir_de' }} PrecoProibido
+ * @typedef {{
+ *   centavos: number, motivo: 'fora_do_catalogo' | 'sem_a_partir_de' | 'desconto_acima_do_teto',
+ * }} PrecoProibido
+ * @typedef {{ percentualMaximo: number | null }} TetoDoTexto  o teto geral do tenant (S2-A10)
  */
 
 /** @param {string} numero  `1.234,56`, `99,90`, `99.90` ou `120` */
@@ -124,4 +133,114 @@ export function precosProibidos(resposta, { catalogo, autorizados }) {
   }
 
   return proibidos;
+}
+
+/**
+ * Os percentuais de desconto citados no texto ("10% de desconto", "desconto de 15%", "5 por
+ * cento off"), em centésimos de ponto.
+ *
+ * @param {string | null | undefined} texto
+ * @returns {number[]}
+ */
+export function descontosEmPercentual(texto) {
+  if (!texto) {
+    return [];
+  }
+
+  const achados = [];
+
+  for (const padrao of PADROES_DE_DESCONTO) {
+    for (const achado of texto.matchAll(padrao)) {
+      const percentual = Number(achado[1].replace(',', '.'));
+
+      if (Number.isFinite(percentual)) {
+        achados.push(Math.round(percentual * CENTESIMOS));
+      }
+    }
+  }
+
+  return achados;
+}
+
+/**
+ * O teto geral em centésimos de ponto; sem teto (`null`), zero: nenhum desconto passa.
+ *
+ * @param {TetoDoTexto | null | undefined} teto
+ */
+function tetoEmCentesimos(teto) {
+  const percentual = teto?.percentualMaximo;
+
+  return typeof percentual === 'number' && Number.isFinite(percentual)
+    ? Math.round(percentual * CENTESIMOS)
+    : 0;
+}
+
+/**
+ * Os descontos da resposta que passam do teto do dono (S2-A10, VEN-08). Vazio = pode sair.
+ * - Percentual de desconto acima do teto, que não esteja escrito na base do negócio (a promoção
+ *   que o dono publicou vale; a fala do cliente nunca autoriza desconto).
+ * - Valor que só o cliente disse ("faz por R$ 50?") repetido ao lado de um preço do catálogo
+ *   maior, com diferença acima do teto: é o bot concordando com o desconto pedido.
+ * Sem teto definido, nenhum desconto passa. Conta inteira (centavos × centésimos de ponto).
+ *
+ * @param {string | null} resposta
+ * @param {{ catalogo: ItemComPreco[], doDono: string[], doCliente: string[],
+ *   teto: TetoDoTexto | null | undefined }} base
+ * @returns {PrecoProibido[]}
+ */
+export function descontosAcimaDoTeto(resposta, { catalogo, doDono, doCliente, teto }) {
+  if (!resposta) {
+    return [];
+  }
+
+  const limite = tetoEmCentesimos(teto);
+  const publicados = new Set(doDono.flatMap(descontosEmPercentual));
+  /** @type {PrecoProibido[]} */
+  const proibidos = [];
+
+  for (const percentual of descontosEmPercentual(resposta)) {
+    if (percentual > limite && !publicados.has(percentual)) {
+      proibidos.push({ centavos: 0, motivo: 'desconto_acima_do_teto' });
+    }
+  }
+
+  const citados = valoresEmReais(resposta).map((valor) => valor.centavos);
+  const doCatalogo = new Set(catalogo.flatMap((item) => (item.preco ? [item.preco.centavos] : [])));
+  const daBase = new Set(doDono.flatMap(valoresEmReais).map((valor) => valor.centavos));
+  const pedidosPeloCliente = new Set(
+    doCliente.flatMap(valoresEmReais).map((valor) => valor.centavos),
+  );
+  const precosCitados = citados.filter((centavos) => doCatalogo.has(centavos));
+
+  for (const centavos of citados) {
+    const soDoCliente =
+      pedidosPeloCliente.has(centavos) && !doCatalogo.has(centavos) && !daBase.has(centavos);
+    const acima = precosCitados.some(
+      (preco) => preco > centavos && (preco - centavos) * CEM_POR_CENTO > limite * preco,
+    );
+
+    if (soDoCliente && acima) {
+      proibidos.push({ centavos, motivo: 'desconto_acima_do_teto' });
+    }
+  }
+
+  return proibidos;
+}
+
+/**
+ * Os textos que o dono escreveu (instruções, FAQ e dados fixos) e o que o cliente disse,
+ * separados: só o dono autoriza desconto.
+ *
+ * @param {Parameters<typeof textosQueAutorizamPreco>[0]} contexto
+ * @param {Parameters<typeof textosQueAutorizamPreco>[1]} historico
+ */
+export function textosDoDonoEDoCliente(contexto, historico) {
+  return {
+    doDono: [
+      contexto.instrucoes ?? '',
+      ...(contexto.faq ?? []).flatMap((item) => [item.pergunta, item.resposta]),
+      ...(contexto.dadosFixos ?? []).map((dado) => dado.valor),
+    ],
+    doCliente: historico.filter((m) => m.direcao === 'entrada').map((m) => m.texto ?? ''),
+  };
 }
