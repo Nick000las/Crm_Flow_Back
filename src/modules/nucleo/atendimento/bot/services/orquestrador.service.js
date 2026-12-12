@@ -30,6 +30,19 @@ import {
   ferramentasParaOModelo,
   processarPedidosDaRodada,
 } from '#modules/nucleo/atendimento/ferramentas/services/executor.service.js';
+import {
+  autonomiasDaRotina,
+  comRotinas,
+  ferramentasDaRotina,
+} from '#modules/nucleo/atendimento/rotinas/prompt.js';
+import {
+  aplicarSaidaDaRotina,
+  consultarComRotinas,
+  registrarRotinaDaRodada,
+  rotinaNaRodada,
+  rotinasDaRodada,
+  SEM_ROTINAS,
+} from '#modules/nucleo/atendimento/rotinas/services/rotina-da-rodada.service.js';
 import { gerarRespostaIA } from '#modules/nucleo/atendimento/services/ia.service.js';
 import { ROLES } from '#shared/constants/index.js';
 import { uuidSchema } from '#shared/validators/index.js';
@@ -56,6 +69,8 @@ import {
 } from '../constants.js';
 import { interpretarDecisao, montarMensagensParaIA } from '../decisao.js';
 import { lerIntencao } from '../entrada-do-cliente.js';
+import { LIMITES_DO_ESTADO } from '../estado-do-lead/constants.js';
+import { comEstadoDoLead, montarEstadoDoLead } from '../estado-do-lead/estado.js';
 import { humanoNaConversa } from '../humano-na-conversa.js';
 import { MOTIVO_BOT_PAUSADO_POR_LOOP } from '../protecao/constants.js';
 import * as protecao from '../protecao/prompt.js';
@@ -319,8 +334,8 @@ function portasReais() {
     teste: false,
     lerSituacao: lerSituacaoDaRodada,
     botLigado: botEstaLigado,
-    lerHistorico: (tenantId, conversaId) =>
-      lerHistorico(tenantId, { conversaId, limite: LIMITES_DA_RODADA.HISTORICO }),
+    lerHistorico: (tenantId, conversaId, limite = LIMITES_DA_RODADA.HISTORICO) =>
+      lerHistorico(tenantId, { conversaId, limite }),
     tomarRodada: (tenantId, pedido) =>
       tomarRodada(tenantId, { ...pedido, posseSegundos: LIMITES_DA_RODADA.POSSE_SEGUNDOS }),
     liberarRodada,
@@ -353,6 +368,8 @@ function portasReais() {
     adiar: adiarRespostaDoBot,
     ferramentasDisponiveis: ferramentasParaOModelo,
     processarFerramentas: processarPedidosDaRodada,
+    rotinasDaRodada,
+    registrarRotina: registrarRotinaDaRodada,
   };
 }
 
@@ -404,7 +421,8 @@ function portasDeTeste(simulacao, agora) {
         : null,
     // O dono testa antes de ligar o bot: a chave não vale no simulador.
     botLigado: async () => true,
-    lerHistorico: async () => historico,
+    lerHistorico: async (_tenantId, _conversaId, limite) =>
+      limite ? historico.slice(-limite) : historico,
     tomarRodada: async () => ({ id: CONVERSA_DE_TESTE, tentativas: 1 }),
     liberarRodada: async () => true,
     registrarDecisao: async () => true,
@@ -438,6 +456,9 @@ function portasDeTeste(simulacao, agora) {
     // Ferramentas (C13): as liberadas de verdade, mas só "o que faria"; nada grava nem executa.
     ferramentasDisponiveis: ferramentasParaOModelo,
     processarFerramentas: (pedido) => processarPedidosDaRodada({ ...pedido, teste: true }),
+    // Rotinas (S2-A02): as ativas de verdade, sem rotina em andamento; nada é gravado.
+    rotinasDaRodada: (tenantId) => rotinasDaRodada(tenantId, null),
+    registrarRotina: nada,
   };
 
   return { portas, capturado };
@@ -448,7 +469,8 @@ function portasDeTeste(simulacao, agora) {
  * @property {boolean} teste
  * @property {(tenantId: string, mensagemId: string) => Promise<SituacaoDaRodada | null>} lerSituacao
  * @property {(tenantId: string, canalId: string) => Promise<boolean>} botLigado
- * @property {(tenantId: string, conversaId: string) => Promise<MensagemDoHistorico[]>} lerHistorico
+ * @property {(tenantId: string, conversaId: string, limite?: number) =>
+ *   Promise<MensagemDoHistorico[]>} lerHistorico  `limite`: as mais recentes (padrão da rodada)
  * @property {(tenantId: string, pedido: { conversaId: string, mensagemId: string }) =>
  *   Promise<{ id: string, tentativas: number } | null>} tomarRodada
  * @property {(tenantId: string, posse: { rodadaId: string, tentativas: number }) =>
@@ -485,7 +507,30 @@ function portasDeTeste(simulacao, agora) {
  *   liberadas para o modelo (C13); sem nenhuma, o prompt não muda
  * @property {(pedido: any) => Promise<any[]>} [processarFerramentas]  os pedidos de ferramenta
  *   da rodada gravada (C13): recusa, sugestão (modo sombra) ou execução, auditados
+ * @property {(tenantId: string, conversaId: string | null) =>
+ *   Promise<import('#modules/nucleo/atendimento/rotinas/services/rotina-da-rodada.service.js').RotinasDaRodada>}
+ *   [rotinasDaRodada]  as rotinas ativas e a em andamento (S2-A02); sem nenhuma, o prompt não muda
+ * @property {(registro: any) => Promise<void>} [registrarRotina]  a auditoria da rotina usada na
+ *   rodada gravada (S2-A02)
  */
+
+/**
+ * As rotinas da rodada (S2-A02) pela porta; porta ausente (dublê antigo) ou erro: nenhuma, e o
+ * bot segue como antes.
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ * @param {string} conversaId
+ */
+async function rotinasPelaPorta(portas, tenantId, conversaId) {
+  try {
+    return typeof portas.rotinasDaRodada === 'function'
+      ? await portas.rotinasDaRodada(tenantId, conversaId)
+      : SEM_ROTINAS;
+  } catch {
+    return SEM_ROTINAS;
+  }
+}
 
 /**
  * As ferramentas da rodada (C13) pela porta; porta ausente (dublê antigo) ou erro: nenhuma, e o
@@ -536,6 +581,22 @@ async function lerTagsComSeguranca(portas, tenantId) {
 }
 
 /**
+ * As mensagens mais recentes (até `MEMORIA_LIDA`) para o estado do lead (S2-AJ01); porta com
+ * erro: vazio, e o bloco sai só com o que o CRM tem. Nunca derruba a rodada.
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ * @param {string} conversaId
+ */
+async function lerMemoriaDaConversa(portas, tenantId, conversaId) {
+  try {
+    return await portas.lerHistorico(tenantId, conversaId, LIMITES_DO_ESTADO.MEMORIA_LIDA);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Monta o contexto, chama a IA e valida a decisão. Barrada pelo teto ou flag (`semIA`),
  * falha definitiva ou JSON inválido viram transbordo; falha transitória lança.
  *
@@ -558,16 +619,21 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   }
 
   const contexto = await obterContextoDoNegocio(tenantId);
-  const [historico, pessoa, catalogo, liberados, tagsDoCrm, ferramentas] = await Promise.all([
-    portas.lerHistorico(tenantId, conversa.id),
-    portas.lerPessoa(tenantId, conversa.leadId),
-    portas.lerCatalogo(tenantId),
-    portas.lerCampos(tenantId),
-    // Tags (S1-B09): só com pessoa ligada (no teste, a pessoa do dublê).
-    conversa.leadId || portas.teste ? lerTagsComSeguranca(portas, tenantId) : [],
-    // Ferramentas (C13): só as liberadas ao tenant; sem nenhuma, nada muda no prompt.
-    ferramentasDaRodada(portas, tenantId),
-  ]);
+  // Rotinas (S2-A02) em paralelo com o resto; nunca rejeita (erro = sem rotina).
+  const lendoRotinas = rotinasPelaPorta(portas, tenantId, conversa.id);
+  const [historico, pessoa, catalogo, liberados, tagsDoCrm, ferramentas, memoria] =
+    await Promise.all([
+      portas.lerHistorico(tenantId, conversa.id),
+      portas.lerPessoa(tenantId, conversa.leadId),
+      portas.lerCatalogo(tenantId),
+      portas.lerCampos(tenantId),
+      // Tags (S1-B09): só com pessoa ligada (no teste, a pessoa do dublê).
+      conversa.leadId || portas.teste ? lerTagsComSeguranca(portas, tenantId) : [],
+      // Ferramentas (C13): só as liberadas ao tenant; sem nenhuma, nada muda no prompt.
+      ferramentasDaRodada(portas, tenantId),
+      // Estado do lead (S2-AJ01): o que saiu da janela, só com pessoa ligada.
+      conversa.leadId || portas.teste ? lerMemoriaDaConversa(portas, tenantId, conversa.id) : [],
+    ]);
   // Extração (C04) só do que o dono marcou na configuração (G03).
   const campos = camposMarcadosPeloDono(liberados, contexto.campos);
   // Arquivada ou anonimizada: o bot lê e não grava (S1-B11), então nem propõe tag.
@@ -577,31 +643,57 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
   // pela blindagem do C11: pessoa mascarada, cliente delimitado e regras de segurança no fim.
   const permitidos = protecao.documentosDaBase(contexto);
   const pessoaMascarada = protecao.mascararPessoa(pessoa);
-  const mensagens = protecao.blindarMensagens(
-    comFerramentas(
-      comPedidoDeVendas(
-        montarMensagensParaIA({
-          contexto,
-          humano: haHumanoNoHorario(contexto.horario, agora),
-          pessoa: pessoaMascarada,
-          catalogo,
-          historico,
-        }),
-        { campos, pessoa: pessoaMascarada, tags },
-      ),
-      ferramentas,
+  // Bloco fixo com o estado do lead (S2-AJ01) e a janela enxuta; sem pessoa, tudo como antes.
+  const estado = montarEstadoDoLead({
+    pessoa: pessoaMascarada,
+    campos,
+    historico: memoria,
+    janelaPadrao: LIMITES_DA_RODADA.HISTORICO,
+  });
+  const rotinas = await lendoRotinas;
+  // O pedido sem ferramentas e rotinas; cada chamada à IA acrescenta as da rotina carregada.
+  const semFerramentas = comEstadoDoLead(
+    comPedidoDeVendas(
+      montarMensagensParaIA({
+        contexto,
+        humano: haHumanoNoHorario(contexto.horario, agora),
+        pessoa: pessoaMascarada,
+        catalogo,
+        historico: historico.slice(-estado.janela),
+      }),
+      { campos, pessoa: pessoaMascarada, tags },
     ),
-    { permitidos },
+    estado.bloco,
   );
+  // Rotina carregada (S2-A02): só as ferramentas dela (interseção) e o detalhe dela no prompt.
+  const mensagensCom = (carregada) => {
+    const daVez = ferramentasDaRotina(ferramentas, carregada);
+
+    return protecao.blindarMensagens(
+      comRotinas(comFerramentas(semFerramentas, daVez), {
+        rotinas: rotinas.rotinas,
+        carregada,
+        ferramentas: daVez.map((ferramenta) => ferramenta.nome),
+      }),
+      { permitidos },
+    );
+  };
 
   const base = { contextoVersao: contexto.versao, modelo: null, custoCentavos: null };
 
-  const resposta = await gerarRespostaIA({
-    tenantId,
-    conversaId: portas.teste ? null : conversa.id,
-    mensagens,
-    maxTokens: LIMITES_DA_RODADA.MAX_TOKENS,
+  // Lista curta das rotinas em toda rodada; o detalhe só da carregada (uma segunda chamada quando
+  // o modelo entra numa rotina nova). Sem rotina ativa: uma chamada, como antes.
+  const { resposta, rotina: consulta } = await consultarComRotinas({
+    preparo: rotinas,
+    pedir: (carregada) =>
+      gerarRespostaIA({
+        tenantId,
+        conversaId: portas.teste ? null : conversa.id,
+        mensagens: mensagensCom(carregada),
+        maxTokens: LIMITES_DA_RODADA.MAX_TOKENS,
+      }),
   });
+  const oferecidas = ferramentasDaRotina(ferramentas, consulta.carregada);
 
   if (resposta.semIA) {
     return { ...base, decisao: DECISOES_DO_BOT.TRANSBORDAR, motivo: MOTIVOS_DA_RODADA.SEM_IA };
@@ -614,12 +706,14 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
     modelo: resposta.modelo,
     custoCentavos: resposta.custoCentavos,
     fontes,
-    // Os pedidos de ferramenta (C13) só contam se o modelo recebeu ferramentas.
-    ...(ferramentas.length > 0
+    // Os pedidos de ferramenta (C13) só contam se o modelo recebeu ferramentas; com rotina
+    // carregada, só as dela, com a autonomia limitada pela rotina (S2-A02).
+    ...(oferecidas.length > 0
       ? {
           pedidoDeFerramentas: {
-            oferecidas: ferramentas.map((ferramenta) => ferramenta.nome),
+            oferecidas: oferecidas.map((ferramenta) => ferramenta.nome),
             texto: resposta.texto,
+            ...(consulta.carregada ? { daRotina: autonomiasDaRotina(consulta.carregada) } : {}),
           },
         }
       : {}),
@@ -632,6 +726,7 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
       decisao: DECISOES_DO_BOT.TRANSBORDAR,
       motivo: MOTIVOS_DA_RODADA.RESPOSTA_INVALIDA,
       resposta: null,
+      rotina: rotinaNaRodada(consulta, DECISOES_DO_BOT.TRANSBORDAR),
     };
   }
 
@@ -658,15 +753,40 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
         }
       : aplicarRegrasDeSaida(validada, { contexto, catalogo, primeiraResposta });
 
+  // Saída da rotina (AJ07): terminar "passando para a equipe" vira transbordo.
+  const rotina = rotinaNaRodada(consulta, comRegras.decisao);
+  const comSaida = aplicarSaidaDaRotina(comRegras, consulta, rotina);
+
   // Mascaramento (C11) por último: vale para o texto final (aviso do C07 incluído).
-  const mascarada = protecao.mascararResposta(comRegras.resposta, permitidos);
+  const mascarada = protecao.mascararResposta(comSaida.resposta, permitidos);
 
   const vendas = {
     ...conferida.vendas,
     dados: protecao.semValoresMascarados(conferida.vendas.dados),
   };
 
-  return { ...comUso, ...comRegras, resposta: mascarada, vendas, intencao };
+  // A rotina da rodada também vai para as fontes da auditoria (S1-D09): id, título e situação.
+  const fontesComRotina = rotina
+    ? {
+        ...comUso.fontes,
+        rotina: {
+          id: rotina.id,
+          titulo: rotina.titulo,
+          versao: rotina.versao,
+          situacao: rotina.situacao,
+        },
+      }
+    : comUso.fontes;
+
+  return {
+    ...comUso,
+    ...comSaida,
+    fontes: fontesComRotina,
+    resposta: mascarada,
+    vendas,
+    intencao,
+    rotina,
+  };
 }
 
 /**
@@ -675,7 +795,8 @@ async function consultarIA(portas, { tenantId, situacao, agora }) {
  *
  * @param {Portas} portas
  * @param {{ tenantId: string, conversa: any, rodadaId: string,
- *   pedido: { oferecidas: string[], texto: string } | undefined }} rodada
+ *   pedido: { oferecidas: string[], texto: string, daRotina?: Record<string, string> }
+ *     | undefined }} rodada
  */
 async function processarFerramentasDaRodada(portas, { tenantId, conversa, rodadaId, pedido }) {
   if (!pedido || typeof portas.processarFerramentas !== 'function') {
@@ -689,6 +810,7 @@ async function processarFerramentasDaRodada(portas, { tenantId, conversa, rodada
       rodadaId: portas.teste ? null : rodadaId,
       texto: pedido.texto,
       oferecidas: pedido.oferecidas,
+      ...(pedido.daRotina ? { daRotina: pedido.daRotina } : {}),
     });
   } catch (erro) {
     console.warn(
@@ -900,6 +1022,17 @@ export async function responderMensagem(pedido, opcoes = {}) {
     await registrarIntencao(tenantId, { conversaId: conversa.id, intencao: decidida.intencao });
   }
 
+  // Qual rotina a rodada usou e como saiu (S2-A02, AJ07), com o custo da rodada (C6).
+  if (decidida.rotina && typeof portas.registrarRotina === 'function') {
+    await portas.registrarRotina({
+      tenantId,
+      conversaId: conversa.id,
+      rodadaId: rodada.rodadaId,
+      rotina: decidida.rotina,
+      custoCentavos: decidida.custoCentavos,
+    });
+  }
+
   const vendas = await aplicarVendas({
     teste: portas.teste,
     tenantId,
@@ -921,6 +1054,9 @@ export async function responderMensagem(pedido, opcoes = {}) {
     entrega,
     ...(portas.teste ? { resposta, vendas } : {}),
     ...(portas.teste && ferramentas.length > 0 ? { ferramentas } : {}),
+    ...(portas.teste && decidida.rotina
+      ? { rotina: { titulo: decidida.rotina.titulo, situacao: decidida.rotina.situacao } }
+      : {}),
   };
   const comTeste = (resultado) =>
     portas.teste ? { ...resultado, envioSimulado: capturado?.envio ?? null } : resultado;

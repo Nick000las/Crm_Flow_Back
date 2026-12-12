@@ -115,7 +115,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (33)
+### `modulo_atendimento` (38)
 
 - `modulo_atendimento.atendimento_event` — origem: `0111_atendimento_eventos`
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
@@ -128,10 +128,12 @@
 - `modulo_atendimento.config_prazo_aprovacao` — origem: `0081_atendimento_prazo_aprovacao`
 - `modulo_atendimento.config_transbordo` — origem: `0082_atendimento_transbordo`
 - `modulo_atendimento.contatos_canal` — origem: `0070_atendimento_base`
+- `modulo_atendimento.conversa_etiquetas` — origem: `0126_atendimento_conversa_etiquetas`
 - `modulo_atendimento.conversa_eventos` — origem: `0095_atendimento_conversa_eventos`
 - `modulo_atendimento.conversas` — origem: `0070_atendimento_base`
 - `modulo_atendimento.dados_fixos` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.documentos_conhecimento` — origem: `0121_atendimento_documentos_conhecimento`
+- `modulo_atendimento.etiquetas` — origem: `0125_atendimento_etiquetas`
 - `modulo_atendimento.faq` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.feriados` — origem: `0099_atendimento_horario`
 - `modulo_atendimento.ferramentas_auditoria` — origem: `0113_atendimento_ferramentas`
@@ -144,6 +146,9 @@
 - `modulo_atendimento.promessas_proibidas` — origem: `0103_atendimento_espera_e_promessas`
 - `modulo_atendimento.rascunhos_bot` — origem: `0080_atendimento_rascunhos_bot`
 - `modulo_atendimento.rodadas_bot` — origem: `0077_atendimento_rodadas_bot`
+- `modulo_atendimento.rotinas` — origem: `0119_atendimento_rotinas`
+- `modulo_atendimento.rotinas_uso` — origem: `0119_atendimento_rotinas`
+- `modulo_atendimento.rotinas_versoes` — origem: `0119_atendimento_rotinas`
 - `modulo_atendimento.templates_canal` — origem: `0096_atendimento_templates_canal`
 - `modulo_atendimento.templates_hsm` — origem: `0070_atendimento_base`
 - `modulo_atendimento.textos_automaticos` — origem: `0085_atendimento_textos_automaticos`

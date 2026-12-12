@@ -44,6 +44,20 @@ const mocks = vi.hoisted(() => ({
   podeUsarIA: vi.fn(),
 }));
 
+// Ferramentas (S2-A01): sem ferramenta liberada, o executor não toca o banco nem muda a rodada
+// (o teste é do simulador/orquestrador, não do motor de ferramentas).
+vi.mock('#modules/nucleo/atendimento/ferramentas/services/executor.service.js', () => ({
+  ferramentasParaOModelo: async () => [],
+  processarPedidosDaRodada: async () => [],
+}));
+
+// Rotinas (S2-A02): nenhuma ativa, a rodada fica como antes (e o teste não toca o banco).
+vi.mock('#modules/nucleo/atendimento/rotinas/adapters/rotinas.repository.js', () => ({
+  listarRotinasAtivas: async () => [],
+  lerUsoRecente: async () => [],
+  registrarUsoDaRotina: async () => 0,
+}));
+
 vi.mock('#core/db/tenantClient.js', () => ({
   getTenantClient: mocks.getTenantClient,
   getAdminClient: mocks.getAdminClient,

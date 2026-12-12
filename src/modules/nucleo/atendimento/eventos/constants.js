@@ -31,6 +31,10 @@ export const EVENTOS_DA_CONVERSA = Object.freeze({
   INTENCAO_DEFINIDA: 'conversa.intencao_definida',
   /** Uma ferramenta do bot executou (sozinha ou aprovada por uma pessoa; S2-A01, C13). */
   FERRAMENTA_EXECUTADA: 'conversa.ferramenta_executada',
+  /** Uma etiqueta do catálogo foi posta na conversa (pessoa ou bot; S2-A07, INB-20). */
+  ETIQUETADA: 'conversa.etiquetada',
+  /** Uma etiqueta foi tirada da conversa (S2-A07, INB-20). */
+  ETIQUETA_REMOVIDA: 'conversa.etiqueta_removida',
 });
 
 /** `atendimento_event.entidade`: todo evento é da conversa; a mensagem vai no payload. */
@@ -64,6 +68,8 @@ export const ORIGENS_DO_EVENTO = Object.freeze({
   ANONIMIZACAO: 'anonimizacao',
   /** O canal achou ou criou a pessoa pela mensagem (S1-B01). */
   CANAL: 'canal',
+  /** O bot, pela ferramenta `etiquetar` (S2-A07). */
+  BOT: 'bot',
 });
 
 /** Tamanho máximo de uma chave fixa do payload (códigos de motivo, gatilho, intenção). */

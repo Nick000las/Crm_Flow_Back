@@ -123,6 +123,32 @@ export function autonomiaEfetiva({ doTenant, teto, modoIa }) {
 }
 
 /**
+ * Ferramenta com `confirmacaoObrigatoria`: se este pedido exige uma pessoa (decisão 7: ganho,
+ * perdido, etapa que para o bot), a autonomia cai para `sombra`, qualquer que seja a do tenant.
+ * Só restringe: a consulta que falha vale como "exige".
+ *
+ * @param {Ferramenta} ferramenta
+ * @param {string} autonomia
+ * @param {import('../definicao.js').ContextoDaConfirmacao} contexto
+ */
+export async function limitarPorConfirmacao(ferramenta, autonomia, contexto) {
+  if (
+    autonomia !== AUTONOMIAS.AUTONOMO ||
+    typeof ferramenta.confirmacaoObrigatoria !== 'function'
+  ) {
+    return autonomia;
+  }
+
+  try {
+    return (await ferramenta.confirmacaoObrigatoria(contexto)) === false
+      ? autonomia
+      : AUTONOMIAS.SOMBRA;
+  } catch {
+    return AUTONOMIAS.SOMBRA;
+  }
+}
+
+/**
  * Confere se a ferramenta pode rodar no tenant agora (módulo, flag, liberação, BOT e C2).
  * Lança `ErroDeFerramenta`; devolve a autonomia do tenant e o ator.
  *
@@ -281,6 +307,7 @@ export async function executarChamada(pedido) {
       ator,
       entrada,
       chaveIdempotencia: chamadaId,
+      aprovadaPor,
     });
     const lida = ferramenta.saida.safeParse(saida);
 
@@ -336,8 +363,9 @@ export async function executarChamada(pedido) {
  * @param {{
  *   tenantId: string, conversa: ConversaDaChamada, rodadaId: string | null,
  *   pedido: import('../pedidos.js').PedidoDeFerramenta, teste?: boolean,
- *   recusa?: string | null,
- * }} entrada
+ *   recusa?: string | null, tetoDaRotina?: string | null,
+ * }} entrada  `tetoDaRotina`: a autonomia que a rotina em andamento dá à ferramenta (S2-A02);
+ *   só restringe
  * @returns {Promise<ResultadoDoPedido>}
  */
 export async function pedirFerramenta({
@@ -347,6 +375,7 @@ export async function pedirFerramenta({
   pedido,
   teste = false,
   recusa = null,
+  tetoDaRotina = null,
 }) {
   const ferramenta = obterFerramenta(pedido.nome);
   const nome = ferramenta?.nome ?? nomeParaAuditoria(pedido.nome);
@@ -369,10 +398,19 @@ export async function pedirFerramenta({
 
     const entrada = validarEntrada(ferramenta, pedido.entrada);
     const { doTenant, ator } = await conferirLiberacao(tenantId, ferramenta);
-    const autonomia = autonomiaEfetiva({
+    const efetiva = autonomiaEfetiva({
       doTenant,
       teto: ferramenta.autonomiaMaxima,
       modoIa: conversa.modoIa,
+    });
+    // Rotina em andamento (S2-A02): a autonomia dela só restringe, nunca amplia.
+    const autonomiaBase = tetoDaRotina ? menorAutonomia(efetiva, tetoDaRotina) : efetiva;
+    const autonomia = await limitarPorConfirmacao(ferramenta, autonomiaBase, {
+      tenantId,
+      conversaId: conversa.id,
+      pessoaId: conversa.pessoaId,
+      ator,
+      entrada,
     });
 
     avaliado = { entrada, ator, autonomia };
@@ -443,13 +481,30 @@ export async function pedirFerramenta({
 }
 
 /**
+ * Pedido fora da rotina em andamento (S2-A02): `fora_da_rotina`; sem rotina, `null`.
+ *
+ * @param {Record<string, string> | null} daRotina
+ * @param {unknown} pedido
+ */
+function recusaDaRotina(daRotina, pedido) {
+  const nome = /** @type {any} */ (pedido)?.nome;
+
+  return daRotina && !(typeof nome === 'string' && Object.hasOwn(daRotina, nome))
+    ? C.FORA_DA_ROTINA
+    : null;
+}
+
+/**
  * Os pedidos de ferramenta da resposta do modelo, numa rodada já gravada. Só quando o modelo
  * recebeu ferramentas (`oferecidas`); sem elas, a chave `ferramentas` é ignorada e nada muda.
- * Os pedidos além do limite são recusados com `limite_da_rodada`. Nunca lança.
+ * Os pedidos além do limite são recusados com `limite_da_rodada`. Com rotina em andamento
+ * (`daRotina`, S2-A02: nome → autonomia da rotina), pedido de ferramenta fora dela é recusado com
+ * `fora_da_rotina` e a autonomia de cada uma fica limitada à da rotina. Nunca lança.
  *
  * @param {{
  *   tenantId: string, conversa: ConversaDaChamada, rodadaId: string | null,
  *   texto: string | null, oferecidas: string[], teste?: boolean,
+ *   daRotina?: Record<string, string> | null,
  * }} rodada
  * @returns {Promise<ResultadoDoPedido[]>}
  */
@@ -460,6 +515,7 @@ export async function processarPedidosDaRodada({
   texto,
   oferecidas,
   teste = false,
+  daRotina = null,
 }) {
   if (!Array.isArray(oferecidas) || oferecidas.length === 0) {
     return [];
@@ -481,7 +537,8 @@ export async function processarPedidosDaRodada({
           rodadaId,
           pedido: /** @type {any} */ (pedido),
           teste,
-          recusa: /** @type {string | null} */ (recusa),
+          recusa: /** @type {string | null} */ (recusa) ?? recusaDaRotina(daRotina, pedido),
+          tetoDaRotina: daRotina ? (daRotina[/** @type {any} */ (pedido).nome] ?? null) : null,
         }),
       );
     } catch (erro) {

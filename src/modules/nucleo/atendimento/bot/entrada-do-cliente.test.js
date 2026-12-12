@@ -22,6 +22,13 @@ const mocks = vi.hoisted(() => ({
   gerarRespostaIA: vi.fn(),
 }));
 
+// Rotinas (S2-A02): nenhuma ativa, a rodada fica como antes (e o teste não toca o banco).
+vi.mock('#modules/nucleo/atendimento/rotinas/adapters/rotinas.repository.js', () => ({
+  listarRotinasAtivas: async () => [],
+  lerUsoRecente: async () => [],
+  registrarUsoDaRotina: async () => 0,
+}));
+
 vi.mock('#core/queue/connection.js', () => ({ criarConexaoRedis: () => ({}) }));
 
 vi.mock('bullmq', () => ({

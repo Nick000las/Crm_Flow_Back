@@ -28,6 +28,13 @@ import {
   removerTags,
   resumirOportunidadesAbertas,
 } from './services/api-publica.service.js';
+import {
+  abrirCardDeServico,
+  atribuirResponsavel,
+  criarTarefa,
+  moverEtapaDaOportunidade,
+  resolverMovimentoDeEtapa,
+} from './services/api-publica-ferramentas.service.js';
 
 /**
  * A API pública do CRM (C3 e C7, docs/bot/contratos.md): a única porta do CRM
@@ -67,4 +74,10 @@ export const apiPublicaDoCrm = Object.freeze({
   resumirOportunidadesAbertas,
   // C2: a pré-checagem do motor de ferramentas do bot (S2-A01, C13). Nunca lança.
   podeExecutar,
+  // C3 v3: o que as ferramentas do bot usam (S2-A04 a S2-A06). Escritas do BOT, com o C2.
+  resolverMovimentoDeEtapa,
+  moverEtapaDaOportunidade,
+  criarTarefa,
+  atribuirResponsavel,
+  abrirCardDeServico,
 });

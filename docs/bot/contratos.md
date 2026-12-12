@@ -65,20 +65,22 @@ O atendimento é a segunda fonte do C1. Mesmo mecanismo, mesmas regras: `registr
 - **Idempotência de quem grava:** `chave_idempotencia` única por tenant quando a mudança tem identidade natural (`<tipo>:<mensagemId>`, `<tipo>:<conversaId>` para aberta, resolvida e pessoa vinculada, `<tipo>:<id do histórico>` para atribuição, transbordo e pausa do anti-loop); `ON CONFLICT DO NOTHING`.
 - **Formato entregue:** `EventoCRM` com `entidade: { tipo: 'conversa', id: conversaId }` e `chaves` = o payload. Todo payload tem `versao` (`'1'`) e `conversaId`; só ids e códigos fixos, em texto. Nunca texto da mensagem, nome, telefone, nota ou termo do transbordo. Chave nova opcional não sobe a versão; tirar ou mudar o sentido de uma chave sobe.
 
-| Tipo                         | Quando (origem no código)                                                                                       | Chaves além de `versao` e `conversaId`                                                                  |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `conversa.aberta`            | o cliente escreveu e não havia conversa não resolvida do contato (`entrada.repository#gravarMensagemDeEntrada`) | `canalId`, `pessoaId?`                                                                                  |
-| `mensagem.recebida`          | mensagem do cliente gravada (mesma transação; o webhook repetido não publica)                                   | `mensagemId`, `autor: 'cliente'`, `tipo`                                                                |
-| `mensagem.enviada`           | saída gravada para envio (`envio.repository#inserirMensagemDeSaida`), antes da rede                             | `mensagemId`, `autor: 'atendente'\|'bot'`, `tipo`, `tipoEnvio`, `usuarioId?` (IA e automação são `bot`) |
-| `conversa.atribuida`         | atribuir, pegar para si ou transferir (`atribuicao.repository#trocarDono`)                                      | `modo: 'atribuicao'\|'transferencia'`, `responsavelId`, `responsavelAnteriorId?`, `autorId?`            |
-| `conversa.resolvida`         | encerramento por inatividade (`encerrarConversaInativa`) ou anonimização do titular (C4)                        | `origem: 'inatividade'\|'anonimizacao'`                                                                 |
-| `conversa.transbordo`        | o bot passou para humano (`transbordo.repository#marcarAguardandoHumano`)                                       | `gatilho`, `motivo` (código), `rodadaId?`                                                               |
-| `conversa.bot_pausado`       | pausa com prazo por uma pessoa (`pausarBotNaConversa`) ou pelo anti-loop (`inserirPausa`)                       | `origem: 'pessoa'\|'anti_loop'`, `usuarioId?`, `pausadoAte?` (ISO), `motivo?` (do anti-loop)            |
-| `conversa.bot_devolvido`     | uma pessoa devolveu (`devolverConversaAoBot`) ou a pausa venceu (`encerrarPausaVencida`, varredura do worker)   | `origem: 'pessoa'\|'fim_da_pausa'`, `usuarioId?`                                                        |
-| `conversa.pessoa_vinculada`  | a pessoa do CRM foi ligada à conversa, pelo canal ou à mão (S1-E06)                                             | `pessoaId`, `origem: 'canal'\|'pessoa'`, `usuarioId?`                                                   |
-| `conversa.intencao_definida` | a intenção do cliente mudou (rodada do bot)                                                                     | `intencao` (lista `INTENCOES_DO_CLIENTE`)                                                               |
+| Tipo                         | Quando (origem no código)                                                                                                   | Chaves além de `versao` e `conversaId`                                                                  |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `conversa.aberta`            | o cliente escreveu e não havia conversa não resolvida do contato (`entrada.repository#gravarMensagemDeEntrada`)             | `canalId`, `pessoaId?`                                                                                  |
+| `mensagem.recebida`          | mensagem do cliente gravada (mesma transação; o webhook repetido não publica)                                               | `mensagemId`, `autor: 'cliente'`, `tipo`                                                                |
+| `mensagem.enviada`           | saída gravada para envio (`envio.repository#inserirMensagemDeSaida`), antes da rede                                         | `mensagemId`, `autor: 'atendente'\|'bot'`, `tipo`, `tipoEnvio`, `usuarioId?` (IA e automação são `bot`) |
+| `conversa.atribuida`         | atribuir, pegar para si ou transferir (`atribuicao.repository#trocarDono`)                                                  | `modo: 'atribuicao'\|'transferencia'`, `responsavelId`, `responsavelAnteriorId?`, `autorId?`            |
+| `conversa.resolvida`         | encerramento por inatividade (`encerrarConversaInativa`) ou anonimização do titular (C4)                                    | `origem: 'inatividade'\|'anonimizacao'`                                                                 |
+| `conversa.transbordo`        | o bot passou para humano (`transbordo.repository#marcarAguardandoHumano`)                                                   | `gatilho`, `motivo` (código), `rodadaId?`                                                               |
+| `conversa.bot_pausado`       | pausa com prazo por uma pessoa (`pausarBotNaConversa`) ou pelo anti-loop (`inserirPausa`)                                   | `origem: 'pessoa'\|'anti_loop'`, `usuarioId?`, `pausadoAte?` (ISO), `motivo?` (do anti-loop)            |
+| `conversa.bot_devolvido`     | uma pessoa devolveu (`devolverConversaAoBot`) ou a pausa venceu (`encerrarPausaVencida`, varredura do worker)               | `origem: 'pessoa'\|'fim_da_pausa'`, `usuarioId?`                                                        |
+| `conversa.pessoa_vinculada`  | a pessoa do CRM foi ligada à conversa, pelo canal ou à mão (S1-E06)                                                         | `pessoaId`, `origem: 'canal'\|'pessoa'`, `usuarioId?`                                                   |
+| `conversa.intencao_definida` | a intenção do cliente mudou (rodada do bot)                                                                                 | `intencao` (lista `INTENCOES_DO_CLIENTE`)                                                               |
+| `conversa.etiquetada`        | uma etiqueta do catálogo foi posta na conversa (`etiquetas.repository#aplicarEtiqueta`, S2-A07); só quando o vínculo é novo | `etiquetaId`, `origem: 'pessoa'\|'bot'`, `usuarioId?` (nunca o nome da etiqueta)                        |
+| `conversa.etiqueta_removida` | uma etiqueta foi tirada da conversa (`removerEtiqueta`); só quando o vínculo existia                                        | `etiquetaId`, `origem`, `usuarioId?`                                                                    |
 
-- **Não existem hoje:** conversa reaberta (o cliente que volta abre outra conversa) e etiqueta da conversa (as tags são da pessoa, no CRM, fonte `crm`).
+- **Não existe hoje:** conversa reaberta (o cliente que volta abre outra conversa). A etiqueta da conversa (S2-A07) tem os dois eventos acima; a tag da PESSOA continua no CRM, fonte `crm`.
 - **Sem evento, de propósito:** estado do envio e status de entrega (C12), transcrição e mídia, marca de opt-out, `resumo_ate`, origem do link ou anúncio (S2-E05), fim da pausa do anti-loop (só dentro da devolução, que publica `conversa.bot_devolvido`) e purga da retenção. A lista é travada por `atendimento/eventos/cobertura.test.js`.
 - **Testes:** `eventos/payloads.test.js` (builders e schema), `eventos/cobertura.test.js` (toda origem de escrita publica ou é isenta) e `eventos/eventos.db.test.js` (`CRM_DB_TESTS=1`: cada origem publica um evento, atomicidade, isolamento entre tenants, append-only e consumidor com cursor lendo na ordem e sem duplicar).
 
@@ -1350,7 +1352,7 @@ Por tenant e por ferramenta (`ferramentas_config`), configurada pelo DONO: `desl
 
 ```js
 ferramentasParaOModelo(tenantId) // -> Ferramenta[] liberadas e disponíveis (sem catálogo, nem consulta o banco)
-processarPedidosDaRodada({ tenantId, conversa: { id, modoIa, pessoaId }, rodadaId, texto, oferecidas, teste? })
+processarPedidosDaRodada({ tenantId, conversa: { id, modoIa, pessoaId }, rodadaId, texto, oferecidas, teste?, daRotina? })
   // -> [{ nome, situacao: 'executada'|'sugerida'|'recusada'|'falhou'|'executaria', codigo?, chamadaId? }]; nunca lança
 pedirFerramenta({ tenantId, conversa, rodadaId, pedido: { nome, entrada, ordem }, teste? }) // um pedido
 executarChamada({ tenantId, chamadaId, conversa, ferramenta, entrada, ator, aprovadaPor? }) // nunca lança
@@ -1390,6 +1392,7 @@ rejeitarChamada(leitor, conversaId, chamadaId); // -> ItemDaChamada (rejeitada)
 | `modulo_nao_contratado`                                 | 403 `MODULE_NOT_ENABLED`                               |
 | `feature_desligada`                                     | 403 `FEATURE_NOT_ENABLED`                              |
 | `ferramenta_nao_liberada`, `sem_permissao`              | 403 `FORBIDDEN`                                        |
+| `fora_da_rotina` (S2-A02)                               | 403 `FORBIDDEN`                                        |
 | `ator_indisponivel`, `limite_da_rodada`, `ja_decidida`  | 409 `RESOURCE_CONFLICT`                                |
 | `tempo_esgotado`, `falha_na_execucao`, `saida_invalida` | 503 `EXTERNAL_SERVICE_UNAVAILABLE`                     |
 
@@ -1407,6 +1410,24 @@ rejeitarChamada(leitor, conversaId, chamadaId); // -> ItemDaChamada (rejeitada)
 - Append-only: o `app_tenant` só lê e insere; um gatilho recusa qualquer UPDATE, exceto apagar `entrada`/`saida` (anonimização do titular, C4, já ligada em `anonimizacao.repository.js`) e zerar `usuario_id` do usuário excluído. Pedido recusado guarda a entrada só saneada; na leitura, a entrada sai sempre saneada (documentos mascarados, textos cortados).
 - Evento `conversa.ferramenta_executada` no outbox do C1 (`{ versao, conversaId, chamadaId, ferramenta, aprovadaPor? }`, chave `conversa.ferramenta_executada:<chamadaId>`), na mesma transação do passo `executada`. Sugestão, recusa e falha não publicam.
 
+### Ferramenta `etiquetar` (S2-A07, INB-20)
+
+Primeira ferramenta do atendimento no catálogo de produção (`ferramentas/etiquetar.ferramenta.js`; as do CRM entram pela mesma lista). Etiqueta de **conversa**, não tag da pessoa.
+
+- **Entrada** (`strict`): `{ etiqueta: string 1..30 }`, o nome exato de uma etiqueta do catálogo do tenant (sem diferenciar maiúscula). **Saída:** `{ etiquetaId, etiqueta, alterou }`.
+- **O bot nunca cria etiqueta.** Nome inexistente ou etiqueta desativada: falha `entrada_invalida` com `campos: ['etiqueta']` (o código do C13 é fechado; não há código novo). Conversa já com 10 etiquetas: `falha_na_execucao`, sem efeito. Idempotente: repetir devolve `alterou: false`, sem segundo evento.
+- **Definição:** `modulo: atendimento`, `feature: atendimento.inbox`, sem `acaoC2` (não escreve no CRM; a escrita é no módulo dono, pelo service de etiquetas, que confere o tenant), `autonomiaPadrao: sombra`, `autonomiaMaxima: autonomo` (reversível), `idempotente`. Liberação por tenant desligada por padrão (default-deny). `resumoParaHumano`: `Pôr a etiqueta "<nome>" nesta conversa`.
+- **Efeito:** `conversa_etiquetas` com `origem: 'bot'` e `aplicada_por` nulo, e o evento `conversa.etiquetada` do C1 (`origem: 'bot'`) na mesma transação, além do `conversa.ferramenta_executada` do motor.
+
+### Rotinas (S2-A02, RESP-05)
+
+O dono escreve rotinas (`atendimento/rotinas/`, migration `0119`); a integração com o motor:
+
+- **O que o modelo vê:** sem rotina ativa, nada muda. Com rotina ativa, a lista curta (código `R1`..., título, "quando usar") vai em toda rodada no bloco `<rotinas_do_dono>`; o detalhe (passo a passo, quando termina, ferramentas) só da rotina carregada, em `<rotina_em_andamento>`. O bloco entra depois do das ferramentas e antes das regras de segurança (que continuam no fim). As marcas dos blocos e a do cliente são neutralizadas no texto do dono.
+- **Escolha:** o modelo acrescenta `"rotina": { "codigo": "R1", "situacao": "seguindo" | "concluida" | "saiu" }` ao JSON da decisão (`lerEscolhaDaRotina`). Entrou numa rotina não carregada: a rodada pede de novo uma vez com o detalhe dela (`consultarComRotinas`, no máximo 2 chamadas por rodada, ambas medidas no C6; `rodadas_bot.custo_centavos` é a soma).
+- **Permissão (interseção):** com rotina carregada, `oferecidas` = liberadas ∩ permitidas pela rotina (`ferramentasDaRotina`), e `processarPedidosDaRodada` recebe `daRotina` (`{ [nome]: 'sombra' | 'autonomo' }`): pedido fora dela é recusado e auditado com `fora_da_rotina`; a autonomia efetiva fica `min(rotina, tenant, teto, modo da conversa)` (`pedirFerramenta({ tetoDaRotina })`). A rotina nunca amplia: ferramenta em "Nunca faz" continua recusada (`ferramenta_nao_liberada`).
+- **Saída (AJ07) e auditoria:** `rotinas_uso` (uma linha por rodada: rotina, versão, título, situação `entrou` | `seguindo` | `concluida` | `saiu` | `transbordou` | `limite_de_turnos`, chamadas e custo) e `rodadas_bot.fontes.rotina` (`{ id, titulo, versao, situacao }`). Terminar com "passar para a equipe" vira `transbordar` com o motivo `rotina_concluida`. Sem a chave `rotina` com rotina carregada = `saiu`. 12 rodadas seguidas = `limite_de_turnos`.
+
 ### Segurança
 
 Nada do modelo vira SQL ou shell: o nome é só chave de um mapa em memória (o desconhecido vai para a auditoria reduzido a código), a entrada passa pelo schema `strict` com limite de bytes, e toda query é parametrizada. O bloco do prompt lembra que o texto do cliente é dado e nunca escolhe ferramenta nem parâmetro. Log só com ids e códigos.
@@ -1421,11 +1442,11 @@ As três tabelas têm `tenant_id`, RLS e FK de tenant; chamada aponta para conve
 
 ### Decisões em aberto (C13)
 
-| #       | Decisão                                                                    | Recomendação                                                                                |
-| ------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| D-C13-1 | Avisar o inbox em tempo real (C12) quando nasce uma sugestão de ferramenta | Sim, junto da tela S2-A14; hoje a lista vem pelo `GET` da conversa                          |
-| D-C13-2 | A rotina ativa (S2-A02) também filtra as ferramentas que o modelo vê       | Sim: `ferramentasParaOModelo` ganha o filtro da rotina                                      |
-| D-C13-3 | Flag própria (`atendimento.ferramentas`) como kill switch do motor         | Não por ora: a liberação por tenant já é default-deny e o motor depende de `atendimento.ia` |
+| #       | Decisão                                                                    | Recomendação                                                                                  |
+| ------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| D-C13-1 | Avisar o inbox em tempo real (C12) quando nasce uma sugestão de ferramenta | Sim, junto da tela S2-A14; hoje a lista vem pelo `GET` da conversa                            |
+| D-C13-2 | A rotina ativa (S2-A02) também filtra as ferramentas que o modelo vê       | Feito (S2-A02): o orquestrador filtra pela rotina carregada e o motor recusa `fora_da_rotina` |
+| D-C13-3 | Flag própria (`atendimento.ferramentas`) como kill switch do motor         | Não por ora: a liberação por tenant já é default-deny e o motor depende de `atendimento.ia`   |
 
 ---
 
@@ -1503,6 +1524,75 @@ O que a integração da onda 7 (08/12/2026: D07, C09/D06, D02/D09, D05, F04) fec
 - **Pausa com prazo (S1-D07):** deixa `modo_ia = 'desativado'`, então inatividade e prazo nada mandam durante a pausa (o prazo só marca `vencido`). A pausa vencida volta ao modo de antes pela varredura do `worker:atendimento` a cada minuto, além da leitura do estado.
 - **Envio recusado do rascunho (S1-D01 × S1-D02):** se nasceu outro rascunho em aberto na conversa enquanto este estava `enviando`, ele vira `obsoleto` (`substituido`) em vez de voltar a `pendente`/`vencido` (o índice único de um em aberto por conversa recusaria).
 - **Encerramento por inatividade:** não entra no histórico da conversa; exige migration nova (o CHECK de `conversa_eventos.tipo` só aceita `atribuicao` e `transferencia`).
+
+## Decisões aplicadas no S2-AJ01 (estado atual do lead)
+
+O orquestrador acrescenta a cada turno um bloco fixo, o **estado atual do lead**, ao prompt de sistema, e a janela de mensagens fica enxuta. Código em `bot/estado-do-lead/` (`estado.js` puro, `constants.js`); o orquestrador só liga (`montarEstadoDoLead`, `comEstadoDoLead`).
+
+**Achado sobre o RESP-10 antes desta entrega.** Havia memória só pela janela: as 20 mensagens mais recentes (`LIMITES_DA_RODADA.HISTORICO`), sem resumo de nada que saísse dela e sem bloco fixo. O que existia além disso: o bloco "Dados do cliente no CRM" (campos liberados ao BOT, sem dizer o que falta) e a regra "não repita perguntas já respondidas", que o modelo só conseguia cumprir olhando a janela. Numa conversa longa, o nome dito na 2ª fala saía do prompt na 21ª mensagem. O resumo do C3 (`registrarResumoDaConversa`) só grava na ficha ao fim do ciclo e o bot nunca o relê.
+
+**Quando entra.** Só com pessoa do CRM (`lerContextoPessoa` devolveu a pessoa do lead). Sem lead, sem CRM, erro na leitura ou o tenant sem a leitura: nada muda (sem bloco, janela de 20).
+
+**O que o bloco contém** (tudo de dados que já existem; nenhum campo novo de pessoa):
+
+1. `Nome` (campo `nome`, se liberado ao BOT) e `Perfil` (`empresa` se há `cnpj` ou `empresa`; `pessoa física` se só `cpf`; senão `não informado`). Só a presença conta: documento nunca vai ao prompt.
+2. `Já informado no cadastro`: os campos que o dono marcou como coletáveis (`contexto.campos` ∩ `listarCamposDaExtracao`, a mesma interseção do C04/G03) e que estão preenchidos. Produto de interesse, prazo e restrições entram assim, **se o tenant tiver campo para isso**; senão é pendência de configuração (o bloco não inventa campo).
+3. `Ainda falta perguntar`: nome e perfil não informados e os coletáveis vazios, obrigatórios primeiro, até 12.
+4. `Conversa anterior`: o que ficou fora da janela, das últimas 100 mensagens lidas (`MEMORIA_LIDA`), em ordem: fala do cliente (até 120 caracteres) e pergunta da empresa (só as que têm `?`).
+
+**Dúvida já respondida** = campo coletável preenchido + pergunta da empresa seguida de fala do cliente na conversa anterior. Não usa o resumo da IA (custaria uma chamada por turno); é derivado do que existe, de forma determinística.
+
+**Segurança e LGPD.** Texto do cliente (nome, valores de campo, falas) é saneado (sem quebra de linha, controle, `<` e `>`; documentos e cartão mascarados pelo C11; curto) e fica **entre `<mensagem_do_cliente>` e `</mensagem_do_cliente>`**, que as regras de segurança do prompt mandam tratar como dado. "Ignore as regras..." no nome ou numa fala fica como texto inerte. Só chega ao bloco o que `lerContextoPessoa` entrega ao BOT, então campo oculto ao BOT não aparece (e vira pendência, não valor). Pessoa **anonimizada** (C4): bloco mínimo ("cadastro anonimizado, não peça nem use dados do cadastro"), sem nome, sem trecho da conversa, janela de 20. Não há flag de consentimento por pessoa legível ao BOT: "sem consentimento" é a anonimização do titular; arquivada o bot lê, como antes.
+
+**Limites e prioridade (truncamento determinístico).** Janela: 12 mensagens recentes (`JANELA`) com o bloco. Bloco: no máximo 1.800 caracteres (≈ 450 tokens). Prioridade do que sobrevive, do último a ser cortado ao primeiro: nome, perfil, campos preenchidos, o que falta, conversa anterior. A conversa anterior ocupa o que sobra e, se não cabe, mantém o começo (40% do espaço: onde o cliente costuma dar o nome) e o fim, com uma linha `[…N mensagens do meio omitidas]`. Mesma entrada, mesmo bloco.
+
+**Custo (C6), medido.** Conversa simulada de 60 mensagens (31 turnos do cliente, fala de ≈ 25 tokens, tokens estimados em 4 caracteres cada, provedor falso; `bot/services/orquestrador.estado.test.js`). Soma dos tokens de entrada da conversa: **antes 59.599** (janela de 20; a janela sozinha 15.827) e **depois 65.744** (+10,3%: janela de 12 com 10.283 e bloco com 10.151 somados nos 31 turnos, ≈ 330 por turno e no máximo ≈ 450). A janela menor devolve só parte do que o bloco custa: em conversa de falas curtas o gasto sobe um pouco; em falas longas (até 2.000 caracteres por mensagem) cai. O ganho é de qualidade: no mesmo teste, antes o modelo falso perguntava o nome de novo na 31ª fala; depois usa "Carolina" e não repete a pergunta. A saída (tokens de resposta, `MAX_TOKENS` 600) não muda. A linha do C6 por chamada continua a do `gerarRespostaIA` (tokens reais do provedor, sem texto); este número é a medição de referência para comparar com o `uso_ia` real por conversa quando houver tráfego.
+
+**Fora do que vale para as outras partes do orquestrador.** `historico` de 20 mensagens segue alimentando `ehPrimeiraResposta`, a autorização de preço (C10) e a auditoria de fontes; só o que vai ao modelo usa a janela de 12. Limite conhecido: a memória lê as últimas 100 mensagens; o que veio antes disso só chega pelo CRM (campos gravados pela extração).
+
+## C3 v3 e C13 — Ferramentas do CRM: mover etapa, tarefa, responsável e card de serviço (S2-A04 a S2-A06)
+
+> **Implementado (11/12/2026).** Sem migration. Código: `crm/services/api-publica-ferramentas.service.js` (as funções), `atendimento/ferramentas/{mover-etapa,criar-tarefa,atribuir-responsavel,abrir-card-servico}.ferramenta.js` (as ferramentas) e `ferramentas/api-do-crm.js` (a porta). As quatro entram no catálogo de produção, mas **a liberação por tenant continua desligada**: sem linha em `ferramentas_config` o modelo nem as vê e o pedido é recusado (`ferramenta_nao_liberada`).
+
+### Funções novas da API pública do CRM (C3 v3)
+
+Todas recebem o `Ator` (C2; o tenant vem só dele), validam a entrada com Zod (400 `VALIDATION_ERROR`) e chamam o service de sempre, com o papel e o usuário do ator: campos obrigatórios, regras, eventos e histórico (autor "Assistente") valem como numa mudança por pessoa. Erro recusado traz `details.motivo` de `MOTIVOS_DAS_FERRAMENTAS`.
+
+| Função                                                        | Exige (C2)                                                                             | Devolve                                                                                     |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `resolverMovimentoDeEtapa(ator, entrada)`                     | nada (só lê; a escrita confere)                                                        | `{ oportunidadeId, pipelineId, de, para, mudou, pararBotAoEntrar, exigeConfirmacaoHumana }` |
+| `moverEtapaDaOportunidade(ator, entrada, { aprovadoPorId? })` | `oportunidade.mover` (+ `ganhar`/`perder` pelo destino)                                | `{ oportunidadeId, pipelineId, de, para, mudou, conflito, avisos, pararBot }`               |
+| `criarTarefa(ator, pessoaId, entrada)`                        | `atividade.criar` + flag `crm.atividades` (+ `responsavel.atribuir` se há responsável) | `{ criada, tarefa: { id, titulo, prazo, responsavel, oportunidadeId } }`                    |
+| `atribuirResponsavel(ator, pessoaId, entrada)`                | `responsavel.atribuir`                                                                 | `{ alvo, oportunidadeId, responsavel: { id, nome }, mudou }`                                |
+| `abrirCardDeServico(ator, pessoaId, entrada)`                 | `oportunidade.criar`                                                                   | `{ criada, funil: { id, nome }, oportunidade: { id, statusKey, etapa, ... } }`              |
+
+- **Entrada de mover:** `{ oportunidadeId?, pessoaId?, etapa, motivoPerda? }` (um dos dois ids). `etapa` é a chave ou o nome (sem acento, qualquer caixa), só entre as etapas **ativas do funil da própria oportunidade**; senão 400 `etapa_inexistente` (ou `etapa_ambigua`). Sem `oportunidadeId`, vale a única aberta da pessoa (409 `sem_oportunidade_aberta` ou `oportunidade_ambigua`). Com `pessoaId`, a oportunidade tem de ser dela (404 caso contrário; outro tenant, 404). `motivoPerda` é obrigatório quando o destino é Perdido e precisa ser uma opção ativa da lista de motivos do tenant (chave ou nome; 400 com as opções na mensagem).
+- **Decisão 7 (aplicada no CRM):** ganho, perdido e etapa com `pararBotAoEntrar` fazem `exigeConfirmacaoHumana = true`; `moverEtapaDaOportunidade` sem `aprovadoPorId` (pessoa DONO/OPERADOR, ativa, do tenant; nunca BOT, MASTER, inativa ou de outro tenant) responde 409 `confirmacao_humana_obrigatoria` e não grava. Mesma etapa: `mudou: false`, nada gravado. `pararBotAoEntrar` é lido da etapa (`buscarStatusDoPipeline`); a configuração é do S2-A09 e **ainda não existe**: hoje é sempre `false`, e quando o S2-A09 passar a trazer a propriedade `pararBotAoEntrar` na leitura da etapa o gancho acende sem mudar código.
+- **Tarefa:** atividade em aberto do tipo `tarefa` (lista "Tipo de atividade"), prazo em `agendadaPara`, autor BOT. A atividade não tem coluna de responsável: o nome vai nas notas ("Responsável: ..."). Idempotente pela `chave` (a ferramenta manda o id da chamada): repetir devolve a mesma, `criada: false`. Responsável só DONO ou OPERADOR ativo do tenant (os candidatos da distribuição); MASTER, BOT, inativo, de outro tenant: 400 `responsavel_invalido`.
+- **Atribuir:** `alvo: 'oportunidade'` (padrão; a do pedido ou a aberta da pessoa) ou `'pessoa'`. Mesmos candidatos da tarefa; já é o responsável: `mudou: false`.
+- **Card de serviço:** `funil` por id ou nome entre os funis do tenant **ativos, de tipo serviço e visíveis ao BOT**; outro tenant, vendas, inativo ou oculto: 404 `funil_indisponivel` (nome repetido: 409 `funil_ambiguo`). Nasce na Entrada (se ligada) ou na primeira etapa aberta, para a mesma pessoa. Sob a trava por (tenant, pessoa, funil): card aberto igual no mesmo funil volta como `criada: false`; chamadas simultâneas não criam dois. Os limites do `criarOportunidade` valem.
+
+### As ferramentas (C13)
+
+Todas: `modulo: 'crm'`, `feature: 'crm.assistente'`, `papel: 'BOT'`, `idempotente: true`, `autonomiaPadrao: 'sombra'`; a pessoa vem da conversa (conversa sem pessoa do CRM: falha de execução). O motor ganhou o gancho opcional `confirmacaoObrigatoria(ctx)` da definição (só restringe: se retorna não-`false` ou lança, o pedido vira sugestão mesmo em "Faz sozinho") e `aprovadaPor` no contexto de `executar` (quem aprovou; `null` se rodou sozinha).
+
+| Ferramenta             | C2                     | Entrada                                                                          | Saída                                                                                         | Autonomia (padrão/teto) | Timeout |
+| ---------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------- | ------- |
+| `mover_etapa`          | `oportunidade.mover`   | `{ oportunidadeId?, etapa, motivoPerda? }`                                       | `{ oportunidadeId, mudou, etapaAnterior, etapaNova: { chave, nome, categoria }, botPausado }` | sombra / autônomo       | 15 s    |
+| `criar_tarefa`         | `atividade.criar`      | `{ titulo, prazo (ISO 8601 com fuso), notas?, responsavelId?, oportunidadeId? }` | `{ tarefaId, criada, titulo, prazo, responsavel }`                                            | sombra / autônomo       | 10 s    |
+| `atribuir_responsavel` | `responsavel.atribuir` | `{ responsavelId, alvo?: 'oportunidade'\|'pessoa', oportunidadeId? }`            | `{ alvo, oportunidadeId, responsavel, mudou }`                                                | sombra / **sombra**     | 10 s    |
+| `abrir_card_servico`   | `oportunidade.criar`   | `{ funil, titulo? }`                                                             | `{ criada, oportunidadeId, funil: { id, nome }, etapa }`                                      | sombra / autônomo       | 25 s    |
+
+- **`mover_etapa` e a decisão 7:** a etapa do negócio e o estado do bot na conversa são independentes: quando o bot move o card, o estado do bot **não muda**. `confirmacaoObrigatoria` chama `resolverMovimentoDeEtapa`: ganho, perdido e etapa que para o bot **sempre** viram sugestão, qualquer que seja a autonomia do tenant; se a consulta falha, também (lado conservador). Aprovada por uma pessoa, o movimento conta como dela: `executar` passa `aprovadoPorId` e, se a etapa pede a parada, chama o gancho `pausarOBotAoEntrarNaEtapa` (`api-do-crm.js`; `definirGanchoDePausarOBot` o troca; o padrão não faz nada até o S2-A09 definir a pausa) e devolve `botPausado`. O transbordo fica na auditoria (a aprovação, quem e quando). O transbordo não altera a etapa.
+- **`atribuir_responsavel`** mexe na carteira de alguém: teto `sombra` (sempre pede aprovação). O `responsavelId` é um id: quem monta o prompt precisa oferecê-lo ao modelo (a ferramenta não resolve nome).
+- **Erros da ferramenta:** os códigos de C13 (lista fechada). Erro do CRM vira `falha_na_execucao` (403 vira `sem_permissao`); o motivo detalhado (`details.motivo`) fica no log do CRM, não na auditoria.
+- **Aprovação:** `resumoParaHumano` em português, sem ids: "Mover o negócio para a etapa "Ganho"", "Criar a tarefa "Ligar" até 12/12/2026 10:00", "Passar o negócio da conversa para o responsável indicado", "Abrir um card no funil de serviço "Suporte" para a pessoa da conversa".
+
+### Testes de aceite
+
+`crm/ferramentas-do-bot.db.test.js` (banco, `CRM_DB_TESTS=1`): isolamento de tenant, funil de outro tenant/vendas/inativo/oculto recusado, etapa de outro funil recusada, oportunidade de outra pessoa 404, decisão 7 (ganho, perdido e etapa que para o bot, aprovador BOT/MASTER/inativo/de outro tenant recusado), motivo da perda, idempotência (tarefa e card, inclusive em paralelo), responsável MASTER/BOT/inativo/de outro tenant. `atendimento/ferramentas/ferramentas-do-crm.test.js` e `executor.service.test.js`: contrato, autonomia, liberação desligada por padrão, `confirmacaoObrigatoria`, pausa só com aprovação humana.
+
+---
 
 ## Assinatura
 

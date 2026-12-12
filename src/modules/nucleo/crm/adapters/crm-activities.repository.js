@@ -251,6 +251,68 @@ export function registrarConcluidaUmaVez(tenantId, leadId, dados) {
 }
 
 /**
+ * S2-A05: a tarefa do bot, uma vez por `referencia` (a chave de idempotência da chamada da
+ * ferramenta, já com a marca na última linha das notas). Em aberto (sem `concluida_em`) e com o
+ * prazo em `agendada_para`; não mexe na última interação da pessoa. Repetir devolve a mesma.
+ *
+ * @param {string} tenantId
+ * @param {string} leadId
+ * @param {{ tipo: string, titulo: string, notas: string, referencia: string, agendadaPara: Date | null, autorId?: string | null }} dados
+ * @returns {Promise<{ atividade: AtividadeLinha, criada: boolean } | undefined>}
+ */
+export function registrarAbertaUmaVez(tenantId, leadId, dados) {
+  return getTenantClient(tenantId, async (tx) => {
+    if (!(await leadDisponivel(tx, tenantId, leadId))) {
+      return undefined;
+    }
+
+    await tx.$executeRaw`
+      SELECT
+        pg_advisory_xact_lock(hashtextextended (${`${tenantId}:${leadId}:${dados.referencia}`}, 0))
+    `;
+
+    const [existente] = await tx.$queryRaw`
+      SELECT
+        id
+      FROM
+        modulo_crm.crm_activity
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND lead_id = ${leadId}::uuid
+        AND tipo = ${dados.tipo}
+        AND right(notas, ${dados.referencia.length}::int) = ${dados.referencia}
+      ORDER BY
+        created_at
+      LIMIT
+        1
+    `;
+
+    if (existente) {
+      return { atividade: await lerAtividade(tx, tenantId, existente.id), criada: false };
+    }
+
+    const [{ id }] = await tx.$queryRaw`
+      INSERT INTO
+        modulo_crm.crm_activity (tenant_id, lead_id, tipo, titulo, notas, agendada_para, autor_id)
+      VALUES
+        (
+          ${tenantId}::uuid,
+          ${leadId}::uuid,
+          ${dados.tipo},
+          ${dados.titulo},
+          ${dados.notas},
+          ${dados.agendadaPara},
+          ${dados.autorId ?? null}::uuid
+        )
+      RETURNING
+        id
+    `;
+
+    return { atividade: await lerAtividade(tx, tenantId, id), criada: true };
+  });
+}
+
+/**
  * Edição parcial (chave omitida não muda; `null` limpa). Se a edição
  * conclui a atividade (estava em aberto e passou a ter `concluidaEm`), a
  * interação do lead é registrada. Reabrir não volta a data do lead.

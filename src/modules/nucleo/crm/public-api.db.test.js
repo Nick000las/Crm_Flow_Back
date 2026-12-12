@@ -199,11 +199,14 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
   it('a API vem do registro do core, com as funções do contrato', () => {
     expect(Object.keys(api).sort()).toEqual(
       [
+        'abrirCardDeServico',
         'adicionarTags',
+        'atribuirResponsavel',
         'aplicarTagsPeloBot',
         'atualizarCamposPessoa',
         'buscarPessoasParaVinculo',
         'criarOportunidade',
+        'criarTarefa',
         'gerarLinkFormulario',
         'gravarCamposPeloBot',
         'identificarOuCriarPessoa',
@@ -214,6 +217,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'listarCamposLegiveis',
         'listarCatalogo',
         'listarTagsDoBot',
+        'moverEtapaDaOportunidade',
         'moverOportunidade',
         'obterDestinoOportunidade',
         'podeExecutar',
@@ -223,6 +227,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'registrarOptOut',
         'registrarResumoDaConversa',
         'removerTags',
+        'resolverMovimentoDeEtapa',
         'resumirOportunidadesAbertas',
       ].sort(),
     );

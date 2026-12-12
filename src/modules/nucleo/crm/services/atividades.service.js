@@ -9,6 +9,7 @@ import {
   criarAtividade,
   excluirAtividade,
   listarAtividadesDoLead,
+  registrarAbertaUmaVez,
   registrarConcluidaUmaVez,
 } from '../adapters/crm-activities.repository.js';
 import { RESUMO_DA_CONVERSA, TIPOS_LISTA } from '../constants.js';
@@ -143,6 +144,30 @@ export async function registrarResumoDaConversa(tenantId, leadId, dados, usuario
     notas: `${dados.resumo}\n\n${referencia}`,
     referencia,
     concluidaEm: new Date(),
+    autorId: usuarioId ?? null,
+  });
+
+  if (!gravada) {
+    throw leadNaoEncontrado();
+  }
+
+  return { atividade: formatarAtividade(gravada.atividade), criada: gravada.criada };
+}
+
+/**
+ * S2-A05: a tarefa do bot, em aberto, uma vez por `referencia` (a marca vai na última linha das
+ * notas). O tipo é o da lista "Tipo de atividade" que o tenant tem ativo; sem ele, 400.
+ *
+ * @param {string} tenantId
+ * @param {string} leadId
+ * @param {{ tipo: string, titulo: string, notas: string, referencia: string, agendadaPara: Date | null }} dados
+ * @param {string} [usuarioId] autor (o Assistente)
+ */
+export async function registrarTarefaUmaVez(tenantId, leadId, dados, usuarioId) {
+  await validarTipo(tenantId, dados.tipo);
+
+  const gravada = await registrarAbertaUmaVez(tenantId, leadId, {
+    ...dados,
     autorId: usuarioId ?? null,
   });
 

@@ -66,6 +66,8 @@ export const CODIGOS_DA_FERRAMENTA = Object.freeze({
   SAIDA_INVALIDA: 'saida_invalida',
   /** Aprovar ou rejeitar o que já foi decidido. */
   JA_DECIDIDA: 'ja_decidida',
+  /** A rotina em andamento não permite esta ferramenta (S2-A02). */
+  FORA_DA_ROTINA: 'fora_da_rotina',
 });
 
 /** Limites do motor. */
@@ -110,3 +112,20 @@ export const PAPEIS_QUE_DECIDEM = Object.freeze([ROLES.DONO, ROLES.OPERADOR]);
 
 /** Prefixo dos logs: só ids e códigos. */
 export const PREFIXO_DO_LOG = '[atendimento:ferramentas]';
+
+/** S2-A04 a S2-A06: tamanho dos textos que o modelo manda às ferramentas que agem no CRM. */
+export const LIMITES_DO_PEDIDO = Object.freeze({
+  ETAPA: 120,
+  FUNIL: 120,
+  MOTIVO_PERDA: 500,
+  TITULO_DA_TAREFA: 200,
+  NOTAS_DA_TAREFA: 1000,
+  TITULO_DO_CARD: 200,
+});
+
+export const TEMPO_DAS_FERRAMENTAS_DO_CRM = Object.freeze({
+  PADRAO_MS: 10_000,
+  MOVER_MS: 15_000,
+  /** O card de serviço espera a trava por (pessoa, funil): até ~25 s. */
+  CARD_MS: 25_000,
+});

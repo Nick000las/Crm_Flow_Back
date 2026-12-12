@@ -41,6 +41,7 @@ export * from './constants/cnpj.js';
 export * from './constants/destino-oportunidade.js';
 export * from './constants/distribuicao.js';
 export * from './constants/duplicidade.js';
+export * from './constants/ferramentas-do-bot.js';
 export * from './constants/forecast.js';
 export * from './constants/formularios.js';
 export * from './constants/funis-modelos.js';
