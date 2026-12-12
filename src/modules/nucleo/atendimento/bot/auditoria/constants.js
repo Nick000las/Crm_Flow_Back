@@ -12,7 +12,15 @@ export const LIMITES_DA_AUDITORIA = Object.freeze({
   PAGINA_MAXIMA: 50,
   /** Caracteres do título de uma fonte guardado na rodada. */
   TITULO_DA_FONTE: 160,
+  /** S2-C04: o único texto de documento que a tela da fonte mostra (um trecho curto, mascarado). */
+  TRECHO_DA_FONTE: 200,
 });
+
+/**
+ * S2-C04: quem vê de onde veio a resposta do bot. O dono e o operador (na conversa que enxergam);
+ * a gestão e o suporte já têm a auditoria completa acima.
+ */
+export const PAPEIS_DA_FONTE = Object.freeze([ROLES.DONO, ROLES.OPERADOR]);
 
 /** `aprovacao.situacao` de cada item da consulta. */
 export const SITUACOES_DA_APROVACAO = Object.freeze({

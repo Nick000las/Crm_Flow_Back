@@ -12,12 +12,19 @@ import {
 } from '../adapters/crm-oportunidades-lista.repository.js';
 import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import { RESPONSAVEL_DO_CARD } from '../adapters/crm-quadro.repository.js';
-import { CRM_FEATURES, ORDENS_DA_LISTA, SITUACOES_DA_LISTA } from '../constants.js';
+import {
+  CRM_FEATURES,
+  LIMITES_DA_GRAVACAO_DA_PONTUACAO,
+  MENSAGEM_FAIXA_INVALIDA,
+  ORDENS_DA_LISTA,
+  SITUACOES_DA_LISTA,
+} from '../constants.js';
 import { filtroDoQuadroSchema } from '../schemas/quadro-comercial.schema.js';
 import { escaparLike } from './lead-filter.service.js';
 import { prepararFiltro } from './leads.service.js';
 import { oportunidadeParaOPapel } from './oportunidades.service.js';
 import { obterSchemaDoPapel } from './permissoes.service.js';
+import { configuracaoDaPontuacao, notasDasPessoas } from './pontuacao-conversa.service.js';
 import { pipelinesOcultos } from './visibilidade-pipeline.service.js';
 
 /**
@@ -52,6 +59,40 @@ function condicaoDaSituacao(situacao) {
 }
 
 /**
+ * S2-E06: só as pessoas cuja nota cai na faixa (do `minimo` dela até antes do da próxima). Faixa
+ * que o tenant não tem: 400.
+ *
+ * @param {string | undefined} chave
+ * @param {{ chave: string, minimo: number }[]} faixas  crescentes por `minimo`
+ * @returns {Prisma.Sql[]}
+ */
+function condicaoDaFaixa(chave, faixas) {
+  if (!chave) {
+    return [];
+  }
+
+  const indice = faixas.findIndex((faixa) => faixa.chave === chave);
+
+  if (indice < 0) {
+    throw erroDeValidacao('faixaPontuacao', MENSAGEM_FAIXA_INVALIDA);
+  }
+
+  const minimo = faixas[indice].minimo;
+  const maximo =
+    indice + 1 < faixas.length
+      ? faixas[indice + 1].minimo - 1
+      : LIMITES_DA_GRAVACAO_DA_PONTUACAO.NOTA_MAXIMA;
+
+  return [
+    Prisma.sql`EXISTS (
+      SELECT 1 FROM modulo_crm.lead_pontuacao_conversa pc
+      WHERE pc.tenant_id = l.tenant_id AND pc.lead_id = l.id
+        AND pc.score BETWEEN ${minimo} AND ${maximo}
+    )`,
+  ];
+}
+
+/**
  * O filtro de pessoas do quadro (situação ativa, responsável da oportunidade) com a busca ou sem.
  *
  * @param {string} tenantId
@@ -76,10 +117,11 @@ async function condicoesDePessoas(tenantId, papel, { busca, responsavelId }) {
  * @param {string} tenantId
  * @param {string | undefined} papel
  * @param {ConsultaDaLista} consulta
+ * @param {{ chave: string, minimo: number }[]} faixas  da pontuação da conversa (S2-E06)
  * @returns {Promise<Prisma.Sql[]>}
  */
-async function condicoesDaLista(tenantId, papel, consulta) {
-  const { busca, responsavelId, pipelineId, etapa, categoria, situacao } = consulta;
+async function condicoesDaLista(tenantId, papel, consulta, faixas) {
+  const { busca, responsavelId, pipelineId, etapa, categoria, situacao, faixaPontuacao } = consulta;
   const semBusca = await condicoesDePessoas(tenantId, papel, { responsavelId });
   let daPessoa = semBusca;
 
@@ -103,6 +145,7 @@ async function condicoesDaLista(tenantId, papel, consulta) {
     ...(pipelineId ? [Prisma.sql`l.pipeline_id = ${pipelineId}::uuid`] : []),
     ...(etapa ? [Prisma.sql`l.status = ${etapa}`] : []),
     ...(categoria ? [Prisma.sql`l.status_category = ${categoria}`] : []),
+    ...condicaoDaFaixa(faixaPontuacao, faixas),
     ...daPessoa,
   ];
 }
@@ -164,7 +207,8 @@ export async function listarOportunidades(tenantId, consulta, { papel } = {}) {
 
   const schema = await obterSchemaDoPapel(tenantId, papel);
   const ordem = ordemDaLista(schema, consulta);
-  const condicoes = await condicoesDaLista(tenantId, papel, consulta);
+  const { ativo, faixas } = await configuracaoDaPontuacao(tenantId);
+  const condicoes = await condicoesDaLista(tenantId, papel, consulta, ativo ? faixas : []);
   const [linhas, total] = await Promise.all([
     listarOportunidadesDaLista(tenantId, {
       condicoes,
@@ -175,5 +219,23 @@ export async function listarOportunidades(tenantId, consulta, { papel } = {}) {
     contarOportunidadesDaLista(tenantId, condicoes),
   ]);
 
-  return { itens: linhas.map((linha) => itemDaLista(linha, schema)), total, pagina, tamanho };
+  const notas = ativo
+    ? await notasDasPessoas(
+        tenantId,
+        linhas.map((linha) => linha.lead_id),
+        papel,
+        faixas,
+      )
+    : {};
+
+  return {
+    itens: linhas.map((linha) => ({
+      ...itemDaLista(linha, schema),
+      // S2-E06: a nota da pessoa pela conversa (só informação).
+      pontuacao: notas[linha.lead_id] ?? null,
+    })),
+    total,
+    pagina,
+    tamanho,
+  };
 }

@@ -131,3 +131,18 @@ export const ROTULOS_DOS_MOTIVOS = Object.freeze({
   escrita_recusada: 'o CRM recusou a gravação',
   campo_preenchido: 'já preenchido por uma pessoa',
 });
+
+/** S2-AJ02: Teto do bloco do catálogo no prompt (medido em docs/produto/crm-catalogo.md). */
+export const LIMITES_DO_CATALOGO_NO_PROMPT = Object.freeze({
+  ITENS: 40,
+  /** ~1 500 tokens a 4 caracteres por token. */
+  CARACTERES: 6_000,
+  DESCRICAO: 160,
+  COMPONENTES_POR_INCLUSAO: 12,
+  CARACTERES_POR_TOKEN: 4,
+  /** Palavra da pergunta com menos letras que isto não conta para relevância. */
+  PALAVRA_MINIMA: 3,
+  PESO_DO_NOME: 3,
+  CENTAVOS_POR_REAL: 100,
+  CASAS: 2,
+});

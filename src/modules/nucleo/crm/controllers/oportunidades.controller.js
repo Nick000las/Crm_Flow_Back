@@ -26,6 +26,7 @@ import {
   mudarStatusDaOportunidade,
 } from '../services/oportunidades.service.js';
 import { buscarPainelDaOportunidade } from '../services/painel-oportunidade.service.js';
+import { resumirPessoaParaConversa } from '../services/resumo-para-conversa.service.js';
 
 /**
  * CONTROLLER: aba Oportunidades da ficha (M2.5, F6). HTTP fino. O papel do token
@@ -63,6 +64,15 @@ export function registrarRotasOportunidades(app) {
         daLixeira: situacao === 'lixeira',
       }),
     );
+  });
+
+  // S2-E03: o resumo do painel da conversa (abertas + orçamento mais recente), numa chamada só.
+  // Sob `/crm/leads/:id`, então o hook de visibilidade (D4) já dá 404 para pessoa oculta.
+  app.get('/crm/leads/:id/resumo-para-conversa', async (req, reply) => {
+    const { tenantId, role } = req.tenantContext;
+    const { id } = leadIdParamSchema.parse(req.params);
+
+    return sendSuccess(reply, await resumirPessoaParaConversa(tenantId, id, { papel: role }));
   });
 
   app.post('/crm/leads/:id/oportunidades', async (req, reply) => {

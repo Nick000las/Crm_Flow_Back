@@ -13,6 +13,7 @@ import {
 import { ORIENTACAO_DE_ENTRADA } from './entrada-do-cliente.js';
 import { linhasDasPoliticas } from './politicas/prompt.js';
 import { blocoDasRegras } from './regras/regras-de-resposta.js';
+import { blocoDoCatalogo } from './vendas/catalogo.js';
 
 /**
  * As regras de resposta finas (tom, recusa, promessas, anti-loop: S1-C07, C08, C11) entram
@@ -22,12 +23,10 @@ import { blocoDasRegras } from './regras/regras-de-resposta.js';
  * @typedef {{ direcao: 'entrada' | 'saida', tipo?: string | null, texto: string | null }} MensagemDoHistorico
  * @typedef {{ campos: Record<string, unknown>, situacao?: string | null } | null} PessoaDaRodada
  * @typedef {{ nome: string, descricao: string | null,
- *   preco: { centavos: number, aPartirDe: boolean } | null }} ItemDoCatalogoDaRodada
+ *   preco: { centavos: number, aPartirDe: boolean } | null }
+ *   & Partial<import('./vendas/catalogo.js').ItemDoCatalogoDoBot>} ItemDoCatalogoDaRodada
  * @typedef {{ decisao: string, resposta: string | null, motivoDoModelo?: string }} DecisaoValidada
  */
-
-const CENTAVOS_POR_REAL = 100;
-const CASAS_DO_PRECO = 2;
 
 const TONS = Object.freeze({
   formal: 'formal e cordial',
@@ -50,17 +49,6 @@ const cortar = (texto) =>
   texto.length > LIMITES_DA_RODADA.CARACTERES_POR_MENSAGEM
     ? `${texto.slice(0, LIMITES_DA_RODADA.CARACTERES_POR_MENSAGEM)}…`
     : texto;
-
-/** @param {{ centavos: number, aPartirDe: boolean } | null} preco */
-function precoLegivel(preco) {
-  if (!preco) {
-    return 'sob consulta';
-  }
-
-  const reais = (preco.centavos / CENTAVOS_POR_REAL).toFixed(CASAS_DO_PRECO).replace('.', ',');
-
-  return preco.aPartirDe ? `a partir de R$ ${reais}` : `R$ ${reais}`;
-}
 
 /**
  * @param {ContextoDoNegocio} contexto
@@ -121,20 +109,13 @@ function blocoDaPessoa(pessoa) {
   ];
 }
 
-/** @param {ItemDoCatalogoDaRodada[]} catalogo */
-function blocoDoCatalogo(catalogo) {
-  if (catalogo.length === 0) {
-    return [];
-  }
-
-  return [
-    '',
-    'Produtos e serviços (o que não está aqui não tem preço prometido):',
-    ...catalogo.map(
-      (item) =>
-        `- ${item.nome} (${precoLegivel(item.preco)})${item.descricao ? `: ${item.descricao}` : ''}`,
-    ),
-  ];
+/**
+ * A última mensagem do cliente: decide qual item do catálogo vai primeiro (S2-AJ02).
+ *
+ * @param {MensagemDoHistorico[]} historico
+ */
+function ultimaPergunta(historico) {
+  return historico.findLast((mensagem) => mensagem.direcao === 'entrada')?.texto ?? null;
 }
 
 /**
@@ -182,7 +163,7 @@ export function montarMensagensParaIA({
   const sistema = [
     ...blocoDoNegocio(contexto, humano),
     ...blocoDaPessoa(pessoa),
-    ...blocoDoCatalogo(catalogo),
+    ...blocoDoCatalogo(catalogo, { pergunta: ultimaPergunta(historico) }),
     ...blocoDasRegras({ contexto, pessoa }),
     ...(linhasDePoliticas.length > 0 ? [''] : []),
     ...linhasDePoliticas,

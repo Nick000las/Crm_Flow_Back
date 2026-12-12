@@ -45,9 +45,10 @@
 - `public.wallet_ledger` — origem: `0001_init`
 - `public.wallets` — origem: `0001_init`
 
-### `modulo_crm` (37)
+### `modulo_crm` (42)
 
 - `modulo_crm.catalogo_item` — origem: `0090_crm_catalogo`
+- `modulo_crm.catalogo_item_auditoria` — origem: `0184_crm_catalogo_auditoria`
 - `modulo_crm.crm_acao_permissao` — origem: `0052_crm_ator_bot`
 - `modulo_crm.crm_activity` — origem: `0019_crm_atividades_eventos`
 - `modulo_crm.crm_assignment_rule` — origem: `0026_crm_distribuicao`
@@ -74,6 +75,9 @@
 - `modulo_crm.crm_lead_event` — origem: `0019_crm_atividades_eventos`
 - `modulo_crm.crm_lgpd_config` — origem: `0028_crm_lgpd`
 - `modulo_crm.crm_option` — origem: `0016_crm_option`
+- `modulo_crm.crm_orcamento` — origem: `0145_crm_orcamentos`
+- `modulo_crm.crm_orcamento_historico` — origem: `0145_crm_orcamentos`
+- `modulo_crm.crm_orcamento_item` — origem: `0145_crm_orcamentos`
 - `modulo_crm.crm_pipeline` — origem: `0036_crm_pipeline`
 - `modulo_crm.crm_rodizio_ponteiro` — origem: `0026_crm_distribuicao`
 - `modulo_crm.crm_score_band` — origem: `0027_crm_score`
@@ -83,6 +87,7 @@
 - `modulo_crm.crm_user_group_member` — origem: `0026_crm_distribuicao`
 - `modulo_crm.crm_user_layout_override` — origem: `0017_crm_layout`
 - `modulo_crm.import_jobs` — origem: `0010_crm_filtros_import`
+- `modulo_crm.lead_pontuacao_conversa` — origem: `0176_crm_pontuacao_da_conversa`
 - `modulo_crm.leads` — origem: `0001_init`
 
 ### `modulo_kanban_universal` (8)
@@ -96,12 +101,18 @@
 - `modulo_kanban_universal.email_outbox` — origem: `0010_kanban_professional`
 - `modulo_kanban_universal.email_preferences` — origem: `0010_kanban_professional`
 
-### `modulo_agenda` (6)
+### `modulo_agenda` (12)
 
+- `modulo_agenda.agenda_event` — origem: `0144_agenda_eventos`
 - `modulo_agenda.bloqueio` — origem: `0117_agenda_expediente_bloqueio`
 - `modulo_agenda.expediente` — origem: `0117_agenda_expediente_bloqueio`
+- `modulo_agenda.google_conexao` — origem: `0150_agenda_google_conexao`
+- `modulo_agenda.google_ocupado` — origem: `0151_agenda_google_ocupado_e_sincronizacao`
+- `modulo_agenda.google_sincronizacao` — origem: `0151_agenda_google_ocupado_e_sincronizacao`
+- `modulo_agenda.google_vinculo` — origem: `0150_agenda_google_conexao`
 - `modulo_agenda.recurso` — origem: `0116_agenda_base`
 - `modulo_agenda.regra` — origem: `0118_agenda_regra`
+- `modulo_agenda.reserva` — origem: `0143_agenda_reserva`
 - `modulo_agenda.servico` — origem: `0116_agenda_base`
 - `modulo_agenda.servico_recurso` — origem: `0116_agenda_base`
 
@@ -115,11 +126,19 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (39)
+### `modulo_atendimento` (57)
 
+- `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
+- `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
+- `modulo_atendimento.arquivos_enviaveis_auditoria` — origem: `0165_atendimento_arquivos_enviaveis_auditoria`
 - `modulo_atendimento.atendimento_event` — origem: `0111_atendimento_eventos`
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.avisos_automaticos` — origem: `0085_atendimento_textos_automaticos`
+- `modulo_atendimento.bot_avaliacoes_de_resposta` — origem: `0157_atendimento_testes_do_bot_ouro_e_avaliacoes`
+- `modulo_atendimento.bot_casos_de_ouro_do_tenant` — origem: `0157_atendimento_testes_do_bot_ouro_e_avaliacoes`
+- `modulo_atendimento.bot_casos_de_teste` — origem: `0141_atendimento_testes_do_bot`
+- `modulo_atendimento.bot_execucoes_de_teste` — origem: `0141_atendimento_testes_do_bot`
+- `modulo_atendimento.bot_publicacoes` — origem: `0141_atendimento_testes_do_bot`
 - `modulo_atendimento.campos_coletados` — origem: `0100_atendimento_campos_coletados`
 - `modulo_atendimento.canais` — origem: `0070_atendimento_base`
 - `modulo_atendimento.config_bot` — origem: `0092_atendimento_config_bot`
@@ -130,9 +149,11 @@
 - `modulo_atendimento.contatos_canal` — origem: `0070_atendimento_base`
 - `modulo_atendimento.conversa_etiquetas` — origem: `0126_atendimento_conversa_etiquetas`
 - `modulo_atendimento.conversa_eventos` — origem: `0095_atendimento_conversa_eventos`
+- `modulo_atendimento.conversa_formularios` — origem: `0156_atendimento_envio_formularios`
 - `modulo_atendimento.conversas` — origem: `0070_atendimento_base`
 - `modulo_atendimento.dados_fixos` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.documentos_conhecimento` — origem: `0121_atendimento_documentos_conhecimento`
+- `modulo_atendimento.documentos_conhecimento_auditoria` — origem: `0172_atendimento_documentos_conhecimento_auditoria`
 - `modulo_atendimento.etiquetas` — origem: `0125_atendimento_etiquetas`
 - `modulo_atendimento.faq` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.feriados` — origem: `0099_atendimento_horario`
@@ -141,7 +162,15 @@
 - `modulo_atendimento.ferramentas_config` — origem: `0113_atendimento_ferramentas`
 - `modulo_atendimento.ferramentas_config_historico` — origem: `0127_atendimento_autonomia_e_observacao`
 - `modulo_atendimento.horario_atendimento` — origem: `0099_atendimento_horario`
+- `modulo_atendimento.importacoes_url_conhecimento` — origem: `0162_atendimento_importacao_de_pagina_por_url`
+- `modulo_atendimento.lacunas_de_conhecimento` — origem: `0178_atendimento_lacunas_de_conhecimento`
+- `modulo_atendimento.lacunas_de_conhecimento_ocorrencias` — origem: `0178_atendimento_lacunas_de_conhecimento`
+- `modulo_atendimento.leituras_de_imagem` — origem: `0167_atendimento_leituras_de_imagem`
+- `modulo_atendimento.lembretes_anamnese_servico` — origem: `0171_atendimento_lembretes_da_agenda`
+- `modulo_atendimento.lembretes_config` — origem: `0171_atendimento_lembretes_da_agenda`
+- `modulo_atendimento.lembretes_enviados` — origem: `0171_atendimento_lembretes_da_agenda`
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
+- `modulo_atendimento.orcamentos_do_bot` — origem: `0181_atendimento_orcamentos_do_bot`
 - `modulo_atendimento.pausas_bot` — origem: `0086_atendimento_pausas_bot`
 - `modulo_atendimento.persona` — origem: `0098_atendimento_persona`
 - `modulo_atendimento.promessas_proibidas` — origem: `0103_atendimento_espera_e_promessas`

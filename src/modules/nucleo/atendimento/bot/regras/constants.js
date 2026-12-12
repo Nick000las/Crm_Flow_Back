@@ -68,6 +68,16 @@ export const PROMESSAS_PROIBIDAS_PADRAO = Object.freeze([
     padroes: Object.freeze([/\bgratis\b/u, /\bgratuit[ao]s?\b/u, /\bde\s+graca\b/u, /\bbrinde/u]),
   }),
   Object.freeze({
+    codigo: 'pagamento_confirmado',
+    descricao: 'pagamento confirmado, recebido ou aprovado (quem confere é a equipe, nunca o bot)',
+    padroes: Object.freeze([
+      /\bpagamento\s+(?:ja\s+)?(?:foi\s+|esta\s+|ficou\s+)?(?:confirmad|aprovad|compensad|identificad)/u,
+      /\b(?:pix|boleto|comprovante)\s+(?:ja\s+)?(?:foi\s+|esta\s+)?(?:confirmad|aprovad|compensad)/u,
+      /\b(?:confirmamos|confirmei|identificamos|identifiquei|compensou)\s+(?:o\s+|a\s+)?(?:seu\s+|sua\s+)?(?:pagamento|pix|boleto|transferencia)/u,
+      /\b(?:recebemos|recebi)\s+(?:o\s+|a\s+)?(?:seu\s+|sua\s+)?(?:pagamento|pix|transferencia)/u,
+    ]),
+  }),
+  Object.freeze({
     codigo: 'resultado_garantido',
     descricao: 'resultado, cura ou aprovação garantidos',
     padroes: Object.freeze([

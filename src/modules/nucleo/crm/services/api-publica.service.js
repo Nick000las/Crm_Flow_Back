@@ -1,6 +1,8 @@
 /**
  * @file Casos de uso da API pública interna do CRM (identificação, oportunidade, tags e links).
  */
+import { z } from 'zod';
+
 import { AppError, erroDeConflito, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { featureAtiva, garantirFeature } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
@@ -19,6 +21,7 @@ import {
   buscarOportunidadeAbertaNoPipeline,
   comTravaDaSegundaVenda,
 } from '../adapters/crm-destino-oportunidade.repository.js';
+import { buscarSituacaoDosLinks } from '../adapters/crm-form-links.repository.js';
 import { lerAutoresDosCampos } from '../adapters/crm-lead-events.repository.js';
 import {
   buscarOportunidade,
@@ -105,7 +108,7 @@ import {
   semAsChaves,
   triarCamposDoBot,
 } from './campos-pelo-bot.service.js';
-import { listarItens as listarItensDoCatalogo } from './catalogo.service.js';
+import { listarItensParaOBot as listarItensDoCatalogo } from './catalogo.service.js';
 import { resolverDestino } from './destino-oportunidade.service.js';
 import { obterRegras } from './duplicidade.service.js';
 import { etapaDeEntradaDoFunil } from './entrada-funil.service.js';
@@ -633,9 +636,9 @@ export async function listarCamposLegiveis(ator) {
  *
  * @param {Ator} ator
  * @param {{ busca?: string, limite?: number }} [entrada]
- * @returns {Promise<{ itens: { id: string, nome: string, descricao: string | null,
- *   preco: { centavos: number, aPartirDe: boolean } | null, atualizadoEm: string }[],
- *   truncado: boolean }>}
+ * @returns {Promise<{ itens: ({ id: string, nome: string, descricao: string | null,
+ *   preco: { centavos: number, aPartirDe: boolean } | null, atualizadoEm: string }
+ *   & Record<string, unknown>)[], truncado: boolean }>}
  */
 export async function listarCatalogo(ator, entrada) {
   const { tenantId } = await validarAtor(ator);
@@ -649,14 +652,17 @@ export async function listarCatalogo(ator, entrada) {
     limite,
   });
 
+  // S2-AJ02: os campos estruturados preenchidos (tipo, composição, prazo, preço especial
+  // vigente no lugar de `preco`, com `precoCheio`) seguem junto; `ativo` e `criadoEm`, não.
   return {
-    itens: itens.map(({ id, nome, descricao, preco, atualizadoEm }) => ({
-      id,
-      nome,
-      descricao,
-      preco,
-      atualizadoEm,
-    })),
+    itens: itens.map((item) => {
+      const paraOBot = { ...item };
+
+      delete paraOBot.ativo;
+      delete paraOBot.criadoEm;
+
+      return paraOBot;
+    }),
     truncado,
   };
 }
@@ -1146,11 +1152,14 @@ export async function registrarResumoDaConversa(ator, pessoaId, entrada) {
  * Exige `formulario.gerar_link` e a flag `crm.formularios`. Link ativo da
  * pessoa no formulário é reaproveitado; o atendimento envia a URL.
  *
+ * `linkId` foi acrescentado em S2-E02 (aditivo): o atendimento guarda qual link saiu
+ * para mostrar "enviada", "preenchida" ou "expirada" depois.
+ *
  * @param {Ator} ator
  * @param {string} pessoaId
  * @param {string} formId
  * @param {{ oportunidadeId?: string }} [opcoes]
- * @returns {Promise<{ url: string, expiraEm: Date }>}
+ * @returns {Promise<{ url: string, expiraEm: Date, linkId: string }>}
  */
 export async function gerarLinkFormulario(ator, pessoaId, formId, opcoes) {
   const { tenantId, usuarioId } = await validarAtor(ator);
@@ -1168,7 +1177,39 @@ export async function gerarLinkFormulario(ator, pessoaId, formId, opcoes) {
     usuarioId,
   });
 
-  return { url, expiraEm: link.expiraEm };
+  return { url, expiraEm: link.expiraEm, linkId: link.id };
+}
+
+/** Links por consulta da situação (a conversa mostra até 20 envios). */
+const LIMITE_DE_LINKS_NA_CONSULTA = 50;
+
+/**
+ * Situação de links de formulário pelo id (S2-E02, C3 v3 aditivo): `enviada` (ativo e no
+ * prazo), `preenchida` (respondido) ou `expirada` (vencido ou revogado), mais as datas. Sem
+ * token e sem respostas. Id de outro tenant não volta. Sem ator: recebe o tenant, como
+ * `podeReceberMarketing`.
+ *
+ * @param {string} tenantId
+ * @param {string[]} linkIds
+ * @returns {Promise<{ id: string, formulario: { id: string, nome: string }, status: string, expiraEm: Date, respondidoEm: Date | null, revogadoEm: Date | null }[]>}
+ */
+export async function lerSituacaoDosLinksFormulario(tenantId, linkIds) {
+  const tenant = validar(atorSchema.shape.tenantId, tenantId);
+  const ids = validar(
+    z.array(z.string().uuid('Id de link inválido')).max(LIMITE_DE_LINKS_NA_CONSULTA),
+    linkIds,
+  );
+
+  await garantirCrmAtivo(tenant);
+
+  return (await buscarSituacaoDosLinks(tenant, ids)).map((linha) => ({
+    id: linha.id,
+    formulario: { id: linha.formulario_id, nome: linha.formulario_nome },
+    status: linha.status,
+    expiraEm: linha.expira_em,
+    respondidoEm: linha.respondido_em,
+    revogadoEm: linha.revogado_em,
+  }));
 }
 
 // ---------------------------------------------------------------------------

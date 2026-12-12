@@ -2,8 +2,15 @@
  * @file Função pura de horários livres (S2-B01, docs/produto/agenda.md): dado o expediente, os
  * bloqueios, os agendamentos, o serviço e a regra AG-06, devolve os inícios possíveis numa janela.
  * Não lê banco, não cria agendamento e não consulta o relógio: `agora` entra como parâmetro.
+ * `avaliarHorario` (S2-B02) confere UM início pedido com as mesmas regras e diz o motivo quando
+ * ele não serve; é o que a reserva do C14 usa dentro da trava do recurso.
  */
-import { PASSO_MINIMO_MINUTOS, REGRA_PADRAO, TEMPO } from '../constants.js';
+import {
+  MOTIVOS_DE_INDISPONIBILIDADE,
+  PASSO_MINIMO_MINUTOS,
+  REGRA_PADRAO,
+  TEMPO,
+} from '../constants.js';
 import {
   chaveDoDia,
   chaveDoDiaLocal,
@@ -192,4 +199,89 @@ export function calcularHorariosLivres(entrada) {
   }
 
   return horarios;
+}
+
+/** Se o atendimento cabe inteiro num turno do expediente do dia local em que começa. */
+function cabeNoExpediente(atendimento, expediente, fuso) {
+  const partes = partesLocais(atendimento.inicio, fuso);
+  const dia = { ano: partes.ano, mes: partes.mes, dia: partes.dia };
+
+  return expediente.some((turno) => {
+    if (turno.diaSemana !== diaDaSemana(dia)) {
+      return false;
+    }
+
+    const abre = instanteLocal(dia, turno.inicioMinutos, fuso);
+    const fecha = instanteLocal(dia, turno.fimMinutos, fuso);
+
+    return (
+      abre !== null && fecha !== null && atendimento.inicio >= abre && atendimento.fim <= fecha
+    );
+  });
+}
+
+/**
+ * Confere um início pedido com as regras de `calcularHorariosLivres`, sem grade: qualquer minuto
+ * dentro do expediente serve. Os motivos saem nesta ordem (o primeiro que pega):
+ * `passado`, `antecedencia_minima`, `antecedencia_maxima`, `fora_do_expediente`, `bloqueado`,
+ * `ocupado` (contando o intervalo depois deste e o de cada agendamento) e `limite_do_dia`.
+ *
+ * @param {Omit<EntradaDeHorarios, 'janela' | 'passoMinutos'> & { inicio: Instante }} entrada
+ * @returns {{ livre: true, inicio: string, fim: string, data: string } |
+ *   { livre: false, motivo: string }}
+ */
+export function avaliarHorario(entrada) {
+  const { fuso, servico, expediente } = entrada;
+  const regra = entrada.regra ?? REGRA_PADRAO;
+  const motivos = MOTIVOS_DE_INDISPONIBILIDADE;
+
+  validarServico(servico, PASSO_MINIMO_MINUTOS);
+
+  const inicio = paraMs(entrada.inicio, 'inicio');
+  const agora = paraMs(entrada.agora, 'agora');
+  const atendimento = { inicio, fim: inicio + servico.duracaoMinutos * TEMPO.MS_POR_MINUTO };
+  const comIntervalo = {
+    inicio,
+    fim: atendimento.fim + (servico.intervaloMinutos ?? 0) * TEMPO.MS_POR_MINUTO,
+  };
+  const bloqueios = (entrada.bloqueios ?? []).map((item) => intervaloEmMs(item, 'bloqueios'));
+  const agendamentos = (entrada.agendamentos ?? []).map((item) => ({
+    ...intervaloEmMs(item, 'agendamentos', (item.intervaloMinutos ?? 0) * TEMPO.MS_POR_MINUTO),
+    inicioReal: paraMs(item.inicio, 'agendamentos.inicio'),
+  }));
+  const ocupados = [
+    ...agendamentos,
+    ...(entrada.ocupacoes ?? []).map((item) => intervaloEmMs(item, 'ocupacoes')),
+  ];
+  const chave = chaveDoDiaLocal(inicio, fuso);
+  const doDia = agendamentos.filter((item) => chaveDoDiaLocal(item.inicioReal, fuso) === chave);
+
+  const recusas = [
+    [inicio < agora, motivos.PASSADO],
+    [
+      inicio < agora + regra.antecedenciaMinimaMinutos * TEMPO.MS_POR_MINUTO,
+      motivos.ANTECEDENCIA_MINIMA,
+    ],
+    [
+      regra.antecedenciaMaximaDias !== null &&
+        inicio > agora + regra.antecedenciaMaximaDias * TEMPO.MS_POR_DIA,
+      motivos.ANTECEDENCIA_MAXIMA,
+    ],
+    [!cabeNoExpediente(atendimento, expediente, fuso), motivos.FORA_DO_EXPEDIENTE],
+    [bloqueios.some((bloqueio) => sobrepoe(atendimento, bloqueio)), motivos.BLOQUEADO],
+    [ocupados.some((ocupado) => sobrepoe(comIntervalo, ocupado)), motivos.OCUPADO],
+    [regra.limitePorDia !== null && doDia.length >= regra.limitePorDia, motivos.LIMITE_DO_DIA],
+  ];
+  const recusa = recusas.find(([pega]) => pega);
+
+  if (recusa) {
+    return { livre: false, motivo: recusa[1] };
+  }
+
+  return {
+    livre: true,
+    inicio: new Date(atendimento.inicio).toISOString(),
+    fim: new Date(atendimento.fim).toISOString(),
+    data: chave,
+  };
 }

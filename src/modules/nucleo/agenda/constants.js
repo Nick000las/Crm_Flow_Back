@@ -1,6 +1,7 @@
 /**
  * @file Constantes do módulo agenda (S2-B01): chave, flag, papéis, tipos fechados, limites que
- * espelham as migrations 0116 a 0118 e a regra padrão de agendamento (AG-06).
+ * espelham as migrations 0116 a 0118 e a regra padrão de agendamento (AG-06); e, do S2-B02 (C14),
+ * os estados, origens e motivos da reserva, os limites e os eventos da agenda (0143 e 0144).
  */
 import { PAGINATION, ROLES } from '#shared/constants/index.js';
 
@@ -60,6 +61,98 @@ export const TEMPO = Object.freeze({
   DIAS_POR_SEMANA: 7,
   /** Casas de um mês, dia, hora ou minuto numa chave de texto (`2026-03-08`). */
   CASAS_DATA: 2,
+});
+
+/**
+ * Estados da reserva (S2-B02, C14; CHECK da migration 0143). Só `pendente_confirmacao` e
+ * `confirmada` ocupam o horário (a restrição de exclusão vale só entre elas).
+ */
+export const ESTADOS_DA_RESERVA = Object.freeze({
+  PENDENTE: 'pendente_confirmacao',
+  CONFIRMADA: 'confirmada',
+  CANCELADA: 'cancelada',
+});
+
+/** Quem pediu a reserva (CHECK da 0143). */
+export const ORIGENS_DA_RESERVA = Object.freeze({
+  BOT: 'bot',
+  EQUIPE: 'equipe',
+  AUTOMACAO: 'automacao',
+});
+
+/** Por que a reserva foi cancelada (CHECK da 0143). `expirada`: pendente que venceu. */
+export const MOTIVOS_DE_CANCELAMENTO = Object.freeze({
+  CLIENTE: 'cliente',
+  EQUIPE: 'equipe',
+  EXPIRADA: 'expirada',
+});
+
+/**
+ * Por que um horário não pode ser reservado (`details.motivo` do 409 do C14), na ordem em que
+ * são conferidos. Lista fechada: quem consome (o bot) traduz para a linguagem do cliente.
+ */
+export const MOTIVOS_DE_INDISPONIBILIDADE = Object.freeze({
+  PASSADO: 'passado',
+  ANTECEDENCIA_MINIMA: 'antecedencia_minima',
+  ANTECEDENCIA_MAXIMA: 'antecedencia_maxima',
+  FORA_DO_EXPEDIENTE: 'fora_do_expediente',
+  BLOQUEADO: 'bloqueado',
+  OCUPADO: 'ocupado',
+  LIMITE_DO_DIA: 'limite_do_dia',
+});
+
+/** Limites da reserva e da consulta de disponibilidade (C14). */
+export const LIMITES_DA_RESERVA = Object.freeze({
+  CHAVE_MAXIMA: 200,
+  /** Quanto uma reserva pendente segura o horário, se quem pede não disser. */
+  EXPIRACAO_PADRAO_MINUTOS: 30,
+  EXPIRACAO_MINIMA_MINUTOS: 1,
+  EXPIRACAO_MAXIMA_MINUTOS: 10_080,
+  /** Horários devolvidos por uma consulta (somando os recursos). */
+  HORARIOS_POR_CONSULTA_PADRAO: 50,
+  HORARIOS_POR_CONSULTA_MAXIMO: 500,
+  /** Recursos percorridos numa consulta só por serviço. */
+  RECURSOS_POR_CONSULTA_MAXIMO: 50,
+  /**
+   * Folga, em dias, ao ler as reservas em volta de um horário: cobre o dia local inteiro em
+   * qualquer fuso (para o limite por dia) e a reserva longa que começou antes.
+   */
+  FOLGA_DE_LEITURA_DIAS: 2,
+  /** Espera máxima da transação que segura a trava do recurso (ms). */
+  TEMPO_DA_TRANSACAO_MS: 20_000,
+});
+
+/** Limites da leitura da tela da agenda (S2-B03). */
+export const LIMITES_DO_QUADRO = Object.freeze({
+  /** Dias por consulta de reservas ou de quadro. */
+  DIAS_MAXIMO: 31,
+  /** Reservas devolvidas por consulta; passou disso, `truncado: true`. */
+  RESERVAS_MAXIMO: 2000,
+  /** Pessoas resolvidas por chamada ao CRM (o máximo da busca por ids). */
+  PESSOAS_POR_CHAMADA: 20,
+});
+
+/** Eventos da agenda no outbox do C1 (fonte `agenda`, migration 0144). */
+export const EVENTOS_DA_AGENDA = Object.freeze({
+  RESERVA_CRIADA: 'agenda.reserva_criada',
+  RESERVA_CONFIRMADA: 'agenda.reserva_confirmada',
+  RESERVA_REMARCADA: 'agenda.reserva_remarcada',
+  RESERVA_CANCELADA: 'agenda.reserva_cancelada',
+  // S2-B06: o cliente confirmou a presença pelo botão do lembrete (só um carimbo, o estado não muda).
+  RESERVA_CONFIRMADA_PELO_CLIENTE: 'agenda.reserva_confirmada_pelo_cliente',
+});
+
+/** `entidade.tipo` dos eventos da agenda. */
+export const ENTIDADE_DO_EVENTO_DA_AGENDA = 'reserva';
+
+/** Versão do payload dos eventos da agenda (sobe só quando uma chave sai ou muda de sentido). */
+export const VERSAO_DOS_EVENTOS_DA_AGENDA = '1';
+
+/** SQLSTATE do Postgres que o service traduz. */
+export const SQLSTATE = Object.freeze({
+  UNICIDADE: '23505',
+  FK: '23503',
+  EXCLUSAO: '23P01',
 });
 
 /** Grade de horários oferecida quando a chamada não pede outra (minutos). */

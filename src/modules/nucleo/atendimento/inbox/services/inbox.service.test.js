@@ -609,6 +609,28 @@ describe('listarMensagens', () => {
     );
   });
 
+  it('imagem lida pelo bot leva a nota; sem leitura, `null` (S2-D05)', async () => {
+    listarMensagensDaConversa.mockResolvedValue([
+      linhaDaMensagem({
+        id: 'msg-lida',
+        direcao: 'entrada',
+        tipo: 'imagem',
+        leituraTipo: 'comprovante_de_pagamento',
+        leituraNota: 'Comprovante de pagamento detectado: R$ 150,00 em 11/12',
+      }),
+      linhaDaMensagem({ id: 'msg-sem', direcao: 'entrada', tipo: 'imagem' }),
+    ]);
+
+    const { itens } = await listarMensagens(DONO, CONVERSA, { limite: LIMITE });
+
+    expect(itens[0].leituraDaImagem).toEqual({
+      tipo: 'comprovante_de_pagamento',
+      nota: 'Comprovante de pagamento detectado: R$ 150,00 em 11/12',
+    });
+
+    expect(itens[1].leituraDaImagem).toBeNull();
+  });
+
   it('mensagem do atendente: autor, tiques, envio, erro e o campo do motivo (S1-A05)', async () => {
     listarMensagensDaConversa.mockResolvedValue([
       linhaDaMensagem({
@@ -628,8 +650,10 @@ describe('listarMensagens', () => {
       tipoExterno: null,
       conteudo: 'Olá',
       transcricao: null,
+      leituraDaImagem: null,
       template: null,
       midia: null,
+      orcamentoEnviado: null,
       autor: { tipo: 'atendente', usuarioId: EU, nome: 'Bia' },
       statusEntrega: 'falhou',
       envioEstado: 'falhou',
@@ -639,6 +663,18 @@ describe('listarMensagens', () => {
       criadaEm: DATA.toISOString(),
       seq: '41',
     });
+  });
+
+  const NUMERO_DO_ORCAMENTO = 3;
+
+  it('S2-D04: o PDF do orçamento enviado pelo bot traz o número para o rótulo da bolha', async () => {
+    listarMensagensDaConversa.mockResolvedValue([
+      linhaDaMensagem({ tipoEnvio: 'ia', usuarioId: null, orcamentoNumero: NUMERO_DO_ORCAMENTO }),
+    ]);
+
+    const [mensagem] = (await listarMensagens(DONO, CONVERSA, { limite: LIMITE })).itens;
+
+    expect(mensagem.orcamentoEnviado).toEqual({ numero: NUMERO_DO_ORCAMENTO });
   });
 
   it('autor: cliente, bot e sistema; entrada sem status de entrega', async () => {

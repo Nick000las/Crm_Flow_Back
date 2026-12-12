@@ -18,7 +18,8 @@ import { IA_PROVEDOR } from '../constants.js';
  * Erro sai como `ErroDaIA`: `transitorio` diz se vale tentar de novo (rede,
  * timeout, 429, 5xx); 4xx é definitivo.
  *
- * @typedef {{ role: string, content: string }} MensagemDaIA
+ * @typedef {{ role: string, content: string | Record<string, unknown>[] }} MensagemDaIA  `content` em
+ *   partes (texto e `image_url`) só na leitura de imagens (S2-D05)
  * @typedef {{
  *   texto: string, tokensEntrada: number, tokensSaida: number, tokensCache: number,
  *   usageAusente: boolean,

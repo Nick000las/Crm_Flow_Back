@@ -54,8 +54,9 @@ const iso = (data) => (data ? new Date(data).toISOString() : null);
  * Frase da ferramenta para quem aprova; erro ou ausência: `null`.
  *
  * @param {LinhaDaChamada} linha
+ * @param {Record<string, unknown>} [contextos]  por ferramenta, o que `contextoDoResumo` devolveu
  */
-function resumoDaChamada(linha) {
+function resumoDaChamada(linha, contextos = {}) {
   const ferramenta = obterFerramenta(linha.ferramenta);
 
   if (typeof ferramenta?.resumoParaHumano !== 'function' || !linha.entrada) {
@@ -63,7 +64,11 @@ function resumoDaChamada(linha) {
   }
 
   try {
-    const texto = ferramenta.resumoParaHumano(linha.entrada, linha.saida ?? undefined);
+    const texto = ferramenta.resumoParaHumano(
+      linha.entrada,
+      linha.saida ?? undefined,
+      contextos[linha.ferramenta],
+    );
 
     return typeof texto === 'string' ? sanearParaAuditoria(texto.slice(0, RESUMO_MAXIMO)) : null;
   } catch {
@@ -75,8 +80,9 @@ function resumoDaChamada(linha) {
  * O item da resposta. A entrada sai saneada (documentos mascarados, textos cortados).
  *
  * @param {LinhaDaChamada} linha
+ * @param {Record<string, unknown>} [contextos]
  */
-export function itemDaChamada(linha) {
+export function itemDaChamada(linha, contextos = {}) {
   return {
     id: linha.id,
     conversaId: linha.conversaId,
@@ -88,7 +94,7 @@ export function itemDaChamada(linha) {
     codigo: linha.codigo ?? null,
     entrada: sanearParaAuditoria(linha.entrada),
     saida: linha.saida ?? null,
-    resumo: resumoDaChamada(linha),
+    resumo: resumoDaChamada(linha, contextos),
     criadaEm: iso(linha.criadaEm),
     atualizadaEm: iso(linha.atualizadaEm),
     decisao: linha.decididaPorId
@@ -101,6 +107,41 @@ export function itemDaChamada(linha) {
         }
       : null,
   };
+}
+
+/**
+ * O contexto do resumo de cada ferramenta que o pede (`contextoDoResumo`), buscado uma vez para
+ * as chamadas listadas. Erro na busca: sem contexto (o resumo cai no texto genérico).
+ *
+ * @param {string} tenantId
+ * @param {LinhaDaChamada[]} linhas
+ * @returns {Promise<Record<string, unknown>>}
+ */
+async function contextosDosResumos(tenantId, linhas) {
+  /** @type {Record<string, unknown>} */
+  const contextos = {};
+  const nomes = [...new Set(linhas.map((linha) => linha.ferramenta))];
+
+  await Promise.all(
+    nomes.map(async (nome) => {
+      const ferramenta = obterFerramenta(nome);
+
+      if (typeof ferramenta?.contextoDoResumo !== 'function') {
+        return;
+      }
+
+      try {
+        contextos[nome] = await ferramenta.contextoDoResumo(
+          tenantId,
+          linhas.filter((linha) => linha.ferramenta === nome).map((linha) => linha.entrada),
+        );
+      } catch {
+        // Sem o contexto, o resumo é genérico: a lista nunca falha por causa dele.
+      }
+    }),
+  );
+
+  return contextos;
 }
 
 /**
@@ -133,7 +174,9 @@ export async function listarChamadas(leitor, conversaId) {
     limite: LIMITES_DAS_FERRAMENTAS.LISTA_POR_CONVERSA,
   });
 
-  return { itens: linhas.map(itemDaChamada) };
+  const contextos = await contextosDosResumos(leitor.tenantId, linhas);
+
+  return { itens: linhas.map((linha) => itemDaChamada(linha, contextos)) };
 }
 
 /** @param {Leitor} leitor */
@@ -199,7 +242,11 @@ async function gravarDecisao(leitor, chamadaId, tipo, motivo = {}) {
 async function itemAtual(leitor, conversaId, chamadaId) {
   const linha = await lerChamada(leitor.tenantId, { conversaId, chamadaId });
 
-  return itemDaChamada(/** @type {LinhaDaChamada} */ (linha));
+  const contextos = await contextosDosResumos(leitor.tenantId, [
+    /** @type {LinhaDaChamada} */ (linha),
+  ]);
+
+  return itemDaChamada(/** @type {LinhaDaChamada} */ (linha), contextos);
 }
 
 /**

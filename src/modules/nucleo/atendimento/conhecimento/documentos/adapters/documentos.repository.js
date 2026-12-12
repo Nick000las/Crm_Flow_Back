@@ -14,8 +14,11 @@ import { getTenantClient } from '#core/db/tenantClient.js';
  *   id: string, nome: string, tipo: string, tamanhoBytes: number, estado: string,
  *   motivoErro: string | null, versao: number, paginas: number | null, totalTrechos: number,
  *   totalTokens: number, arquivoId: string | null, criadoEm: Date, atualizadoEm: Date,
- *   processadoEm: Date | null,
+ *   processadoEm: Date | null, origem: string, url: string | null, urlCanonica: string | null,
+ *   importadoEm: Date | null, arquivadoEm: Date | null, validoAte: Date | null,
+ *   categoria: string | null,
  * }} DocumentoSalvo
+ * @typedef {{ campo: string, antes: string | null, depois: string | null }} LinhaDeAuditoria
  * @typedef {{ posicao: number, texto: string, pagina: number | null, tokens: number,
  *   embedding: number[] }} TrechoParaGravar
  * @typedef {{ trechoId: string, documentoId: string, documento: string, posicao: number,
@@ -36,7 +39,14 @@ const COLUNAS = Prisma.sql`
   arquivo_id::text AS "arquivoId",
   created_at AS "criadoEm",
   updated_at AS "atualizadoEm",
-  processado_em AS "processadoEm"
+  processado_em AS "processadoEm",
+  origem,
+  url,
+  url_canonica AS "urlCanonica",
+  importado_em AS "importadoEm",
+  arquivado_em AS "arquivadoEm",
+  valido_ate AS "validoAte",
+  categoria
 `;
 
 /** @param {number[]} vetor */
@@ -424,5 +434,61 @@ export function buscarTrechosPorVetor(tenantId, { vetor, limite, efSearch }) {
           c.posicao
       `
     );
+  });
+}
+
+/**
+ * S2-C05: grava validade, arquivamento e categoria do documento e a trilha de auditoria, numa
+ * transação (RLS e filtro de tenant). Documento inexistente: `null`, nada gravado.
+ *
+ * @param {string} tenantId
+ * @param {string} id
+ * @param {{ validoAte: Date | null, arquivadoEm: Date | null, categoria: string }} valores
+ * @param {{ usuarioId: string | null, nome: string, linhas: LinhaDeAuditoria[] }} auditoria
+ * @returns {Promise<DocumentoSalvo | null>}
+ */
+export function atualizarConfiguracaoDoDocumento(tenantId, id, valores, auditoria) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = /** @type {DocumentoSalvo[]} */ (
+      await tx.$queryRaw`
+        UPDATE modulo_atendimento.documentos_conhecimento
+        SET
+          valido_ate = ${valores.validoAte}::timestamptz,
+          arquivado_em = ${valores.arquivadoEm}::timestamptz,
+          categoria = ${valores.categoria}
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND id = ${id}::uuid
+        RETURNING
+          ${COLUNAS}
+      `
+    );
+
+    const atualizado = linhas[0] ?? null;
+
+    if (!atualizado || auditoria.linhas.length === 0) {
+      return atualizado;
+    }
+
+    const registros = auditoria.linhas.map(
+      (linha) => Prisma.sql`(
+        ${tenantId}::uuid,
+        ${id}::uuid,
+        ${auditoria.nome},
+        ${linha.campo},
+        ${linha.antes},
+        ${linha.depois},
+        ${auditoria.usuarioId}::uuid
+      )`,
+    );
+
+    await tx.$executeRaw`
+      INSERT INTO
+        modulo_atendimento.documentos_conhecimento_auditoria (tenant_id, documento_id, nome, campo, antes, depois, usuario_id)
+      VALUES
+        ${Prisma.join(registros)}
+    `;
+
+    return atualizado;
   });
 }

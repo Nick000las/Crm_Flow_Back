@@ -96,6 +96,8 @@ export const CODIGOS_DA_FERRAMENTA = Object.freeze({
   DESCONTO_ACIMA_DO_TETO: 'desconto_acima_do_teto',
   /** Ferramenta que dá desconto sem teto definido pelo dono: nunca roda (VEN-08). */
   SEM_TETO_DE_DESCONTO: 'sem_teto_de_desconto',
+  /** Janela de 24 h fechada: só template sai (S2-D01, enviar_arquivo). */
+  FORA_DA_JANELA: 'fora_da_janela',
 });
 
 /** Limites do motor. */
@@ -123,6 +125,20 @@ export const LIMITES_DAS_FERRAMENTAS = Object.freeze({
   LISTA_POR_CONVERSA: 50,
   /** Chave de idempotência. */
   CHAVE_MAXIMA: 200,
+});
+
+/**
+ * Laço de leitura (S2-B05, extensão do C13): o resultado de uma ferramenta de leitura liberada em
+ * "Faz sozinho" volta ao modelo na mesma rodada. No máximo UMA ida e volta a mais por rodada, com
+ * até `LEITURAS_POR_RODADA` leituras, cada resultado cortado em `CARACTERES_POR_RESULTADO`
+ * (a consulta da agenda cabe com folga: 6 horários dão ~900 caracteres).
+ */
+export const LIMITES_DO_LACO_DE_LEITURA = Object.freeze({
+  CHAMADAS_EXTRAS: 1,
+  LEITURAS_POR_RODADA: 2,
+  CARACTERES_POR_RESULTADO: 2_000,
+  /** O pedido do modelo (a primeira resposta) que volta junto, para ele ver o que pediu. */
+  CARACTERES_DO_PEDIDO: 1_000,
 });
 
 /**

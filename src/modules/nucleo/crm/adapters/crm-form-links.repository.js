@@ -217,6 +217,39 @@ export function buscarLinksDaPessoa(tenantId, leadId) {
 }
 
 /**
+ * Situação de links pelo id (S2-E02, o atendimento mostra "preenchida em"). Só status, datas e
+ * o nome do formulário: sem token e sem respostas. Id de outro tenant não volta.
+ *
+ * @param {string} tenantId
+ * @param {string[]} linkIds
+ * @returns {Promise<{ id: string, formulario_id: string, formulario_nome: string, status: string, expira_em: Date, respondido_em: Date | null, revogado_em: Date | null }[]>}
+ */
+export function buscarSituacaoDosLinks(tenantId, linkIds) {
+  if (linkIds.length === 0) {
+    return Promise.resolve([]);
+  }
+
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        k.id::text,
+        k.form_id::text AS formulario_id,
+        f.name AS formulario_nome,
+        ${STATUS_DERIVADO_SQL} AS status,
+        k.expires_at AS expira_em,
+        k.submitted_at AS respondido_em,
+        k.revoked_at AS revogado_em
+      FROM
+        modulo_crm.crm_form_link k ${JUNCOES_SQL}
+      WHERE
+        k.tenant_id = ${tenantId}::uuid
+        AND k.id IN (${Prisma.join(linkIds.map((id) => Prisma.sql`${id}::uuid`))})
+    `,
+  );
+}
+
+/**
  * Revoga o link ativo, mesmo vencido. Outro estado: `undefined`.
  *
  * @param {string} tenantId

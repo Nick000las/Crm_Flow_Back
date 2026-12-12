@@ -138,7 +138,7 @@ async function responsavelQueRecebe(tenantId, usuarioId) {
  * @param {{ oportunidadeId?: string | null, pessoaId?: string }} alvo
  * @returns {Promise<Record<string, any>>}
  */
-async function oportunidadeDoPedido({ tenantId, papel }, { oportunidadeId, pessoaId }) {
+export async function oportunidadeDoPedido({ tenantId, papel }, { oportunidadeId, pessoaId }) {
   if (oportunidadeId) {
     await garantirOportunidadeVisivel(tenantId, oportunidadeId, papel);
 

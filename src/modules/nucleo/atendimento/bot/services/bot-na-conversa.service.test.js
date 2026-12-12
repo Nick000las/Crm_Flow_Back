@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   avisarSemFalhar: vi.fn(),
   featureAtiva: vi.fn(),
   botEstaLigado: vi.fn(),
+  modoObservacaoLigado: vi.fn(),
 }));
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
@@ -34,6 +35,10 @@ vi.mock('#core/tenant/module-access.js', () => ({
 
 vi.mock('../../configuracao/services/bot.service.js', () => ({
   botEstaLigado: mocks.botEstaLigado,
+}));
+
+vi.mock('../../ferramentas/services/configuracao.service.js', () => ({
+  modoObservacaoLigado: mocks.modoObservacaoLigado,
 }));
 
 vi.mock('../adapters/bot-na-conversa.repository.js', () => ({
@@ -94,6 +99,7 @@ beforeEach(() => {
   mocks.avisarSemFalhar.mockResolvedValue(undefined);
   mocks.featureAtiva.mockResolvedValue(true);
   mocks.botEstaLigado.mockResolvedValue(true);
+  mocks.modoObservacaoLigado.mockResolvedValue(false);
 });
 
 describe('obterBotDaConversa', () => {
@@ -121,6 +127,12 @@ describe('obterBotDaConversa', () => {
         pausadoPorLoop: false,
         podeDevolver: true,
         podePausar: true,
+        quemResponde: {
+          responde: 'humano',
+          motivo: 'Uma pessoa da equipe já respondeu nesta conversa.',
+          regraAplicada: 'humano_na_conversa',
+          observa: false,
+        },
       },
     });
   });
@@ -183,6 +195,74 @@ describe('obterBotDaConversa', () => {
     await expect(obterBotDaConversa(OPERADOR, CONVERSA)).rejects.toMatchObject({
       statusCode: HTTP_STATUS.NOT_FOUND,
     });
+  });
+});
+
+describe('obterBotDaConversa: quem responde (S2-AJ04)', () => {
+  /** @param {object} extra */
+  const regra = async (extra = {}) => {
+    mocks.lerBotDaConversa.mockResolvedValue(linha(extra));
+
+    const { bot } = await obterBotDaConversa(OPERADOR, CONVERSA);
+
+    return bot.quemResponde.regraAplicada;
+  };
+
+  it.each([
+    [{}, 'bot_ativo'],
+    [{ modoIa: 'shadow' }, 'bot_em_sombra'],
+    [{ modoIa: 'desativado', pausadoAte: PRAZO }, 'pausa_manual'],
+    [{ modoIa: 'desativado' }, 'bot_desativado_na_conversa'],
+    [{ saidaHumana: true }, 'humano_na_conversa'],
+    [{ aguardandoHumano: true, transbordoPendente: true }, 'aguardando_humano'],
+    [
+      { aguardandoHumano: true, transbordoPendente: true, transbordoGatilho: 'etapa' },
+      'etapa_parar_bot',
+    ],
+    [{ pausadoPorLoop: true }, 'pausado_por_loop'],
+    [{ status: 'resolvida' }, 'conversa_resolvida'],
+  ])('linha %o: %s', async (extra, esperada) => {
+    await expect(regra(extra)).resolves.toBe(esperada);
+  });
+
+  it('o campo antigo `motivo` não muda (compatível): aguardando + loop segue `pausado_por_loop`', async () => {
+    mocks.lerBotDaConversa.mockResolvedValue(
+      linha({ aguardandoHumano: true, transbordoPendente: true, pausadoPorLoop: true }),
+    );
+
+    const { bot } = await obterBotDaConversa(OPERADOR, CONVERSA);
+
+    expect(bot.motivo).toBe('pausado_por_loop');
+    expect(bot.quemResponde.regraAplicada).toBe('aguardando_humano');
+  });
+
+  it('tenant: flag de IA, chave do bot e modo observação (que vale com o bot desligado)', async () => {
+    mocks.featureAtiva.mockResolvedValueOnce(false);
+
+    await expect(regra()).resolves.toBe('ia_desligada');
+    expect(mocks.modoObservacaoLigado).not.toHaveBeenCalled();
+
+    mocks.botEstaLigado.mockResolvedValueOnce(false);
+
+    await expect(regra()).resolves.toBe('bot_desligado');
+
+    mocks.botEstaLigado.mockResolvedValueOnce(false);
+    mocks.modoObservacaoLigado.mockResolvedValueOnce(true);
+
+    const { bot } = await obterBotDaConversa(OPERADOR, CONVERSA);
+
+    expect(bot.quemResponde).toMatchObject({
+      responde: 'humano',
+      regraAplicada: 'observacao',
+      observa: true,
+    });
+  });
+
+  it('erro ao ler o modo observação: desligado, sem derrubar a leitura', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.modoObservacaoLigado.mockRejectedValueOnce(new Error('cache fora'));
+
+    await expect(regra()).resolves.toBe('bot_ativo');
   });
 });
 

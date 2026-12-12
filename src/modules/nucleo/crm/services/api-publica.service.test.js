@@ -13,6 +13,7 @@ import {
   comTravaDoTelefone,
 } from '../adapters/crm-api-publica.repository.js';
 import { listarItens as listarItensRepository } from '../adapters/crm-catalogo.repository.js';
+import { buscarSituacaoDosLinks } from '../adapters/crm-form-links.repository.js';
 import {
   buscarOportunidade,
   buscarOportunidadesAbertasDasPessoas,
@@ -32,6 +33,7 @@ import {
   identificarOuCriarPessoa,
   identificarPessoa,
   lerContextoPessoa,
+  lerSituacaoDosLinksFormulario,
   listarCamposLegiveis,
   listarCatalogo,
   moverOportunidade,
@@ -99,6 +101,8 @@ vi.mock('./atividades.service.js', () => ({
 vi.mock('./duplicidade.service.js', () => ({ obterRegras: vi.fn() }));
 vi.mock('./formulario-links.service.js', () => ({ criarLinkDoFormulario: vi.fn() }));
 
+vi.mock('../adapters/crm-form-links.repository.js', () => ({ buscarSituacaoDosLinks: vi.fn() }));
+
 vi.mock('./leads.service.js', () => ({
   atualizarLeadExistente: vi.fn(),
   leadParaApi: vi.fn(),
@@ -131,6 +135,8 @@ const PESSOA = '00000000-0000-4000-8000-000000000003';
 const OUTRA = '00000000-0000-4000-8000-000000000004';
 const DEAL = '00000000-0000-4000-8000-000000000005';
 const FORM = '00000000-0000-4000-8000-000000000006';
+const LINK = '00000000-0000-4000-8000-000000000008';
+const LINKS_ACIMA_DO_LIMITE = 51;
 const PIPELINE = '00000000-0000-4000-8000-000000000007';
 const VALOR = 1500;
 const ator = { tenantId: TENANT, usuarioId: BOT_ID, papel: ROLES.BOT, origem: 'bot' };
@@ -437,11 +443,62 @@ describe('escrita', () => {
     ]);
   });
 
-  it('link de formulário: ação, flag e só `url` e `expiraEm`', async () => {
+  it('situação dos links: só status, datas e nome do formulário, por tenant', async () => {
+    const expiraEm = new Date('2026-12-20T00:00:00Z');
+    const respondidoEm = new Date('2026-12-15T10:00:00Z');
+
+    buscarSituacaoDosLinks.mockResolvedValue([
+      {
+        id: LINK,
+        formulario_id: FORM,
+        formulario_nome: 'Anamnese',
+        status: 'submitted',
+        expira_em: expiraEm,
+        respondido_em: respondidoEm,
+        revogado_em: null,
+      },
+    ]);
+
+    expect(await lerSituacaoDosLinksFormulario(TENANT, [LINK])).toEqual([
+      {
+        id: LINK,
+        formulario: { id: FORM, nome: 'Anamnese' },
+        status: 'submitted',
+        expiraEm,
+        respondidoEm,
+        revogadoEm: null,
+      },
+    ]);
+
+    expect(buscarSituacaoDosLinks).toHaveBeenCalledWith(TENANT, [LINK]);
+  });
+
+  it('situação dos links recusa id que não é uuid e lista grande demais', async () => {
+    await expect(lerSituacaoDosLinksFormulario(TENANT, ['abc'])).rejects.toThrow();
+
+    await expect(
+      lerSituacaoDosLinksFormulario(
+        TENANT,
+        Array.from({ length: LINKS_ACIMA_DO_LIMITE }, () => LINK),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('link de formulário: ação, flag e só `url`, `expiraEm` e `linkId`', async () => {
     const expiraEm = new Date();
 
-    criarLinkDoFormulario.mockResolvedValue({ url: '/f/abc', link: { expiraEm }, criado: true });
-    expect(await gerarLinkFormulario(ator, PESSOA, FORM)).toEqual({ url: '/f/abc', expiraEm });
+    criarLinkDoFormulario.mockResolvedValue({
+      url: '/f/abc',
+      link: { id: LINK, expiraEm },
+      criado: true,
+    });
+
+    expect(await gerarLinkFormulario(ator, PESSOA, FORM)).toEqual({
+      url: '/f/abc',
+      expiraEm,
+      linkId: LINK,
+    });
+
     expect(exigir).toHaveBeenCalledWith(ator, ACOES_CRM.FORMULARIO_GERAR_LINK);
     expect(garantirFeature).toHaveBeenCalledWith(TENANT, CRM_FEATURES.FORMULARIOS);
 

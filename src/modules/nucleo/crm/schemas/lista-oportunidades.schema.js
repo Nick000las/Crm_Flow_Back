@@ -32,6 +32,10 @@ export const listarOportunidadesDaListaQuerySchema = z.object({
       errorMap: () => ({ message: 'Status inválido' }),
     }),
   ),
+  // S2-E06: a chave da faixa da pontuação da conversa (Frio, Morno, Quente...; é do tenant).
+  faixaPontuacao: opcional(
+    z.string().trim().max(LIMITES_DA_LISTA.FAIXA_PONTUACAO, 'Faixa de pontuação inválida'),
+  ),
   responsavelId: opcional(z.string().uuid('Informe um responsável válido')),
   busca: opcional(z.string().trim().max(LIMITES_DA_LISTA.BUSCA, 'Busca muito longa')),
   situacao: z.preprocess(

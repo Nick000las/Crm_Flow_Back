@@ -8,7 +8,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { chamarIA, ErroDaIA, transcreverAudio } from '../adapters/ia-openai-compat.provider.js';
-import { gerarRespostaIA, transcreverAudioIA } from './ia.service.js';
+import { descreverImagemIA, gerarRespostaIA, transcreverAudioIA } from './ia.service.js';
 import { podeUsarIA, registrarUsoIA } from './uso-ia.service.js';
 
 vi.mock('../adapters/ia-openai-compat.provider.js', async (importOriginal) => ({
@@ -435,5 +435,104 @@ describe('um só ponto de chamada à IA (C6)', () => {
       .map((arquivo) => path.basename(arquivo));
 
     expect(importadores).toEqual(['ia.service.js']);
+  });
+});
+
+describe('descreverImagemIA (S2-D05)', () => {
+  const TRES = 3;
+  const IMAGEM = { buffer: new Uint8Array(TRES).fill(1), mime: 'image/png' };
+  const CONFIG_DE_VISAO = { ...CONFIG, IA_MODELO_VISAO: 'gpt-4o-mini' };
+  const PEDIDO = { tenantId: TENANT, conversaId: CONVERSA, instrucao: 'descreva', imagem: IMAGEM };
+  const provedorDeVisao = () => ({
+    descrever: vi.fn(async () => ({ ...RESPOSTA_DA_IA, texto: '{"tipo":"outro"}' })),
+  });
+
+  it('mede o uso em tokens (os de imagem entram na entrada) e devolve o custo', async () => {
+    const provedor = provedorDeVisao();
+    const resposta = await descreverImagemIA(PEDIDO, { config: CONFIG_DE_VISAO, provedor });
+
+    expect(resposta).toMatchObject({
+      semIA: false,
+      texto: '{"tipo":"outro"}',
+      modelo: 'gpt-4o-mini',
+    });
+
+    expect(resposta.custoCentavos).toBeCloseTo(CUSTO_COM_CACHE, DUAS);
+
+    expect(registrarUsoIA).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: TENANT,
+        conversaId: CONVERSA,
+        modelo: 'gpt-4o-mini',
+        unidade: 'tokens',
+        tokensEntrada: ENTRADA,
+        tokensSaida: SAIDA,
+      }),
+    );
+
+    expect(provedor.descrever).toHaveBeenCalledWith(
+      expect.objectContaining({ modelo: 'gpt-4o-mini', imagem: IMAGEM }),
+    );
+  });
+
+  it('sem IA_MODELO_VISAO o recurso fica desligado: sem erro, sem provedor, sem uso', async () => {
+    const provedor = provedorDeVisao();
+
+    await expect(descreverImagemIA(PEDIDO, { config: CONFIG, provedor })).resolves.toEqual({
+      semIA: true,
+      motivo: 'visao_nao_configurada',
+    });
+
+    expect(provedor.descrever).not.toHaveBeenCalled();
+    expect(registrarUsoIA).not.toHaveBeenCalled();
+  });
+
+  it('modelo de visão fora da tabela de preços também fica desligado', async () => {
+    const provedor = provedorDeVisao();
+
+    await expect(
+      descreverImagemIA(PEDIDO, {
+        config: { ...CONFIG, IA_MODELO_VISAO: 'modelo-novo' },
+        provedor,
+      }),
+    ).resolves.toMatchObject({ semIA: true, motivo: 'visao_nao_configurada' });
+
+    expect(provedor.descrever).not.toHaveBeenCalled();
+  });
+
+  it('teto de IA atingido: não chama o provedor', async () => {
+    vi.mocked(podeUsarIA).mockResolvedValue({ permitido: false, motivo: 'teto_mensal' });
+
+    const provedor = provedorDeVisao();
+
+    await expect(descreverImagemIA(PEDIDO, { config: CONFIG_DE_VISAO, provedor })).resolves.toEqual(
+      { semIA: true, motivo: 'teto_mensal' },
+    );
+
+    expect(provedor.descrever).not.toHaveBeenCalled();
+  });
+
+  it('falha do provedor não registra uso e nada da imagem vai ao log', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const provedor = {
+      descrever: vi.fn().mockRejectedValue(new ErroDaIA('http_500', true)),
+    };
+
+    await expect(
+      descreverImagemIA(PEDIDO, { config: CONFIG_DE_VISAO, provedor }),
+    ).rejects.toBeInstanceOf(ErroDaIA);
+
+    expect(registrarUsoIA).not.toHaveBeenCalled();
+    expect(tudoQueFoiLogado()).not.toContain('chave-de-teste');
+  });
+
+  it('imagem vazia é recusada', async () => {
+    await expect(
+      descreverImagemIA(
+        { ...PEDIDO, imagem: { buffer: new Uint8Array(0), mime: 'image/png' } },
+        { config: CONFIG_DE_VISAO, provedor: provedorDeVisao() },
+      ),
+    ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
   });
 });

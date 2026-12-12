@@ -177,6 +177,17 @@ const envSchema = z
     // guardado cifrado em `canais.token_cifrado`. Sem ela, cadastrar canal e
     // baixar mídia respondem 503.
     CANAL_TOKEN_KEY: chaveOpcional('CANAL_TOKEN_KEY'),
+    // Agenda × Google Calendar (S2-B04): OAuth por usuário. Sem as três credenciais e a chave
+    // dos tokens (32 bytes em base64), a integração fica desligada ("não configurada").
+    GOOGLE_CLIENT_ID: textoOpcional(),
+    GOOGLE_CLIENT_SECRET: textoOpcional(),
+    GOOGLE_REDIRECT_URI: textoOpcional(),
+    GOOGLE_TOKEN_KEY: chaveOpcional('GOOGLE_TOKEN_KEY'),
+    GOOGLE_TOKEN_KEY_ANTERIOR: chaveOpcional('GOOGLE_TOKEN_KEY_ANTERIOR'),
+    GOOGLE_TOKEN_KEY_VERSAO: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z.coerce.number().int().positive().optional(),
+    ),
     // Webhook do WhatsApp (C8): um app da Meta para a plataforma inteira.
     // Sem o segredo, o POST do webhook responde 503; sem o token de
     // verificação, o GET de verificação responde 403.
@@ -246,6 +257,8 @@ const envSchema = z
     IA_MODELO: textoOpcional(),
     // C6 v2: modelo de transcrição de áudio (whisper-1 em produção); sem ele, transcrever responde 503.
     IA_MODELO_TRANSCRICAO: textoOpcional(),
+    // S2-D05: modelo de visão (gpt-4o-mini) que entende as imagens do cliente; sem ele, o recurso fica desligado.
+    IA_MODELO_VISAO: textoOpcional(),
     // S2-C01 (D-S2-5): embeddings da base de conhecimento (text-embedding-3-small). Sem o
     // modelo (ou sem URL e chave), o documento fica `erro` com `ia_nao_configurada`. URL e
     // chave próprias são opcionais: o padrão são `IA_BASE_URL` e `IA_API_KEY`.

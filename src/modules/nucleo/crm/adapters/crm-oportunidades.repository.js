@@ -459,6 +459,50 @@ export function buscarOportunidadesAbertasDasPessoas(tenantId, leadIds, ocultos)
 }
 
 /**
+ * TODAS as oportunidades abertas de UMA pessoa (S2-E03, painel da conversa), da mais nova para a
+ * mais antiga, com o nome do funil e o rótulo da etapa, numa consulta só. Fora da lixeira, do
+ * arquivo e dos pipelines `ocultos`.
+ *
+ * @param {string} tenantId
+ * @param {string} leadId
+ * @param {string[]} ocultos  ids dos pipelines que o papel não vê
+ * @returns {Promise<(LinhaOportunidade & { pipeline_nome: string, etapa_nome: string | null })[]>}
+ */
+export function buscarOportunidadesAbertasDaPessoa(tenantId, leadId, ocultos) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        d.*,
+        d.id::text,
+        d.lead_id::text,
+        d.pipeline_id::text,
+        p.name AS pipeline_nome,
+        o.label AS etapa_nome,
+        ${probabilidadeDoStatusSql('d')}
+      FROM
+        modulo_crm.crm_deal d
+        JOIN modulo_crm.crm_pipeline p ON p.tenant_id = d.tenant_id
+        AND p.id = d.pipeline_id
+        LEFT JOIN modulo_crm.crm_option o ON o.tenant_id = d.tenant_id
+        AND o.kind = 'status'
+        AND o.pipeline_id = d.pipeline_id
+        AND o.key = d.status
+      WHERE
+        d.tenant_id = ${tenantId}::uuid
+        AND d.lead_id = ${leadId}::uuid
+        AND d.status_category = ${CATEGORIAS_STATUS.ABERTO}
+        AND d.deleted_at IS NULL
+        AND d.archived_at IS NULL
+        AND NOT (d.pipeline_id = ANY (${ocultos}::UUID[]))
+      ORDER BY
+        d.created_at DESC,
+        d.id DESC
+    `,
+  );
+}
+
+/**
  * Uma página dos ids das oportunidades ativas (fora do arquivo e da lixeira) de uma etapa, em
  * ordem de id, depois de `depoisDe`. Paginar por id, e não por posição, mantém o avanço quando
  * uma oportunidade da página fica na etapa (falhou ao mover).

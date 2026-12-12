@@ -58,6 +58,8 @@ export const ENTIDADE_DO_EVENTO_CRM = Object.freeze({
   person: 'pessoa',
   form_link: 'form',
   form_submission: 'form',
+  // S2-D02: o orçamento do negócio (`EVENTOS_ORCAMENTO`).
+  quote: 'orcamento',
 });
 
 /**

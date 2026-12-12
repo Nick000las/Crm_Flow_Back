@@ -23,3 +23,11 @@ export const paginaDaAuditoriaQuerySchema = z
     cursor: z.string().uuid('Cursor inválido').optional(),
   })
   .strict();
+
+/** S2-C04: a mensagem do bot cuja fonte o atendente quer ver. */
+export const mensagemDaFonteParamSchema = z
+  .object({
+    conversaId: z.string().uuid('Id de conversa inválido'),
+    mensagemId: z.string().uuid('Id de mensagem inválido'),
+  })
+  .strict();

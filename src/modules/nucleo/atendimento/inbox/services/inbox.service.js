@@ -490,11 +490,17 @@ function mensagemDaResposta(linha) {
     tipoExterno: linha.tipoExterno ?? null,
     conteudo: linha.conteudo ?? null,
     transcricao: linha.transcricao ?? null,
+    // S2-D05: o que o bot leu na imagem, para a nota 'lido por IA, confira' abaixo da foto.
+    leituraDaImagem: linha.leituraNota
+      ? { tipo: linha.leituraTipo, nota: linha.leituraNota }
+      : null,
     template:
       linha.tipo === TIPOS_DA_MENSAGEM.TEMPLATE && linha.nomeDoTemplate
         ? { nome: linha.nomeDoTemplate }
         : null,
     midia: midiaDaMensagem(linha),
+    // S2-D04: o PDF do orçamento que o bot enviou (o rótulo 'Orçamento nº X enviado').
+    orcamentoEnviado: linha.orcamentoNumero ? { numero: Number(linha.orcamentoNumero) } : null,
     autor: autorDaMensagem(linha),
     statusEntrega: statusDeSaida(linha.direcao, linha.statusEntrega),
     envioEstado: linha.envioEstado ?? null,

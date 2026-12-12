@@ -1,6 +1,7 @@
 /**
  * @file Definição e registro público do módulo de atendimento (rotas, webhooks, reconcile e anonimização).
  */
+import { registrarArquivosEnviaveis } from './arquivos-enviaveis/registro.js';
 import { registrarRotasDasPoliticas } from './bot/politicas/controllers/politicas.controller.js';
 import { CONFIGURACAO_DAS_POLITICAS } from './bot/politicas/politicas.js';
 import { registrarBot } from './bot/registro.js';
@@ -17,14 +18,20 @@ import { registrarEtiquetas } from './etiquetas/registro.js';
 import { fonteDeEventosDoAtendimento } from './eventos/services/eventos-fonte.service.js';
 import { CONFIGURACOES_DO_MOTOR } from './ferramentas/configuracoes.js';
 import { registrarFerramentas } from './ferramentas/registro.js';
+import { registrarFormulariosDaConversa } from './formularios/registro.js';
 import { CONFIGURACAO_DOS_GATILHOS } from './gatilhos-de-etapa/gatilhos.js';
 import { registrarGatilhosDeEtapa } from './gatilhos-de-etapa/registro.js';
+import { registrarHistoricoDaPessoa } from './historico-da-pessoa/registro.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
+import { registrarLembretes } from './lembretes/registro.js';
+import { CONFIGURACAO_DA_PONTUACAO } from './pontuacao/configuracao.js';
+import { registrarPontuacao } from './pontuacao/registro.js';
 import { registrarRotinas } from './rotinas/registro.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
 import { registrarTemplates } from './templates/registro.js';
+import { registrarTestesDoBot } from './testes-do-bot/registro.js';
 import { registrarTransbordo } from './transbordo/registro.js';
 
 /**
@@ -53,6 +60,8 @@ export const atendimentoModule = {
     CONFIGURACAO_DAS_POLITICAS,
     // S2-A09 (C15 v0): parar o bot e rotina preferida por etapa do funil.
     CONFIGURACAO_DOS_GATILHOS,
+    // S2-E06: pesos e faixas da pontuação do lead pela conversa (padrão por segmento).
+    CONFIGURACAO_DA_PONTUACAO,
   ],
   reconciliar: reconciliarTenant,
   // O outbox `atendimento_event` (S2-E01), lido pelos consumidores de `#core/eventos` (C1).
@@ -76,12 +85,18 @@ export const atendimentoModule = {
     registrarConfiguracao(app);
     registrarConhecimento(app);
     registrarEnvio(app);
+    registrarArquivosEnviaveis(app);
+    registrarFormulariosDaConversa(app);
+    registrarLembretes(app);
     registrarBot(app);
     registrarTransbordo(app);
     registrarFerramentas(app);
     registrarRotasDasPoliticas(app);
     registrarRotinas(app);
     registrarGatilhosDeEtapa(app);
+    registrarPontuacao(app);
+    registrarTestesDoBot(app);
+    registrarHistoricoDaPessoa(app);
   },
   // Rotas da equipe da plataforma (MASTER), sob `/admin`: uso de IA e teto.
   async registerAdminRoutes(app) {

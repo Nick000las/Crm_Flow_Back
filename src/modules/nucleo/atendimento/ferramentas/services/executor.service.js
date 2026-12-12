@@ -256,7 +256,7 @@ function codigoDaFalha(erro) {
  * @param {Ferramenta} ferramenta
  * @param {Omit<import('../definicao.js').ContextoDaExecucao, 'sinal' | 'registrarCusto'>} contexto
  */
-async function rodarComTimeout(ferramenta, contexto) {
+export async function rodarComTimeout(ferramenta, contexto) {
   const controle = new globalThis.AbortController();
   const custo = { centavos: 0 };
   let relogio;
@@ -535,7 +535,10 @@ function recusaDaRotina(daRotina, pedido) {
  *   tenantId: string, conversa: ConversaDaChamada, rodadaId: string | null,
  *   texto: string | null, oferecidas: string[], teste?: boolean,
  *   daRotina?: Record<string, string> | null, observacao?: boolean,
- * }} rodada  `observacao` (S2-A08): os pedidos viram `observada`; nada executa
+ *   jaLidas?: string[],
+ * }} rodada  `observacao` (S2-A08): os pedidos viram `observada`; nada executa. `jaLidas`
+ *   (S2-B05): as leituras que já rodaram no laço desta rodada; pedidas de novo na resposta final,
+ *   são recusadas com `limite_da_rodada` (uma ida e volta por rodada)
  * @returns {Promise<ResultadoDoPedido[]>}
  */
 export async function processarPedidosDaRodada({
@@ -547,6 +550,7 @@ export async function processarPedidosDaRodada({
   teste = false,
   daRotina = null,
   observacao = false,
+  jaLidas = [],
 }) {
   if (!Array.isArray(oferecidas) || oferecidas.length === 0) {
     return [];
@@ -568,7 +572,10 @@ export async function processarPedidosDaRodada({
           rodadaId,
           pedido: /** @type {any} */ (pedido),
           teste,
-          recusa: /** @type {string | null} */ (recusa) ?? recusaDaRotina(daRotina, pedido),
+          recusa:
+            /** @type {string | null} */ (recusa) ??
+            (jaLidas.includes(/** @type {any} */ (pedido).nome) ? C.LIMITE_DA_RODADA : null) ??
+            recusaDaRotina(daRotina, pedido),
           tetoDaRotina: daRotina ? (daRotina[/** @type {any} */ (pedido).nome] ?? null) : null,
           observacao,
         }),

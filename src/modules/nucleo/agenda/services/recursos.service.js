@@ -12,9 +12,11 @@ import {
   removerRecurso as removerRecursoRepository,
   usuarioExiste,
 } from '../adapters/agenda-recursos.repository.js';
+import { recursoTemReservas } from '../adapters/agenda-reservas.repository.js';
 import { TIPOS_RECURSO } from '../constants.js';
 import {
   erroNomeDeRecursoEmUso,
+  erroRecursoComReservas,
   erroRecursoNaoEncontrado,
   erroUnidadeInvalida,
   erroUnidadeNaoPodeTerUnidade,
@@ -175,6 +177,11 @@ export async function editarRecurso(tenantId, recursoId, mudancas) {
  * @returns {Promise<{ removido: true }>}
  */
 export async function excluirRecurso(tenantId, recursoId) {
+  // S2-B02: a reserva é histórico; o recurso com reserva se desativa (a FK também recusa).
+  if (await recursoTemReservas(tenantId, recursoId)) {
+    throw erroRecursoComReservas();
+  }
+
   if (!(await removerRecursoRepository(tenantId, recursoId))) {
     throw erroRecursoNaoEncontrado();
   }

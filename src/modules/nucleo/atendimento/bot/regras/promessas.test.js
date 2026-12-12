@@ -41,8 +41,20 @@ describe('promessaProibida: lista padrão', () => {
     ['gratuidade', 'O frete é grátis!'],
     ['gratuidade', 'Vai um brinde junto.'],
     ['resultado_garantido', 'Resultado garantido em 30 dias.'],
+    ['pagamento_confirmado', 'Seu pagamento foi confirmado, obrigada!'],
+    ['pagamento_confirmado', 'Recebemos o seu Pix.'],
+    ['pagamento_confirmado', 'O comprovante foi aprovado.'],
   ])('%s: barra "%s" quando a base não prevê', (codigo, texto) => {
     expect(promessaProibida(texto, { contexto: contexto(), catalogo: [] })).toBe(codigo);
+  });
+
+  it('comprovante recebido e conferência pela equipe passam (S2-D05: o bot nunca confirma sozinho)', () => {
+    for (const texto of [
+      'Recebi o seu comprovante! A equipe vai conferir o pagamento e te avisa.',
+      'Ainda não consigo confirmar o pagamento: a equipe confere e retorna.',
+    ]) {
+      expect(promessaProibida(texto, { contexto: contexto(), catalogo: [] })).toBeNull();
+    }
   });
 
   it('texto comum passa', () => {

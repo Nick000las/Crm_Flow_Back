@@ -45,6 +45,8 @@ import {
 import { CONFIRMACAO_DO_OPT_OUT } from '../envio/constants.js';
 import { enviarMensagem } from '../envio/services/envio.service.js';
 import { TIPOS_DE_AVISO } from '../inbox/tempo-real.publico.js';
+import { PREFIXO_DO_BOTAO } from '../lembretes/constants.js';
+import { tratarRespostaDoLembrete } from '../lembretes/services/resposta.service.js';
 import {
   extrairCodigoDeOrigem,
   lerReferral,
@@ -153,6 +155,7 @@ export function nomesDosContatos(contatos) {
  * @property {Date} recebidaEm
  * @property {Date} janelaAte
  * @property {{ mediaId: string, mime: string | null } | null} midia
+ * @property {string | null} respostaId  id do botão ou do item que o cliente tocou (S2-B06), quando a mensagem é um clique
  * @property {import('../origem/origem-da-entrada.js').OrigemDaEntrada | null} origem  link com código ou anúncio (S2-E05)
  */
 
@@ -175,6 +178,39 @@ function textoDaRespostaInterativa(bruta) {
   return textoNaoVazio(titulo)
     ? titulo.trim().slice(0, TAMANHO_MAXIMO_DA_RESPOSTA_INTERATIVA)
     : null;
+}
+
+/**
+ * Id do botão ou do item tocado: `interactive.button_reply.id`, `interactive.list_reply.id` ou, no
+ * botão de resposta rápida de um TEMPLATE, o `payload` do `button`. Só o id (texto curto); o
+ * rótulo é o texto da mensagem. É dado do cliente: quem usa confere (S2-B06). Outro formato: `null`.
+ *
+ * @param {any} bruta
+ * @returns {string | null}
+ */
+function idDaRespostaInterativa(bruta) {
+  const { type, interactive, button } = bruta ?? {};
+  const id =
+    type === 'interactive'
+      ? (interactive?.button_reply?.id ?? interactive?.list_reply?.id)
+      : type === 'button'
+        ? button?.payload
+        : null;
+
+  return textoNaoVazio(id) ? id.trim().slice(0, TAMANHO_MAXIMO_DA_RESPOSTA_INTERATIVA) : null;
+}
+
+/**
+ * Texto do botão de resposta rápida de um template (`type: 'button'`): o rótulo que o cliente
+ * tocou, como se tivesse digitado (S2-B06).
+ *
+ * @param {any} bruta
+ * @returns {string | null}
+ */
+function textoDoBotaoDeTemplate(bruta) {
+  const texto = bruta?.type === 'button' ? bruta.button?.text : null;
+
+  return textoNaoVazio(texto) ? texto.trim().slice(0, TAMANHO_MAXIMO_DA_RESPOSTA_INTERATIVA) : null;
 }
 
 /**
@@ -215,6 +251,7 @@ export function mapearMensagem(bruta, nomes, agora) {
     recebidaEm,
     janelaAte: new Date(recebidaEm.getTime() + JANELA_DE_SERVICO_MS),
     midia: null,
+    respostaId: null,
     origem: null,
   };
 
@@ -243,11 +280,13 @@ export function mapearMensagem(bruta, nomes, agora) {
 
   // Resposta de botão ou lista (S2-A12): vira texto (o rótulo escolhido). O `tipo_externo`
   // continua `interactive` (a tela sabe que veio de uma opção); sem código de origem (não é link).
-  const resposta = type === 'interactive' ? textoDaRespostaInterativa(bruta) : null;
+  const resposta =
+    type === 'interactive' ? textoDaRespostaInterativa(bruta) : textoDoBotaoDeTemplate(bruta);
 
   if (resposta) {
     mensagem.tipo = TIPOS_DA_MENSAGEM.TEXTO;
     mensagem.conteudo = resposta;
+    mensagem.respostaId = idDaRespostaInterativa(bruta);
 
     return mensagem;
   }
@@ -616,6 +655,38 @@ async function pedirMidia(contexto, gravada, midia) {
 }
 
 /**
+ * Clique num botão do lembrete da agenda (S2-B06): "Confirmo" carimba a presença e já recebe o
+ * agradecimento (o bot não responde de novo); "Quero remarcar" segue para o bot, com o contexto
+ * da reserva. Só a mensagem nova e só id de lembrete. Falha só vai ao log (a mensagem já está
+ * gravada e o bot responde como a qualquer texto).
+ *
+ * @param {Contexto} contexto
+ * @param {import('../adapters/entrada.repository.js').MensagemGravada} gravada
+ * @param {MensagemMapeada} mensagem
+ * @returns {Promise<boolean>}  se o bot deve responder a esta mensagem
+ */
+async function seguePeloBot({ tenantId }, gravada, mensagem) {
+  if (!mensagem.respostaId?.startsWith(PREFIXO_DO_BOTAO)) {
+    return true;
+  }
+
+  try {
+    const { pedirRespostaDoBot: segue } = await tratarRespostaDoLembrete(tenantId, {
+      conversaId: gravada.conversa.id,
+      respostaId: mensagem.respostaId,
+    });
+
+    return segue;
+  } catch (erro) {
+    console.warn(
+      `${PREFIXO_DO_LOG} resposta ao lembrete não tratada: mensagem ${gravada.mensagemId} (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+    );
+
+    return true;
+  }
+}
+
+/**
  * Grava a mensagem e faz os efeitos que ainda faltam (pessoa, mídia,
  * opt-out). Repetida não grava nada, mas refaz os efeitos, que são
  * idempotentes, a partir do que está gravado.
@@ -663,7 +734,7 @@ async function receberMensagem(contexto, mensagem) {
 
   // Rodada do bot (S1-C01), por fila, depois de gravar e de ligar a pessoa. Só a mensagem
   // nova (a repetida já teve o pedido) e nunca a palavra de saída (já tem a confirmação).
-  if (gravada.inserida && !saidaAgora) {
+  if (gravada.inserida && !saidaAgora && (await seguePeloBot(contexto, gravada, mensagem))) {
     await pedirRespostaDoBot({ tenantId, mensagemId: gravada.mensagemId });
   }
 

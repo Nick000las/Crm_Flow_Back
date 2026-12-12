@@ -8,12 +8,14 @@ import { createHash } from 'node:crypto';
 import { excluirArquivo, guardarArquivo } from '#core/armazenamento/armazenamento.js';
 import { erroDeArquivoRecusado } from '#core/armazenamento/tipos.js';
 import { AppError, erroNaoEncontrado } from '#core/errors/app-error.js';
+import { invalidarConhecimentoDoTenant } from '#modules/nucleo/atendimento/conhecimento/busca-hibrida/busca-hibrida.publico.js';
 import { MODULO_ATENDIMENTO } from '#modules/nucleo/atendimento/constants.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { uuidSchema } from '#shared/validators/index.js';
 
 import {
+  atualizarConfiguracaoDoDocumento,
   buscarDocumento,
   buscarIdPorHash,
   contarDocumentos,
@@ -28,6 +30,13 @@ import {
   enfileirarDocumento,
 } from '../adapters/fila-de-documentos.adapter.js';
 import {
+  dataDeCalendario,
+  diferencasDaConfiguracao,
+  situacaoDeUso,
+  validoAteDaData,
+} from '../configuracao.js';
+import {
+  CATEGORIAS_DO_DOCUMENTO,
   ESTADOS_DO_DOCUMENTO,
   LIMITES_DOS_DOCUMENTOS,
   MENSAGENS_DOS_DOCUMENTOS,
@@ -36,6 +45,7 @@ import {
   TIPOS_DE_DOCUMENTO,
 } from '../constants.js';
 import { detectarTipo, sanearNome } from '../deteccao.js';
+import { LIMITES_DA_IMPORTACAO } from '../importacao-url/constants.js';
 
 /**
  * - O tipo vem do conteúdo (`deteccao.js`), não da extensão nem do MIME do navegador; a
@@ -68,6 +78,16 @@ export function documentoParaApi(documento) {
     criadoEm: documento.criadoEm,
     atualizadoEm: documento.atualizadoEm,
     processadoEm: documento.processadoEm,
+    origem: documento.origem,
+    url: documento.url,
+    urlCanonica: documento.urlCanonica,
+    importadoEm: documento.importadoEm,
+    // S2-C05: a validade vai como AAAA-MM-DD (dia do produto); `situacao` diz se está vigente,
+    // vencido ou arquivado, para a tela destacar o que já não deve responder.
+    validoAte: dataDeCalendario(documento.validoAte),
+    arquivadoEm: documento.arquivadoEm ?? null,
+    categoria: documento.categoria ?? CATEGORIAS_DO_DOCUMENTO.GERAL,
+    situacao: situacaoDeUso(documento, new Date()),
   };
 }
 
@@ -109,7 +129,7 @@ function validarTamanho(buffer) {
  * @param {DocumentoSalvo} documento
  * @returns {Promise<DocumentoSalvo>}
  */
-async function enfileirarOuMarcar(tenantId, documento) {
+export async function enfileirarOuMarcar(tenantId, documento) {
   try {
     await enfileirarDocumento({ tenantId, documentoId: documento.id, versao: documento.versao });
 
@@ -199,6 +219,8 @@ export async function listarDocumentosDaBase(tenantId) {
   return {
     itens: documentos.map(documentoParaApi),
     limites: {
+      paginasImportadas: LIMITES_DA_IMPORTACAO.PAGINAS_POR_TENANT,
+      importacoesPorHora: LIMITES_DA_IMPORTACAO.IMPORTACOES_POR_HORA,
       documentos: LIMITES_DOS_DOCUMENTOS.DOCUMENTOS_POR_TENANT,
       tamanhoMaximoBytes: LIMITES_DOS_DOCUMENTOS.TAMANHO_MAXIMO_BYTES,
       paginasMaximas: LIMITES_DOS_DOCUMENTOS.PAGINAS_MAXIMAS,
@@ -292,4 +314,56 @@ export async function reprocessarDocumento(tenantId, id, { agora = new Date() } 
 /** Fecha o produtor da fila (encerramento do servidor). */
 export function encerrarFilaDosDocumentos() {
   return encerrarFilaDeDocumentos();
+}
+
+/**
+ * S2-C05: a validade, o arquivamento e a categoria de um documento (DONO). Sem mudança, não grava
+ * nem audita. Com mudança, grava e audita cada campo que mudou e invalida o cache de "tem documento
+ * ativo" do tenant, para a busca do bot ver a mudança na mesma hora.
+ *
+ * @param {string} tenantId
+ * @param {string | null} usuarioId
+ * @param {string} id
+ * @param {{ validoAte: string | null, arquivado: boolean, categoria: string }} pedido
+ * @param {{ agora?: Date }} [opcoes]
+ */
+export async function editarConfiguracaoDoDocumento(
+  tenantId,
+  usuarioId,
+  id,
+  pedido,
+  { agora = new Date() } = {},
+) {
+  validarId(id);
+
+  const atual = await buscarDocumento(tenantId, id);
+
+  if (!atual) {
+    throw erroDocumentoNaoEncontrado();
+  }
+
+  const linhas = diferencasDaConfiguracao(atual, pedido);
+
+  if (linhas.length === 0) {
+    return documentoParaApi(atual);
+  }
+
+  const atualizado = await atualizarConfiguracaoDoDocumento(
+    tenantId,
+    id,
+    {
+      validoAte: validoAteDaData(pedido.validoAte),
+      arquivadoEm: pedido.arquivado ? (atual.arquivadoEm ?? agora) : null,
+      categoria: pedido.categoria,
+    },
+    { usuarioId, nome: atual.nome, linhas },
+  );
+
+  if (!atualizado) {
+    throw erroDocumentoNaoEncontrado();
+  }
+
+  await invalidarConhecimentoDoTenant(tenantId);
+
+  return documentoParaApi(atualizado);
 }

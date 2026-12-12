@@ -25,6 +25,7 @@ import { responderMensagem } from '#modules/nucleo/atendimento/bot/services/orqu
 import { INATIVIDADE } from '#modules/nucleo/atendimento/bot/textos/constants.js';
 import { FILA_DE_DOCUMENTOS } from '#modules/nucleo/atendimento/conhecimento/documentos/constants.js';
 import { processarDocumento } from '#modules/nucleo/atendimento/conhecimento/documentos/services/processamento.service.js';
+import { aplicarRetencaoDasLacunas } from '#modules/nucleo/atendimento/conhecimento/lacunas/lacunas.publico.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '#modules/nucleo/atendimento/constants.js';
 import { FILA_DE_ENVIO } from '#modules/nucleo/atendimento/envio/constants.js';
 import {
@@ -35,7 +36,15 @@ import {
 import { CONSUMIDOR_DAS_ETAPAS } from '#modules/nucleo/atendimento/gatilhos-de-etapa/constants.js';
 import { ligarGanchoDasEtapas } from '#modules/nucleo/atendimento/gatilhos-de-etapa/registro.js';
 import { processarEventosDasEtapas } from '#modules/nucleo/atendimento/gatilhos-de-etapa/services/consumidor.service.js';
+import { FILA_DE_LEITURA_DE_IMAGEM } from '#modules/nucleo/atendimento/imagens/constants.js';
+import { lerImagemDaMensagem } from '#modules/nucleo/atendimento/imagens/services/leitura-de-imagem.service.js';
 import { encerrarAvisos } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
+import {
+  CONSUMIDOR_DA_PONTUACAO,
+  VARREDURA_DA_PONTUACAO,
+} from '#modules/nucleo/atendimento/pontuacao/constants.js';
+import { processarEventosDaPontuacao } from '#modules/nucleo/atendimento/pontuacao/services/consumidor.service.js';
+import { varrerPontuacaoPeloTempo } from '#modules/nucleo/atendimento/pontuacao/services/pontuacao.service.js';
 import { FIM_DE_CICLO } from '#modules/nucleo/atendimento/resumo-da-conversa/constants.js';
 import { resumirFimDeCiclo } from '#modules/nucleo/atendimento/resumo-da-conversa/services/resumo-da-conversa.service.js';
 import { processarEntrada } from '#modules/nucleo/atendimento/services/entrada.service.js';
@@ -64,6 +73,8 @@ import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/con
  *   `incerto`. Idempotente pela posse no banco (regra do C9).
  * - `atendimento-transcricao`: texto dos áudios recebidos, depois que o
  *   arquivo foi guardado (S1-C05); ator `sistema`, uso em minutos (C6 v2).
+ * - `atendimento-leitura-de-imagem`: o que o cliente mostrou na imagem recebida (S2-D05), só
+ *   com a chave "entender imagens" do tenant ligada; uso em tokens (C6).
  * - `atendimento-bot`: a rodada do bot de cada mensagem recebida (S1-C01), um job por
  *   mensagem (`jobId` = `bot_<tenant>_<mensagem>`). Idempotente pela rodada no banco
  *   (`rodadas_bot`): uma resposta por mensagem.
@@ -124,6 +135,13 @@ async function rodarRetencao() {
 
     console.info(
       `[atendimento] retenção: ${relatorio.conversas} conversa(s), ${relatorio.mensagens} mensagem(ns), ${relatorio.midias} mídia(s), ${relatorio.contatos} contato(s) em ${relatorio.tenants} tenant(s); ${relatorio.falhas.length} falha(s)`,
+    );
+
+    // Perguntas sem resposta (S2-C06): 90 dias sem nova ocorrência e o grupo sai.
+    const lacunas = await aplicarRetencaoDasLacunas();
+
+    console.info(
+      `[atendimento] retenção das lacunas: ${lacunas.grupos} grupo(s), ${lacunas.ocorrencias} ocorrência(s); ${lacunas.falhas} falha(s)`,
     );
   } catch (erro) {
     console.error('[atendimento] retenção falhou:', codigoDoErro(erro));
@@ -225,6 +243,54 @@ async function rodarEventosDasEtapas() {
     console.error('[atendimento] etapas do funil falhou:', codigoDoErro(erro));
   } finally {
     lendoEtapas = false;
+  }
+}
+
+/** Uma rodada do consumidor da pontuação por vez nesta instância; entre instâncias, o cursor do C1. */
+let lendoPontuacao = false;
+
+async function rodarEventosDaPontuacao() {
+  if (lendoPontuacao) {
+    return;
+  }
+
+  lendoPontuacao = true;
+
+  try {
+    const { entregues, falhas, falhos } = await processarEventosDaPontuacao();
+
+    if (falhas > 0 || falhos > 0) {
+      console.info(
+        `[atendimento] pontuação do lead: ${entregues} evento(s), ${falhas} falha(s), ${falhos} falho(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] pontuação do lead falhou:', codigoDoErro(erro));
+  } finally {
+    lendoPontuacao = false;
+  }
+}
+
+/** Uma varredura do tempo por vez nesta instância (a nota muda com os dias sem resposta). */
+let varrendoPontuacao = false;
+
+async function rodarVarreduraDaPontuacao() {
+  if (varrendoPontuacao) {
+    return;
+  }
+
+  varrendoPontuacao = true;
+
+  try {
+    const { gravadas, falhas } = await varrerPontuacaoPeloTempo();
+
+    if (gravadas > 0 || falhas > 0) {
+      console.info(`[atendimento] pontuação pelo tempo: ${gravadas} nota(s), ${falhas} falha(s)`);
+    }
+  } catch (erro) {
+    console.error('[atendimento] varredura da pontuação falhou:', codigoDoErro(erro));
+  } finally {
+    varrendoPontuacao = false;
   }
 }
 
@@ -375,6 +441,31 @@ async function main() {
     console.error('[atendimento-transcricao] erro de conexão:', codigoDoErro(erro)),
   );
 
+  // S2-D05: leitura das imagens recebidas (só com a chave do tenant ligada).
+  const leituraDeImagem = new Worker(
+    FILA_DE_LEITURA_DE_IMAGEM.NOME,
+    (job) => lerImagemDaMensagem(job.data, { tentativaFinal: ultimaTentativa(job) }),
+    { connection: conexao(), concurrency: FILA_DE_LEITURA_DE_IMAGEM.CONCORRENCIA },
+  );
+
+  leituraDeImagem.on('completed', (job, relatorio) => {
+    if (relatorio?.resultado !== 'ja_resolvida' && relatorio?.resultado !== 'desligado') {
+      console.info(
+        `[atendimento-leitura-de-imagem] mensagem ${job.data.mensagemId}: ${relatorio?.resultado}${relatorio?.motivo ? ` (${relatorio.motivo})` : ''}`,
+      );
+    }
+  });
+
+  leituraDeImagem.on('failed', (job, erro) =>
+    console.error(
+      `[atendimento-leitura-de-imagem] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou: ${codigoDoErro(erro)}`,
+    ),
+  );
+
+  leituraDeImagem.on('error', (erro) =>
+    console.error('[atendimento-leitura-de-imagem] erro de conexão:', codigoDoErro(erro)),
+  );
+
   // S2-C01: extração, trechos e embeddings dos documentos da base de conhecimento.
   const documentos = new Worker(
     FILA_DE_DOCUMENTOS.NOME,
@@ -450,6 +541,15 @@ async function main() {
     CONSUMIDOR_DAS_ETAPAS.INTERVALO_MS,
   );
 
+  const pontuacao = setInterval(
+    () => void rodarEventosDaPontuacao(),
+    CONSUMIDOR_DA_PONTUACAO.INTERVALO_MS,
+  );
+  const pontuacaoPeloTempo = setInterval(
+    () => void rodarVarreduraDaPontuacao(),
+    VARREDURA_DA_PONTUACAO.INTERVALO_MS,
+  );
+
   const encerrar = async () => {
     clearInterval(exclusoes);
     clearInterval(retencao);
@@ -458,12 +558,15 @@ async function main() {
     clearInterval(prazos);
     clearInterval(pausas);
     clearInterval(etapas);
+    clearInterval(pontuacao);
+    clearInterval(pontuacaoPeloTempo);
 
     await Promise.all([
       entrada.close(),
       midia.close(),
       envio.close(),
       transcricao.close(),
+      leituraDeImagem.close(),
       bot.close(),
       documentos.close(),
     ]);

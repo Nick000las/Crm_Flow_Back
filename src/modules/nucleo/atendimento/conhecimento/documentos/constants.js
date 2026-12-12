@@ -120,6 +120,27 @@ export const BUSCA = Object.freeze({
 export const LEITURA_DO_ARQUIVO = Object.freeze({ TIMEOUT_MS: 30_000 });
 
 /** Mensagens públicas das respostas de erro. */
+/**
+ * S2-C05: categoria do documento na base (`documentos_conhecimento.categoria`, CHECK da 0160). A
+ * busca prefere FAQ e política; `geral` é o padrão. Preço e composição vêm do catálogo, não daqui.
+ */
+export const CATEGORIAS_DO_DOCUMENTO = Object.freeze({
+  FAQ: 'faq',
+  POLITICA: 'politica',
+  GERAL: 'geral',
+});
+
+/**
+ * S2-C05: a validade é uma data de calendário (AAAA-MM-DD) que vence no fim do dia. O fuso é o do
+ * dia do produto (sem horário de verão desde 2019, então o deslocamento é fixo).
+ */
+export const VALIDADE_DO_DOCUMENTO = Object.freeze({
+  FUSO: 'America/Sao_Paulo',
+  DESLOCAMENTO_FIM_DO_DIA: '-03:00',
+  ANO_MINIMO: 2000,
+  ANO_MAXIMO: 2100,
+});
+
 export const MENSAGENS_DOS_DOCUMENTOS = Object.freeze({
   NAO_MULTIPART: 'Envie o documento como multipart/form-data (campo "arquivo")',
   SEM_ARQUIVO: 'Envie o documento no campo "arquivo"',
@@ -133,4 +154,6 @@ export const MENSAGENS_DOS_DOCUMENTOS = Object.freeze({
   NAO_ENCONTRADO: 'Documento não encontrado',
   EM_PROCESSAMENTO: 'O documento já está sendo processado',
   ARMAZENAMENTO_INDISPONIVEL: 'Não foi possível guardar o documento agora. Tente novamente',
+  VALIDADE_INVALIDA: 'Informe uma data de validade válida (AAAA-MM-DD)',
+  CATEGORIA_INVALIDA: 'Escolha FAQ, Política ou Geral',
 });

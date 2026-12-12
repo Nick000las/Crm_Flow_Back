@@ -13,6 +13,7 @@ import { CRM_FEATURES } from '../constants.js';
 import { prepararFiltro } from './leads.service.js';
 import { listarOportunidades } from './lista-oportunidades.service.js';
 import { obterSchemaDoPapel } from './permissoes.service.js';
+import { configuracaoDaPontuacao, notasDasPessoas } from './pontuacao-conversa.service.js';
 import { pipelinesOcultos } from './visibilidade-pipeline.service.js';
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ garantirFeature: vi.fn() }));
@@ -35,6 +36,13 @@ vi.mock('./oportunidades.service.js', () => ({
 }));
 
 vi.mock('./permissoes.service.js', () => ({ obterSchemaDoPapel: vi.fn() }));
+
+// S2-E06: a nota da conversa (coberta em `pontuacao-conversa.db.test.js`).
+vi.mock('./pontuacao-conversa.service.js', () => ({
+  configuracaoDaPontuacao: vi.fn(),
+  notasDasPessoas: vi.fn(),
+}));
+
 vi.mock('./visibilidade-pipeline.service.js', () => ({ pipelinesOcultos: vi.fn() }));
 
 const TENANT = 'tenant-1';
@@ -66,6 +74,8 @@ describe('listarOportunidades (S2-012)', () => {
     filtroDePessoas();
     vi.mocked(obterSchemaDoPapel).mockResolvedValue(campos('status', 'valor'));
     vi.mocked(pipelinesOcultos).mockResolvedValue([]);
+    vi.mocked(configuracaoDaPontuacao).mockResolvedValue({ ativo: true, faixas: [] });
+    vi.mocked(notasDasPessoas).mockResolvedValue({});
     vi.mocked(buscarPipelines).mockResolvedValue([{ id: FUNIL }, { id: OCULTO }]);
     vi.mocked(listarOportunidadesDaLista).mockResolvedValue([]);
     vi.mocked(contarOportunidadesDaLista).mockResolvedValue(0);

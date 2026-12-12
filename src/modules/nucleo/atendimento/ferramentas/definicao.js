@@ -60,14 +60,20 @@ import {
  *   com a entrada já validada, se ESTE pedido exige uma pessoa aprovando mesmo com a autonomia
  *   `autonomo` (ex.: mover para Ganho). Só restringe: erro ou resposta que não seja `false` vale
  *   como `true`
- * @property {(entrada: any, saida?: any) => string} [resumoParaHumano]  frase curta para quem
- *   aprova (sem dado sensível)
+ * @property {(entrada: any, saida?: any, contexto?: any) => string} [resumoParaHumano]  frase curta
+ *   para quem aprova (sem dado sensível); `contexto` é o que `contextoDoResumo` devolveu
+ * @property {(tenantId: string, entradas: any[]) => Promise<unknown>} [contextoDoResumo]  busca, de
+ *   uma vez para as chamadas listadas, o que o resumo precisa e a entrada não traz (ex.: o nome do
+ *   arquivo da biblioteca, S2-D01). O dado vem do cadastro do tenant, nunca do modelo
  * @property {(entrada: any) => import('./valores.js').ValorDaFerramenta[]} [valores]  os valores
  *   em dinheiro (preço, desconto) que a entrada carrega, para o motor validar EM CÓDIGO antes de
  *   sugerir ou executar (S2-A10): negativo, zero indevido, moeda errada, fração de centavo e
  *   desconto acima do teto são recusados. Obrigatória quando `concedeDesconto`
  * @property {boolean} [concedeDesconto]  a ferramenta dá desconto (VEN-08): só libera com teto de
  *   desconto definido pelo dono; sem teto, nunca roda (`sem_teto_de_desconto`)
+ * @property {boolean} [leitura]  S2-B05: só lê, sem efeito nenhum (não grava, não envia, não
+ *   segura nada). Liberada em "Faz sozinho", entra no laço de leitura: o resultado volta ao modelo
+ *   na mesma rodada. Exige `reversivel`, `idempotente`, sem `acaoC2`, sem valores e sem desconto
  */
 
 const autonomiaLiberavel = z.enum([AUTONOMIAS.SOMBRA, AUTONOMIAS.AUTONOMO]);
@@ -95,14 +101,27 @@ const definicaoSchema = z
     executar: z.function(),
     confirmacaoObrigatoria: z.function().optional(),
     resumoParaHumano: z.function().optional(),
+    contextoDoResumo: z.function().optional(),
     valores: z.function().optional(),
     concedeDesconto: z.boolean().optional(),
+    leitura: z.boolean().optional(),
   })
   .strict()
   .refine((definicao) => !definicao.concedeDesconto || definicao.valores, {
     path: ['valores'],
     message: 'ferramenta que concede desconto declara os valores',
-  });
+  })
+  .refine(
+    (definicao) =>
+      !definicao.leitura ||
+      (definicao.reversivel !== false &&
+        definicao.idempotente === true &&
+        !definicao.acaoC2 &&
+        !definicao.valores &&
+        !definicao.concedeDesconto &&
+        !definicao.confirmacaoObrigatoria),
+    { path: ['leitura'], message: 'ferramenta de leitura não tem efeito nem confirmação' },
+  );
 
 /**
  * A menor de duas autonomias.
@@ -122,8 +141,8 @@ export function menorAutonomia(a, b) {
  *
  * @param {DefinicaoDeFerramenta} definicao
  * @returns {Readonly<Required<Omit<DefinicaoDeFerramenta,
- *   'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores'>> &
- *   Pick<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores'>>}
+ *   'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores' | 'contextoDoResumo'>> &
+ *   Pick<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores' | 'contextoDoResumo'>>}
  */
 export function definirFerramenta(definicao) {
   const lida = definicaoSchema.safeParse(definicao);
@@ -154,8 +173,10 @@ export function definirFerramenta(definicao) {
     executar: definicao.executar,
     confirmacaoObrigatoria: definicao.confirmacaoObrigatoria,
     resumoParaHumano: definicao.resumoParaHumano,
+    contextoDoResumo: definicao.contextoDoResumo,
     valores: definicao.valores,
     concedeDesconto: valida.concedeDesconto ?? false,
+    leitura: valida.leitura ?? false,
   });
 }
 
