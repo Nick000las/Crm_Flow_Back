@@ -8,6 +8,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import {
+  ASSINATURA_DE_TEXTO,
   ASSINATURAS,
   BYTES_DA_ASSINATURA,
   DISPOSICOES,
@@ -15,7 +16,11 @@ import {
   RECUSAS,
   TETO_POR_ARQUIVO_BYTES,
   TIPOS_ACEITOS,
+  TIPOS_SOB_PEDIDO,
 } from './constants.js';
+
+/** Byte nulo: texto puro não tem. */
+const BYTE_NULO = 0;
 
 /**
  * Varredura simples do arquivo recebido (C5): o arquivo é não confiável. Confere
@@ -56,15 +61,31 @@ export function normalizarMime(mime) {
 }
 
 /**
- * O MIME normalizado, se está na lista; senão lança 400.
+ * A definição do tipo (grupo, extensões e assinatura), da lista geral ou da sob pedido.
+ *
+ * @param {string} mime  já normalizado
+ */
+export function definicaoDoTipo(mime) {
+  if (Object.hasOwn(TIPOS_ACEITOS, mime)) {
+    return TIPOS_ACEITOS[mime];
+  }
+
+  return Object.hasOwn(TIPOS_SOB_PEDIDO, mime) ? TIPOS_SOB_PEDIDO[mime] : undefined;
+}
+
+/**
+ * O MIME normalizado, se está na lista (ou entre os `sobPedido` que o módulo pediu e que
+ * existem em `TIPOS_SOB_PEDIDO`); senão lança 400.
  *
  * @param {unknown} mime
+ * @param {readonly string[]} [sobPedido]
  * @returns {string}
  */
-export function validarMime(mime) {
+export function validarMime(mime, sobPedido = []) {
   const normalizado = normalizarMime(mime);
+  const pedido = sobPedido.includes(normalizado) && Object.hasOwn(TIPOS_SOB_PEDIDO, normalizado);
 
-  if (!Object.hasOwn(TIPOS_ACEITOS, normalizado)) {
+  if (!Object.hasOwn(TIPOS_ACEITOS, normalizado) && !pedido) {
     throw erroDeArquivoRecusado('mime', RECUSAS.TIPO_NAO_ACEITO, 'Tipo de arquivo não aceito.');
   }
 
@@ -93,7 +114,7 @@ export function validarExtensao(mime, nome) {
     .trim()
     .toLowerCase();
 
-  if (!TIPOS_ACEITOS[mime].extensoes.includes(extensao)) {
+  if (!definicaoDoTipo(mime)?.extensoes.includes(extensao)) {
     throw erroDeArquivoRecusado(
       'nome',
       RECUSAS.EXTENSAO_NAO_BATE,
@@ -135,6 +156,24 @@ function trechoBate(inicio, { posicao, bytes, mascara }) {
 }
 
 /**
+ * Os bytes batem com o tipo? Com número mágico, confere os bytes iniciais; texto puro
+ * (`ASSINATURA_DE_TEXTO`) não pode ter byte nulo. Lança 400 se não.
+ *
+ * @param {Uint8Array} conteudo
+ * @param {string} assinatura
+ */
+function conteudoBate(conteudo, assinatura) {
+  if (assinatura === ASSINATURA_DE_TEXTO) {
+    return !conteudo.includes(BYTE_NULO);
+  }
+
+  const inicio = Buffer.from(conteudo.subarray(0, BYTES_DA_ASSINATURA));
+  const alternativas = ASSINATURAS[/** @type {keyof typeof ASSINATURAS} */ (assinatura)];
+
+  return alternativas.some((trechos) => trechos.every((trecho) => trechoBate(inicio, trecho)));
+}
+
+/**
  * Os bytes iniciais batem com a assinatura do MIME? Lança 400 se não.
  *
  * @param {string} mime  já normalizado
@@ -145,11 +184,7 @@ export function conferirAssinatura(mime, conteudo) {
     throw erroDeArquivoRecusado('conteudo', RECUSAS.SEM_CONTEUDO, 'O arquivo está vazio.');
   }
 
-  const inicio = Buffer.from(conteudo.subarray(0, BYTES_DA_ASSINATURA));
-  const alternativas = ASSINATURAS[TIPOS_ACEITOS[mime].assinatura];
-  const bate = alternativas.some((trechos) =>
-    trechos.every((trecho) => trechoBate(inicio, trecho)),
-  );
+  const bate = conteudoBate(conteudo, /** @type {string} */ (definicaoDoTipo(mime)?.assinatura));
 
   if (!bate) {
     throw erroDeArquivoRecusado(
@@ -166,7 +201,7 @@ export function conferirAssinatura(mime, conteudo) {
  * @param {string} mime  já normalizado
  */
 export function disposicaoDoMime(mime) {
-  return TIPOS_ACEITOS[mime]?.grupo === GRUPOS_DE_TIPO.DOCUMENTO
+  return definicaoDoTipo(mime)?.grupo === GRUPOS_DE_TIPO.DOCUMENTO
     ? DISPOSICOES.ANEXO
     : DISPOSICOES.INLINE;
 }

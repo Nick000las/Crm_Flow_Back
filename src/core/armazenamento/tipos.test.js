@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
-import { RECUSAS, TETO_POR_ARQUIVO_BYTES, TIPOS_ACEITOS } from './constants.js';
+import { RECUSAS, TETO_POR_ARQUIVO_BYTES, TIPOS_ACEITOS, TIPOS_SOB_PEDIDO } from './constants.js';
 import { amostra, AMOSTRAS } from './testing/amostras.js';
 import {
   conferirAssinatura,
@@ -159,5 +159,54 @@ describe('disposição', () => {
     expect(disposicaoDoMime('audio/ogg')).toBe('inline');
     expect(disposicaoDoMime('video/mp4')).toBe('inline');
     expect(disposicaoDoMime('application/pdf')).toBe('attachment');
+  });
+});
+
+describe('tipos sob pedido (DOCX e TXT da base de conhecimento)', () => {
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const ZIP = Buffer.from('504b0304140000000800', 'hex');
+
+  it('fora da lista geral: só entram quando o módulo pede', () => {
+    expect(Object.keys(TIPOS_SOB_PEDIDO).some((mime) => Object.hasOwn(TIPOS_ACEITOS, mime))).toBe(
+      false,
+    );
+
+    expect(motivoDaRecusa(() => validarMime(DOCX))).toBe(RECUSAS.TIPO_NAO_ACEITO);
+    expect(motivoDaRecusa(() => validarMime('text/plain'))).toBe(RECUSAS.TIPO_NAO_ACEITO);
+    expect(validarMime(DOCX, [DOCX])).toBe(DOCX);
+    expect(validarMime('text/plain; charset=utf-8', ['text/plain'])).toBe('text/plain');
+  });
+
+  it('pedir um MIME que não é sob pedido não o libera', () => {
+    expect(motivoDaRecusa(() => validarMime('text/html', ['text/html']))).toBe(
+      RECUSAS.TIPO_NAO_ACEITO,
+    );
+  });
+
+  it('DOCX exige o ZIP nos bytes e a extensão docx', () => {
+    expect(() => conferirAssinatura(DOCX, ZIP)).not.toThrow();
+
+    expect(motivoDaRecusa(() => conferirAssinatura(DOCX, amostra('application/pdf')))).toBe(
+      RECUSAS.ASSINATURA_NAO_BATE,
+    );
+
+    expect(() => validarExtensao(DOCX, 'manual.DOCX')).not.toThrow();
+
+    expect(motivoDaRecusa(() => validarExtensao(DOCX, 'manual.pdf'))).toBe(
+      RECUSAS.EXTENSAO_NAO_BATE,
+    );
+  });
+
+  it('TXT sem byte nulo passa; com byte nulo (binário) é recusado', () => {
+    expect(() => conferirAssinatura('text/plain', Buffer.from('Olá, preços'))).not.toThrow();
+
+    expect(motivoDaRecusa(() => conferirAssinatura('text/plain', Buffer.from('A\u0000B')))).toBe(
+      RECUSAS.ASSINATURA_NAO_BATE,
+    );
+  });
+
+  it('documento vai como anexo', () => {
+    expect(disposicaoDoMime(DOCX)).toBe('attachment');
+    expect(disposicaoDoMime('text/plain')).toBe('attachment');
   });
 });

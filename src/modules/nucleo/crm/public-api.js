@@ -1,6 +1,7 @@
 /**
  * @file Fachada da API pública interna do CRM exposta a outros módulos via registro.
  */
+import { podeExecutar } from './services/acoes.service.js';
 import {
   adicionarTags,
   aplicarTagsPeloBot,
@@ -64,4 +65,6 @@ export const apiPublicaDoCrm = Object.freeze({
   podeReceberMarketing,
   registrarOptOut,
   resumirOportunidadesAbertas,
+  // C2: a pré-checagem do motor de ferramentas do bot (S2-A01, C13). Nunca lança.
+  podeExecutar,
 });

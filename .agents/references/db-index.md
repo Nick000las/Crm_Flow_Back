@@ -96,6 +96,15 @@
 - `modulo_kanban_universal.email_outbox` — origem: `0010_kanban_professional`
 - `modulo_kanban_universal.email_preferences` — origem: `0010_kanban_professional`
 
+### `modulo_agenda` (6)
+
+- `modulo_agenda.bloqueio` — origem: `0117_agenda_expediente_bloqueio`
+- `modulo_agenda.expediente` — origem: `0117_agenda_expediente_bloqueio`
+- `modulo_agenda.recurso` — origem: `0116_agenda_base`
+- `modulo_agenda.regra` — origem: `0118_agenda_regra`
+- `modulo_agenda.servico` — origem: `0116_agenda_base`
+- `modulo_agenda.servico_recurso` — origem: `0116_agenda_base`
+
 ### `modulo_agendamento` (3)
 
 - `modulo_agendamento.agendamentos` — origem: `0001_init`
@@ -106,7 +115,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (28)
+### `modulo_atendimento` (33)
 
 - `modulo_atendimento.atendimento_event` — origem: `0111_atendimento_eventos`
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
@@ -122,8 +131,12 @@
 - `modulo_atendimento.conversa_eventos` — origem: `0095_atendimento_conversa_eventos`
 - `modulo_atendimento.conversas` — origem: `0070_atendimento_base`
 - `modulo_atendimento.dados_fixos` — origem: `0091_atendimento_conhecimento`
+- `modulo_atendimento.documentos_conhecimento` — origem: `0121_atendimento_documentos_conhecimento`
 - `modulo_atendimento.faq` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.feriados` — origem: `0099_atendimento_horario`
+- `modulo_atendimento.ferramentas_auditoria` — origem: `0113_atendimento_ferramentas`
+- `modulo_atendimento.ferramentas_chamadas` — origem: `0113_atendimento_ferramentas`
+- `modulo_atendimento.ferramentas_config` — origem: `0113_atendimento_ferramentas`
 - `modulo_atendimento.horario_atendimento` — origem: `0099_atendimento_horario`
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
 - `modulo_atendimento.pausas_bot` — origem: `0086_atendimento_pausas_bot`
@@ -135,6 +148,7 @@
 - `modulo_atendimento.templates_hsm` — origem: `0070_atendimento_base`
 - `modulo_atendimento.textos_automaticos` — origem: `0085_atendimento_textos_automaticos`
 - `modulo_atendimento.transbordos` — origem: `0082_atendimento_transbordo`
+- `modulo_atendimento.trechos_conhecimento` — origem: `0121_atendimento_documentos_conhecimento`
 - `modulo_atendimento.uso_ia` — origem: `0073_atendimento_uso_ia`
 
 ### `modulo_estetica_capilar` (2)

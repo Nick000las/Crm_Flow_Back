@@ -20,7 +20,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#core/tenant/module-access.js', () => ({ moduloAtivo: mocks.moduloAtivo }));
-vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: mocks.featureAtiva }));
+
+vi.mock('#core/tenant/feature-flags.js', () => ({
+  featureAtiva: mocks.featureAtiva,
+  exigirFeature: vi.fn(() => async () => {}),
+}));
+
 vi.mock('#core/tenant/usuario-bot.js', () => ({ buscarUsuarioBot: mocks.buscarUsuarioBot }));
 
 vi.mock('./inbox/adapters/midia.repository.js', () => ({

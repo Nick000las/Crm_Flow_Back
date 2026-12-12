@@ -187,3 +187,20 @@ export function eventoPessoaVinculada({ conversaId, pessoaId, origem, usuarioId 
 export function eventoIntencaoDefinida({ conversaId, intencao }) {
   return montar(EVENTOS_DA_CONVERSA.INTENCAO_DEFINIDA, null, { conversaId, intencao });
 }
+
+/**
+ * A ferramenta do bot executou (S2-A01, C13). Uma vez por chamada.
+ *
+ * @param {{ conversaId: string, chamadaId: string, ferramenta: string,
+ *   aprovadaPor?: string | null }} execucao
+ */
+export function eventoFerramentaExecutada({ conversaId, chamadaId, ferramenta, aprovadaPor }) {
+  const evento = EVENTOS_DA_CONVERSA.FERRAMENTA_EXECUTADA;
+
+  return montar(evento, `${evento}:${chamadaId}`, {
+    conversaId,
+    chamadaId,
+    ferramenta,
+    aprovadaPor,
+  });
+}

@@ -2,6 +2,7 @@
  * @file ÚNICO lugar do repositório onde módulos são listados. Adicionar um módulo novo =
  * adicionar uma linha aqui. Ver MODULE_CONTRACT.md, seção 9.
  */
+import { agendaModule } from '#modules/nucleo/agenda/index.js';
 import { agendamentoModule } from '#modules/nucleo/agendamento/index.js';
 import { atendimentoModule } from '#modules/nucleo/atendimento/index.js';
 import { crmModule } from '#modules/nucleo/crm/index.js';
@@ -21,6 +22,7 @@ export const MODULES = [
   // Núcleo — Bloco 1.1
   crmModule,
   kanbanUniversalModule,
+  agendaModule,
   agendamentoModule,
   pagamentoInChatModule,
   atendimentoModule,

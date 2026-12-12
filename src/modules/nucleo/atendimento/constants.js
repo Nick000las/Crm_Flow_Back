@@ -310,8 +310,8 @@ export const MOTIVOS_DO_BLOQUEIO_DA_IA = Object.freeze({
  * pelo serviço de IA.
  */
 export const PRECOS_IA = Object.freeze({
-  VERSAO: '2026-12-06',
-  CONFERIDO_EM: '2026-12-06',
+  VERSAO: '2026-12-11',
+  CONFERIDO_EM: '2026-12-11',
   /** Reais por dólar, usado para converter o preço em centavos de real. */
   CAMBIO_REAIS_POR_DOLAR: 6,
   CENTAVOS_POR_REAL: 100,
@@ -351,6 +351,14 @@ export const PRECOS_IA = Object.freeze({
     'whisper-1': Object.freeze({ unidade: 'minutos', porMinuto: 0.006 }),
     // Groq, plano gratuito: só testes, com dado fictício.
     'whisper-large-v3-turbo': Object.freeze({ unidade: 'minutos', porMinuto: 0 }),
+    // Embeddings da base de conhecimento (S2-C01, D-S2-5): US$ 0,02 por 1M tokens de entrada,
+    // sem saída (a conferir na página oficial ao fechar a versão).
+    'text-embedding-3-small': Object.freeze({
+      unidade: 'tokens',
+      entrada: 0.02,
+      entradaEmCache: 0.02,
+      saida: 0,
+    }),
   }),
 });
 
@@ -358,6 +366,7 @@ export const PRECOS_IA = Object.freeze({
 export const IA_PROVEDOR = Object.freeze({
   CAMINHO: '/chat/completions',
   CAMINHO_TRANSCRICAO: '/audio/transcriptions',
+  CAMINHO_EMBEDDINGS: '/embeddings',
   TIMEOUT_MS: 30_000,
 });
 

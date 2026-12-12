@@ -103,7 +103,8 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
  *   transação;
  * - rodadas do bot (S1-C01): sem `resposta` (o texto redigido); a decisão e o
  *   motivo ficam. Rascunhos (S1-D01): sem `texto_editado`; o estado e quem
- *   decidiu ficam.
+ *   decidiu ficam. Ferramentas do bot (S2-A01): sem `entrada` e `saida`; o pedido
+ *   e os passos ficam.
  *
  * Ficam conversas, tipos, direção, datas (a não ser o `updated_at` da
  * conversa resolvida agora), canal, quem atendeu, status de entrega e o uso
@@ -250,6 +251,46 @@ export function anonimizarDadosDoTitular(tenantId, pessoaId) {
             alvo_conversas
         )
         AND r.texto_editado IS NOT NULL
+    `;
+
+    // Ferramentas do bot (S2-A01, C13, 0113): entrada e saída podem citar o cliente. Saem; o
+    // pedido, os passos, quem decidiu e os códigos ficam (a auditoria é append-only fora disso).
+    await tx.$executeRaw`
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.ferramentas_chamadas f
+      SET
+        entrada = NULL
+      WHERE
+        f.tenant_id = ${tenantId}::uuid
+        AND f.conversa_id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
+        AND f.entrada IS NOT NULL
+    `;
+
+    await tx.$executeRaw`
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      UPDATE modulo_atendimento.ferramentas_auditoria a
+      SET
+        saida = NULL
+      FROM
+        modulo_atendimento.ferramentas_chamadas f
+      WHERE
+        a.tenant_id = ${tenantId}::uuid
+        AND f.tenant_id = a.tenant_id
+        AND f.id = a.chamada_id
+        AND f.conversa_id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
+        AND a.saida IS NOT NULL
     `;
 
     // Termo do transbordo (S1-D04, 0082): é o termo do dono, mas casou com o que o cliente

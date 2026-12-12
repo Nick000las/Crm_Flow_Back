@@ -62,6 +62,7 @@
     "nodemailer": "^9.0.5",
     "nodemon": "^3.1.14",
     "socket.io": "^4.8.4",
+    "unpdf": "2.2.3",
     "zod": "^3.24.1"
   },
   "devDependencies": {

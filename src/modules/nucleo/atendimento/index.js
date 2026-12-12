@@ -12,6 +12,7 @@ import {
 } from './controllers/uso-ia.controller.js';
 import { registrarEnvio } from './envio/registro.js';
 import { fonteDeEventosDoAtendimento } from './eventos/services/eventos-fonte.service.js';
+import { registrarFerramentas } from './ferramentas/registro.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
@@ -61,6 +62,7 @@ export const atendimentoModule = {
     registrarEnvio(app);
     registrarBot(app);
     registrarTransbordo(app);
+    registrarFerramentas(app);
   },
   // Rotas da equipe da plataforma (MASTER), sob `/admin`: uso de IA e teto.
   async registerAdminRoutes(app) {

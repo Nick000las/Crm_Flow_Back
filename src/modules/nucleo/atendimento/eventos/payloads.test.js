@@ -11,6 +11,7 @@ import {
   eventoConversaAberta,
   eventoConversaAtribuida,
   eventoConversaResolvida,
+  eventoFerramentaExecutada,
   eventoIntencaoDefinida,
   eventoMensagemEnviada,
   eventoMensagemRecebida,
@@ -67,6 +68,12 @@ describe('eventos da conversa: builders (S2-E01)', () => {
     eventoBotDevolvido({ conversaId, origem: ORIGENS_DO_EVENTO.FIM_DA_PAUSA }),
     eventoPessoaVinculada({ conversaId, pessoaId: randomUUID(), origem: ORIGENS_DO_EVENTO.CANAL }),
     eventoIntencaoDefinida({ conversaId, intencao: 'orcamento' }),
+    eventoFerramentaExecutada({
+      conversaId,
+      chamadaId: randomUUID(),
+      ferramenta: 'mover_etapa',
+      aprovadaPor: usuarioId,
+    }),
   ];
 
   it('cobre todo tipo do catálogo, um builder por tipo', () => {

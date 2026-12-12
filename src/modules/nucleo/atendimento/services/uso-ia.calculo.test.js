@@ -48,10 +48,12 @@ const UM_SEGUNDO_EM_MINUTOS = 0.0167;
 const TETO_DE_10_CENTAVOS = 10;
 const TOKENS_DE_5_CENTAVOS = 55_556;
 
+const CUSTO_DE_1M_DE_EMBEDDINGS = 12;
+
 describe('tabela de preços', () => {
   it('é versionada, com data e câmbio, e tem gpt-4o-mini e os modelos gratuitos da Groq', () => {
-    expect(PRECOS_IA.VERSAO).toBe('2026-12-06');
-    expect(PRECOS_IA.CONFERIDO_EM).toBe('2026-12-06');
+    expect(PRECOS_IA.VERSAO).toBe('2026-12-11');
+    expect(PRECOS_IA.CONFERIDO_EM).toBe('2026-12-11');
     expect(PRECOS_IA.CAMBIO_REAIS_POR_DOLAR).toBe(CAMBIO);
 
     expect(Object.keys(PRECOS_IA.MODELOS)).toEqual([
@@ -62,6 +64,7 @@ describe('tabela de preços', () => {
       'llama-3.1-8b-instant',
       'whisper-1',
       'whisper-large-v3-turbo',
+      'text-embedding-3-small',
     ]);
 
     expect(precoDoModelo('whisper-1')).toEqual({ unidade: 'minutos', porMinuto: PRECO_POR_MINUTO });
@@ -133,12 +136,20 @@ describe('custoEmCentavos', () => {
 
   it.each(
     Object.keys(PRECOS_IA.MODELOS).filter(
-      (modelo) => PRECOS_IA.MODELOS[modelo].unidade === 'tokens' && modelo !== 'gpt-4o-mini',
+      (modelo) =>
+        PRECOS_IA.MODELOS[modelo].unidade === 'tokens' &&
+        !['gpt-4o-mini', 'text-embedding-3-small'].includes(modelo),
     ),
   )('Groq gratuita (%s): custo 0, mesmo contando tokens', (modelo) => {
     expect(
       custoEmCentavos({ modelo, tokensEntrada: MILHAO, tokensSaida: MILHAO, tokensCache: MIL }),
     ).toBe(0);
+  });
+
+  it('embeddings: text-embedding-3-small a US$ 0,02 por 1M tokens = 12 centavos por 1M', () => {
+    expect(custoEmCentavos({ modelo: 'text-embedding-3-small', tokensEntrada: MILHAO })).toBe(
+      CUSTO_DE_1M_DE_EMBEDDINGS,
+    );
   });
 
   it('minutos: whisper-1 a US$ 0,006/min e R$ 6 = 3,6 centavos por minuto', () => {
