@@ -377,9 +377,9 @@ Estas são as perguntas que travam os marcos; marque as que forem respondidas.
 
 **Marco 6 — E-mail e lembretes**
 
-- [ ] Lembrete com os dois canais ao mesmo tempo, ou um só?
-- [ ] Fallback para e-mail quando a mensagem falhar.
-- [ ] Domínio e provedor transacional da Matiz.
+- [x] Lembrete com os dois canais ao mesmo tempo, ou um só? Decidido em 12/12: um canal por lembrete.
+- [x] Fallback para e-mail quando a mensagem falhar. Decidido em 12/12: sem fallback; a falha é registrada e mostrada.
+- [x] Domínio e provedor transacional da Matiz. Decidido em 12/12: SMTP genérico por variável de ambiente (`EMAIL_REMETENTE`). O e-mail da plataforma (status, trial, conta) foi entregue no M6.1 em 13/12/2026; configurar o domínio (SPF, DKIM, DMARC) fica fora do código.
 
 **Marco 7 — Financeiro**
 

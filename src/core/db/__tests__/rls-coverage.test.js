@@ -68,6 +68,9 @@ describeWithDatabase('Cobertura de RLS multi-tenant', () => {
     { schema: 'public', tabela: 'status_incidentes' },
     { schema: 'public', tabela: 'status_atualizacoes' },
     { schema: 'public', tabela: 'status_inscricoes' },
+    // M6: fila dos e-mails da plataforma (migration 0114), escrita e lida só
+    // pelo core, pelo admin. Sem GRANT do `app_tenant`.
+    { schema: 'public', tabela: 'emails_plataforma' },
   ];
 
   it.each(TABELAS_GLOBAIS)(

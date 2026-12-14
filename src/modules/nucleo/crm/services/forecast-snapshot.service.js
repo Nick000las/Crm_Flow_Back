@@ -3,6 +3,7 @@
  */
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { listarTenantsAtivosDoModulo } from '#core/tenant/module-access.js';
+import { dataEHoraLocal } from '#shared/validators/index.js';
 
 import { agregarForecast } from '../adapters/crm-forecast.repository.js';
 import {
@@ -24,7 +25,6 @@ import {
   mesesDoPeriodo,
   primeiroDia,
 } from './forecast.service.js';
-import { dataEHoraLocal } from './inatividade.service.js';
 
 /**
  * SERVICE: o snapshot semanal do forecast (FC3). Toda semana, a partir de

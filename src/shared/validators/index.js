@@ -5,7 +5,12 @@
  */
 import { z } from 'zod';
 
-import { BRAZIL_DOCUMENTS, BRAZIL_PHONE, PAGINATION } from '#shared/constants/index.js';
+import {
+  BRAZIL_DOCUMENTS,
+  BRAZIL_PHONE,
+  FUSO_HORARIO_PADRAO,
+  PAGINATION,
+} from '#shared/constants/index.js';
 
 const { CHAR_OFFSET, CHECK_DIGITS, MIN_REMAINDER, MODULO } = BRAZIL_DOCUMENTS;
 
@@ -123,6 +128,7 @@ export function normalizarFusoHorario(fuso) {
 }
 
 const PADRAO_DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const MS_POR_DIA_CIVIL = 86_400_000;
 
 /**
  * O dia civil (`AAAA-MM-DD`) de um instante num fuso IANA: às 22h de São
@@ -139,6 +145,78 @@ export function diaCivilNoFuso(instante, fuso) {
     month: '2-digit',
     day: '2-digit',
   }).format(instante);
+}
+
+/**
+ * Data (`AAAA-MM-DD`) e hora (0–23) locais de um instante num fuso. Fuso
+ * inválido cai no padrão — o job não para por um tenant mal configurado.
+ *
+ * @param {Date} agora
+ * @param {string} fuso
+ * @returns {{ data: string, hora: number }}
+ */
+export function dataEHoraLocal(agora, fuso) {
+  /** @param {string} timeZone */
+  const formatoNo = (timeZone) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    });
+  let formato;
+
+  try {
+    formato = formatoNo(fuso);
+  } catch {
+    formato = formatoNo(FUSO_HORARIO_PADRAO);
+  }
+
+  const partes = Object.fromEntries(
+    formato.formatToParts(agora).map((parte) => [parte.type, parte.value]),
+  );
+
+  return { data: `${partes.year}-${partes.month}-${partes.day}`, hora: Number(partes.hour) };
+}
+
+/**
+ * O último milissegundo do dia civil `AAAA-MM-DD` no fuso (o "até o fim do
+ * dia" de um prazo, como o fim do trial). Acerta o horário de verão: confere
+ * o deslocamento do fuso no próprio instante.
+ *
+ * @param {string} dia
+ * @param {string} fuso
+ * @returns {Date}
+ */
+export function fimDoDiaNoFuso(dia, fuso) {
+  const meiaNoiteSeguinteUtc = new Date(`${dia}T00:00:00Z`).getTime() + MS_POR_DIA_CIVIL;
+  /** Quanto o relógio do fuso está à frente do UTC naquele instante. @param {number} instante */
+  const deslocamento = (instante) => {
+    const partes = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', {
+        timeZone: fuso,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+        .formatToParts(instante)
+        .map((parte) => [parte.type, Number(parte.value)]),
+    );
+
+    return (
+      Date.UTC(partes.year, partes.month - 1, partes.day, partes.hour, partes.minute, partes.second) -
+      instante
+    );
+  };
+  const aproximado = meiaNoiteSeguinteUtc - deslocamento(meiaNoiteSeguinteUtc);
+
+  return new Date(meiaNoiteSeguinteUtc - deslocamento(aproximado) - 1);
 }
 
 /**

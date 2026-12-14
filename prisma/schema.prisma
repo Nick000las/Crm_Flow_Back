@@ -26,6 +26,8 @@ model Tenant {
   // M1 (migration 0105): quem cobra (`manual` | `asaas`) e quando o status mudou.
   origemCobranca        String    @default("manual") @map("origem_cobranca") @db.VarChar(20)
   statusAlteradoEm      DateTime? @map("status_alterado_em") @db.Timestamptz(6)
+  // M6 (migration 0114): fim do trial (criação + 14 dias); o MASTER muda.
+  trialAte              DateTime? @default(dbgenerated("(now() + '14 days'::interval)")) @map("trial_ate") @db.Timestamptz(6)
   createdAt             DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt             DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
 
@@ -178,7 +180,7 @@ model TenantAlteracao {
   id             String   @id @default(uuid()) @db.Uuid
   alvoTenantId   String   @map("alvo_tenant_id") @db.Uuid
   campo          String   @db.VarChar(30)
-  de             String   @db.VarChar(30)
+  de             String?  @db.VarChar(30)
   para           String   @db.VarChar(30)
   motivo         String   @db.VarChar(500)
   autorUsuarioId String?  @map("autor_usuario_id") @db.Uuid
@@ -376,12 +378,33 @@ model StatusAtualizacao {
 model StatusInscricao {
   id           String    @id @default(uuid()) @db.Uuid
   email        String    @db.VarChar(255)
-  tokenHash    String    @unique @map("token_hash") @db.Char(64)
   confirmadoEm DateTime? @map("confirmado_em") @db.Timestamptz(6)
   canceladoEm  DateTime? @map("cancelado_em") @db.Timestamptz(6)
   criadoEm     DateTime  @default(now()) @map("criado_em") @db.Timestamptz(6)
 
   @@map("status_inscricoes")
+}
+
+// M6 (migration 0114): fila dos e-mails da plataforma, com dedup por `chave`.
+// O índice parcial dos pendentes só existe no SQL.
+model EmailPlataforma {
+  id                 String    @id @default(uuid()) @db.Uuid
+  chave              String    @unique @db.VarChar(200)
+  para               String    @db.VarChar(255)
+  assunto            String    @db.VarChar(200)
+  texto              String
+  botaoUrl           String?   @map("botao_url")
+  botaoRotulo        String?   @map("botao_rotulo") @db.VarChar(60)
+  rodape             String?
+  descadastroUrl     String?   @map("descadastro_url")
+  estado             String    @default("pendente") @db.VarChar(10)
+  tentativas         Int       @default(0)
+  proximaTentativaEm DateTime  @default(now()) @map("proxima_tentativa_em") @db.Timestamptz(6)
+  erro               String?   @db.VarChar(500)
+  criadoEm           DateTime  @default(now()) @map("criado_em") @db.Timestamptz(6)
+  enviadoEm          DateTime? @map("enviado_em") @db.Timestamptz(6)
+
+  @@map("emails_plataforma")
 }
 
 model PaymentWebhookEvent {

@@ -7,7 +7,13 @@ import { Prisma } from '@prisma/client';
 
 import { getAdminClient } from '#core/db/tenantClient.js';
 
-import { DETALHE_FALHA, ESTADO_INCIDENTE, ESTADO_MANUTENCAO, GRAVIDADE } from './constants.js';
+import {
+  DETALHE_FALHA,
+  ESTADO_INCIDENTE,
+  ESTADO_MANUTENCAO,
+  GRAVIDADE,
+  TIPO_INCIDENTE,
+} from './constants.js';
 
 /**
  * @typedef {{ componente: string, minuto: Date, estado: string, latenciaMs: number | null, detalhe: string | null }} Checagem
@@ -322,37 +328,98 @@ export function agregarHistorico(desde, fuso) {
 }
 
 /**
- * Inscrição ativa por e-mail; o mesmo e-mail de novo não grava outra
- * (índice único parcial).
+ * Inscrição ativa do e-mail (nova ou a que já existia), com a confirmação.
  *
- * @param {string} email
- * @param {string} tokenHash
+ * @param {string} email  já em minúsculas
+ * @returns {Promise<{ id: string, confirmado_em: Date | null }>}
  */
-export function inserirInscricao(email, tokenHash) {
-  return prisma().$executeRaw`
+export async function inserirInscricao(email) {
+  // Um passo só: o `DO UPDATE` sem efeito devolve a linha que já existia (com
+  // `DO NOTHING` + SELECT, um cancelamento no meio deixava o SELECT vazio).
+  const [linha] = await prisma().$queryRaw`
     INSERT INTO
-      public.status_inscricoes (email, token_hash)
+      public.status_inscricoes (email)
     VALUES
-      (${email}, ${tokenHash})
+      (${email})
     ON CONFLICT (email)
     WHERE
-      cancelado_em IS NULL DO NOTHING
+      cancelado_em IS NULL DO UPDATE
+    SET
+      email = excluded.email
+    RETURNING
+      id::text,
+      confirmado_em
+  `;
+
+  return linha;
+}
+
+/**
+ * Confirma (a data da primeira confirmação fica).
+ *
+ * @param {string} id
+ * @returns {Promise<number>} 1 se a inscrição está ativa e confirmada
+ */
+export function confirmarInscricaoNoBanco(id) {
+  return prisma().$executeRaw`
+    UPDATE public.status_inscricoes
+    SET
+      confirmado_em = COALESCE(confirmado_em, now())
+    WHERE
+      id = ${id}::uuid
+      AND cancelado_em IS NULL
   `;
 }
 
 /**
- * @param {string} tokenHash
+ * @param {string} id
  * @returns {Promise<number>} 1 se cancelou
  */
-export function cancelarInscricaoNoBanco(tokenHash) {
+export function cancelarInscricaoNoBanco(id) {
   return prisma().$executeRaw`
     UPDATE public.status_inscricoes
     SET
       cancelado_em = now()
     WHERE
-      token_hash = ${tokenHash}
+      id = ${id}::uuid
       AND cancelado_em IS NULL
   `;
+}
+
+/**
+ * Quem recebe aviso: confirmou e não cancelou.
+ *
+ * @returns {Promise<{ id: string, email: string }[]>}
+ */
+export function listarInscritosConfirmados() {
+  return prisma().$queryRaw`
+    SELECT
+      id::text,
+      email
+    FROM
+      public.status_inscricoes
+    WHERE
+      confirmado_em IS NOT NULL
+      AND cancelado_em IS NULL
+  `;
+}
+
+/**
+ * Manutenções agendadas que já entraram na janela (o estado gravado ainda é
+ * `agendada`: a página anda pelo relógio).
+ *
+ * @param {Date} agora
+ * @param {number} limite
+ * @param {string[]} [ids]  só estas (o resto do banco fica de fora)
+ */
+export function listarManutencoesIniciadas(agora, limite, ids) {
+  const soEstes = ids ? Prisma.sql`AND id = ANY (${ids}::uuid[])` : Prisma.empty;
+
+  return listarIncidentes(
+    Prisma.sql`tipo = ${TIPO_INCIDENTE.MANUTENCAO} AND estado = ${ESTADO_MANUTENCAO.AGENDADA}
+      AND inicio_previsto <= ${agora} AND fim_previsto > ${agora} ${soEstes}`,
+    limite,
+  );
 }
 
 /**

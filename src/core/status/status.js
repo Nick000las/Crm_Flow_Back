@@ -3,14 +3,17 @@
  * o que a página pública mostra (estado, incidentes, manutenções, histórico de 90 dias, feed),
  * a publicação pelo MASTER e a inscrição para aviso.
  */
-import { createHash, randomBytes } from 'node:crypto';
 import { clearTimeout, setTimeout } from 'node:timers';
 
 import { cacheDel, lerComCache } from '#core/cache/cache.js';
-import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
-import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
+import { PROPOSITO_LINK } from '#core/email/constants.js';
+import { lerLink, linksConfigurados } from '#core/email/links.js';
+import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
+import { FUSO_HORARIO_PADRAO, HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 import { diaCivilNoFuso } from '#shared/validators/index.js';
 
+import { enfileirarConfirmacao } from './avisos.js';
 import {
   classificarDisponibilidade,
   classificarTaxa,
@@ -39,6 +42,7 @@ import {
   atualizarIncidenteNoBanco,
   buscarIncidente,
   cancelarInscricaoNoBanco,
+  confirmarInscricaoNoBanco,
   falhasAnteriores,
   inserirChecagens,
   inserirIncidente,
@@ -54,7 +58,7 @@ import {
  * Decisões do dono (11/12): checagem automática a cada minuto pelos
  * limiares de `LIMIARES`; incidente aberto pelo MASTER sobrepõe o
  * automático; disponibilidade = minutos operacionais por dia, em 90 dias;
- * a inscrição grava agora e o aviso sai com a M6.
+ * a inscrição pede confirmação e o aviso sai por e-mail (M6, `avisos.js`).
  *
  * A checagem grava o estado já com a sobreposição (o que a página mostrou
  * naquele minuto): o histórico conta o que o cliente viu.
@@ -64,15 +68,11 @@ import {
 
 const CHAVE_PUBLICO = 'status:publico';
 const MAX_DETALHE = 120;
-const BYTES_DO_TOKEN = 32;
 const ABERTOS_MAX = 50;
 
 /** @param {Date} agora */
 const truncarMinuto = (agora) =>
   new Date(Math.floor(agora.getTime() / TEMPOS_STATUS.MS_POR_MINUTO) * TEMPOS_STATUS.MS_POR_MINUTO);
-
-/** @param {string} token */
-const hashDoToken = (token) => createHash('sha256').update(token).digest('hex');
 
 /** @param {LinhaIncidente} linha */
 const paraCalculo = (linha) => ({
@@ -483,27 +483,50 @@ export async function atualizarIncidente(id, mudanca) {
 }
 
 /**
- * Inscrição para aviso. Mesma resposta para e-mail novo ou já inscrito (não
- * revela quem está na lista). O token vai no e-mail de confirmação da M6;
- * aqui só o hash fica.
+ * Inscrição para aviso (M6: confirmação dupla). Mesma resposta para e-mail
+ * novo ou já inscrito (não revela quem está na lista); quem ainda não
+ * confirmou recebe o link de confirmação, no máximo um por dia. Sem a chave
+ * dos links no servidor, 503: não há como confirmar nem descadastrar.
  *
  * @param {string} email
- * @returns {Promise<{ token: string }>}
+ * @param {Date} [agora]
  */
-export async function inscrever(email) {
-  const token = randomBytes(BYTES_DO_TOKEN).toString('hex');
+export async function inscrever(email, agora = new Date()) {
+  if (!linksConfigurados()) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+      code: ERROR_CODES.EMAIL_UNAVAILABLE,
+      message: 'A inscrição por e-mail não está disponível neste servidor',
+    });
+  }
 
-  await inserirInscricao(email.trim().toLowerCase(), hashDoToken(token));
+  const enderecado = email.trim().toLowerCase();
+  const inscricao = await inserirInscricao(enderecado);
 
-  return { token };
+  if (!inscricao.confirmado_em) {
+    await enfileirarConfirmacao({ id: inscricao.id, email: enderecado }, agora);
+  }
 }
 
 /**
- * @param {string} token
+ * @param {string} token  do link de confirmação
+ * @returns {Promise<boolean>} se a inscrição está ativa e confirmada (falso: link
+ *   inválido, vencido ou de inscrição cancelada)
+ */
+export async function confirmarInscricao(token) {
+  const id = lerLink(PROPOSITO_LINK.STATUS_CONFIRMAR, token);
+
+  return id ? (await confirmarInscricaoNoBanco(id)) > 0 : false;
+}
+
+/**
+ * @param {string} token  do link de descadastro (rodapé de cada aviso)
  * @returns {Promise<boolean>} se havia inscrição ativa com este token
  */
 export async function cancelarInscricao(token) {
-  return (await cancelarInscricaoNoBanco(hashDoToken(token))) > 0;
+  const id = lerLink(PROPOSITO_LINK.STATUS_DESCADASTRO, token);
+
+  return id ? (await cancelarInscricaoNoBanco(id)) > 0 : false;
 }
 
 /** @param {string} texto */

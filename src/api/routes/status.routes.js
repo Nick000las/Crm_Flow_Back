@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
 import {
   ESTADO_COMPONENTE,
+  LIMITES_INSCRICAO,
   LIMITES_TEXTO_STATUS,
   TEMPOS_STATUS,
   TIPO_INCIDENTE,
@@ -14,6 +15,7 @@ import {
 import {
   atualizarIncidente,
   cancelarInscricao,
+  confirmarInscricao,
   criarIncidente,
   feedAtom,
   historicoPublico,
@@ -56,7 +58,8 @@ const inscricaoBodySchema = z.object({
   email: z.string().trim().email().max(LIMITES_TEXTO_STATUS.EMAIL_MAX),
 });
 
-const cancelamentoBodySchema = z.object({ token: z.string().min(1).max(LIMITES_TEXTO_STATUS.EMAIL_MAX) });
+// O token dos links do e-mail (M6): confirmar e descadastrar.
+const tokenBodySchema = z.object({ token: z.string().min(1).max(LIMITES_TEXTO_STATUS.EMAIL_MAX) });
 
 /**
  * Rotas públicas, num escopo sob `/public/status` (o limite por IP vem de
@@ -95,17 +98,36 @@ export function registerStatusPublicRoutes(publico) {
   });
 
   // 202 igual para e-mail novo ou já inscrito: não revela quem está na lista.
-  publico.post('/inscricoes', async (req, reply) => {
+  // Limite próprio, abaixo do escopo: cada pedido pode mandar um e-mail.
+  publico.post(
+    '/inscricoes',
+    {
+      config: {
+        rateLimit: {
+          max: LIMITES_INSCRICAO.POR_IP_POR_HORA,
+          timeWindow: TEMPOS_STATUS.MS_POR_HORA,
+        },
+      },
+    },
+    async (req, reply) => {
     const { email } = inscricaoBodySchema.parse(req.body);
 
-    await inscrever(email);
+      await inscrever(email);
 
-    return sendSuccess(reply, { recebido: true }, HTTP_STATUS.ACCEPTED);
+      return sendSuccess(reply, { recebido: true }, HTTP_STATUS.ACCEPTED);
+    },
+  );
+
+  // O token é assinado: dizer se valeu não revela nada de outra inscrição.
+  publico.post('/inscricoes/confirmar', async (req, reply) => {
+    const { token } = tokenBodySchema.parse(req.body);
+
+    return sendSuccess(reply, { confirmado: await confirmarInscricao(token) });
   });
 
   // 200 sempre: token inexistente não se distingue de um já cancelado.
   publico.post('/inscricoes/cancelar', async (req, reply) => {
-    const { token } = cancelamentoBodySchema.parse(req.body);
+    const { token } = tokenBodySchema.parse(req.body);
 
     await cancelarInscricao(token);
 

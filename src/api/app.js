@@ -34,6 +34,7 @@ import { acaoDaRequisicao, registrarAcao } from '#core/impersonacao/impersonacao
 import { assertProvedoresValidos } from '#core/quadros/registro.js';
 import { registerRealtime } from '#core/realtime/socket-server.js';
 import { registrarModulos } from '#core/registry/modules.js';
+import { registrarAvisosPorEmail } from '#core/status/avisos.js';
 import { exigirModuloAtivo } from '#core/tenant/module-access.js';
 import { assertModule } from '#core/types/module.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -245,6 +246,9 @@ async function registrarRotasDeAdmin(app, modules) {
  * @param {ReturnType<typeof loadEnv>} config
  */
 async function registrarPaginaDeStatus(app, config) {
+  // M6: os incidentes também viram e-mail para os inscritos confirmados.
+  registrarAvisosPorEmail();
+
   await app.register(
     async (publico) => {
       await registrarLimitePorIp(publico, config, {

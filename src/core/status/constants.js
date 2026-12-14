@@ -69,6 +69,30 @@ export const ESTADO_MANUTENCAO = Object.freeze({
 
 export const TIPO_INCIDENTE = Object.freeze({ INCIDENTE: 'incidente', MANUTENCAO: 'manutencao' });
 
+/** Avisos por e-mail aos inscritos (M6). Os caminhos são páginas do front. */
+export const AVISOS_STATUS = Object.freeze({
+  FUSO: 'America/Sao_Paulo',
+  PREFIXO_ASSUNTO: '[Status Matiz]',
+  ASSUNTO_MAX: 200,
+  CAMINHO_INCIDENTE: '/status/incidentes',
+  CAMINHO_CONFIRMAR: '/status/confirmar',
+  CAMINHO_DESCADASTRO: '/status/descadastro',
+  MANUTENCOES_POR_RODADA: 20,
+  // O link de confirmação vale 7 dias; depois, é só inscrever de novo.
+  CONFIRMACAO_VALIDADE_MS: 7 * 86_400_000,
+});
+
+/**
+ * Anti-abuso da inscrição (padrão técnico, M6): cada pedido pode mandar um
+ * e-mail de confirmação para um endereço de terceiro.
+ */
+export const LIMITES_INSCRICAO = Object.freeze({
+  POR_IP_POR_HORA: 5,
+  // Teto global: acima disso, a inscrição é gravada, mas a confirmação não sai
+  // (quem pediu pode pedir de novo depois).
+  CONFIRMACOES_POR_HORA: 200,
+});
+
 /** Prefixo do `detalhe` de uma checagem que falhou (conta para "falhas seguidas"). */
 export const DETALHE_FALHA = 'falha';
 
@@ -77,6 +101,7 @@ export const TEMPOS_STATUS = Object.freeze({
   // Purga do log de acessos e das checagens antigas.
   INTERVALO_PURGA_MS: 60 * MS_POR_MINUTO,
   MS_POR_MINUTO,
+  MS_POR_HORA: 60 * MS_POR_MINUTO,
   MS_POR_DIA,
   // Batimento da API: escrito a cada 15 s; sem batimento há 90 s, a API está fora.
   BATIMENTO_INTERVALO_MS: 15 * MS_POR_SEGUNDO,

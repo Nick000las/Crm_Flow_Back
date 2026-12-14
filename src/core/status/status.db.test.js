@@ -1,5 +1,5 @@
 /* eslint-disable no-magic-numbers -- minutos e taxas de fixture */
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -8,6 +8,7 @@ import { signAccessToken } from '#core/auth/jwt.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { loadEnv } from '#core/config/env.js';
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
+import { assinarLink } from '#core/email/links.js';
 import { HTTP_STATUS, ROLES, TENANT_STATUS } from '#shared/constants/index.js';
 
 import {
@@ -98,6 +99,8 @@ rodar('M4: página de status no banco', { timeout: TIMEOUT_MS }, () => {
   }
 
   beforeAll(async () => {
+    // M6: a inscrição manda a confirmação com link assinado.
+    process.env.EMAIL_TOKEN_KEY ??= randomBytes(32).toString('base64');
     app = await buildApp({ config: loadEnv() });
 
     const tenantId = randomUUID();
@@ -134,6 +137,7 @@ rodar('M4: página de status no banco', { timeout: TIMEOUT_MS }, () => {
     `;
 
     await prisma.statusIncidente.deleteMany({ where: { id: { in: incidentesCriados } } });
+    await prisma.$executeRaw`DELETE FROM public.emails_plataforma WHERE para LIKE '%@smoke-m4.invalid'`;
     await prisma.$executeRaw`DELETE FROM public.status_inscricoes WHERE email LIKE '%@smoke-m4.invalid'`;
     await prisma.tenant.deleteMany({ where: { id: { in: tenantsCriados } } });
     await app?.close();
@@ -434,8 +438,15 @@ rodar('M4: página de status no banco', { timeout: TIMEOUT_MS }, () => {
 
       expect(n).toBe(1);
 
+      // M6: o descadastro é um link assinado sobre o id da inscrição.
       const outro = `token-${randomUUID()}@smoke-m4.invalid`;
-      const { token } = await inscrever(outro);
+
+      await inscrever(outro);
+
+      const [{ id }] = await prisma.$queryRaw`
+        SELECT id::text FROM public.status_inscricoes WHERE email = ${outro}
+      `;
+      const token = assinarLink('status-descadastro', id);
 
       expect(await cancelarInscricao('token-que-nao-existe')).toBe(false);
       expect(await cancelarInscricao(token)).toBe(true);

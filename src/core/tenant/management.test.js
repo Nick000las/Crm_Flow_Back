@@ -12,7 +12,7 @@ import { listarCatalogoFeatures, TenantManagement } from './management.js';
 const mockTx = {
   $queryRaw: vi.fn(),
   tenant: { findUnique: vi.fn(), update: vi.fn() },
-  usuario: { findUnique: vi.fn() },
+  usuario: { findUnique: vi.fn(), findMany: vi.fn() },
   tenantAlteracao: { create: vi.fn() },
   tenantModule: {
     findMany: vi.fn(),
@@ -65,6 +65,7 @@ describe('TenantManagement.listTenants', () => {
         nome: true,
         subdomain: true,
         status: true,
+        trialAte: true,
         createdAt: true,
         modulosAtivos: { where: { disabledAt: null }, select: { moduleKey: true } },
       },
@@ -165,7 +166,9 @@ describe('TenantManagement.atualizarStatusTenant', () => {
     vi.clearAllMocks();
     mockTx.$queryRaw.mockResolvedValue([]);
     mockTx.usuario.findUnique.mockResolvedValue({ email: 'master@matiz.com' });
-    mockTx.tenantAlteracao.create.mockResolvedValue({});
+    mockTx.tenantAlteracao.create.mockResolvedValue({ id: 'alt-1' });
+    // M6: a troca avisa os DONOs ativos; sem DONO, nada entra na fila.
+    mockTx.usuario.findMany.mockResolvedValue([]);
   });
 
   it('rejeita com 404 quando o tenant não existe, sem gravar histórico', async () => {
@@ -200,7 +203,12 @@ describe('TenantManagement.atualizarStatusTenant', () => {
         autorUsuarioId: 'u-master',
         autorEmail: 'master@matiz.com',
       },
+      select: { id: true },
     });
+
+    expect(mockTx.usuario.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { tenantId, role: 'DONO', ativo: true } }),
+    );
 
     expect(mockTx.tenant.update.mock.calls[0][0].data).toMatchObject({
       status: 'suspenso',

@@ -5,6 +5,7 @@ import { apagarObjetosDoTenant } from '#core/armazenamento/armazenamento.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
 import { modulosRegistrados, validarModuleKeys } from '#core/registry/modules.js';
+import { avisarMudancaDeStatus } from '#core/tenant/avisos-da-conta.js';
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
 import { avisarFeaturesLigadas, reconciliarModulos } from '#core/tenant/reconcile.js';
@@ -16,6 +17,7 @@ import {
 } from '#core/tenant/tenant-existente.js';
 import { HTTP_STATUS, TENANT_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
+import { fimDoDiaNoFuso } from '#shared/validators/index.js';
 
 /**
  * Catálogo de feature flags: o que cada módulo declara em `featureFlags`.
@@ -48,13 +50,14 @@ function validarFeatureKeys(featureKeys) {
  * o motivo e quem trocou, com o e-mail do momento.
  *
  * @param {import('@prisma/client').Prisma.TransactionClient} tx
- * @param {{ tenantId: string, campo: 'status' | 'origem_cobranca', de: string, para: string,
- *   motivo: string, autorId: string }} alteracao
+ * @param {{ tenantId: string, campo: 'status' | 'origem_cobranca' | 'trial_ate',
+ *   de: string | null, para: string, motivo: string, autorId: string }} alteracao
+ * @returns {Promise<{ id: string }>}
  */
 async function registrarAlteracao(tx, { tenantId, campo, de, para, motivo, autorId }) {
   const autor = await tx.usuario.findUnique({ where: { id: autorId }, select: { email: true } });
 
-  await tx.tenantAlteracao.create({
+  return tx.tenantAlteracao.create({
     data: {
       alvoTenantId: tenantId,
       campo,
@@ -64,6 +67,7 @@ async function registrarAlteracao(tx, { tenantId, campo, de, para, motivo, autor
       autorUsuarioId: autorId,
       autorEmail: autor?.email ?? null,
     },
+    select: { id: true },
   });
 }
 
@@ -87,6 +91,7 @@ export class TenantManagement {
         nome: true,
         subdomain: true,
         status: true,
+        trialAte: true,
         createdAt: true,
         modulosAtivos: { where: { disabledAt: null }, select: { moduleKey: true } },
       },
@@ -114,6 +119,7 @@ export class TenantManagement {
         fusoHorario: true,
         origemCobranca: true,
         statusAlteradoEm: true,
+        trialAte: true,
         modulosAtivos: { select: { moduleKey: true, enabledAt: true, disabledAt: true } },
         featureFlags: { select: { featureKey: true }, orderBy: { featureKey: 'asc' } },
       },
@@ -177,7 +183,7 @@ export class TenantManagement {
 
       const canceladoEm = status === TENANT_STATUS.CANCELADO ? agora : null;
 
-      await registrarAlteracao(tx, {
+      const alteracao = await registrarAlteracao(tx, {
         tenantId,
         campo: 'status',
         de: atual.status,
@@ -185,11 +191,21 @@ export class TenantManagement {
         motivo,
         autorId,
       });
-
-      return tx.tenant.update({
+      const atualizado = await tx.tenant.update({
         where: { id: tenantId },
         data: { status, canceladoEm, statusAlteradoEm: agora },
       });
+
+      // M6: suspensa, cancelada e reativada avisam os DONOs (na mesma transação).
+      await avisarMudancaDeStatus(tx, {
+        tenant: atualizado,
+        de: atual.status,
+        para: status,
+        canceladoEm,
+        alteracaoId: alteracao.id,
+      });
+
+      return atualizado;
     });
 
     await invalidarStatusDoTenant(tenantId);
@@ -221,7 +237,33 @@ export class TenantManagement {
   }
 
   /**
-   * Histórico de status e de origem da cobrança, do mais novo ao mais antigo.
+   * Muda o fim do trial (M6): o tenant fica em trial até o fim de `dia` no
+   * fuso dele, com motivo e histórico, como o status. O aviso do fim segue a
+   * data nova.
+   *
+   * @param {string} tenantId
+   * @param {{ trialAte: string, motivo: string, autorId: string }} troca  `trialAte` em `AAAA-MM-DD`
+   */
+  static async atualizarTrial(tenantId, { trialAte, motivo, autorId }) {
+    return getAdminClient().$transaction(async (tx) => {
+      const atual = await travarTenantOuFalhar(tx, tenantId);
+      const fim = fimDoDiaNoFuso(trialAte, atual.fusoHorario);
+
+      await registrarAlteracao(tx, {
+        tenantId,
+        campo: 'trial_ate',
+        de: atual.trialAte?.toISOString() ?? null,
+        para: fim.toISOString(),
+        motivo,
+        autorId,
+      });
+
+      return tx.tenant.update({ where: { id: tenantId }, data: { trialAte: fim } });
+    });
+  }
+
+  /**
+   * Histórico de status, da origem da cobrança e do fim do trial, do mais novo ao mais antigo.
    * Não exige o tenant: o histórico de um tenant excluído continua legível.
    *
    * @param {string} tenantId

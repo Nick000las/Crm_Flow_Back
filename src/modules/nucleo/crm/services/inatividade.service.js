@@ -7,7 +7,7 @@ import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { criarNotificacoes } from '#core/notificacoes/notificacoes.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { listarTenantsAtivosDoModulo } from '#core/tenant/module-access.js';
-import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
+import { dataEHoraLocal } from '#shared/validators/index.js';
 
 import {
   buscarDiasPorStatus,
@@ -104,40 +104,6 @@ export async function salvarInatividade(tenantId, { status }, pipelineId) {
   }
 
   return buscarDiasPorStatus(tenantId, pipelineId);
-}
-
-/**
- * Data (`AAAA-MM-DD`) e hora (0–23) locais de um instante num fuso. Fuso
- * inválido cai no padrão — o job não para por um tenant mal configurado.
- *
- * @param {Date} agora
- * @param {string} fuso
- * @returns {{ data: string, hora: number }}
- */
-export function dataEHoraLocal(agora, fuso) {
-  /** @param {string} timeZone */
-  const formatoNo = (timeZone) =>
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      hourCycle: 'h23',
-    });
-  let formato;
-
-  try {
-    formato = formatoNo(fuso);
-  } catch {
-    formato = formatoNo(FUSO_HORARIO_PADRAO);
-  }
-
-  const partes = Object.fromEntries(
-    formato.formatToParts(agora).map((parte) => [parte.type, parte.value]),
-  );
-
-  return { data: `${partes.year}-${partes.month}-${partes.day}`, hora: Number(partes.hour) };
 }
 
 /** @param {number} total */

@@ -4,6 +4,7 @@ import { criarNotificacoes } from '#core/notificacoes/notificacoes.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { listarTenantsAtivosDoModulo } from '#core/tenant/module-access.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+import { dataEHoraLocal } from '#shared/validators/index.js';
 
 import {
   buscarDiasPorStatus,
@@ -13,7 +14,6 @@ import {
 import { buscarPipelines, marcarPipelineEditado } from '../adapters/crm-pipelines.repository.js';
 import { listarDonosAtivosDoTenant } from '../adapters/usuarios.repository.js';
 import {
-  dataEHoraLocal,
   listarInatividade,
   montarNotificacoesDoDia,
   notificarLeadsEsfriando,

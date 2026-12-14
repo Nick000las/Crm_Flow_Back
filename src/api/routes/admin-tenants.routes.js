@@ -74,6 +74,12 @@ const atualizarStatusBodySchema = z.object({
   motivo: motivoSchema,
 });
 
+// M6: o fim do trial, em dia civil do fuso do tenant, com motivo (como o status).
+const atualizarTrialBodySchema = z.object({
+  trialAte: diaIsoSchema,
+  motivo: motivoSchema,
+});
+
 const atualizarOrigemBodySchema = z.object({
   origemCobranca: z.enum(Object.values(ORIGEM_COBRANCA)),
   motivo: motivoSchema,
@@ -164,6 +170,18 @@ export function registerAdminTenantRoutes(app) {
     const { status, motivo } = atualizarStatusBodySchema.parse(req.body);
     const tenant = await TenantManagement.atualizarStatusTenant(id, {
       status,
+      motivo,
+      autorId: req.tenantContext.userId,
+    });
+
+    return sendSuccess(reply, tenant);
+  });
+
+  app.put('/admin/tenants/:id/trial', protegida, async (req, reply) => {
+    const { id } = idParamSchema.parse(req.params);
+    const { trialAte, motivo } = atualizarTrialBodySchema.parse(req.body);
+    const tenant = await TenantManagement.atualizarTrial(id, {
+      trialAte,
       motivo,
       autorId: req.tenantContext.userId,
     });

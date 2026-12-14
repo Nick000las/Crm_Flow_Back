@@ -23,7 +23,8 @@
 - `public.status_checagens` (Prisma: `StatusChecagem`) — componente, minuto, estado, latenciaMs, detalhe
 - `public.status_incidentes` (Prisma: `StatusIncidente`) — id, tipo, titulo, impacto, estado, componentes, inicioPrevisto, fimPrevisto, …
 - `public.status_atualizacoes` (Prisma: `StatusAtualizacao`) — id, incidenteId, estado, mensagem, criadoPor, criadoEm
-- `public.status_inscricoes` (Prisma: `StatusInscricao`) — id, email, tokenHash, confirmadoEm, canceladoEm, criadoEm
+- `public.status_inscricoes` (Prisma: `StatusInscricao`) — id, email, confirmadoEm, canceladoEm, criadoEm
+- `public.emails_plataforma` (Prisma: `EmailPlataforma`) — id, chave, para, assunto, texto, botaoUrl, botaoRotulo, rodape, …
 - `public.payment_webhook_events` (Prisma: `PaymentWebhookEvent`) — id, gateway, eventId, eventType, payload, processado, processadoEm, createdAt
 - `public.wallets` (Prisma: `Wallet`) — id, tenantId, saldoCentavos, autoRecarga, autoRecargaValorCentavos, limiteAlertaPct, createdAt, updatedAt
 - `public.wallet_ledger` (Prisma: `WalletLedger`) — id, tenantId, walletId, tipo, valorCentavos, descricao, referenciaExterna, createdAt
@@ -32,7 +33,7 @@
 
 ## Tabelas Ativas por Schema (`prisma/migrations/`)
 
-### `public` (32)
+### `public` (33)
 
 - `public.aceites_legais` — origem: `0107_documentos_legais`
 - `public.anonimizacao_pendente` — origem: `0055_core_anonimizacao_pendente`
@@ -45,6 +46,7 @@
 - `public.cobrancas_arquivadas` — origem: `0106_cobrancas_arquivadas`
 - `public.codigos_verificacao` — origem: `0002_invited_user_activation`
 - `public.documentos_legais` — origem: `0107_documentos_legais`
+- `public.emails_plataforma` — origem: `0114_email_plataforma`
 - `public.evento_consumidor` — origem: `0050_core_eventos_cursor`
 - `public.evento_cursor` — origem: `0050_core_eventos_cursor`
 - `public.evento_falho` — origem: `0050_core_eventos_cursor`

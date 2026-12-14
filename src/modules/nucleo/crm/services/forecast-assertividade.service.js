@@ -2,6 +2,7 @@
  * @file SERVICE: a assertividade do forecast (FC3).
  */
 import { erroDeValidacao } from '#core/errors/app-error.js';
+import { dataEHoraLocal } from '#shared/validators/index.js';
 
 import { agregarForecast } from '../adapters/crm-forecast.repository.js';
 import { buscarSnapshotsDoPeriodo } from '../adapters/crm-forecast-snapshot.repository.js';
@@ -22,7 +23,6 @@ import {
   mesesEntre,
   primeiroDia,
 } from './forecast.service.js';
-import { dataEHoraLocal } from './inatividade.service.js';
 
 /**
  * SERVICE: a assertividade do forecast (FC3). Para cada mês fechado, o que o

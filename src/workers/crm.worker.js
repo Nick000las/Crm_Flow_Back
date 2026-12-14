@@ -13,12 +13,17 @@ import { codigoDoErro } from '#core/anonimizacao/regras.js';
 import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
+import { FILA_EMAIL } from '#core/email/constants.js';
+import { processarFilaDeEmails, purgarEmailsAntigos } from '#core/email/fila.js';
 import { limparEventosProcessados, sincronizarConsumidores } from '#core/eventos/eventos.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
+import { avisarManutencoesIniciadas } from '#core/status/avisos.js';
 import { encerrarChecagens } from '#core/status/checagens.js';
 import { TEMPOS_STATUS } from '#core/status/constants.js';
 import { executarChecagens, purgarChecagens } from '#core/status/status.js';
+import { avisarFimDoTrial } from '#core/tenant/avisos-da-conta.js';
+import { AVISOS_DA_CONTA } from '#core/tenant/constants.js';
 import {
   CNPJ_FILA,
   IMPORT_FILA,
@@ -150,12 +155,57 @@ async function checarStatus() {
   }
 }
 
+/** Uma rodada da fila de e-mails da plataforma por vez neste processo (M6). */
+let enviandoEmails = false;
+
+/** @param {ReturnType<typeof loadEnv>} config */
+async function enviarEmailsDaPlataforma(config) {
+  if (enviandoEmails) {
+    return;
+  }
+
+  enviandoEmails = true;
+
+  try {
+    // A manutenção que entrou na janela vira aviso antes da rodada de envio.
+    await avisarManutencoesIniciadas();
+
+    const { enviados, falhas } = await processarFilaDeEmails({ config });
+
+    if (enviados + falhas > 0) {
+      console.info(`[email] ${enviados} enviado(s), ${falhas} falha(s)`);
+    }
+  } catch (erro) {
+    console.error('[email] rodada da fila falhou:', /** @type {Error} */ (erro).message);
+  } finally {
+    enviandoEmails = false;
+  }
+}
+
+async function avisarTrials() {
+  try {
+    const { enfileirados } = await avisarFimDoTrial();
+
+    if (enfileirados > 0) {
+      console.info(`[trial] ${enfileirados} aviso(s) de fim do trial enfileirado(s)`);
+    }
+  } catch (erro) {
+    console.error('[trial] aviso de fim do trial falhou:', /** @type {Error} */ (erro).message);
+  }
+}
+
 async function purgarRegistrosDaPlataforma() {
   try {
-    const [acessos, checagens] = await Promise.all([purgarAcessosAntigos(), purgarChecagens()]);
+    const [acessos, checagens, emails] = await Promise.all([
+      purgarAcessosAntigos(),
+      purgarChecagens(),
+      purgarEmailsAntigos(),
+    ]);
 
-    if (acessos + checagens > 0) {
-      console.info(`[plataforma] purga: ${acessos} acesso(s), ${checagens} checagem(ns)`);
+    if (acessos + checagens + emails > 0) {
+      console.info(
+        `[plataforma] purga: ${acessos} acesso(s), ${checagens} checagem(ns), ${emails} e-mail(s)`,
+      );
     }
   } catch (erro) {
     console.error('[plataforma] purga falhou:', /** @type {Error} */ (erro).message);
@@ -257,13 +307,23 @@ async function main() {
     TEMPOS_STATUS.INTERVALO_PURGA_MS,
   );
 
+  const emails = setInterval(
+    () => void enviarEmailsDaPlataforma(config),
+    FILA_EMAIL.INTERVALO_DO_JOB_MS,
+  );
+  const trials = setInterval(() => void avisarTrials(), AVISOS_DA_CONTA.INTERVALO_DO_JOB_MS);
+
   void checarStatus();
   void purgarRegistrosDaPlataforma();
+  void enviarEmailsDaPlataforma(config);
+  void avisarTrials();
 
   const encerrar = async () => {
     clearInterval(anonimizacoes);
     clearInterval(status);
     clearInterval(purgas);
+    clearInterval(emails);
+    clearInterval(trials);
     await encerrarChecagens();
     await Promise.all([importacao.close(), manutencao.close(), cnpj.close()]);
     await disconnectDatabase();

@@ -553,7 +553,26 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 
 **Decisões do dono:** os e-mails da plataforma saem pelo e-mail da Matiz; os lembretes do tenant usam o caminho C (domínio da Matiz, com o nome do tenant e o Reply-To dele); o canal é escolhido por lembrete.
 
-**Decisões pendentes**
+**Decisões do dono (12/12)**
+- **Lembrete sobre o quê:** tarefa do CRM com data, para o **contato** da tarefa (o cliente do tenant).
+- **Canal:** um só por lembrete (mensagem ou e-mail), **sem fallback**. Se falhar, fica registrado como falha e aparece para o tenant.
+- **Provedor:** SMTP genérico, com remetente e domínio em variável de ambiente; qualquer provedor serve. SPF, DKIM e DMARC ficam com a Matiz, fora do código.
+- **Opt-out:** um opt-out só de e-mail por contato, separado do opt-out de marketing do WhatsApp, com link de descadastro assinado no rodapé do lembrete; o tenant também marca à mão.
+- **WhatsApp:** o lembrete sempre sai por um template aprovado do tenant (utility), que ele escolhe na regra, com as variáveis mapeadas. Se ainda não houver conversa, ela é aberta pelo canal ativo do tenant.
+- **Endereço de entrada:** fica para depois. As respostas vão para o Reply-To do tenant.
+- **Configuração:** regras por tipo de tarefa, até 3 por tipo, cada uma com canal, antecedência (15 min, 1 h, 2 h, 1 dia ou 2 dias), assunto e texto do e-mail com as variáveis `{nome}`, `{data}`, `{hora}` e `{empresa_tenant}`. Dispara para toda tarefa daquele tipo que tenha pessoa e data.
+- **E-mails da plataforma neste marco:** o aviso da página de status para os inscritos (pendente do M4), o fim do trial (ao DONO, antes e no dia) e a mudança de status da conta (suspensa, cancelada com a janela de 30 dias, reativada). Os avisos de cobrança ficam no M9.
+
+**Decisões do dono, rodadas 2 a 4 (12/12)**
+- **Trial:** 14 dias, numa coluna `trial_ate` (criação + 14 dias); o MASTER muda a data pelo painel. E-mail ao DONO 3 dias antes e no dia; o status não muda sozinho. Os tenants em trial hoje ganham **hoje + 14 dias**.
+- **Opt-out de marketing** (quem mandou "SAIR") também bloqueia o lembrete por WhatsApp; a falha fica registrada.
+- **A tarefa muda:** reagendada, lembra de novo na nova data (uma vez por data e por regra); criada já dentro da antecedência, mas antes da hora, envia logo; concluída, apagada ou com a data já passada, não envia.
+- **Gestão:** só o DONO cria e edita as regras. A falha vai para o sino do autor da tarefa e para o histórico de envios da tarefa, que lê quem vê a pessoa.
+- **Página de status:** confirmação dupla (só quem confirmou recebe; todo aviso traz o descadastro). Disparam e-mail: incidente aberto, cada atualização e resolvido; manutenção agendada e iniciada. A mudança automática de componente não dispara.
+- **Destino dos e-mails de trial e de status da conta:** todos os DONOs ativos.
+- **Reply-To:** um "e-mail para respostas" que o DONO cadastra. Sem ele, a regra por e-mail não é ativada (400), e o envio falha com motivo claro.
+
+**Perguntas que estavam pendentes (respondidas acima)**
 - O lembrete pode usar os dois canais ao mesmo tempo, ou só um?
 - Se a mensagem falhar, o lembrete cai para o e-mail?
 - Qual domínio e qual provedor transacional? Isso pode ficar como variável de ambiente, como no Asaas.
@@ -562,18 +581,105 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - O endereço de entrada por tenant entra agora? Ele depende de o provedor ter recebimento de e-mail.
 - Fora da janela de 24 horas, o lembrete por WhatsApp exige template aprovado. Quem escolhe o template: o tenant, ou um template padrão?
 
-**Desenho básico, independente das respostas:**
-- unir os 3 transportes de `smtp.js` em `enviarEmail({from, replyTo, para, ...})`;
-- novas variáveis de ambiente para o remetente e o domínio;
-- opt-out por canal;
-- `lembretes` com canal, antecedência e modelo, mais um job de disparo idempotente.
+**Fatos do código (12/12)**
+- **E-mail:** só SMTP (nodemailer), com o transporte montado três vezes em `src/core/email/smtp.js` e o remetente fixo `SMTP_USER`. Não havia Reply-To.
+- **Opt-out:** só `leads.marketing_opt_out_at`, consultado pelo template de marketing do WhatsApp. Não havia opt-out de e-mail nem link de descadastro.
+- **Lembrete:** o módulo `agendamento` está vazio; o que existe é a tarefa do CRM (`crm_activity.agendada_para`, sem `deleted_at`: apagar é DELETE).
+- **WhatsApp:** só envia numa conversa que já existe. Não há código para abrir conversa de saída, e a API pública do atendimento não expõe envio.
+- **Página de status:** a inscrição gravava o hash de um token que nunca saía do servidor; não havia confirmação nem envio.
+- **Trial:** não havia data de fim.
 
-**Aceite (depende das decisões)**
-- [ ] O e-mail da plataforma sai com o remetente configurado.
-- [ ] O lembrete sai com o nome do tenant e o Reply-To do tenant.
-- [ ] Um contato com opt-out não recebe.
-- [ ] O disparo é idempotente quando o job é repetido.
-- [ ] O lembrete por WhatsApp respeita a janela de 24 horas ou usa template.
+**Desenho, em três sub-marcos (cada um com testes antes, revisão Sonnet e handoff)**
+- **M6.1, e-mail da plataforma:**
+  - um único ponto de envio, `enviarEmail` (remetente `EMAIL_REMETENTE`, ou `SMTP_USER`; nome e Reply-To do tenant quando for em nome dele);
+  - fila global `public.emails_plataforma` (migration 0114), com chave de dedup, tentativas com espera e purga em 30 dias;
+  - links assinados (HMAC com `EMAIL_TOKEN_KEY`) para confirmar e descadastrar;
+  - página de status (confirmação dupla e avisos), fim do trial (`tenants.trial_ate`) e mudança de status da conta.
+- **M6.2, lembrete por e-mail:**
+  - regras por tipo de tarefa (DONO);
+  - e-mail para respostas do tenant;
+  - opt-out de e-mail por contato, com link;
+  - job idempotente por (regra, tarefa, data);
+  - histórico de envios da tarefa e falha no sino do autor.
+- **M6.3, lembrete por WhatsApp:**
+  - template aprovado do tenant, escolhido na regra;
+  - abertura da conversa de saída pelo canal do template;
+  - o opt-out de marketing bloqueia.
+
+**Aceite do M6.1**
+- [x] Todo e-mail sai por um ponto só, com `EMAIL_REMETENTE` (ou `SMTP_USER`); o e-mail em nome do tenant leva o nome dele e o Reply-To. Evidência: `smtp.test.js` ("remetente único (M6)", 13/13), todos os envios por `enviarEmail`.
+- [x] A fila não duplica pela chave; dois processadores não enviam o mesmo e-mail duas vezes; a falha tenta de novo com espera e desiste depois de 5; sem SMTP, nada é consumido; o enviado sai da fila depois de 30 dias. Evidência: `fila.db.test.js` (13 testes: dedup, 3 processadores com lote 2 e envio lento, espera e desistência em 5, 5xx do destinatário definitivo, 5xx de configuração volta a tentar, corte de texto, mais de 500 numa transação, sem SMTP, purga exata).
+- [x] A inscrição na página de status manda a confirmação (no máximo uma por dia); só quem confirmou recebe; o link de um propósito não vale no outro, e a confirmação expira em 7 dias. Evidência: `avisos.db.test.js` (confirmação uma por dia, token inválido ou vencido → `confirmado: false`, 429 no 6º pedido do mesmo IP) e `links.test.js`.
+- [x] Incidente aberto, cada atualização e resolvido avisam; manutenção agendada e iniciada avisam (a iniciada, uma vez); a mudança automática de componente não avisa; todo aviso tem o descadastro. Evidência: `avisos.db.test.js` (incidente, manutenção pelo job e pelo MASTER nos dois sentidos, sem aviso na checagem automática).
+- [x] O tenant novo nasce com 14 dias de trial, e nenhum trial ficou sem data; o MASTER muda a data com motivo e histórico. Evidência: migration 0114 (backfill hoje + 14 e DEFAULT) e `avisos-da-conta.db.test.js` (PUT do trial com histórico, 403 para o DONO).
+- [x] O fim do trial avisa todos os DONOs ativos 3 dias antes e no dia, a partir das 8h locais, uma vez; a data nova avisa de novo; tenant fora do trial não recebe. Evidência: `avisos-da-conta.db.test.js` (3 dias antes, no dia, 8h locais, uma vez, data nova avisa de novo).
+- [x] Suspensa, cancelada (com o fim da janela de 30 dias) e reativada avisam os DONOs ativos; `past_due` não avisa; o motivo do MASTER não vai para o cliente. Evidência: `avisos-da-conta.db.test.js` (suspensa, cancelada com a data da janela, reativada; `past_due` não avisa) e `management.test.js`.
+- [x] A fila é tabela global sem GRANT ao `app_tenant`; `test:rls-coverage` passa. Evidência: `rls-coverage.test.js` (`emails_plataforma` em TABELAS_GLOBAIS) e `fila.db.test.js` (`has_table_privilege` falso).
+
+**Fechamento do M6.1 (13/12/2026)**
+- Testes primeiro: a rodada vermelha falhou pelo motivo certo (6 arquivos sem os módulos e 4 falhas no `smtp.test.js`).
+- Verde: `pnpm test` com 3590 testes; os testes de banco de e-mail, status, tenant, cobertura de RLS e FK, impersonação e API; lint sem erro nos arquivos do M6.1.
+- Revisão Sonnet, rodada 1 (nada crítico). Corrigido:
+  - corte do texto ao tamanho da coluna;
+  - INSERT em lotes de 500;
+  - envio e registro separados;
+  - reserva do lote pelo pior caso;
+  - inscrição em um passo só;
+  - confirmação devolve o resultado real;
+  - chave única do "manutenção iniciada" entre o job e o MASTER, e o job pula a já avisada;
+  - limite de 5 inscrições por hora por IP e teto global de 200 confirmações por hora;
+  - um erro em um tenant não para o job do trial, e o fuso inválido usa o padrão;
+  - testes novos (fuso, privilégio, concorrência, purga).
+- Revisão Sonnet, rodada 2. Corrigido:
+  - só o 5xx no `RCPT TO` é definitivo; credencial e remetente voltam a tentar;
+  - os lotes de um aviso entram numa transação;
+  - o job de manutenções aceita filtro por ids nos testes;
+  - os dois sentidos entre o job e o MASTER testados;
+  - o dia da troca de horário testado.
+- Recusado, com justificativa:
+  - contagem por prefixo sem índice: a tabela é pequena (purga em 30 dias); vale um índice se a fila crescer;
+  - tupla morta no `DO UPDATE` da inscrição: o limite por IP já restringe;
+  - colisão de chave em atualização concorrente: improvável;
+  - descadastro em um clique (RFC 8058): pede um endpoint de API próprio.
+- **Padrões técnicos para o dono confirmar:**
+  - 5 inscrições por hora por IP;
+  - 200 confirmações por hora, no total;
+  - a troca da data do trial exige motivo e entra no histórico;
+  - o filtro do job de trial olha de 1 dia antes a 4 dias depois.
+
+**Decisões do dono para o M6.2 (13/12)**
+- **Pessoa arquivada:** o lembrete sai. **Pessoa na lixeira:** não sai (conta como tarefa excluída).
+- **Pessoa sem e-mail, ou com opt-out de e-mail:**
+  - o lembrete não sai e fica no histórico da tarefa com o motivo;
+  - só a falta de e-mail toca o sino; o opt-out é escolha do contato e não vira alerta.
+- **Tarefa sem autor** (bot, importação, usuário removido): o sino da falha vai para os DONOs ativos.
+- **Sem interruptor:** o lembrete depende só de existir regra ativa.
+
+**Fatos do código para o M6.2**
+- O e-mail da pessoa é a coluna `leads.email` (Camada 1). Os estados da pessoa são `archived_at` e `deleted_at`.
+- O opt-out segue o padrão do `optOutMarketing` (M15). Os pontos a mexer:
+  - `CAMADA_2_CAMPOS` e `CAMADA_2_METADADOS` em `constants/campos.js`;
+  - `CAMPOS_LGPD`;
+  - o boolean em `leads.schema.js`;
+  - o CASE em `leads.repository.js`;
+  - `lgpd.service.js`.
+- A configuração do tenant fica numa tabela `crm_<x>_config` por tenant, com RLS, e a rota de escrita exige `requireRole(PAPEIS_GESTAO)`.
+- O sino usa `criarNotificacoes` com `chaveDedup`, e `donosAtivosDoTenant` já existe.
+- O job percorre os tenants com `listarTenantsAtivosDoModulo`, com try/catch por tenant, no mesmo padrão de `inatividade.service.js`.
+- O histórico da tarefa fica sob `/crm/leads/:id/...`, onde o `visibilidade.hook.js` já esconde a pessoa de pipeline oculto.
+- `agendada_para` é TIMESTAMP sem fuso, lido como UTC (convenção do código).
+
+**Aceite do M6.2**
+- [ ] O DONO cria até 3 regras por tipo de tarefa: canal e-mail, antecedência (15 min, 1 h, 2 h, 1 dia ou 2 dias), assunto e texto com `{nome}`, `{data}`, `{hora}` e `{empresa_tenant}`. A 4ª regra devolve 400; o OPERADOR recebe 403.
+- [ ] O DONO configura o "e-mail para respostas". Sem ele, ativar uma regra de e-mail devolve 400, e o envio falha com esse motivo.
+- [ ] O lembrete sai com o nome do tenant no remetente, o Reply-To do tenant, o texto com as variáveis trocadas e o link de descadastro.
+- [ ] Uma vez por (regra, tarefa, data), mesmo com o job repetido ou concorrente. A tarefa remarcada lembra de novo na data nova.
+- [ ] A tarefa criada já dentro da antecedência, mas antes da data, envia na hora. Não envia: tarefa concluída, excluída ou com a data passada, nem pessoa na lixeira. A pessoa arquivada recebe.
+- [ ] O opt-out de e-mail por contato, marcado pelo tenant ou pelo link assinado, impede o envio e fica no histórico com o motivo, sem sino. É separado do opt-out de marketing.
+- [ ] Na falha (incluindo a pessoa sem e-mail), o sino vai para o autor da tarefa, ou para os DONOs ativos se não houver autor. O histórico de envios da tarefa é visível para quem vê a pessoa.
+- [ ] As tabelas novas têm RLS, FK e GRANT; `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam.
+
+**Aceite do M6.3:** escrito no início do sub-marco.
 
 ### M7: financeiro base
 

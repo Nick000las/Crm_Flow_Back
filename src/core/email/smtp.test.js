@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOGIN_MFA, PASSWORD_ACTIVATION } from '#core/auth/constants.js';
 
 import {
+  enviarEmail,
   sendKanbanNotification,
   sendLoginMfaCode,
   sendPasswordActivationCode,
   sendPasswordRecoveryCode,
+  sendPlatformEmail,
 } from './smtp.js';
 
 vi.mock('nodemailer', () => ({ default: { createTransport: vi.fn() } }));
@@ -124,5 +126,51 @@ describe('e-mails de verificação', () => {
     ).rejects.toMatchObject({ code: 'EMAIL_UNAVAILABLE' });
 
     expect(nodemailer.createTransport).not.toHaveBeenCalled();
+  });
+});
+
+describe('remetente único (M6)', () => {
+  const comRemetente = { ...config, EMAIL_REMETENTE: 'avisos@matiz.example.invalid' };
+
+  it.each([
+    ['código', () => sendLoginMfaCode(comRemetente, { to: 'user@example.invalid', code: '1' })],
+    ['Kanban', () => sendKanbanNotification(comRemetente, input)],
+    [
+      'plataforma',
+      () => sendPlatformEmail(comRemetente, { to: 'user@example.invalid', subject: 'A', text: 'B' }),
+    ],
+  ])('com EMAIL_REMETENTE, todo e-mail (%s) sai por ele', async (_nome, enviar) => {
+    await enviar();
+
+    expect(transport.sendMail.mock.calls[0][0].from).toEqual({
+      name: 'Matiz',
+      address: comRemetente.EMAIL_REMETENTE,
+    });
+
+    expect(nodemailer.createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({ host: config.SMTP_HOST, auth: { user: config.SMTP_USER, pass: config.SMTP_PASS } }),
+    );
+  });
+
+  it('sem EMAIL_REMETENTE, cai no SMTP_USER (como antes)', async () => {
+    await sendPlatformEmail(config, { to: 'user@example.invalid', subject: 'A', text: 'B' });
+
+    expect(transport.sendMail.mock.calls[0][0].from).toEqual({ name: 'Matiz', address: config.SMTP_USER });
+  });
+
+  it('o e-mail em nome do tenant leva o nome dele e o Reply-To, sem descadastro inventado', async () => {
+    await enviarEmail(comRemetente, {
+      para: 'cliente@example.invalid',
+      assunto: 'Lembrete',
+      texto: 'Sua reunião é amanhã',
+      remetenteNome: 'Clínica Sol',
+      replyTo: 'contato@clinicasol.example.invalid',
+    });
+
+    const message = transport.sendMail.mock.calls[0][0];
+
+    expect(message.from).toEqual({ name: 'Clínica Sol', address: comRemetente.EMAIL_REMETENTE });
+    expect(message.replyTo).toBe('contato@clinicasol.example.invalid');
+    expect(message.headers).toEqual({});
   });
 });

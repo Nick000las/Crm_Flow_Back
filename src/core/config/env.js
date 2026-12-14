@@ -208,6 +208,16 @@ const envSchema = z
     SMTP_USER: z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
     SMTP_PASS: z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
     SMTP_TIMEOUT_MS: z.coerce.number().int().positive().default(DEFAULT_SMTP_TIMEOUT_MS),
+    // M6: endereço de onde sai todo e-mail (domínio da Matiz, com SPF, DKIM e
+    // DMARC). Sem ele, sai pelo SMTP_USER, como antes.
+    EMAIL_REMETENTE: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z.string().email('EMAIL_REMETENTE deve ser um e-mail').optional(),
+    ),
+    // M6: chave HMAC dos links dos e-mails (confirmar e descadastrar), 32
+    // bytes em base64. Sem ela, a inscrição na página de status responde 503
+    // e nenhum aviso com descadastro é enfileirado.
+    EMAIL_TOKEN_KEY: chaveOpcional('EMAIL_TOKEN_KEY'),
     // Fila de importação do CRM (BullMQ). Opcional no bootstrap: sem ela o
     // servidor sobe normal e só POST /crm/import/:jobId/confirm responde 503.
     // Rate limit do worker na consulta de CNPJ (CRM, M11b): no máximo
