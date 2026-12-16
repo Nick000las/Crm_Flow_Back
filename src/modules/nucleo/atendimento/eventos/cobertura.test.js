@@ -29,6 +29,7 @@ const PUBLICAM = Object.freeze({
   'bot/adapters/avisos-automaticos.repository.js': 'conversa.resolvida (inatividade)',
   'bot/adapters/intencao.repository.js': 'conversa.intencao_definida',
   'adapters/anonimizacao.repository.js': 'conversa.resolvida (anonimização)',
+  'inbox/adapters/situacao.repository.js': 'conversa.resolvida (resolução manual, origem pessoa)',
 });
 
 /**
@@ -46,6 +47,8 @@ const ISENTOS = Object.freeze({
   'adapters/retencao.repository.js': 'purga por retenção: o dado deixa de existir',
   'adapters/origem-da-conversa.repository.js':
     'atributo da abertura (link ou anúncio, S2-E05), gravado uma vez; não é mudança de estado',
+  'moderacao/adapters/moderacao.repository.js':
+    'marca de conteúdo ofensivo na mensagem recebida (S2-G08), como a marca de opt-out; o aviso à tela sai pelo aviso da conversa',
 });
 
 /** @param {string} pasta */

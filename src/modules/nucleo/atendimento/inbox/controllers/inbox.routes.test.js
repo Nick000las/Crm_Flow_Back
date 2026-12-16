@@ -9,7 +9,7 @@ import { registerErrorHandlers } from '#core/errors/error-handler.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
-import { PAGINACAO_DO_INBOX } from '../constants.js';
+import { BUSCA_DO_INBOX, PAGINACAO_DO_INBOX } from '../constants.js';
 import { registrarInbox } from '../registro.js';
 import {
   contarConversas,
@@ -185,6 +185,26 @@ describe('GET /atendimento/conversas', () => {
     expect(resposta.json()).toMatchObject({
       data: { itens: [{ id: CONVERSA }], proximoCursor: 'c2' },
     });
+  });
+});
+
+describe('GET /atendimento/conversas (S2-G04: busca)', () => {
+  it('repassa o texto aparado junto com os demais filtros', async () => {
+    await pedir(`${URL_LISTA}?busca=%20Maria%20Silva%20&status=aberta&etiquetas=${CONVERSA}`);
+
+    expect(listarConversas).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ busca: 'Maria Silva', status: ['aberta'] }),
+    );
+  });
+
+  it.each([
+    ['curta demais', 'busca=a'],
+    ['só espaços', 'busca=%20%20'],
+    ['longa demais', `busca=${'x'.repeat(BUSCA_DO_INBOX.MAXIMO + 1)}`],
+  ])('busca %s: 400 sem chamar o service', async (_caso, query) => {
+    expect((await pedir(`${URL_LISTA}?${query}`)).statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(listarConversas).not.toHaveBeenCalled();
   });
 });
 

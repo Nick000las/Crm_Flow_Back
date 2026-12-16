@@ -71,7 +71,12 @@ const atribuida = z
 const resolvida = z
   .object({
     ...base,
-    origem: origem(ORIGENS_DO_EVENTO.INATIVIDADE, ORIGENS_DO_EVENTO.ANONIMIZACAO),
+    origem: origem(
+      ORIGENS_DO_EVENTO.INATIVIDADE,
+      ORIGENS_DO_EVENTO.ANONIMIZACAO,
+      // S2-G05: resolvida à mão pela equipe (mesmo evento e mesma pesquisa da inatividade).
+      ORIGENS_DO_EVENTO.PESSOA,
+    ),
   })
   .strict();
 

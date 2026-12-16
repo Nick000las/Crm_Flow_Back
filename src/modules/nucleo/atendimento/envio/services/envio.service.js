@@ -6,6 +6,7 @@
 import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { obterApiPublica } from '#core/registry/modules.js';
 import { enfileirarEnvio } from '#modules/nucleo/atendimento/adapters/filas.repository.js';
+import { assinarTextoManual } from '#modules/nucleo/atendimento/assinatura/services/assinatura.service.js';
 import { obterAdaptador } from '#modules/nucleo/atendimento/canais/adaptadores.js';
 import {
   desconectaOCanal,
@@ -14,10 +15,15 @@ import {
 import { CLASSES_DO_ERRO, TIPOS_DE_SAIDA } from '#modules/nucleo/atendimento/canais/constants.js';
 import { ErroDoCanal } from '#modules/nucleo/atendimento/canais/erro-do-canal.js';
 import { conferirArquivoDaMidia } from '#modules/nucleo/atendimento/canais/mensagem-de-saida.js';
-import { DEPENDENCIAS_DO_CRM, MODULO_ATENDIMENTO } from '#modules/nucleo/atendimento/constants.js';
+import {
+  DEPENDENCIAS_DO_CRM,
+  MODULO_ATENDIMENTO,
+  TIPOS_DE_ENVIO,
+} from '#modules/nucleo/atendimento/constants.js';
 import { podeUsarArquivoNoEnvio } from '#modules/nucleo/atendimento/inbox/services/midia.service.js';
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { podeVerConversa } from '#modules/nucleo/atendimento/inbox/visibilidade.js';
+import { MENSAGENS_DA_MODERACAO } from '#modules/nucleo/atendimento/moderacao/constants.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
@@ -53,6 +59,30 @@ import {
 } from '../mensagem.js';
 import { janelaDaConversaGravada } from './janela.service.js';
 import { avisarAntesDeEnviar } from './leitura.service.js';
+
+/**
+ * S2-G08: o texto que a pessoa da equipe manda à mão sai com "*Nome:*" quando a assinatura vale
+ * para ela (preferência dela ou padrão do tenant). Bot e automações nunca assinam.
+ *
+ * @param {string} tenantId
+ * @param {{ tipoEnvio: string, usuarioId?: string | null, mensagem: any }} pedido
+ */
+async function assinarSeManual(tenantId, pedido) {
+  const { mensagem } = pedido;
+
+  if (
+    pedido.tipoEnvio !== TIPOS_DE_ENVIO.MANUAL ||
+    !pedido.usuarioId ||
+    mensagem?.tipo !== TIPOS_DE_SAIDA.TEXTO
+  ) {
+    return mensagem;
+  }
+
+  return {
+    ...mensagem,
+    texto: await assinarTextoManual(tenantId, pedido.usuarioId, mensagem.texto),
+  };
+}
 
 /**
  * Contrato C9 (`docs/bot/contratos.md`), regras do envio:
@@ -294,16 +324,27 @@ export async function registrarMensagemDeSaida(pedido) {
     throw erroNaoEncontrado(MENSAGENS_DO_ENVIO.CONVERSA_NAO_ENCONTRADA);
   }
 
+  // S2-G08: contato bloqueado não recebe bot nem automação (follow-up incluso); a equipe à mão segue.
+  if (conversa.contatoBloqueado && tipoEnvio !== TIPOS_DE_ENVIO.MANUAL) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.CONFLICT,
+      code: ERROR_CODES.RESOURCE_CONFLICT,
+      message: MENSAGENS_DA_MODERACAO.ENVIO_BLOQUEADO,
+      details: { codigo: 'contato_bloqueado' },
+    });
+  }
+
+  const mensagemPedida = await assinarSeManual(tenantId, pedido);
   const adaptador = adaptadorDoCanal(conversa.canalTipo);
 
-  validarComOCanal(() => adaptador.validar(/** @type {MensagemDeSaida} */ (pedido.mensagem)));
+  validarComOCanal(() => adaptador.validar(/** @type {MensagemDeSaida} */ (mensagemPedida)));
 
-  const mensagem = normalizarMensagem(/** @type {MensagemDeSaida} */ (pedido.mensagem));
+  const mensagem = normalizarMensagem(/** @type {MensagemDeSaida} */ (mensagemPedida));
 
   await conferirOptOutDeMarketing(
     tenantId,
     conversa.pessoaId ?? null,
-    /** @type {any} */ (pedido.mensagem),
+    /** @type {any} */ (mensagemPedida),
   );
 
   conferirJanela(conversa.janelaExpiraEm, mensagem, adaptador);

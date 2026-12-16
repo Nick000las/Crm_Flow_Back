@@ -25,6 +25,7 @@ import { ESTADOS_DO_ENVIO } from '../constants.js';
  * @property {string | null} responsavelId  `conversas.usuario_atribuido_id`
  * @property {Date | null} janelaExpiraEm  `conversas.janela_24h_expira_em` (última recebida + 24 h)
  * @property {string | null} pessoaId  `conversas.lead_id`: a pessoa do CRM (S1-B05, opt-out de marketing)
+ * @property {boolean} contatoBloqueado  `contatos_canal.bloqueado_em` (S2-G08): bot e automação não enviam
  *
  * @typedef {object} ArquivoDeSaida
  * @property {string} modulo
@@ -79,7 +80,17 @@ export function buscarConversaParaEnvio(tenantId, conversaId) {
           v.modo_ia AS "modoIa",
           v.usuario_atribuido_id::text AS "responsavelId",
           v.janela_24h_expira_em AS "janelaExpiraEm",
-          v.lead_id::text AS "pessoaId"
+          v.lead_id::text AS "pessoaId",
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.contatos_canal ct
+            WHERE
+              ct.tenant_id = v.tenant_id
+              AND ct.id = v.contato_id
+              AND ct.bloqueado_em IS NOT NULL
+          ) AS "contatoBloqueado"
         FROM
           modulo_atendimento.conversas v
           JOIN modulo_atendimento.canais k ON k.tenant_id = v.tenant_id

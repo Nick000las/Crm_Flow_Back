@@ -12,6 +12,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { MOTIVOS_DO_ERRO } from '../../envio/constants.js';
 import {
   buscarConversaDoInbox,
+  buscarMensagensQueCasam,
   contarConversasDoInbox,
   listarConversasDoInbox,
   listarMensagensDaConversa,
@@ -30,6 +31,7 @@ import {
 
 vi.mock('../adapters/inbox.repository.js', () => ({
   buscarConversaDoInbox: vi.fn(),
+  buscarMensagensQueCasam: vi.fn(),
   contarConversasDoInbox: vi.fn(),
   listarConversasDoInbox: vi.fn(),
   listarMensagensDaConversa: vi.fn(),
@@ -157,6 +159,141 @@ beforeEach(() => {
   listarMensagensDaConversa.mockResolvedValue([]);
   buscarConversaDoInbox.mockResolvedValue(linhaDaConversa());
   buscarResponsavelDaConversa.mockResolvedValue({ responsavelId: null });
+});
+
+describe('listarConversas com busca (S2-G04)', () => {
+  beforeEach(() => {
+    buscarMensagensQueCasam.mockResolvedValue([]);
+  });
+
+  it('sem busca: nada de CRM e nenhum campo `busca` no item', async () => {
+    listarConversasDoInbox.mockResolvedValue([linhaDaConversa()]);
+
+    const { itens } = await listarConversas(DONO, FILTRO);
+
+    expect(buscarMensagensQueCasam).not.toHaveBeenCalled();
+    expect(buscarPessoasParaVinculo).not.toHaveBeenCalled();
+    expect(itens[0]).not.toHaveProperty('busca');
+  });
+
+  it('manda à consulta os termos, o tsquery e as pessoas do CRM (só as com nome), junto com os demais filtros', async () => {
+    buscarPessoasParaVinculo.mockResolvedValue({
+      itens: [
+        { pessoaId: PESSOA, nome: 'Maria', situacao: 'ativa' },
+        { pessoaId: OUTRO, nome: null, situacao: 'ativa' },
+      ],
+    });
+
+    await listarConversas(OPERADOR, {
+      ...FILTRO,
+      status: ['aberta'],
+      etiquetas: ['e1'],
+      etiquetasModo: 'e',
+      busca: 'Maria Preço',
+    });
+
+    expect(listarConversasDoInbox).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({
+        recorte: { todos: false, usuarioId: EU, semDono: true },
+        status: ['aberta'],
+        etiquetas: ['e1'],
+        etiquetasModo: 'e',
+        busca: {
+          termos: ['maria', 'preco'],
+          tsquery: 'maria:* & preco:*',
+          digitos: null,
+          pessoaIds: [PESSOA],
+          comTelefone: true,
+        },
+      }),
+    );
+  });
+
+  it('CRM recusa o leitor (403): a busca segue sem pessoas; outro erro propaga', async () => {
+    buscarPessoasParaVinculo.mockRejectedValueOnce(
+      new AppError({ statusCode: HTTP_STATUS.FORBIDDEN, code: 'FORBIDDEN', message: 'x' }),
+    );
+
+    await expect(listarConversas(DONO, { ...FILTRO, busca: 'ana' })).resolves.toBeDefined();
+
+    expect(listarConversasDoInbox.mock.calls.at(-1)[1].busca.pessoaIds).toEqual([]);
+
+    buscarPessoasParaVinculo.mockRejectedValueOnce(new Error('caiu'));
+
+    await expect(listarConversas(DONO, { ...FILTRO, busca: 'ana' })).rejects.toThrow('caiu');
+  });
+
+  it('só símbolos: não consulta o CRM nem as mensagens', async () => {
+    await listarConversas(DONO, { ...FILTRO, busca: '@@' });
+
+    expect(buscarPessoasParaVinculo).not.toHaveBeenCalled();
+    expect(buscarMensagensQueCasam).not.toHaveBeenCalled();
+    expect(listarConversasDoInbox.mock.calls.at(-1)[1].busca.tsquery).toBeNull();
+  });
+
+  it('o item traz o acerto: mensagem tem prioridade, com trecho em segmentos', async () => {
+    listarConversasDoInbox.mockResolvedValue([linhaDaConversa({ nomePerfil: 'Ana Preço' })]);
+
+    buscarMensagensQueCasam.mockResolvedValue([
+      { conversaId: CONVERSA, mensagemId: 'msg-9', texto: 'Qual o preço?' },
+    ]);
+
+    const { itens } = await listarConversas(DONO, { ...FILTRO, busca: 'preco' });
+
+    expect(buscarMensagensQueCasam).toHaveBeenCalledWith(TENANT, [CONVERSA], 'preco:*');
+
+    expect(itens[0].busca).toEqual({
+      origem: 'mensagem',
+      mensagemId: 'msg-9',
+      segmentos: [
+        { texto: 'Qual o ', destaque: false },
+        { texto: 'preço', destaque: true },
+        { texto: '?', destaque: false },
+      ],
+    });
+  });
+
+  it('sem mensagem que case: contato, depois telefone, depois pessoa', async () => {
+    listarConversasDoInbox.mockResolvedValue([linhaDaConversa({ nomePerfil: 'Ana Souza' })]);
+
+    const porNome = await listarConversas(DONO, { ...FILTRO, busca: 'souza' });
+
+    expect(porNome.itens[0].busca.origem).toBe('contato');
+    expect(porNome.itens[0].busca.segmentos).toContainEqual({ texto: 'Souza', destaque: true });
+
+    const porTelefone = await listarConversas(DONO, { ...FILTRO, busca: '98765' });
+
+    expect(porTelefone.itens[0].busca.origem).toBe('telefone');
+    expect(porTelefone.itens[0].busca.segmentos).toContainEqual({ texto: '98765', destaque: true });
+
+    listarConversasDoInbox.mockResolvedValue([linhaDaConversa({ pessoaId: PESSOA })]);
+
+    buscarPessoasParaVinculo.mockResolvedValue({
+      itens: [{ pessoaId: PESSOA, nome: 'Carla Dias', situacao: 'ativa' }],
+    });
+
+    const porPessoa = await listarConversas(DONO, { ...FILTRO, busca: 'carla' });
+
+    expect(porPessoa.itens[0].busca.origem).toBe('pessoa');
+    expect(porPessoa.itens[0].busca.segmentos).toContainEqual({ texto: 'Carla', destaque: true });
+  });
+
+  it('telefone oculto ao papel: a consulta não casa por telefone', async () => {
+    api.listarCamposLegiveis = vi.fn().mockResolvedValue({ campos: [{ chave: 'nome' }] });
+
+    await listarConversas(OPERADOR, { ...FILTRO, busca: '98765' });
+
+    expect(listarConversasDoInbox.mock.calls.at(-1)[1].busca.comTelefone).toBe(false);
+  });
+
+  it('defesa em profundidade: conversa de outro dono não sai para o OPERADOR', async () => {
+    listarConversasDoInbox.mockResolvedValue([linhaDaConversa({ responsavelId: OUTRO })]);
+
+    const { itens } = await listarConversas(OPERADOR, { ...FILTRO, busca: 'ana' });
+
+    expect(itens).toEqual([]);
+  });
 });
 
 describe('recorteDoLeitor (EQP-06 com o escopo)', () => {
@@ -305,6 +442,8 @@ describe('listarConversas', () => {
       transbordo: null,
       rascunhoPendenteId: null,
       etiquetas: [],
+      situacao: 'nenhuma',
+      adiadaAte: null,
     });
   });
 
@@ -654,6 +793,8 @@ describe('listarMensagens', () => {
       template: null,
       midia: null,
       orcamentoEnviado: null,
+      ofensiva: false,
+      ofensivaEm: null,
       autor: { tipo: 'atendente', usuarioId: EU, nome: 'Bia' },
       statusEntrega: 'falhou',
       envioEstado: 'falhou',
@@ -675,6 +816,20 @@ describe('listarMensagens', () => {
     const [mensagem] = (await listarMensagens(DONO, CONVERSA, { limite: LIMITE })).itens;
 
     expect(mensagem.orcamentoEnviado).toEqual({ numero: NUMERO_DO_ORCAMENTO });
+  });
+
+  it('S2-G08: a marca de ofensiva volta na listagem, para não sumir ao recarregar', async () => {
+    const MARCADA_EM = new Date('2026-12-16T12:00:00Z');
+
+    listarMensagensDaConversa.mockResolvedValue([
+      linhaDaMensagem({ direcao: 'entrada', usuarioId: null, ofensivaEm: MARCADA_EM }),
+      linhaDaMensagem({ direcao: 'entrada', usuarioId: null }),
+    ]);
+
+    const { itens } = await listarMensagens(DONO, CONVERSA, { limite: LIMITE });
+
+    expect(itens[0]).toMatchObject({ ofensiva: true, ofensivaEm: MARCADA_EM });
+    expect(itens[1]).toMatchObject({ ofensiva: false, ofensivaEm: null });
   });
 
   it('autor: cliente, bot e sistema; entrada sem status de entrega', async () => {

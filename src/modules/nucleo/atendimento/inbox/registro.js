@@ -2,6 +2,7 @@
 import { registrarRotasDeAtribuicao } from './controllers/atribuicao.controller.js';
 import { registrarRotasDoInbox } from './controllers/inbox.controller.js';
 import { registrarRotaDaMidia } from './controllers/midia.controller.js';
+import { registrarRotasDaSituacao } from './controllers/situacao.controller.js';
 import { registrarSocketsAtendimento } from './controllers/tempo-real.controller.js';
 import { registrarRotasDoVinculo } from './controllers/vinculo.controller.js';
 
@@ -27,4 +28,5 @@ export function registrarInbox(app) {
   registrarRotasDoVinculo(app);
   registrarRotaDaMidia(app);
   registrarRotasDeAtribuicao(app);
+  registrarRotasDaSituacao(app);
 }

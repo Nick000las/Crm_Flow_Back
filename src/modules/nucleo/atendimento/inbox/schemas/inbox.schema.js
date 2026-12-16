@@ -8,7 +8,13 @@ import { z } from 'zod';
 import { STATUS_DA_CONVERSA } from '#modules/nucleo/atendimento/constants.js';
 import { filtroDeEtiquetasSchema } from '#modules/nucleo/atendimento/etiquetas/schemas/etiquetas.schema.js';
 
-import { ESCOPOS_DA_LISTA, PAGINACAO_DO_INBOX, RECORTES_DA_LISTA } from '../constants.js';
+import {
+  BUSCA_DO_INBOX,
+  ESCOPOS_DA_LISTA,
+  PAGINACAO_DO_INBOX,
+  RECORTES_DA_LISTA,
+} from '../constants.js';
+import { SITUACOES_DO_FILTRO } from '../situacao.constants.js';
 
 const STATUS_ACEITOS = Object.values(STATUS_DA_CONVERSA);
 
@@ -26,6 +32,7 @@ const cursor = z.string().trim().min(1, 'Cursor inválido').optional();
 /**
  * `?escopo=minhas|sem_dono|todas&status=aberta,pausada&etiquetas=id,id&etiquetasModo=e|ou&limite=20
  * &cursor=...`. `status` aceita um ou mais valores separados por vírgula; sem ele, todos.
+ * `busca` (S2-G04) filtra por texto de mensagem, nome/telefone do contato e pessoa do CRM.
  * `etiquetas` (INB-20) filtra pelas etiquetas de conversa: `etiquetasModo=e` exige todas, `ou` (padrão), ao menos uma.
  */
 export const listarConversasQuerySchema = z
@@ -54,7 +61,19 @@ export const listarConversasQuerySchema = z
       .refine((lista) => !lista || lista.every((valor) => STATUS_ACEITOS.includes(valor)), {
         message: 'Status inválido',
       }),
+    // S2-G05: aberta, pendente, adiada ou resolvida (`?situacao=`); soma-se aos outros filtros.
+    situacao: z
+      .enum(/** @type {[string, ...string[]]} */ (Object.values(SITUACOES_DO_FILTRO)), {
+        errorMap: () => ({ message: 'Situação inválida' }),
+      })
+      .optional(),
     ...filtroDeEtiquetasSchema,
+    busca: z
+      .string({ invalid_type_error: 'Informe a busca como texto' })
+      .trim()
+      .min(BUSCA_DO_INBOX.MINIMO, `Informe ao menos ${BUSCA_DO_INBOX.MINIMO} caracteres na busca`)
+      .max(BUSCA_DO_INBOX.MAXIMO, `A busca aceita até ${BUSCA_DO_INBOX.MAXIMO} caracteres`)
+      .optional(),
     limite: limite(PAGINACAO_DO_INBOX.CONVERSAS_PADRAO, PAGINACAO_DO_INBOX.CONVERSAS_MAXIMO),
     cursor,
   })

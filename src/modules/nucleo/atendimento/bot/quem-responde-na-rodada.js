@@ -30,6 +30,7 @@ export const SINAIS_FAVORAVEIS = Object.freeze({
 
 /** Regra de quem responde → motivo da rodada ignorada. Observação e bot: a rodada abre. */
 const IGNORAR_PELA_REGRA = Object.freeze({
+  [R.CONTATO_BLOQUEADO]: MOTIVOS_PARA_IGNORAR.CONTATO_BLOQUEADO,
   [R.NAO_E_ENTRADA]: MOTIVOS_PARA_IGNORAR.NAO_E_ENTRADA,
   [R.SEM_TEXTO]: MOTIVOS_PARA_IGNORAR.SEM_TEXTO,
   [R.CONVERSA_RESOLVIDA]: MOTIVOS_PARA_IGNORAR.CONVERSA_RESOLVIDA,
@@ -79,6 +80,7 @@ export function contextoDaRodada(situacao, agora, sinais) {
       superada: Boolean(situacao.haEntradaMaisNova),
       rajadaJaRespondida: Boolean(situacao.rajadaJaRespondida),
     },
+    contatoBloqueado: situacao.contatoBloqueado === true,
     conversaResolvida: conversa.status === STATUS_DA_CONVERSA.RESOLVIDA,
     modoIa: conversa.modoIa,
     humanoNaConversa: Boolean(situacao.ultimaSaidaManual),
