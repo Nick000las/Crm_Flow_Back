@@ -8,6 +8,7 @@ import { getTenantClient } from '#core/db/tenantClient.js';
 import {
   AUDITORIA_DA_EXPORTACAO,
   ERROS_DA_EXPORTACAO,
+  ERROS_QUE_CONTAM_NO_LIMITE,
   ESTADOS_DA_EXPORTACAO,
   LIMITE_DA_LISTAGEM,
   MS_POR_SEGUNDO,
@@ -112,7 +113,9 @@ export function haAnonimizacaoPendente(tenantId, pessoaId) {
 }
 
 /**
- * Cria o pedido, na mesma transação da auditoria, se o titular não teve pedido na janela. A trava
+ * Cria o pedido, na mesma transação da auditoria, se o titular não teve pedido pendente, pronto ou
+ * recusado por tamanho na janela (falha de infraestrutura não conta; pedido preso há muito vira
+ * `falhou` antes da conferência). A trava
  * consultiva por pessoa impede dois pedidos simultâneos de passarem juntos.
  *
  * @param {string} tenantId
@@ -126,6 +129,8 @@ export function criarPedidoSeAbrir(tenantId, { pessoaId, usuarioId, janelaSegund
         pg_advisory_xact_lock(hashtextextended (${tenantId}::text || ':' || ${pessoaId}::text, 0))
     `;
 
+    await encerrarPedidosInterrompidos(tx, tenantId, pessoaId);
+
     const ultimo = /** @type {{ criada_em: Date | null }[]} */ (
       await tx.$queryRaw`
         SELECT
@@ -136,6 +141,10 @@ export function criarPedidoSeAbrir(tenantId, { pessoaId, usuarioId, janelaSegund
           e.tenant_id = ${tenantId}::uuid
           AND e.pessoa_id = ${pessoaId}::uuid
           AND e.criada_em > CURRENT_TIMESTAMP - make_interval(secs => ${janelaSegundos}::int)
+          AND (
+            e.status IN (${ESTADOS_DA_EXPORTACAO.PENDENTE}, ${ESTADOS_DA_EXPORTACAO.PRONTA})
+            OR e.erro_codigo = ANY (${ERROS_QUE_CONTAM_NO_LIMITE}::TEXT[])
+          )
       `
     );
     const criadaEm = ultimo[0]?.criada_em ?? null;

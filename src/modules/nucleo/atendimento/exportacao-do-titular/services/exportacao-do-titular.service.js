@@ -38,7 +38,8 @@ import { montarArquivoDoTitular } from './montagem.js';
  * SERVICE: a exportação das conversas de um titular (S2-G11).
  *
  * - `solicitarExportacao`: confere o titular, recusa se há anonimização em andamento (o dado ainda
- *   não saiu do atendimento) e se ele já teve um pedido na última hora (trava por pessoa, no banco).
+ *   não saiu do atendimento) e se ele já teve um pedido pendente ou pronto na última hora (falha de
+ *   infraestrutura não conta) (trava por pessoa, no banco).
  *   Grava o pedido e a auditoria, e agenda a geração. Responde na hora, com `pendente`.
  * - `gerarExportacao`: monta o JSON (`montarArquivoDoTitular`), guarda no armazenamento privado
  *   (`#core/armazenamento`, retenção curta) e marca `pronta`. Qualquer falha vira `falhou` com um
