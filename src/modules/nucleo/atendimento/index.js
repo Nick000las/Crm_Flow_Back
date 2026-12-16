@@ -13,6 +13,8 @@ import {
   registrarRotasAdminDeUsoIA,
   registrarRotasDeUsoIA,
 } from './controllers/uso-ia.controller.js';
+import { CONFIGURACAO_DOS_CUSTOS_DA_META } from './custos/configuracao.js';
+import { registrarRotasDeCustos } from './custos/controllers/custos.controller.js';
 import { registrarEnvio } from './envio/registro.js';
 import { registrarEtiquetas } from './etiquetas/registro.js';
 import { fonteDeEventosDoAtendimento } from './eventos/services/eventos-fonte.service.js';
@@ -24,8 +26,12 @@ import { registrarGatilhosDeEtapa } from './gatilhos-de-etapa/registro.js';
 import { registrarHistoricoDaPessoa } from './historico-da-pessoa/registro.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
 import { registrarLembretes } from './lembretes/registro.js';
+import { registrarMetricas } from './metricas/registro.js';
+import { CONFIGURACAO_DA_PESQUISA } from './pesquisa-de-satisfacao/configuracao.js';
+import { registrarPesquisaDeSatisfacao } from './pesquisa-de-satisfacao/registro.js';
 import { CONFIGURACAO_DA_PONTUACAO } from './pontuacao/configuracao.js';
 import { registrarPontuacao } from './pontuacao/registro.js';
+import { apiPublicaDoAtendimento } from './public-api.js';
 import { registrarRotinas } from './rotinas/registro.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
@@ -62,8 +68,14 @@ export const atendimentoModule = {
     CONFIGURACAO_DOS_GATILHOS,
     // S2-E06: pesos e faixas da pontuação do lead pela conversa (padrão por segmento).
     CONFIGURACAO_DA_PONTUACAO,
+    // S2-H03: valor por mensagem de template da Meta, informado pelo dono (vazio por padrão).
+    CONFIGURACAO_DOS_CUSTOS_DA_META,
+    // S2-F04: pesquisa de satisfação após o atendimento (opt-in, desligada por padrão).
+    CONFIGURACAO_DA_PESQUISA,
   ],
   reconciliar: reconciliarTenant,
+  // S2-F01: o que o módulo `automacoes` chama (templates aprovados e o envio automático).
+  apiPublica: apiPublicaDoAtendimento,
   // O outbox `atendimento_event` (S2-E01), lido pelos consumidores de `#core/eventos` (C1).
   fonteDeEventos: fonteDeEventosDoAtendimento,
   // Quem lê a mídia da conversa (`#core/armazenamento`, `urlAssinada`).
@@ -79,6 +91,7 @@ export const atendimentoModule = {
     registrarTempoRealDoInbox(app);
     registrarCanais(app);
     registrarRotasDeUsoIA(app);
+    registrarRotasDeCustos(app);
     registrarInbox(app);
     registrarEtiquetas(app);
     registrarTemplates(app);
@@ -97,6 +110,8 @@ export const atendimentoModule = {
     registrarPontuacao(app);
     registrarTestesDoBot(app);
     registrarHistoricoDaPessoa(app);
+    registrarMetricas(app);
+    registrarPesquisaDeSatisfacao(app);
   },
   // Rotas da equipe da plataforma (MASTER), sob `/admin`: uso de IA e teto.
   async registerAdminRoutes(app) {

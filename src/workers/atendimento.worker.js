@@ -39,6 +39,8 @@ import { processarEventosDasEtapas } from '#modules/nucleo/atendimento/gatilhos-
 import { FILA_DE_LEITURA_DE_IMAGEM } from '#modules/nucleo/atendimento/imagens/constants.js';
 import { lerImagemDaMensagem } from '#modules/nucleo/atendimento/imagens/services/leitura-de-imagem.service.js';
 import { encerrarAvisos } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
+import { CONSUMIDOR_DA_PESQUISA } from '#modules/nucleo/atendimento/pesquisa-de-satisfacao/constants.js';
+import { processarEventosDaPesquisa } from '#modules/nucleo/atendimento/pesquisa-de-satisfacao/services/consumidor.service.js';
 import {
   CONSUMIDOR_DA_PONTUACAO,
   VARREDURA_DA_PONTUACAO,
@@ -58,6 +60,8 @@ import { encerrarFilasDoAtendimento } from '#modules/nucleo/atendimento/services
 import { JOB_DO_STATUS_DE_TEMPLATE } from '#modules/nucleo/atendimento/templates/constants.js';
 import { tratarStatusDeTemplate } from '#modules/nucleo/atendimento/templates/templates.publico.js';
 import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/constants.js';
+import { CONSUMIDOR as CONSUMIDOR_DAS_AUTOMACOES } from '#modules/nucleo/automacoes/constants.js';
+import { processarEventosDasAutomacoes } from '#modules/nucleo/automacoes/services/consumidor.service.js';
 
 /**
  * Entrypoint do worker do Atendimento: processo separado do HTTP
@@ -246,6 +250,31 @@ async function rodarEventosDasEtapas() {
   }
 }
 
+/** S2-F01: uma rodada do consumidor das automações por vez nesta instância (cursor do C1 entre elas). */
+let lendoAutomacoes = false;
+
+async function rodarEventosDasAutomacoes() {
+  if (lendoAutomacoes) {
+    return;
+  }
+
+  lendoAutomacoes = true;
+
+  try {
+    const { entregues, falhas, falhos } = await processarEventosDasAutomacoes();
+
+    if (falhas > 0 || falhos > 0) {
+      console.info(
+        `[atendimento] automações: ${entregues} evento(s), ${falhas} falha(s), ${falhos} falho(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] automações falhou:', codigoDoErro(erro));
+  } finally {
+    lendoAutomacoes = false;
+  }
+}
+
 /** Uma rodada do consumidor da pontuação por vez nesta instância; entre instâncias, o cursor do C1. */
 let lendoPontuacao = false;
 
@@ -268,6 +297,31 @@ async function rodarEventosDaPontuacao() {
     console.error('[atendimento] pontuação do lead falhou:', codigoDoErro(erro));
   } finally {
     lendoPontuacao = false;
+  }
+}
+
+/** Uma rodada do consumidor da pesquisa de satisfação por vez nesta instância (S2-F04). */
+let lendoPesquisa = false;
+
+async function rodarEventosDaPesquisa() {
+  if (lendoPesquisa) {
+    return;
+  }
+
+  lendoPesquisa = true;
+
+  try {
+    const { entregues, falhas, falhos } = await processarEventosDaPesquisa();
+
+    if (falhas > 0 || falhos > 0) {
+      console.info(
+        `[atendimento] pesquisa de satisfação: ${entregues} evento(s), ${falhas} falha(s), ${falhos} falho(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] pesquisa de satisfação falhou:', codigoDoErro(erro));
+  } finally {
+    lendoPesquisa = false;
   }
 }
 
@@ -536,6 +590,11 @@ async function main() {
 
   void rodarRetomadaDasPausas();
 
+  const automacoes = setInterval(
+    () => void rodarEventosDasAutomacoes(),
+    CONSUMIDOR_DAS_AUTOMACOES.INTERVALO_MS,
+  );
+
   const etapas = setInterval(
     () => void rodarEventosDasEtapas(),
     CONSUMIDOR_DAS_ETAPAS.INTERVALO_MS,
@@ -544,6 +603,11 @@ async function main() {
   const pontuacao = setInterval(
     () => void rodarEventosDaPontuacao(),
     CONSUMIDOR_DA_PONTUACAO.INTERVALO_MS,
+  );
+  // S2-F04: a pergunta da pesquisa de satisfação quando a conversa é resolvida.
+  const pesquisa = setInterval(
+    () => void rodarEventosDaPesquisa(),
+    CONSUMIDOR_DA_PESQUISA.INTERVALO_MS,
   );
   const pontuacaoPeloTempo = setInterval(
     () => void rodarVarreduraDaPontuacao(),
@@ -558,8 +622,10 @@ async function main() {
     clearInterval(prazos);
     clearInterval(pausas);
     clearInterval(etapas);
+    clearInterval(automacoes);
     clearInterval(pontuacao);
     clearInterval(pontuacaoPeloTempo);
+    clearInterval(pesquisa);
 
     await Promise.all([
       entrada.close(),

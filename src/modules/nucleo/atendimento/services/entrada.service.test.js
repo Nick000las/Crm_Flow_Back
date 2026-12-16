@@ -43,6 +43,11 @@ const mocks = vi.hoisted(() => ({
   pedirRespostaDoBot: vi.fn(),
   listarConversasAbertasDaPessoa: vi.fn(),
   ehWhatsappDeTeste: vi.fn(),
+  responderPesquisa: vi.fn(),
+}));
+
+vi.mock('../pesquisa-de-satisfacao/services/pesquisa.service.js', () => ({
+  responderPesquisa: mocks.responderPesquisa,
 }));
 
 vi.mock('../testes-do-bot/whatsapp-de-teste.publico.js', () => ({
@@ -419,6 +424,7 @@ describe('processarEntrada', () => {
 
     mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: PESSOA });
     mocks.ehWhatsappDeTeste.mockResolvedValue(false);
+    mocks.responderPesquisa.mockResolvedValue(null);
     mocks.registrarOptOut.mockResolvedValue({ ok: true });
     mocks.podeReceberMarketing.mockResolvedValue({ permitido: true });
 
@@ -1199,6 +1205,42 @@ describe('processarEntrada', () => {
       await processarEntrada(valueDeTexto('PARAR'), { agora: AGORA });
 
       expect(mocks.pedirRespostaDoBot).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('S2-F04: nota da pesquisa de satisfação', () => {
+    it('a nota captada não grava mensagem, não cria pessoa nem pede rodada do bot', async () => {
+      mocks.responderPesquisa.mockResolvedValue('nota');
+
+      await expect(processarEntrada(valueDeTexto('4'), { agora: AGORA })).resolves.toMatchObject({
+        gravadas: 0,
+        repetidas: 1,
+      });
+
+      expect(mocks.responderPesquisa).toHaveBeenCalledWith(
+        TENANT,
+        expect.objectContaining({ canalId: CANAL, waId: WA_ID, conteudo: '4', tipo: 'texto' }),
+      );
+
+      expect(mocks.gravarMensagemDeEntrada).not.toHaveBeenCalled();
+      expect(mocks.identificarOuCriarPessoa).not.toHaveBeenCalled();
+      expect(mocks.pedirRespostaDoBot).not.toHaveBeenCalled();
+    });
+
+    it('a nota repetida (entrega dupla ou em dobro) também não segue', async () => {
+      mocks.responderPesquisa.mockResolvedValue('repetida');
+
+      await processarEntrada(valueDeTexto('5'), { agora: AGORA });
+
+      expect(mocks.gravarMensagemDeEntrada).not.toHaveBeenCalled();
+      expect(mocks.pedirRespostaDoBot).not.toHaveBeenCalled();
+    });
+
+    it('outra mensagem (sem nota) segue o fluxo normal', async () => {
+      await processarEntrada(valueDeTexto('4 estrelas, mas demorou'), { agora: AGORA });
+
+      expect(mocks.gravarMensagemDeEntrada).toHaveBeenCalled();
+      expect(mocks.pedirRespostaDoBot).toHaveBeenCalled();
     });
   });
 });

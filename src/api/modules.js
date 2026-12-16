@@ -5,6 +5,7 @@
 import { agendaModule } from '#modules/nucleo/agenda/index.js';
 import { agendamentoModule } from '#modules/nucleo/agendamento/index.js';
 import { atendimentoModule } from '#modules/nucleo/atendimento/index.js';
+import { automacoesModule } from '#modules/nucleo/automacoes/index.js';
 import { crmModule } from '#modules/nucleo/crm/index.js';
 import { kanbanUniversalModule } from '#modules/nucleo/kanban-universal/index.js';
 import { pagamentoInChatModule } from '#modules/nucleo/pagamento-inchat/index.js';
@@ -26,6 +27,8 @@ export const MODULES = [
   agendamentoModule,
   pagamentoInChatModule,
   atendimentoModule,
+  // S2-F01: gatilhos por etapa do funil (C15 v1).
+  automacoesModule,
 
   // Verticais — Bloco 1.1
   esteticaCapilarModule,

@@ -126,7 +126,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (58)
+### `modulo_atendimento` (59)
 
 - `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
 - `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
@@ -174,6 +174,7 @@
 - `modulo_atendimento.orcamentos_do_bot` — origem: `0181_atendimento_orcamentos_do_bot`
 - `modulo_atendimento.pausas_bot` — origem: `0086_atendimento_pausas_bot`
 - `modulo_atendimento.persona` — origem: `0098_atendimento_persona`
+- `modulo_atendimento.pesquisas_de_satisfacao` — origem: `0192_atendimento_pesquisa_de_satisfacao`
 - `modulo_atendimento.promessas_proibidas` — origem: `0103_atendimento_espera_e_promessas`
 - `modulo_atendimento.rascunhos_bot` — origem: `0080_atendimento_rascunhos_bot`
 - `modulo_atendimento.rodadas_bot` — origem: `0077_atendimento_rodadas_bot`
@@ -186,6 +187,10 @@
 - `modulo_atendimento.transbordos` — origem: `0082_atendimento_transbordo`
 - `modulo_atendimento.trechos_conhecimento` — origem: `0121_atendimento_documentos_conhecimento`
 - `modulo_atendimento.uso_ia` — origem: `0073_atendimento_uso_ia`
+
+### `modulo_automacoes` (1)
+
+- `modulo_automacoes.execucoes` — origem: `0188_automacoes_execucoes`
 
 ### `modulo_estetica_capilar` (2)
 
