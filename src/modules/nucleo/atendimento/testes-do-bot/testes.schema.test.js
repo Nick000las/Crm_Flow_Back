@@ -65,11 +65,23 @@ describe('executarSchema e publicarSchema', () => {
     expect(executarSchema.parse({ confirmaCusto: true }).tipo).toBe('manual');
   });
 
-  it('publicar traz a confirmação desligada por padrão', () => {
+  it('publicar traz os avisos não confirmados por padrão', () => {
     const dados = publicarSchema.parse({ execucaoId: '00000000-0000-4000-8000-000000000001' });
 
-    expect(dados.confirmarReprovados).toBe(false);
-    expect(dados.observacao).toBeNull();
+    expect(dados).toEqual({
+      execucaoId: '00000000-0000-4000-8000-000000000001',
+      confirmarAvisos: false,
+      observacao: null,
+    });
+  });
+
+  it('publicar não aceita mais "publicar com reprovado" (S2-AJ11)', () => {
+    expect(
+      publicarSchema.safeParse({
+        execucaoId: '00000000-0000-4000-8000-000000000001',
+        confirmarReprovados: true,
+      }).success,
+    ).toBe(false);
   });
 });
 

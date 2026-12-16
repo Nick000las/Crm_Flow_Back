@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   avaliarCaso,
+  listarCasosReprovados,
   normalizar,
   resumirResultados,
   sanearComentario,
@@ -180,5 +181,31 @@ describe('sanearComentario (S2-A17)', () => {
     const saneado = sanearComentario('😀'.repeat(EMOJIS_ALEM_DO_LIMITE));
 
     expect([...saneado]).toHaveLength(LIMITES_DOS_TESTES.COMENTARIO_DA_AVALIACAO);
+  });
+});
+
+describe('listarCasosReprovados', () => {
+  const resultados = [
+    { casoId: 'c1', titulo: 'Do dono', ouro: false, aprovado: false, falhas: [{ motivo: 'A' }] },
+    { casoId: 'ouro-1', titulo: 'Nome', ouro: true, aprovado: true, falhas: [] },
+    {
+      casoId: 'ouro-2',
+      titulo: 'Opcional',
+      ouro: true,
+      aprovado: false,
+      falhas: [{ motivo: 'B' }, { motivo: '' }],
+    },
+  ];
+
+  it('lista só os reprovados, de ouro primeiro, com os motivos', () => {
+    expect(listarCasosReprovados(resultados)).toEqual([
+      { casoId: 'ouro-2', titulo: 'Opcional', ouro: true, motivos: ['B'] },
+      { casoId: 'c1', titulo: 'Do dono', ouro: false, motivos: ['A'] },
+    ]);
+  });
+
+  it('apenasOuro deixa só os de ouro; sem resultados, lista vazia', () => {
+    expect(listarCasosReprovados(resultados, { apenasOuro: true })).toHaveLength(1);
+    expect(listarCasosReprovados(null)).toEqual([]);
   });
 });

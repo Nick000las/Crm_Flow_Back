@@ -6,7 +6,9 @@ import { encerrarContadores } from '#core/cache/contador-janela.js';
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 
+import { definirBotGeral, obterConfiguracaoDoBot } from '../configuracao/services/bot.service.js';
 import { CASOS_DE_OURO } from './casos-de-ouro.js';
+import { CODIGOS_DA_CONFERENCIA } from './conferencia/constants.js';
 import { CODIGOS_DOS_TESTES, LIMITES_DOS_TESTES } from './constants.js';
 import { listarAvaliacoes, registrarAvaliacao } from './services/avaliacoes.service.js';
 import { criarCaso } from './services/casos.service.js';
@@ -82,6 +84,7 @@ rodar(
 
     const limpar = async () => {
       for (const tabela of [
+        'config_bot',
         'bot_avaliacoes_de_resposta',
         'bot_publicacoes',
         'bot_execucoes_de_teste',
@@ -172,7 +175,7 @@ rodar(
         expect(execucao.resultados.every((item) => item.ouro === true)).toBe(true);
       });
 
-      it('um caso de ouro que regride reprova; publicar exige a confirmação e mostra o porquê', async () => {
+      it('um caso de ouro que regride reprova e barra publicar de vez, com o porquê', async () => {
         const execucao = await rodarTudo(simuladorFalso({ ruim: new Set(['ouro-1']) }));
 
         expect(execucao).toMatchObject({ reprovados: 1, aprovados: TOTAL_OURO - 1 });
@@ -182,27 +185,70 @@ rodar(
         expect(reprovado).toMatchObject({ aprovado: false, ouro: true });
         expect(reprovado.falhas[0].motivo).toMatch(/não podia conter/);
 
+        // Nem com o campo antigo de confirmação: não há escape (S2-AJ11).
+        for (const confirmarReprovados of [false, true]) {
+          await expect(
+            publicar(tenantA, ator, {
+              execucaoId: execucao.id,
+              confirmarReprovados,
+              observacao: null,
+            }),
+          ).rejects.toMatchObject({
+            details: {
+              codigo: CODIGOS_DOS_TESTES.CASOS_REPROVADOS,
+              reprovadosDeOuro: 1,
+              casosReprovados: [
+                {
+                  casoId: 'ouro-1',
+                  ouro: true,
+                  motivos: [expect.stringMatching(/não podia conter/)],
+                },
+              ],
+            },
+          });
+        }
+
+        const publicacoes = await prisma.$queryRaw`
+          SELECT id FROM modulo_atendimento.bot_publicacoes WHERE tenant_id = ${tenantA}::uuid`;
+
+        expect(publicacoes).toHaveLength(0);
+      });
+
+      it('ligar o bot com caso de ouro reprovado na última execução concluída: 409', async () => {
+        const ligar = () => definirBotGeral(tenantA, { ligado: true, usuarioId: donaA });
+
+        await rodarTudo(simuladorFalso({ ruim: new Set(['ouro-1']) }));
+
+        await expect(ligar()).rejects.toMatchObject({
+          statusCode: HTTP_STATUS.CONFLICT,
+          details: {
+            codigo: CODIGOS_DA_CONFERENCIA.BOT_NAO_PODE_LIGAR,
+            bloqueios: 0,
+            casosDeOuroReprovados: [
+              expect.objectContaining({
+                casoId: 'ouro-1',
+                ouro: true,
+                motivos: [expect.any(String)],
+              }),
+            ],
+          },
+        });
+
+        expect((await obterConfiguracaoDoBot(tenantA)).ligado).toBe(false);
+
+        // Desligar sempre passa; o outro tenant (sem execução) liga normalmente.
         await expect(
-          publicar(tenantA, ator, {
-            execucaoId: execucao.id,
-            confirmarReprovados: false,
-            observacao: null,
-          }),
-        ).rejects.toMatchObject({
-          details: { codigo: CODIGOS_DOS_TESTES.CONFIRMACAO_NECESSARIA, reprovadosDeOuro: 1 },
-        });
+          definirBotGeral(tenantA, { ligado: false, usuarioId: donaA }),
+        ).resolves.toMatchObject({ ligado: false });
 
-        const publicado = await publicar(tenantA, ator, {
-          execucaoId: execucao.id,
-          confirmarReprovados: true,
-          observacao: null,
-        });
+        await expect(
+          definirBotGeral(tenantB, { ligado: true, usuarioId: donoB }),
+        ).resolves.toMatchObject({ ligado: true });
 
-        expect(publicado).toMatchObject({
-          reprovados: 1,
-          reprovadosDeOuro: 1,
-          confirmouReprovados: true,
-        });
+        // Uma execução nova, toda aprovada, libera.
+        await rodarTudo(simuladorFalso());
+
+        await expect(ligar()).resolves.toMatchObject({ ligado: true });
       });
 
       it('desligar exige confirmação, sai da execução e não bloqueia mais o tenant', async () => {
@@ -251,7 +297,6 @@ rodar(
         await expect(
           publicar(tenantA, ator, {
             execucaoId: execucao.id,
-            confirmarReprovados: false,
             observacao: null,
           }),
         ).rejects.toMatchObject({ details: { codigo: CODIGOS_DOS_TESTES.EXECUCAO_DESATUALIZADA } });

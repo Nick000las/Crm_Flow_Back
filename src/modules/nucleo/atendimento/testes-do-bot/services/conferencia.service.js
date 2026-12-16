@@ -2,7 +2,8 @@
  * @file Conferência da configuração do bot antes de publicar (S2-AJ10): lê a configuração REAL do
  * tenant (autonomia, rotinas, etapas do funil e gatilhos, políticas, modo observação, teto de
  * desconto, módulos e equipe), monta o retrato e roda o catálogo de regras puras. Serve ao "verificar
- * agora" (GET) e ao Publicar (que recusa bloqueio e exige a confirmação dos avisos).
+ * agora" (GET), ao Publicar (que recusa bloqueio e exige a confirmação dos avisos) e à trava de
+ * ligar o bot (bloqueio ou caso de ouro reprovado impedem ligar; desligar sempre passa).
  * @layer service
  */
 import { lerConfiguracao } from '#core/configuracao-tenant/configuracao-tenant.service.js';
@@ -28,7 +29,12 @@ import { listarRotinas } from '#modules/nucleo/atendimento/rotinas/adapters/roti
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
-import { contarOperadoresAtivos, lerDosTestes } from '../adapters/testes.repository.js';
+import {
+  contarOperadoresAtivos,
+  lerDosTestes,
+  ultimaExecucaoConcluida,
+} from '../adapters/testes.repository.js';
+import { listarCasosReprovados } from '../avaliacao.js';
 import { conferirConfiguracao, resumirConferencia } from '../conferencia/conferir.js';
 import { CODIGOS_DA_CONFERENCIA, SEVERIDADES } from '../conferencia/constants.js';
 import { PREFIXO_DO_LOG } from '../constants.js';
@@ -234,6 +240,61 @@ export function exigirConferenciaLimpa(resultado, { confirmarAvisos }) {
   return resumirConferencia(resultado, {
     confirmouAvisos: resultado.avisos > 0 && confirmarAvisos,
   });
+}
+
+/**
+ * Decide se o bot pode LIGAR (pura): bloqueio na conferência ou caso de ouro reprovado na última
+ * execução concluída barram; aviso não barra (a tela pede a leitura). Lança 409
+ * `BOT_NAO_PODE_LIGAR` com os bloqueios e os casos de ouro reprovados.
+ *
+ * @param {Awaited<ReturnType<typeof conferirTenant>>} resultado
+ * @param {object[] | null | undefined} resultadosDaUltimaExecucao
+ */
+export function exigirQueOBotPossaLigar(resultado, resultadosDaUltimaExecucao) {
+  const bloqueios = resultado.inconsistencias.filter(
+    (item) => item.severidade === SEVERIDADES.BLOQUEIA,
+  );
+  const casosDeOuroReprovados = listarCasosReprovados(resultadosDaUltimaExecucao, {
+    apenasOuro: true,
+  });
+
+  if (resultado.bloqueios === 0 && casosDeOuroReprovados.length === 0) {
+    return;
+  }
+
+  const partes = [
+    resultado.bloqueios > 0 ? `${resultado.bloqueios} problema(s) na configuração` : null,
+    casosDeOuroReprovados.length > 0
+      ? `${casosDeOuroReprovados.length} caso(s) de ouro reprovado(s) nos testes`
+      : null,
+  ].filter(Boolean);
+
+  throw new AppError({
+    statusCode: HTTP_STATUS.CONFLICT,
+    code: ERROR_CODES.RESOURCE_CONFLICT,
+    message: `O bot não pode ser ligado: ${partes.join(' e ')}. Corrija e confira de novo.`,
+    details: {
+      codigo: CODIGOS_DA_CONFERENCIA.BOT_NAO_PODE_LIGAR,
+      bloqueios: resultado.bloqueios,
+      inconsistencias: bloqueios,
+      casosDeOuroReprovados,
+    },
+  });
+}
+
+/**
+ * A trava de ligar o bot (geral ou canal), lida NA HORA: a mesma conferência do publicar (S2-AJ10)
+ * e os casos de ouro da última execução concluída (S2-AJ11). Desligar nunca passa por aqui.
+ *
+ * @param {string} tenantId
+ */
+export async function exigirBotLigavel(tenantId) {
+  const [resultado, execucao] = await Promise.all([
+    conferirTenant(tenantId),
+    lerDosTestes(tenantId, (tx) => ultimaExecucaoConcluida(tx, tenantId)),
+  ]);
+
+  exigirQueOBotPossaLigar(resultado, execucao?.resultados);
 }
 
 export { SEVERIDADES };

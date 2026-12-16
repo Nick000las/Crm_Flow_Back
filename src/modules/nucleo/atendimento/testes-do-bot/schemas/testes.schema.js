@@ -100,7 +100,7 @@ export const executarSchema = z
 export const publicarSchema = z
   .object({
     execucaoId: uuidSchema,
-    confirmarReprovados: z.boolean().default(false),
+    // S2-AJ11: não há "publicar com reprovado": o campo saiu e o `.strict()` recusa quem o mandar.
     /** S2-AJ10: "li os avisos" da conferência da configuração. */
     confirmarAvisos: z.boolean().default(false),
     observacao: z

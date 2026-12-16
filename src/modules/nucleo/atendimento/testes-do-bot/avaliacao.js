@@ -186,6 +186,28 @@ export function resumirResultados(resultados) {
 }
 
 /**
+ * Os casos reprovados de uma execução, com o motivo de cada falha, para o 409 que barra publicar
+ * e ligar o bot (S2-AJ11). Os de ouro vêm primeiro. `apenasOuro` deixa só os de ouro.
+ *
+ * @param {{ casoId?: string, titulo?: string, ouro?: boolean, aprovado?: boolean,
+ *   falhas?: Falha[] }[] | null | undefined} resultados
+ * @param {{ apenasOuro?: boolean }} [opcoes]
+ * @returns {{ casoId: string | null, titulo: string | null, ouro: boolean, motivos: string[] }[]}
+ */
+export function listarCasosReprovados(resultados, { apenasOuro = false } = {}) {
+  const reprovados = (resultados ?? [])
+    .filter((item) => item.aprovado !== true && (!apenasOuro || item.ouro === true))
+    .map((item) => ({
+      casoId: item.casoId ?? null,
+      titulo: item.titulo ?? null,
+      ouro: item.ouro === true,
+      motivos: (item.falhas ?? []).map((falha) => falha.motivo).filter(Boolean),
+    }));
+
+  return [...reprovados.filter((item) => item.ouro), ...reprovados.filter((item) => !item.ouro)];
+}
+
+/**
  * Tira caracteres de controle (quebras de linha viram espaço) e corta no limite. Sem regex.
  *
  * @param {string | null | undefined} texto
