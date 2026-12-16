@@ -59,7 +59,7 @@ export const precisaDaListaDoCatalogo = (nomes) => (nomes ?? []).includes(N.MONT
 
 /** @param {readonly string[]} nomes */
 export const precisaDoOrcamento = (nomes) =>
-  (nomes ?? []).some((nome) => nome === N.MONTAR || nome === N.ENVIAR);
+  (nomes ?? []).some((nome) => nome === N.MONTAR || nome === N.ENVIAR || nome === N.ACEITAR);
 
 /** @param {ItemParaOrcar} item */
 function linhaDoItem(item) {

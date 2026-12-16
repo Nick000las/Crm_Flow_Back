@@ -185,10 +185,48 @@ export const MOTIVOS_ORCAMENTO_DO_BOT = Object.freeze({
   NAO_ENVIAVEL: 'orcamento_nao_enviavel',
   /** O DONO que aprovou não é um DONO ativo deste tenant. */
   APROVADOR_INVALIDO: 'aprovador_invalido',
+  /** S2-D04: o aceite só vale para um orçamento enviado e dentro da validade. */
+  NAO_ACEITAVEL: 'orcamento_nao_aceitavel',
 });
 
 export const MENSAGENS_ORCAMENTO_DO_BOT = Object.freeze({
   ITEM_FORA_DO_CATALOGO: 'Escolha itens ativos do catálogo, com preço fixo.',
   NAO_ENVIAVEL: 'Este orçamento não pode ser enviado agora.',
   APROVADOR_INVALIDO: 'Só um dono ativo da conta pode aprovar o desconto acima do teto.',
+  NAO_ACEITAVEL: 'Só um orçamento enviado e dentro da validade pode ser aceito.',
+});
+
+/**
+ * S2-D04: a etapa para onde o negócio vai quando o cliente aceita o orçamento pela conversa. Uma
+ * etapa por funil, na configuração por tenant (S2-A18, rota genérica `/configuracoes/:chave`, só o
+ * DONO grava). Sem etapa no funil do negócio: o aceite é registrado e o card fica onde está.
+ */
+export const CHAVE_DA_ETAPA_DO_ACEITE = 'crm.orcamentos.etapa_do_aceite';
+
+export const LIMITES_DA_ETAPA_DO_ACEITE = Object.freeze({
+  /** Funis por tenant com folga (o limite de funis do S2-017 é bem menor). */
+  FUNIS: 100,
+  /** `crm_option.key`. */
+  CHAVE_DA_ETAPA: 120,
+});
+
+/**
+ * Por que o aceite registrado não moveu o card (`etapa.motivo` da saída). Lista fechada: o
+ * atendimento e a tela mostram o texto pelo código.
+ */
+export const MOTIVOS_DA_ETAPA_DO_ACEITE = Object.freeze({
+  /** O dono não escolheu etapa para o funil do negócio. */
+  NAO_CONFIGURADA: 'etapa_nao_configurada',
+  /** A etapa configurada não existe mais ou está desativada no funil. */
+  INVALIDA: 'etapa_invalida',
+  /** O negócio já está na etapa. */
+  JA_NA_ETAPA: 'ja_na_etapa',
+  /** O orçamento já estava aceito: só quem aceitou agora move (idempotência). */
+  JA_ACEITO: 'ja_aceito',
+  /** O BOT não tem `oportunidade.mover` (autonomia por ação do C2). */
+  SEM_PERMISSAO: 'sem_permissao_de_mover',
+  /** Ganho ou etapa que para o bot sem uma pessoa aprovando (decisão 7). */
+  CONFIRMACAO_HUMANA: 'confirmacao_humana_obrigatoria',
+  /** Campos obrigatórios da etapa, conflito de edição ou outra recusa do movimento. */
+  NAO_MOVIDA: 'nao_movida',
 });

@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 
+import { lerConfiguracao } from '#core/configuracao-tenant/configuracao-tenant.service.js';
 import { AppError, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { featureAtiva, garantirFeature } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
@@ -16,6 +17,7 @@ import { percentualParaCentesimos } from '#shared/dinheiro/teto-de-desconto.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { buscarOportunidadesDaPessoa } from '../adapters/crm-oportunidades.repository.js';
+import { buscarStatusDoPipeline } from '../adapters/crm-options.repository.js';
 import {
   buscarMarcaDoTenant,
   buscarPessoaDoNegocio,
@@ -28,9 +30,11 @@ import { listarUsuariosAtivosComPapel } from '../adapters/usuarios.repository.js
 import {
   ACOES_CRM,
   CATEGORIAS_STATUS,
+  CHAVE_DA_ETAPA_DO_ACEITE,
   CRM_FEATURES,
   LIMITES_ORCAMENTO,
   MENSAGENS_ORCAMENTO_DO_BOT,
+  MOTIVOS_DA_ETAPA_DO_ACEITE,
   MOTIVOS_ORCAMENTO_DO_BOT,
   ORCAMENTO_DO_BOT,
   SITUACOES_GRAVADAS_ORCAMENTO,
@@ -40,7 +44,10 @@ import { idDaPessoaSchema } from '../schemas/api-publica.schema.js';
 import { idDoOrcamentoSchema } from '../schemas/orcamentos.schema.js';
 import { exigir } from './acoes.service.js';
 import { garantirPessoaGravavelPeloBot, validar, validarAtor } from './api-publica.service.js';
-import { oportunidadeDoPedido } from './api-publica-ferramentas.service.js';
+import {
+  moverEtapaDaOportunidade,
+  oportunidadeDoPedido,
+} from './api-publica-ferramentas.service.js';
 import { fusoDoTenant } from './forecast.service.js';
 import { calcularTotais, conferirTeto, somarDias } from './orcamento-calculo.service.js';
 import { gerarPdfComLimite, gerarPdfDoOrcamento } from './orcamento-pdf.service.js';
@@ -514,4 +521,225 @@ export async function marcarOrcamentoEnviado(ator, entrada) {
   );
 
   return { marcado: true, orcamento: orcamentoMinimo(enviado) };
+}
+
+// ---------------------------------------------------------------------------
+// Aceite pela conversa (S2-D04)
+// ---------------------------------------------------------------------------
+
+const aprovacaoDoAceiteSchema = z
+  .object({ aprovadoPorId: z.string().uuid().nullable().optional() })
+  .strict();
+
+const ehConflito = (erro) => /** @type {any} */ (erro)?.statusCode === HTTP_STATUS.CONFLICT;
+
+const naoAceitavel = () =>
+  recusa(
+    HTTP_STATUS.CONFLICT,
+    MOTIVOS_ORCAMENTO_DO_BOT.NAO_ACEITAVEL,
+    MENSAGENS_ORCAMENTO_DO_BOT.NAO_ACEITAVEL,
+  );
+
+/**
+ * A etapa do aceite configurada para o funil (S2-D04, `crm.orcamentos.etapa_do_aceite`), se ainda
+ * vale: existe no funil, está ativa e não é de perda. Configuração ilegível conta como "não
+ * configurada" (o aceite nunca falha por ela).
+ *
+ * @param {string} tenantId
+ * @param {string} pipelineId
+ * @returns {Promise<{ etapa: { key: string, label: string, category: string } | null, motivo: string | null }>}
+ */
+export async function etapaDoAceiteDoFunil(tenantId, pipelineId) {
+  const valor = /** @type {{ etapas?: { pipelineId: string, etapa: string }[] } | null} */ (
+    await lerConfiguracao(tenantId, CHAVE_DA_ETAPA_DO_ACEITE).catch(() => null)
+  );
+  const item = (valor?.etapas ?? []).find((linha) => linha.pipelineId === pipelineId);
+
+  if (!item) {
+    return { etapa: null, motivo: MOTIVOS_DA_ETAPA_DO_ACEITE.NAO_CONFIGURADA };
+  }
+
+  const etapa = (await buscarStatusDoPipeline(tenantId, pipelineId)).find(
+    (opcao) =>
+      opcao.key === item.etapa && opcao.ativo && opcao.category !== CATEGORIAS_STATUS.PERDIDO,
+  );
+
+  return etapa
+    ? { etapa, motivo: null }
+    : { etapa: null, motivo: MOTIVOS_DA_ETAPA_DO_ACEITE.INVALIDA };
+}
+
+/**
+ * O motivo de o movimento não ter acontecido, pelo erro do C3 (lista fechada).
+ *
+ * @param {unknown} erro
+ */
+function motivoDoMovimentoRecusado(erro) {
+  const e = /** @type {any} */ (erro);
+
+  if (e?.statusCode === HTTP_STATUS.FORBIDDEN) {
+    return MOTIVOS_DA_ETAPA_DO_ACEITE.SEM_PERMISSAO;
+  }
+
+  if (e?.details?.motivo === MOTIVOS_DA_ETAPA_DO_ACEITE.CONFIRMACAO_HUMANA) {
+    return MOTIVOS_DA_ETAPA_DO_ACEITE.CONFIRMACAO_HUMANA;
+  }
+
+  return MOTIVOS_DA_ETAPA_DO_ACEITE.NAO_MOVIDA;
+}
+
+/**
+ * Move o negócio para a etapa do aceite, pelo `moverEtapaDaOportunidade` de sempre (C2
+ * `oportunidade.mover`, e `oportunidade.ganhar` se a etapa é de ganho; ganho e etapa que para o bot
+ * só com uma pessoa aprovando, decisão 7). Nunca lança: o aceite já foi gravado.
+ *
+ * @param {Ator} ator
+ * @param {Record<string, any>} deal
+ * @param {{ aprovadoPorId?: string | null }} aprovacao
+ */
+async function moverParaAEtapaDoAceite(ator, deal, aprovacao) {
+  const { etapa, motivo } = await etapaDoAceiteDoFunil(ator.tenantId, deal.pipeline_id);
+
+  if (!etapa) {
+    return { movida: false, motivo, para: null, pararBot: false };
+  }
+
+  const para = { key: etapa.key, label: etapa.label, categoria: etapa.category };
+
+  if (etapa.key === deal.status) {
+    return { movida: false, motivo: MOTIVOS_DA_ETAPA_DO_ACEITE.JA_NA_ETAPA, para, pararBot: false };
+  }
+
+  try {
+    const movida = await moverEtapaDaOportunidade(
+      ator,
+      { oportunidadeId: deal.id, pessoaId: deal.lead_id, etapa: etapa.key },
+      { aprovadoPorId: aprovacao.aprovadoPorId ?? null },
+    );
+
+    return { movida: movida.mudou, motivo: null, para: movida.para, pararBot: movida.pararBot };
+  } catch (erro) {
+    return { movida: false, motivo: motivoDoMovimentoRecusado(erro), para, pararBot: false };
+  }
+}
+
+/**
+ * C3 v3 (S2-D04): o que o aceite faria, sem gravar: número e total do orçamento e a etapa do
+ * aceite do funil do negócio (ou `null`). Para o texto de quem aprova a sugestão. Exige
+ * `orcamento.aceitar`.
+ *
+ * @param {Ator} ator
+ * @param {string} orcamentoId
+ * @returns {Promise<{ numero: number, totalCentavos: number, situacao: string,
+ *   etapa: { key: string, label: string, categoria: string } | null }>}
+ */
+export async function previaDoAceiteDoOrcamento(ator, orcamentoId) {
+  const valido = await validarAtor(ator);
+  const id = validar(idDoOrcamentoSchema, orcamentoId);
+
+  await garantirFeature(valido.tenantId, CRM_FEATURES.ORCAMENTOS);
+  await exigir(valido, ACOES_CRM.ORCAMENTO_ACEITAR);
+
+  const orcamento = await obterOrcamento(valido.tenantId, { orcamentoId: id });
+  const deal = await oportunidadeDoPedido(valido, { oportunidadeId: orcamento.oportunidadeId });
+  const { etapa } = await etapaDoAceiteDoFunil(valido.tenantId, deal.pipeline_id);
+
+  return {
+    numero: orcamento.numero,
+    totalCentavos: orcamento.totalCentavos,
+    situacao: orcamento.situacao,
+    etapa: etapa ? { key: etapa.key, label: etapa.label, categoria: etapa.category } : null,
+  };
+}
+
+/**
+ * C3 v3 (S2-D04): o cliente aceitou o orçamento pela conversa. Passa o orçamento ENVIADO e dentro
+ * da validade a `aceito` (o service de sempre: trava do negócio, versão, histórico com o BOT e o
+ * evento C1 `orcamento.aceito`) e, só quando o aceite aconteceu AGORA, move o negócio para a etapa
+ * do aceite configurada para o funil dele (`crm.orcamentos.etapa_do_aceite`).
+ *
+ * - Idempotente: orçamento já aceito devolve `aceitoAgora: false` e não move nada (o card pode ter
+ *   sido movido por uma pessoa depois). Dois aceites ao mesmo tempo: a trava do negócio deixa um
+ *   só gravar; o outro vê o aceito e não move.
+ * - O movimento respeita a autonomia por ação (C2) e a decisão 7 (ganho e etapa que para o bot só
+ *   com `aprovadoPorId`, uma pessoa da equipe). Recusado, o aceite fica e a saída diz o motivo.
+ * - Rascunho, recusado ou vencido: 409 `orcamento_nao_aceitavel`. De outra pessoa: 404.
+ *
+ * Exige `orcamento.aceitar`; só o BOT.
+ *
+ * @param {Ator} ator
+ * @param {unknown} entrada  `{ pessoaId, orcamentoId }`
+ * @param {{ aprovadoPorId?: string | null }} [aprovacao]
+ * @returns {Promise<{ aceitoAgora: boolean, orcamento: OrcamentoMinimo,
+ *   etapa: { movida: boolean, motivo: string | null,
+ *     para: { key: string, label: string, categoria: string } | null, pararBot: boolean } }>}
+ */
+export async function registrarAceiteDoOrcamento(ator, entrada, aprovacao) {
+  const valido = await validarAtor(ator);
+  const dados = validar(envioDoBotSchema, entrada);
+  const aprovado = validar(aprovacaoDoAceiteSchema, aprovacao ?? {});
+
+  if (valido.papel !== ROLES.BOT) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: ERROR_CODES.FORBIDDEN,
+      message: 'Só o Assistente registra o aceite pela conversa.',
+    });
+  }
+
+  await garantirFeature(valido.tenantId, CRM_FEATURES.ORCAMENTOS);
+  await exigir(valido, ACOES_CRM.ORCAMENTO_ACEITAR);
+  await garantirPessoaGravavelPeloBot(valido, dados.pessoaId);
+
+  const orcamento = await orcamentoDaPessoa(valido, dados);
+  const jaAceito = (atual) => ({
+    aceitoAgora: false,
+    orcamento: orcamentoMinimo(atual),
+    etapa: {
+      movida: false,
+      motivo: MOTIVOS_DA_ETAPA_DO_ACEITE.JA_ACEITO,
+      para: null,
+      pararBot: false,
+    },
+  });
+
+  if (orcamento.situacaoGravada === SITUACOES_GRAVADAS_ORCAMENTO.ACEITO) {
+    return jaAceito(orcamento);
+  }
+
+  if (orcamento.situacao !== SITUACOES_ORCAMENTO.ENVIADO) {
+    throw naoAceitavel();
+  }
+
+  let aceito;
+
+  try {
+    aceito = await mudarSituacaoDoOrcamento(
+      valido.tenantId,
+      { dealId: orcamento.oportunidadeId, orcamentoId: orcamento.id },
+      { situacao: SITUACOES_GRAVADAS_ORCAMENTO.ACEITO, versao: orcamento.versao },
+      { usuarioId: valido.usuarioId, papel: valido.papel },
+    );
+  } catch (erro) {
+    if (!ehConflito(erro)) {
+      throw erro;
+    }
+
+    // Outra chamada gravou antes (aceite em paralelo) ou o orçamento mudou: relê e decide.
+    const agora = await obterOrcamento(valido.tenantId, { orcamentoId: orcamento.id });
+
+    if (agora.situacaoGravada === SITUACOES_GRAVADAS_ORCAMENTO.ACEITO) {
+      return jaAceito(agora);
+    }
+
+    throw naoAceitavel();
+  }
+
+  const deal = await oportunidadeDoPedido(valido, {
+    oportunidadeId: orcamento.oportunidadeId,
+    pessoaId: dados.pessoaId,
+  });
+  const etapa = await moverParaAEtapaDoAceite(valido, deal, aprovado);
+
+  return { aceitoAgora: true, orcamento: orcamentoMinimo(aceito), etapa };
 }

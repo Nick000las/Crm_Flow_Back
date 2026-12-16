@@ -2463,7 +2463,7 @@ Detalhe de produto e limites em `docs/produto/atendimento-arquivos-enviaveis.md`
 
 ## C3 v3 e C13 v1.3: orçamento pelo bot (S2-D04)
 
-Detalhe de produto em `docs/produto/crm-orcamentos.md` (seção "Orçamento pelo bot") e `docs/produto/atendimento.md`. Aqui só o contrato. Decisão 7: nenhuma das duas ferramentas muda etapa nem cala o bot; o aceite pela conversa não move a oportunidade (pendente, ver abaixo).
+Detalhe de produto em `docs/produto/crm-orcamentos.md` (seção "Orçamento pelo bot") e `docs/produto/atendimento.md`. Aqui só o contrato. Decisão 7: `montar_orcamento` e `enviar_orcamento` não mudam etapa nem calam o bot; o aceite pela conversa (`registrar_aceite_do_orcamento`, onda 16) move o negócio para a etapa do aceite só com uma pessoa aprovando (ver "O aceite pela conversa").
 
 ### Funções novas da API pública do CRM (C3 v3)
 
@@ -2474,6 +2474,8 @@ Todas com ator `BOT` (as de escrita recusam outro papel), flag `crm.orcamentos` 
 - `montarOrcamentoPeloBot(ator, { pessoaId, itens, descontoGeralPercentual?, orcamentoId?, donoQueAprovou? })` (ação `orcamento.criar`): cria o rascunho no negócio aberto da pessoa (validade padrão do tenant, 15 dias) ou edita o rascunho `orcamentoId` se ainda for rascunho do mesmo negócio. Autor `BOT`. Desconto acima do teto só com `donoQueAprovou` = um DONO ativo do tenant (senão 403 `aprovador_invalido`): a exceção registra `excecao_teto_por` = o dono. Devolve `{ criado, orcamento }`.
 - `prepararEnvioDoOrcamento(ator, { pessoaId, orcamentoId })` (ação nova `orcamento.enviar`, liberável em "Ações do assistente" como "Enviar orçamentos ao cliente"): confere que o orçamento é de um negócio da pessoa (senão 404), que está em rascunho ou enviado e tem itens, e de novo o teto do rascunho sem exceção (409 `orcamento_nao_enviavel`); gera o PDF do S2-D03 e devolve `{ orcamento, pdf: { conteudo, nomeDoArquivo, mime } }`.
 - `marcarOrcamentoEnviado(ator, { orcamentoId, versao })` (ação `orcamento.enviar`): rascunho passa a enviado (evento C1 `orcamento.enviado`, histórico com o BOT); já enviado: `{ marcado: false }`.
+- `previaDoAceiteDoOrcamento(ator, orcamentoId)` (ação nova `orcamento.aceitar`): `{ numero, totalCentavos, situacao, etapa: { key, label, categoria } | null }` sem gravar (o resumo de quem aprova).
+- `registrarAceiteDoOrcamento(ator, { pessoaId, orcamentoId }, { aprovadoPorId? })` (ação `orcamento.aceitar`, liberável como "Registrar o aceite do orçamento pelo cliente"; só o BOT): orçamento ENVIADO e dentro da validade da pessoa passa a `aceito` (service de sempre: trava do negócio, versão, histórico com o BOT, evento C1 `orcamento.aceito`) e, só quando o aceite aconteceu agora, move o negócio por `moverEtapaDaOportunidade` para a etapa do aceite do funil dele. Devolve `{ aceitoAgora, orcamento (mínimo), etapa: { movida, motivo, para, pararBot } }`. Rascunho, recusado ou vencido: 409 `orcamento_nao_aceitavel`; de outra pessoa: 404. Já aceito: `aceitoAgora: false`, `etapa.motivo = 'ja_aceito'`, nada muda.
 
 ### As ferramentas (C13)
 
@@ -2489,6 +2491,18 @@ Todas com ator `BOT` (as de escrita recusam outro papel), flag `crm.orcamentos` 
 - Vínculo e auditoria: `modulo_atendimento.orcamentos_do_bot` (0181) liga chamada, rodada, conversa, orçamento (`acao` `montado` | `enviado`, número, total e, no envio, `mensagem_id`). RLS, FK composta para conversa, rodada, chamada e mensagem, UNIQUE `(tenant_id, chamada_id)` (idempotência), append-only (`app_tenant` só lê e insere).
 - Inbox: `GET` das mensagens ganha `orcamentoEnviado: { numero } | null` (o rótulo "Orçamento nº X enviado" na bolha).
 
+### O aceite pela conversa (onda 16)
+
+| Nome                            | Entrada (estrita)        | Saída                                                                                                | Ação C2             | Padrão   | Máximo                         |
+| ------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------- | -------- | ------------------------------ |
+| `registrar_aceite_do_orcamento` | `{ orcamentoId?: uuid }` | `{ orcamentoId, numero, totalCentavos, aceitoAgora, etapaMovida, etapa, motivoDaEtapa, botPausado }` | `orcamento.aceitar` | `sombra` | `sombra` (`reversivel: false`) |
+
+- **Etapa do aceite:** chave por tenant `crm.orcamentos.etapa_do_aceite` (CRM, S2-A18, versão 1) `{ etapas: [{ pipelineId, etapa }] }`, uma por funil; padrão `{ etapas: [] }`. Gravada pela rota genérica `PUT /configuracoes/crm.orcamentos.etapa_do_aceite` (só o DONO; tela CRM > Configurações > Assistente). Vale na hora do aceite só se a etapa existe no funil do negócio, está ativa e não é de perda; senão `etapa.motivo = 'etapa_invalida'`; sem item para o funil, `etapa_nao_configurada`.
+- **Precedência etapa × bot e autonomia por ação:** teto `sombra`, então toda execução tem uma pessoa aprovando (`aprovadoPorId`); o movimento passa pelas regras do S2-A04 (C2 `oportunidade.mover`, `oportunidade.ganhar` para ganho, permissão do BOT no campo Etapa, campos obrigatórios). Ganho ou etapa que para o bot sem aprovação: `confirmacao_humana_obrigatoria`. A pausa do bot (`botPausado`) só sai pelo gancho do S2-A09 com quem aprovou, como no `mover_etapa`. Movimento recusado não desfaz o aceite: `motivoDaEtapa` ∈ `sem_permissao_de_mover`, `confirmacao_humana_obrigatoria`, `nao_movida`, `ja_na_etapa`.
+- **Idempotência e concorrência:** o aceite é final no CRM; repetir (mesma ou outra chamada) devolve `aceitoAgora: false` e não move (o card pode ter sido movido por uma pessoa depois). Aceites simultâneos: a trava do negócio no `mudarSituacaoDoOrcamento` deixa um gravar; os outros releem e saem como já aceito (um evento, um movimento). Sem migration: o registro da chamada fica em `ferramentas_chamadas`/auditoria do motor.
+- **Números (S2-AJ09):** número e total na saída vêm do CRM; o bloco `<orcamento_da_conversa>` (com o id) entra no prompt também quando só esta ferramenta é oferecida.
+- Testes: `ferramentas/aceite-do-orcamento.db.test.js` (`CRM_DB_TESTS=1`: desligada e teto sombra, "Aceito" leva à etapa configurada com resumo, orçamento atual sem id, idempotência com card movido depois, 5 aceites simultâneos, sem etapa, etapa apagada, sem `oportunidade.mover`, sem `orcamento.aceitar`, ganho sem e com aprovação, etapa que para o bot com pausa pela aprovação, rascunho e orçamento de outra pessoa, formato da configuração) e `ferramentas/orcamento/prompt-do-orcamento.test.js` (definição, entrada estrita, resumo, bloco do orçamento).
+
 ### O orçamento da rodada (porta `lerOrcamentoDaRodada` do orquestrador)
 
 - Um ponto só, antes da precedência: lê o vigente da pessoa da conversa sempre que há pessoa e, com `montar_orcamento` oferecida, a lista curta do catálogo (C3 `listarCatalogo`, até 60 lidos, até 30 no bloco, até 1.500 tokens estimados). Erro ou porta ausente: sem orçamento. O simulador não tem a porta (não lê o CRM).
@@ -2497,7 +2511,7 @@ Todas com ator `BOT` (as de escrita recusam outro papel), flag `crm.orcamentos` 
 
 ### Pendências
 
-- O aceite pela conversa não move a oportunidade (pedido no S2-D04, fora pela decisão 7: ferramenta do bot não muda etapa). Quando for liberado, entra como ferramenta própria com teto sombra.
+- O aceite pela conversa entrou na onda 16 como ferramenta própria com teto sombra (`registrar_aceite_do_orcamento`). Um aceite gravado cujo movimento falhou não é repetido: a equipe move o card à mão.
 - `enviar_orcamento` sem `orcamentoId` mostra resumo genérico ("Enviar ao cliente o orçamento atual dele (em PDF)") porque o orçamento só é resolvido na execução.
 - Id inválido em "Pede aprovação" vira sugestão e falha na aprovação (o resumo avisa que algum item não está mais disponível).
 

@@ -24,6 +24,8 @@ export const ACOES_CRM = Object.freeze({
   ORCAMENTO_CRIAR: 'orcamento.criar',
   /** S2-D04: enviar o orçamento ao cliente pela conversa (C3 v3, `prepararEnvioDoOrcamento`). */
   ORCAMENTO_ENVIAR: 'orcamento.enviar',
+  /** S2-D04: registrar o aceite do cliente pela conversa (C3 v3, `registrarAceiteDoOrcamento`). */
+  ORCAMENTO_ACEITAR: 'orcamento.aceitar',
   PESSOA_ARQUIVAR: 'pessoa.arquivar',
   PESSOA_EXCLUIR: 'pessoa.excluir',
   PESSOA_MESCLAR: 'pessoa.mesclar',
@@ -56,6 +58,7 @@ export const ACOES_LIBERAVEIS_BOT = Object.freeze([
   { acao: ACOES_CRM.RESPONSAVEL_ATRIBUIR, label: 'Atribuir responsável' },
   { acao: ACOES_CRM.ORCAMENTO_CRIAR, label: 'Montar orçamentos em rascunho' },
   { acao: ACOES_CRM.ORCAMENTO_ENVIAR, label: 'Enviar orçamentos ao cliente' },
+  { acao: ACOES_CRM.ORCAMENTO_ACEITAR, label: 'Registrar o aceite do orçamento pelo cliente' },
 ]);
 
 /**
