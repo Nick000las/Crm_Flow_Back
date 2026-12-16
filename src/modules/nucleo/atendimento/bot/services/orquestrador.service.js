@@ -6,6 +6,8 @@
  * CRM por dublês.
  * @layer service
  */
+import { setTimeout as esperar } from 'node:timers/promises';
+
 import { AppError, erroDeValidacao } from '#core/errors/app-error.js';
 import { obterApiPublica } from '#core/registry/modules.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
@@ -94,6 +96,19 @@ import {
   tomarRodada,
 } from '../adapters/rodadas.repository.js';
 import { montarFontes } from '../auditoria/fontes.js';
+import { mensagemParaCitar } from '../comportamento/citacao.js';
+import { PADRAO_DO_COMPORTAMENTO, textoDoAindaEstaAi } from '../comportamento/configuracao.js';
+import {
+  aindaEstaAiNoTeste,
+  enviarPartesSeguintes,
+  planejarEntrega,
+} from '../comportamento/entrega.js';
+import { transbordoPorIrritacao } from '../comportamento/irritacao.js';
+import {
+  idExternoParaCitar,
+  lerComportamentoDoBot,
+  mensagensDoBotNaConversa,
+} from '../comportamento/services/comportamento.service.js';
 import {
   CONVERSA_DE_TESTE,
   DECISOES_DO_BOT,
@@ -385,14 +400,15 @@ function portasReais() {
     lerCatalogo: lerCatalogoPeloCrm,
     lerCampos: lerCamposDaExtracao,
     lerTags: lerTagsDoBot,
-    enviar: async ({ tenantId, conversaId, texto, interativa }) => {
+    enviar: async ({ tenantId, conversaId, texto, interativa, respondendoA }) => {
       const { mensagemId } = await enviarMensagem({
         tenantId,
         conversaId,
         // Botões ou lista da rotina (S2-A12): o mesmo envio, só muda o tipo da mensagem do C9.
+        // Resposta citada (S2-G09): o id da Meta da mensagem do cliente vai no contexto.
         mensagem: interativa
           ? /** @type {any} */ (paraMensagemDeSaida(interativa))
-          : { tipo: 'texto', texto },
+          : { tipo: 'texto', texto, ...(respondendoA ? { respondendoA } : {}) },
         tipoEnvio: TIPOS_DE_ENVIO.IA,
         usuarioId: null,
       });
@@ -423,6 +439,11 @@ function portasReais() {
     lerArquivosEnviaveis,
     // Orçamento (S2-D04): o vigente da pessoa e a lista curta do catálogo, pelo C3.
     lerOrcamentoDaRodada,
+    // Comportamento do bot (S2-G09): irritação, resposta citada, resposta dividida.
+    lerComportamento: lerComportamentoDoBot,
+    idExternoParaCitar,
+    mensagensDoBot: mensagensDoBotNaConversa,
+    esperar: (ms) => esperar(ms),
   };
 }
 
@@ -439,7 +460,7 @@ function portasReais() {
 function portasDeTeste(simulacao, agora) {
   const historico = Array.isArray(simulacao.historico) ? simulacao.historico : [];
   const ultima = historico.at(-1);
-  const capturado = { envio: /** @type {{ tipo: string, texto: string } | null} */ (null) };
+  const capturado = { envio: /** @type {any} */ (null) };
   const janela = new Date(agora.getTime() + JANELA_DE_SERVICO_MS);
   const nada = async () => {};
 
@@ -487,8 +508,22 @@ function portasDeTeste(simulacao, agora) {
     lerCampos: async () => simulacao.camposDaExtracao ?? null,
     // Tags (S1-B09): as do dublê; aplicar fica só no "faria".
     lerTags: async () => simulacao.tags ?? [],
-    enviar: async ({ texto, interativa }) => {
+    enviar: async ({ texto, interativa, citando }) => {
+      // Resposta dividida (S2-G09): a primeira parte é o envio; as seguintes vão em `partes`.
+      if (capturado.envio && !interativa) {
+        const anteriores = capturado.envio.partes ?? [capturado.envio.texto];
+
+        capturado.envio = { ...capturado.envio, partes: [...anteriores, texto] };
+
+        return { mensagemId: null };
+      }
+
       capturado.envio = interativa ? paraMensagemDeSaida(interativa) : { tipo: 'texto', texto };
+
+      // Resposta citada (S2-G09): o texto da mensagem que seria citada.
+      if (citando) {
+        capturado.envio = { ...capturado.envio, citando };
+      }
 
       return { mensagemId: null };
     },
@@ -527,6 +562,10 @@ function portasDeTeste(simulacao, agora) {
     lerArquivosEnviaveis,
     // Orçamento (S2-D04): sem porta. O simulador não lê o CRM (nem a lista do catálogo pelo C3)
     // e a conversa simulada não tem pessoa: prompt, trava e precedência sem orçamento.
+    // Comportamento do bot (S2-G09): o de verdade (o dono vê o efeito); a conversa simulada não
+    // tem mensagens do bot contadas e as partes saem sem esperar.
+    lerComportamento: lerComportamentoDoBot,
+    mensagensDoBot: async () => ({ curta: 0, longa: 0, dia: 0 }),
   };
 
   return { portas, capturado };
@@ -602,6 +641,15 @@ function portasDeTeste(simulacao, agora) {
  *   porta ausente ou erro: sem orçamento (prompt, trava e precedência como antes)
  * @property {(tenantId: string) => Promise<string | null>} [lerArquivosEnviaveis]  o bloco "Arquivos
  *   que você pode enviar" (S2-D01); porta ausente ou erro: sem o bloco
+ * @property {(tenantId: string) =>
+ *   Promise<import('../comportamento/configuracao.js').ComportamentoDoBot>} [lerComportamento]
+ *   o comportamento do bot no tenant (S2-G09); porta ausente: tudo desligado
+ * @property {(tenantId: string, pedido: { conversaId: string, mensagemId: string }) =>
+ *   Promise<string | null>} [idExternoParaCitar]  o id da Meta da mensagem citada (S2-G09)
+ * @property {(tenantId: string, conversaId: string) =>
+ *   Promise<{ curta: number, longa: number, dia: number }>} [mensagensDoBot]  mensagens do bot
+ *   nas janelas do anti-loop, para a resposta dividida (S2-G09); porta ausente: não divide
+ * @property {(ms: number) => Promise<void>} [esperar]  o intervalo entre as partes (S2-G09)
  */
 
 /**
@@ -854,10 +902,15 @@ async function lerMemoriaDaConversa(portas, tenantId, conversaId) {
  *
  * @param {Portas} portas
  * @param {{ tenantId: string, situacao: SituacaoDaRodada, agora: Date,
- *   rodada?: { rodadaId: string, tentativas: number }, observando?: boolean }} pedido
- *   `rodada` e `observando`: para o laço de leitura (S2-B05)
+ *   rodada?: { rodadaId: string, tentativas: number }, observando?: boolean,
+ *   citar?: boolean }} pedido
+ *   `rodada` e `observando`: para o laço de leitura (S2-B05); `citar`: a resposta citada está
+ *   ligada (S2-G09), então a rodada devolve a mensagem do cliente a citar (`citavel`)
  */
-async function consultarIA(portas, { tenantId, situacao, agora, rodada, observando = false }) {
+async function consultarIA(
+  portas,
+  { tenantId, situacao, agora, rodada, observando = false, citar = false },
+) {
   const { conversa, mensagem } = situacao;
   const loop = await portas.conferirLoop({
     tenantId,
@@ -1203,7 +1256,20 @@ async function consultarIA(portas, { tenantId, situacao, agora, rodada, observan
     // Pergunta sem resposta (S2-C06): o modelo disse que a base não cobre (`"sem_conteudo": true`).
     semConteudo: lerSemConteudo(resposta.texto),
     rotina,
+    // Resposta citada (S2-G09): a pergunta mais recente da rajada, se o cliente mandou várias.
+    citavel: citar ? citavelDoHistorico(historico) : null,
   };
+}
+
+/**
+ * A mensagem do cliente que a resposta cita (S2-G09), ou `null`. O texto só serve ao simulador.
+ *
+ * @param {MensagemDoHistorico[]} historico
+ */
+function citavelDoHistorico(historico) {
+  const mensagem = mensagemParaCitar(/** @type {any[]} */ (historico));
+
+  return mensagem ? { mensagemId: mensagem.id ?? null, texto: mensagem.texto } : null;
 }
 
 /**
@@ -1267,13 +1333,25 @@ function ignorar(motivo, ids) {
  *
  * @param {Portas} portas
  * @param {{ tenantId: string, conversaId: string, rodadaId: string, texto: string,
- *   interativa?: import('#modules/nucleo/atendimento/rotinas/interativas.js').Interativa }} pedido
+ *   interativa?: import('#modules/nucleo/atendimento/rotinas/interativas.js').Interativa,
+ *   respondendoA?: string | null, citando?: string | null }} pedido
  * @returns {Promise<{ resultado: 'concluida' | 'falhou' | 'enviando',
  *   respostaMensagemId: string | null, motivo?: string }>}
  */
-async function enviarResposta(portas, { tenantId, conversaId, rodadaId, texto, interativa }) {
+async function enviarResposta(
+  portas,
+  { tenantId, conversaId, rodadaId, texto, interativa, respondendoA = null, citando = null },
+) {
   try {
-    const { mensagemId } = await portas.enviar({ tenantId, conversaId, texto, interativa });
+    const { mensagemId } = await portas.enviar({
+      tenantId,
+      conversaId,
+      texto,
+      interativa,
+      // Resposta citada (S2-G09): o id da Meta (real) ou o texto (simulador).
+      ...(respondendoA ? { respondendoA } : {}),
+      ...(citando ? { citando } : {}),
+    });
 
     if (mensagemId) {
       await portas.concluirEnvio(tenantId, { rodadaId, respostaMensagemId: mensagemId });
@@ -1450,12 +1528,30 @@ export async function responderMensagem(pedido, opcoes = {}) {
   }
 
   const rodada = { rodadaId: posse.id, tentativas: posse.tentativas };
+  // Comportamento do bot (S2-G09), lido uma vez; nunca lança (erro = tudo desligado).
+  const comportamento =
+    typeof portas.lerComportamento === 'function'
+      ? await portas.lerComportamento(tenantId)
+      : PADRAO_DO_COMPORTAMENTO;
   let decidida;
 
   try {
+    // Ordem: palavra de risco, pedido de humano e assunto do dono (S1-D04); depois a irritação do
+    // cliente (S2-G09, ENT-09, só com o dono ligando); só então a IA.
     decidida =
       (await portas.transbordoAntesDaIA(tenantId, situacao.mensagem.texto)) ??
-      (await consultarIA(portas, { tenantId, situacao, agora, rodada, observando }));
+      transbordoPorIrritacao({
+        ligado: comportamento.irritacaoVaiParaHumano,
+        texto: situacao.mensagem.texto,
+      }) ??
+      (await consultarIA(portas, {
+        tenantId,
+        situacao,
+        agora,
+        rodada,
+        observando,
+        citar: comportamento.responderCitando,
+      }));
   } catch (erro) {
     if (ehTransitorio(erro) && !tentativaFinal) {
       await portas.liberarRodada(tenantId, rodada);
@@ -1512,6 +1608,21 @@ export async function responderMensagem(pedido, opcoes = {}) {
       ? ENTREGAS_DA_RODADA.RASCUNHO
       : ENTREGAS_DA_RODADA.ENVIO;
   const vaiEnviar = entrega === ENTREGAS_DA_RODADA.ENVIO;
+  // Botões ou lista só valem se a resposta ainda é o texto do dono (um texto automático a trocou).
+  const interativa = decidida.interativa?.corpo === resposta ? decidida.interativa : undefined;
+  // Resposta citada e dividida (S2-G09): só na resposta que sai agora como texto (autopilot, sem
+  // transbordo). O plano vai à auditoria antes do envio.
+  const plano =
+    vaiEnviar && !transbordar && resposta && !interativa
+      ? await planejarEntrega(portas, {
+          tenantId,
+          conversaId: conversa.id,
+          resposta,
+          comportamento,
+          citavel: decidida.citavel ?? null,
+        })
+      : null;
+  const fontes = plano?.fontes ? { ...(decidida.fontes ?? {}), ...plano.fontes } : decidida.fontes;
 
   const gravou = await portas.registrarDecisao(tenantId, {
     ...rodada,
@@ -1524,7 +1635,7 @@ export async function responderMensagem(pedido, opcoes = {}) {
     contextoVersao: decidida.contextoVersao,
     modelo: decidida.modelo,
     custoCentavos: decidida.custoCentavos,
-    fontes: decidida.fontes,
+    fontes,
   });
 
   // Outra execução retomou a rodada (posse vencida): ela decide e entrega. Ou a conversa saiu
@@ -1570,12 +1681,19 @@ export async function responderMensagem(pedido, opcoes = {}) {
     rodadaId: rodada.rodadaId,
     pedido: decidida.pedidoDeFerramentas,
   });
+  const aindaEstaAiSimulado =
+    portas.teste && !transbordar
+      ? aindaEstaAiNoTeste(comportamento, decidida.rotina, textoDoAindaEstaAi(comportamento))
+      : null;
   const base = {
     rodadaId: rodada.rodadaId,
     decisao: decidida.decisao,
     entrega,
     // Modo teste: `fontes` da rodada (não gravada) vira o "por que respondeu" do simulador (AJ06).
-    ...(portas.teste ? { resposta, vendas, fontes: decidida.fontes ?? null } : {}),
+    ...(portas.teste ? { resposta, vendas, fontes: fontes ?? null } : {}),
+    // S2-G09 no simulador: os sinais da irritação e o "ainda está aí?" que sairia depois.
+    ...(portas.teste && decidida.fontes?.irritacao ? { irritacao: decidida.fontes.irritacao } : {}),
+    ...(aindaEstaAiSimulado ? { aindaEstaAi: aindaEstaAiSimulado } : {}),
     ...(portas.teste && ferramentas.length > 0 ? { ferramentas } : {}),
     ...(portas.teste && decidida.rotina
       ? { rotina: { titulo: decidida.rotina.titulo, situacao: decidida.rotina.situacao } }
@@ -1620,10 +1738,21 @@ export async function responderMensagem(pedido, opcoes = {}) {
     tenantId,
     conversaId: conversa.id,
     rodadaId: rodada.rodadaId,
-    texto: /** @type {string} */ (resposta),
-    // Só vale se a resposta ainda é o texto do dono (um texto automático a trocou: sai o texto).
-    interativa: decidida.interativa?.corpo === resposta ? decidida.interativa : undefined,
+    texto: /** @type {string} */ (plano ? plano.partes[0] : resposta),
+    interativa,
+    respondendoA: plano?.respondendoA ?? null,
+    citando: plano?.citandoNoTeste ?? null,
   });
+
+  // Resposta dividida (S2-G09): as partes seguintes, com o intervalo natural, depois da primeira.
+  if (envio.resultado === 'concluida' && plano && plano.partes.length > 1) {
+    await enviarPartesSeguintes(portas, {
+      tenantId,
+      conversaId: conversa.id,
+      rodadaId: rodada.rodadaId,
+      partes: plano.partes,
+    });
+  }
 
   return comTeste({ motivo: decidida.motivo, ...base, ...envio });
 }

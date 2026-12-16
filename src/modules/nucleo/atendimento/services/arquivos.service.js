@@ -3,8 +3,10 @@
  */
 import { PAPEIS_DO_INBOX } from '#modules/nucleo/atendimento/inbox/constants.js';
 import { podeVerArquivo } from '#modules/nucleo/atendimento/inbox/services/midia.service.js';
+import { ROLES } from '#shared/constants/index.js';
 
 import { MODULO_ATENDIMENTO } from '../constants.js';
+import { solicitanteDoArquivo } from '../exportacao-do-titular/adapters/exportacao-do-titular.repository.js';
 
 /**
  * Gancho `autorizarArquivo` do Atendimento (C5): quem pode ler a mídia de uma
@@ -33,6 +35,19 @@ export async function autorizarArquivo(ator, arquivo) {
 
   if (!doTenant) {
     return false;
+  }
+
+  // Exportação das conversas de um titular (S2-G11, LGPD): o arquivo é de quem pediu, e só do DONO.
+  // Nem a equipe nem o sistema leem, mesmo que vejam as conversas.
+  const exportacao = await solicitanteDoArquivo(arquivo.tenantId, arquivo.arquivoId);
+
+  if (exportacao) {
+    return (
+      ator.origem === 'usuario' &&
+      ator.papel === ROLES.DONO &&
+      typeof ator.usuarioId === 'string' &&
+      ator.usuarioId === exportacao.solicitadoPor
+    );
   }
 
   if (ator.origem === 'sistema') {

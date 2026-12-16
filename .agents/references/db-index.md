@@ -126,7 +126,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (64)
+### `modulo_atendimento` (65)
 
 - `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
 - `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
@@ -159,6 +159,7 @@
 - `modulo_atendimento.documentos_conhecimento` — origem: `0121_atendimento_documentos_conhecimento`
 - `modulo_atendimento.documentos_conhecimento_auditoria` — origem: `0172_atendimento_documentos_conhecimento_auditoria`
 - `modulo_atendimento.etiquetas` — origem: `0125_atendimento_etiquetas`
+- `modulo_atendimento.exportacoes_do_titular` — origem: `0202_atendimento_exportacao_do_titular`
 - `modulo_atendimento.faq` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.feriados` — origem: `0099_atendimento_horario`
 - `modulo_atendimento.ferramentas_auditoria` — origem: `0113_atendimento_ferramentas`

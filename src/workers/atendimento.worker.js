@@ -16,6 +16,8 @@ import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { RETOMADA_DAS_PAUSAS } from '#modules/nucleo/atendimento/bot/bot-na-conversa.constants.js';
+import { AINDA_ESTA_AI } from '#modules/nucleo/atendimento/bot/comportamento/constants.js';
+import { reengajarConversasParadas } from '#modules/nucleo/atendimento/bot/comportamento/services/ainda-esta-ai.service.js';
 import { FILA_DO_BOT } from '#modules/nucleo/atendimento/bot/constants.js';
 import { INTERVALO_DO_PRAZO_MS } from '#modules/nucleo/atendimento/bot/prazo/constants.js';
 import { aplicarPrazosDeAprovacao } from '#modules/nucleo/atendimento/bot/prazo/services/prazo.service.js';
@@ -100,6 +102,8 @@ import { varrerGatilhosPorTempo } from '#modules/nucleo/automacoes/services/temp
  *   exclusão pendente (C5).
  * - Uma vez por dia (e ao subir), a retenção das conversas vencidas (S0-12).
  * - A cada 5 minutos, encerra as conversas paradas por inatividade (S1-C09).
+ * - A cada 2 minutos, o "ainda está aí?" (S2-G09, RESP-15): uma mensagem só, na janela de 24 h,
+ *   para quem parou no meio de uma rotina (só com o dono ligando).
  * - A cada 10 minutos, resume na ficha da pessoa as conversas no fim de um ciclo (resolvidas ou
  *   com a janela de 24 h vencida) que tiveram mensagem nova (S1-B10).
  *
@@ -232,6 +236,29 @@ async function rodarInatividade() {
     console.error('[atendimento] inatividade falhou:', codigoDoErro(erro));
   } finally {
     encerrando = false;
+  }
+}
+
+/** Um "ainda está aí?" por vez nesta instância; entre instâncias, a marca no banco (S2-G09). */
+let reengajando = false;
+
+async function rodarAindaEstaAi() {
+  if (reengajando) {
+    return;
+  }
+
+  reengajando = true;
+
+  try {
+    const { enviadas, falhas } = await reengajarConversasParadas();
+
+    if (enviadas > 0 || falhas > 0) {
+      console.info(`[atendimento] ainda está aí: ${enviadas} enviada(s), ${falhas} falha(s)`);
+    }
+  } catch (erro) {
+    console.error('[atendimento] ainda está aí falhou:', codigoDoErro(erro));
+  } finally {
+    reengajando = false;
   }
 }
 
@@ -641,6 +668,9 @@ async function main() {
 
   void rodarInatividade();
 
+  // S2-G09: o "ainda está aí?" para quem parou no meio de uma rotina (desligado por padrão).
+  const aindaEstaAi = setInterval(() => void rodarAindaEstaAi(), AINDA_ESTA_AI.INTERVALO_MS);
+
   const resumos = setInterval(() => void rodarResumoDeFimDeCiclo(), FIM_DE_CICLO.INTERVALO_MS);
 
   const prazos = setInterval(() => void rodarPrazosDeAprovacao(), INTERVALO_DO_PRAZO_MS);
@@ -688,6 +718,7 @@ async function main() {
     clearInterval(exclusoes);
     clearInterval(retencao);
     clearInterval(inatividade);
+    clearInterval(aindaEstaAi);
     clearInterval(resumos);
     clearInterval(prazos);
     clearInterval(pausas);
