@@ -5,6 +5,7 @@
  * lista está vazia e o bot se comporta como antes.
  */
 import abrirCardServico from './abrir-card-servico.ferramenta.js';
+import aceitarOrcamento from './aceitar-orcamento.ferramenta.js';
 import agendarHorario from './agendar-horario.ferramenta.js';
 import atribuirResponsavel from './atribuir-responsavel.ferramenta.js';
 import cancelarAgendamento from './cancelar-agendamento.ferramenta.js';
@@ -41,6 +42,7 @@ const FERRAMENTAS_DO_ATENDIMENTO = Object.freeze([
   enviarArquivo, // S2-D01: um arquivo da biblioteca, pela fila e pela janela de 24 h; teto sombra
   montarOrcamento, // S2-D04: rascunho com itens do catálogo por id; desconto acima do teto: só o dono
   enviarOrcamento, // S2-D04: PDF do orçamento pela fila e pela janela de 24 h; teto sombra
+  aceitarOrcamento, // S2-D04: o "aceito" do cliente; negócio na etapa do aceite; teto sombra
 ]);
 
 /** @type {Map<string, ReturnType<typeof definirFerramenta>>} */

@@ -232,6 +232,9 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'montarOrcamentoPeloBot',
         'prepararEnvioDoOrcamento',
         'marcarOrcamentoEnviado',
+        // S2-D04: o aceite do cliente pela conversa.
+        'previaDoAceiteDoOrcamento',
+        'registrarAceiteDoOrcamento',
         'podeExecutar',
         'podeReceberMarketing',
         'registrarAtividade',

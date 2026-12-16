@@ -8,6 +8,8 @@
 export const NOMES_DAS_FERRAMENTAS_DO_ORCAMENTO = Object.freeze({
   MONTAR: 'montar_orcamento',
   ENVIAR: 'enviar_orcamento',
+  /** O aceite do cliente pela conversa: aceito no CRM e o negócio na etapa do aceite. */
+  ACEITAR: 'registrar_aceite_do_orcamento',
 });
 
 /** `orcamentos_do_bot.acao` (CHECK da 0181). */
@@ -45,6 +47,7 @@ export const LIMITES_DO_PEDIDO_DE_ORCAMENTO = Object.freeze({
 export const TEMPO_DAS_FERRAMENTAS_DO_ORCAMENTO = Object.freeze({
   MONTAR_MS: 15_000,
   ENVIAR_MS: 25_000,
+  ACEITAR_MS: 15_000,
 });
 
 /** Itens citados no resumo de quem aprova (o resumo tem até 200 caracteres). */

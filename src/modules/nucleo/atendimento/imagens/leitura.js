@@ -28,6 +28,33 @@ export const INSTRUCAO_DA_VISAO = [
   'Se for documento pessoal, cartão ou senha, não transcreva os números: descreva só que é um documento.',
 ].join('\n');
 
+/** Marcador do que identifica a conta ou a transação de um comprovante (chave Pix, conta, E2E). */
+const MARCADOR_DA_CHAVE = '[dado do pagamento]';
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu;
+const UUID = /\b[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\b/giu;
+/** ID de transação do Pix (E2E): "E" + ISPB (8) + data/hora (12) + 11 caracteres. */
+const ID_PIX = /\bE\d{8}\d{12}[\dA-Za-z]{11}\b/gu;
+const TELEFONE =
+  /(?<![\d]|\d[.,])(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[\s-]?\d{4}(?!\d|[.,]\d)/gu;
+/** Conta, agência com conta, código de autenticação: 8 dígitos seguidos ou mais. */
+const NUMERO_LONGO = /(?<![\d]|\d[.,])\d[\d-]{6,}\d(?!\d|[.,]\d)/gu;
+
+/**
+ * Esconde o que identifica a conta de quem pagou ou recebeu: chave Pix (e-mail, telefone, chave
+ * aleatória), ID da transação e números de conta. O valor e a data do comprovante ficam (vão em
+ * campos próprios).
+ *
+ * @param {string} texto
+ */
+export function mascararDadosDoPagamento(texto) {
+  return texto
+    .replaceAll(EMAIL, MARCADOR_DA_CHAVE)
+    .replaceAll(UUID, MARCADOR_DA_CHAVE)
+    .replaceAll(ID_PIX, MARCADOR_DA_CHAVE)
+    .replaceAll(TELEFONE, MARCADOR_DA_CHAVE)
+    .replaceAll(NUMERO_LONGO, MARCADOR_DA_CHAVE);
+}
+
 const TIPOS_VALIDOS = new Set(Object.values(TIPOS_DA_IMAGEM));
 /** Menos que isto não é imagem (cabeçalho de JPEG, PNG ou WebP). */
 const BYTES_MINIMOS_DA_IMAGEM = 12;
@@ -83,7 +110,9 @@ function textoCurto(valor, limite) {
     .replaceAll(/<\/?mensagem_do_cliente>/gu, DELIMITADOR_DO_CLIENTE.NEUTRALIZADO)
     .replaceAll(MARCAS_DA_LEITURA.ABRE, DELIMITADOR_DO_CLIENTE.NEUTRALIZADO)
     .replaceAll(MARCAS_DA_LEITURA.FECHA, DELIMITADOR_DO_CLIENTE.NEUTRALIZADO);
-  const mascarado = /** @type {string} */ (mascararDadosSensiveis(semMarcas));
+  const mascarado = mascararDadosDoPagamento(
+    /** @type {string} */ (mascararDadosSensiveis(semMarcas)),
+  );
 
   return mascarado.length > limite ? `${mascarado.slice(0, limite - 1).trimEnd()}…` : mascarado;
 }

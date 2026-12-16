@@ -86,6 +86,13 @@ export const TEXTOS_PARA_O_DONO = Object.freeze({
     casosQuePedemAprovacao:
       'Sempre pede sua aprovação: o orçamento enviado compromete o preço e não se desfaz. Se o cliente não escreve há mais de 24 horas, o WhatsApp não deixa enviar.',
   },
+  registrar_aceite_do_orcamento: {
+    titulo: 'Registrar o aceite do orçamento',
+    explicacao:
+      'Quando o cliente diz na conversa que aceita o orçamento enviado, marca o orçamento como aceito e move o negócio para a etapa que você escolheu em CRM > Configurações > Assistente ("Quando o cliente aceita o orçamento"). Sem etapa escolhida para o funil, só marca o aceite.',
+    casosQuePedemAprovacao:
+      'Sempre pede sua aprovação: o aceite não se desfaz. Mover para Ganho ou para uma etapa que para o bot conta como movimento de quem aprovou.',
+  },
 });
 
 /** Por que a ação nunca chega a "Faz sozinho". */

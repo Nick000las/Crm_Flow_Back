@@ -50,7 +50,9 @@ import {
   marcarOrcamentoEnviado,
   montarOrcamentoPeloBot,
   prepararEnvioDoOrcamento,
+  previaDoAceiteDoOrcamento,
   previaDoOrcamentoDoBot,
+  registrarAceiteDoOrcamento,
 } from './services/api-publica-orcamentos-do-bot.service.js';
 import { pessoaVisivelParaOPapel } from './services/api-publica-visibilidade.service.js';
 import { listarEventosDaPessoaNoCrm } from './services/historico-da-pessoa.service.js';
@@ -124,6 +126,11 @@ export const apiPublicaDoCrm = Object.freeze({
   montarOrcamentoPeloBot,
   prepararEnvioDoOrcamento,
   marcarOrcamentoEnviado,
+  // C3 v3 (S2-D04): o aceite do cliente pela conversa. Passa o orçamento enviado a aceito e move o
+  // negócio para a etapa do aceite do funil (configuração `crm.orcamentos.etapa_do_aceite`), com o
+  // C2 `orcamento.aceitar` e, para mover, `oportunidade.mover` e a decisão 7.
+  previaDoAceiteDoOrcamento,
+  registrarAceiteDoOrcamento,
   // C3 v3 (S2-B08): a pessoa existe e o papel a enxerga? Recebe o tenant, como
   // `podeReceberMarketing`: só um booleano, para a agenda conferir antes de ler ou mudar reservas.
   pessoaVisivelParaOPapel,

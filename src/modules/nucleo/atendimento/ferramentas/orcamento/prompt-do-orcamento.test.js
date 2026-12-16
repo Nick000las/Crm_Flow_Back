@@ -1,6 +1,7 @@
 /* eslint-disable no-magic-numbers -- fixture: centavos, quantidades e limites medidos */
 import { describe, expect, it } from 'vitest';
 
+import aceitarOrcamento from '../aceitar-orcamento.ferramenta.js';
 import { definirFerramenta } from '../definicao.js';
 import enviarOrcamento from '../enviar-orcamento.ferramenta.js';
 import montarOrcamento from '../montar-orcamento.ferramenta.js';
@@ -167,6 +168,12 @@ describe('orçamento da conversa no prompt e nas fontes', () => {
     expect(blocosDoOrcamento(lido, ['enviar_orcamento'])[0]).toBeNull();
     expect(blocosDoOrcamento(lido, ['enviar_orcamento'])[1]).toContain('orcamento_da_conversa');
     expect(blocosDoOrcamento(lido, ['montar_orcamento'])[0]).toContain('itens_para_orcar');
+    // S2-D04 (aceite): o bot precisa ver o id do orçamento enviado, sem a lista do catálogo.
+    expect(blocosDoOrcamento(lido, ['registrar_aceite_do_orcamento'])[0]).toBeNull();
+
+    expect(blocosDoOrcamento(lido, ['registrar_aceite_do_orcamento'])[1]).toContain(
+      'orcamento_da_conversa',
+    );
   });
 
   it('os blocos vão para o fim da mensagem de sistema; sem bloco, nada muda', () => {
@@ -255,8 +262,57 @@ describe('definições das ferramentas (C13)', () => {
     ).toBe('Enviar o orçamento nº 4 (R$ 1.234,56) ao cliente');
   });
 
-  it('as duas têm texto para o dono na tela de autonomia', () => {
+  it('registrar_aceite_do_orcamento: irreversível, sempre pede aprovação, entrada só com o id', () => {
+    const ferramenta = definirFerramenta(aceitarOrcamento);
+
+    expect(ferramenta).toMatchObject({
+      nome: 'registrar_aceite_do_orcamento',
+      acaoC2: 'orcamento.aceitar',
+      feature: 'crm.orcamentos',
+      autonomiaPadrao: 'sombra',
+      autonomiaMaxima: 'sombra',
+      reversivel: false,
+      idempotente: true,
+    });
+
+    expect(ferramenta.entrada.safeParse({}).success).toBe(true);
+    expect(ferramenta.entrada.safeParse({ orcamentoId: id(1) }).success).toBe(true);
+
+    expect(ferramenta.entrada.safeParse({ orcamentoId: id(1), totalCentavos: 1 }).success).toBe(
+      false,
+    );
+
+    expect(ferramenta.entrada.safeParse({ pessoaId: id(2) }).success).toBe(false);
+  });
+
+  it('o resumo do aceite vem do CRM: número, total e a etapa do aceite', () => {
+    const contexto = {
+      orcamentos: {
+        [id(9)]: { numero: 4, totalCentavos: 123_456, etapa: 'Fechamento' },
+        [id(8)]: { numero: 5, totalCentavos: 1_000, etapa: null },
+      },
+    };
+
+    expect(aceitarOrcamento.resumoParaHumano?.({ orcamentoId: id(9) }, undefined, contexto)).toBe(
+      'Registrar o aceite do orçamento nº 4 (R$ 1.234,56) e mover o negócio para "Fechamento"',
+    );
+
+    expect(aceitarOrcamento.resumoParaHumano?.({ orcamentoId: id(8) }, undefined, contexto)).toBe(
+      'Registrar o aceite do orçamento nº 5 (R$ 10,00)',
+    );
+
+    expect(aceitarOrcamento.resumoParaHumano?.({ orcamentoId: id(7) }, undefined, {})).toContain(
+      'não está mais disponível',
+    );
+
+    expect(aceitarOrcamento.resumoParaHumano?.({}, undefined, {})).toBe(
+      'Registrar que o cliente aceitou o orçamento atual dele',
+    );
+  });
+
+  it('as três têm texto para o dono na tela de autonomia', () => {
     expect(textosDaAcao(montarOrcamento).titulo).toBe('Montar orçamento');
     expect(textosDaAcao(enviarOrcamento).casosQuePedemAprovacao).toContain('Sempre pede');
+    expect(textosDaAcao(aceitarOrcamento).titulo).toBe('Registrar o aceite do orçamento');
   });
 });

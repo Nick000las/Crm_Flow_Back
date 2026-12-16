@@ -129,16 +129,26 @@ tela de Autonomia (nascem desligadas):
   24 h e marca o orçamento como enviado. Sempre pede aprovação ("Enviar o orçamento nº 3 (R$ 700,00)
   ao cliente"). Janela fechada: não envia e diz o motivo. Só o orçamento da pessoa da conversa.
 - Nenhuma das duas muda a etapa do negócio nem cala o bot (decisão 7).
-- Ação nova do assistente: "Enviar orçamentos ao cliente" (`orcamento.enviar`), além de "Montar
-  orçamentos em rascunho" (`orcamento.criar`).
+- **Registrar o aceite** (`registrar_aceite_do_orcamento`): o cliente diz na conversa que aceita o
+  orçamento enviado. Sempre pede aprovação ("Registrar o aceite do orçamento nº 3 (R$ 700,00) e
+  mover o negócio para "Fechamento""). Aprovado, o orçamento passa a aceito (BOT no histórico, evento
+  `orcamento.aceito`) e o negócio vai para a **etapa do aceite** escolhida pelo dono para o funil em
+  CRM > Configurações > Assistente ("Quando o cliente aceita o orçamento"; chave
+  `crm.orcamentos.etapa_do_aceite`, uma etapa aberta ou de ganho por funil). O movimento conta como
+  de quem aprovou (ganho e etapa que para o bot andam; a pausa do bot vem dessa aprovação). Sem etapa
+  no funil, sem "Mover oportunidades" liberado ou com campo obrigatório faltando: o aceite fica e o
+  card não anda (o motivo vai na saída da ferramenta). Já aceito: não grava nem move de novo.
+- Ações novas do assistente: "Enviar orçamentos ao cliente" (`orcamento.enviar`) e "Registrar o
+  aceite do orçamento pelo cliente" (`orcamento.aceitar`), além de "Montar orçamentos em rascunho"
+  (`orcamento.criar`).
 - Contrato em `docs/bot/contratos.md` ("C3 v3 e C13 v1.3: orçamento pelo bot").
 
 ## Pendências
 
-- O aceite do orçamento pela conversa não move a oportunidade (decisão 7; ver contrato).
 - Logo do tenant: o `tema_json` já aceita `logo` (imagem PNG/JPEG em `data:`), mas ainda não há tela
   nem upload que o preencha; sem logo o cabeçalho leva só o nome e a cor.
-- Aceitar o orçamento não muda valor nem etapa do negócio (fica com a S2-D04 e as automações).
+- Aceitar o orçamento na tela do negócio (por uma pessoa) não muda valor nem etapa; só o aceite pela
+  conversa (S2-D04) move o card. Gatilhos de etapa ficam com as automações (S2-F01).
 - O teto só é configurável na tela de Autonomia do atendimento; tenant sem o módulo de atendimento
   não tem teto e, portanto, só o dono dá desconto (pela exceção).
 - Item avulso aceita qualquer preço (o teto vale para o desconto, não para o preço avulso).

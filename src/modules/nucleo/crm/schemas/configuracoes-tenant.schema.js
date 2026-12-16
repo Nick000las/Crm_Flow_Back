@@ -10,9 +10,11 @@ import { TEXT_LIMITS } from '#shared/constants/index.js';
 import {
   CATEGORIAS_OBRIGATORIAS,
   CATEGORIAS_STATUS,
+  CHAVE_DA_ETAPA_DO_ACEITE,
   CHAVES_CONFIG_CRM,
   DIAS_ESFRIAR,
   LIMITES_CONFIG_FUNIS,
+  LIMITES_DA_ETAPA_DO_ACEITE,
   LIMITES_OPORTUNIDADE,
   LISTA_CATEGORIAS_STATUS,
   PADRAO_COR,
@@ -148,6 +150,37 @@ export const modelosFunilSchema = z
     });
   });
 
+/**
+ * S2-D04: a etapa do aceite do orçamento, uma por funil. Só o formato: funil e etapa que não
+ * existem mais (ou desativados) não valem na hora do aceite (o card fica onde está).
+ */
+export const etapaDoAceiteSchema = z
+  .object({
+    etapas: z
+      .array(
+        z
+          .object({
+            pipelineId: z.string({ required_error: 'Informe o funil' }).uuid('Funil inválido'),
+            etapa: z
+              .string({ required_error: 'Informe a etapa' })
+              .trim()
+              .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a etapa')
+              .max(LIMITES_DA_ETAPA_DO_ACEITE.CHAVE_DA_ETAPA, 'Etapa inválida'),
+          })
+          .strict(),
+        { invalid_type_error: 'Informe a lista de funis' },
+      )
+      .max(
+        LIMITES_DA_ETAPA_DO_ACEITE.FUNIS,
+        `Use no máximo ${LIMITES_DA_ETAPA_DO_ACEITE.FUNIS} funis`,
+      )
+      .refine(
+        (itens) => new Set(itens.map((item) => item.pipelineId)).size === itens.length,
+        'Escolha uma etapa só por funil',
+      ),
+  })
+  .strict();
+
 /** @type {import('#core/configuracao-tenant/registro.js').ChaveDeConfiguracao[]} */
 export const CONFIGURACOES_DO_CRM = [
   {
@@ -163,5 +196,13 @@ export const CONFIGURACOES_DO_CRM = [
     esquema: modelosFunilSchema,
     versaoEsquema: 1,
     padroes: PADROES_CONFIG_FUNIS[CHAVES_CONFIG_CRM.MODELOS_FUNIL],
+  },
+  {
+    id: CHAVE_DA_ETAPA_DO_ACEITE,
+    descricao:
+      'Etapa para onde o negócio vai quando o cliente aceita o orçamento pela conversa, por funil.',
+    esquema: etapaDoAceiteSchema,
+    versaoEsquema: 1,
+    padroes: { generico: { etapas: [] } },
   },
 ];

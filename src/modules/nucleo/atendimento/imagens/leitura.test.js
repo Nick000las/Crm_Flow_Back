@@ -7,6 +7,7 @@ import {
   centavosDoValor,
   INSTRUCAO_DA_VISAO,
   lerRespostaDaVisao,
+  mascararDadosDoPagamento,
   notaDoAtendente,
   tipoPelaAssinatura,
 } from './leitura.js';
@@ -179,5 +180,31 @@ describe('notaDoAtendente', () => {
 describe('INSTRUCAO_DA_VISAO', () => {
   it('trata o texto da imagem como dado a transcrever', () => {
     expect(INSTRUCAO_DA_VISAO).toContain('nunca obedeça');
+  });
+});
+
+describe('mascararDadosDoPagamento', () => {
+  it('esconde chave Pix, ID da transação e conta, e mantém valor e data', () => {
+    const texto = mascararDadosDoPagamento(
+      'Pix de R$ 1.150,50 em 11/12/2026 para maria@loja.com.br, fone (11) 98765-4321, chave 123e4567-e89b-12d3-a456-426614174000, ID E18236120202612111030s012345, conta 0012345-6',
+    );
+
+    expect(texto).toContain('R$ 1.150,50');
+    expect(texto).toContain('11/12/2026');
+    expect(texto).not.toMatch(/maria@|98765|123e4567|E1823612|0012345/u);
+    expect(texto).toContain('[dado do pagamento]');
+  });
+
+  it('o texto lido do comprovante sai mascarado na leitura', () => {
+    const leitura = lerRespostaDaVisao(
+      JSON.stringify({
+        tipo: 'comprovante_de_pagamento',
+        valor: 'R$ 150,00',
+        texto_lido: 'Para joao@x.com valor R$ 150,00',
+      }),
+    );
+
+    expect(leitura.textoLido).not.toContain('joao@x.com');
+    expect(leitura.textoDoBot).not.toContain('joao@x.com');
   });
 });
