@@ -105,6 +105,21 @@ describe('avaliarHorario', () => {
     expect(avaliarHorario(base({ inicio: '2026-03-03T17:30:00Z', ...extra })).livre).toBe(true);
   });
 
+  it('ocupado de fora (Google Calendar, S2-B04) recusa a reserva, mas não conta no limite', () => {
+    const regra = { antecedenciaMinimaMinutos: 0, antecedenciaMaximaDias: 90, limitePorDia: 1 };
+    const doGoogle = [{ inicio: '2026-03-03T17:00:00Z', fim: '2026-03-03T18:00:00Z' }];
+
+    // 14:15 local (17:15Z) cai dentro do evento do Google: ocupado.
+    expect(
+      avaliarHorario(base({ inicio: '2026-03-03T17:15:00Z', regra, ocupacoes: doGoogle })),
+    ).toEqual({ livre: false, motivo: 'ocupado' });
+
+    // Mesmo com limite 1 por dia, o evento externo não consome o limite: 15:00 local está livre.
+    expect(
+      avaliarHorario(base({ inicio: '2026-03-03T18:00:00Z', regra, ocupacoes: doGoogle })).livre,
+    ).toBe(true);
+  });
+
   it('limite por dia conta o dia LOCAL: 22:00 local do dia anterior não conta', () => {
     const regra = { antecedenciaMinimaMinutos: 0, antecedenciaMaximaDias: 90, limitePorDia: 1 };
     const turnoDaNoite = [{ diaSemana: 2, inicioMinutos: 0, fimMinutos: 1440 }];

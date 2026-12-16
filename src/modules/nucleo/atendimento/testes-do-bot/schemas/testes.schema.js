@@ -10,6 +10,7 @@ import { NOME_DA_FERRAMENTA } from '#modules/nucleo/atendimento/ferramentas/cons
 import { uuidSchema } from '#shared/validators/index.js';
 
 import { AVALIACOES, LIMITES_DOS_TESTES as L, ORIGENS_DA_AVALIACAO } from '../constants.js';
+import { normalizarNumeroDeTeste } from '../whatsapp-de-teste.js';
 
 const titulo = z
   .string({ required_error: 'Dê um título ao caso', invalid_type_error: 'Dê um título ao caso' })
@@ -131,7 +132,11 @@ export const desligarOuroSchema = z
  */
 export const avaliacaoSchema = z
   .object({
-    origem: z.enum([ORIGENS_DA_AVALIACAO.SIMULADOR, ORIGENS_DA_AVALIACAO.CASO]),
+    origem: z.enum([
+      ORIGENS_DA_AVALIACAO.SIMULADOR,
+      ORIGENS_DA_AVALIACAO.CASO,
+      ORIGENS_DA_AVALIACAO.WHATSAPP,
+    ]),
     avaliacao: z.enum([AVALIACOES.BOA, AVALIACOES.RUIM]),
     comentario: z
       .string()
@@ -154,6 +159,8 @@ export const avaliacaoSchema = z
       .nullish()
       .transform((valor) => valor ?? null),
     execucaoId: uuidSchema.nullish().transform((valor) => valor ?? null),
+    /** Só na origem `whatsapp`: a mensagem do bot avaliada (opcional; a tela mostra a nota). */
+    mensagemId: uuidSchema.nullish().transform((valor) => valor ?? null),
   })
   .strict()
   .refine(
@@ -162,6 +169,36 @@ export const avaliacaoSchema = z
         ? valor.casoReferencia !== null && valor.execucaoId !== null
         : valor.casoReferencia === null && valor.execucaoId === null,
     {
-      message: 'Avalie um resultado dos casos com a execução e o caso, ou a resposta do Simulador',
+      message:
+        'Avalie um resultado dos casos com a execução e o caso, ou a resposta do Simulador ou do WhatsApp de teste',
     },
-  );
+  )
+  .refine((valor) => valor.mensagemId === null || valor.origem === ORIGENS_DA_AVALIACAO.WHATSAPP, {
+    message: 'A mensagem avaliada só vale para a resposta do WhatsApp de teste',
+  });
+
+/** O número de teste: só dígitos com DDI 55 (12 ou 13 dígitos), ou sem DDI (o back põe o 55). */
+export const numeroDeTesteSchema = z
+  .object({
+    numero: z
+      .string({
+        required_error: 'Informe o número do seu WhatsApp',
+        invalid_type_error: 'Informe o número do seu WhatsApp',
+      })
+      .trim()
+      .transform((valor, ctx) => {
+        const numero = normalizarNumeroDeTeste(valor);
+
+        if (!numero) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'Informe o número com DDD, por exemplo 11 91234-5678',
+          });
+
+          return z.NEVER;
+        }
+
+        return numero;
+      }),
+  })
+  .strict();

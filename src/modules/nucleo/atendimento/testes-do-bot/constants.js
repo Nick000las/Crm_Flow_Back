@@ -78,7 +78,14 @@ export const CODIGOS_DOS_TESTES = Object.freeze({
   CASO_DE_OURO_NAO_ENCONTRADO: 'CASO_DE_OURO_NAO_ENCONTRADO',
 });
 
-/** Origem da avaliação 👍/👎: o Simulador ou um resultado dos casos. */
-export const ORIGENS_DA_AVALIACAO = Object.freeze({ SIMULADOR: 'simulador', CASO: 'caso' });
+/** Origem da avaliação 👍/👎: o Simulador, um resultado dos casos ou o WhatsApp de teste. */
+export const ORIGENS_DA_AVALIACAO = Object.freeze({
+  SIMULADOR: 'simulador',
+  CASO: 'caso',
+  WHATSAPP: 'whatsapp',
+});
 
 export const AVALIACOES = Object.freeze({ BOA: 'boa', RUIM: 'ruim' });
+
+/** Quantas respostas do bot no número de teste a tela mostra para avaliar (S2-A17). */
+export const RESPOSTAS_DO_WHATSAPP_DE_TESTE = 20;

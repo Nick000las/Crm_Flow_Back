@@ -6,6 +6,7 @@ import {
   casoSchema,
   desligarOuroSchema,
   executarSchema,
+  numeroDeTesteSchema,
   publicarSchema,
 } from './schemas/testes.schema.js';
 
@@ -164,5 +165,46 @@ describe('avaliacaoSchema (S2-A17)', () => {
         trechoDaResposta: RESPOSTA,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('avaliação do WhatsApp de teste e número de teste (S2-A17)', () => {
+  const MENSAGEM = '5b0c2d9e-0000-4000-8000-0000000000a1';
+
+  it('aceita a origem whatsapp, com ou sem a mensagem avaliada', () => {
+    const base = { origem: 'whatsapp', avaliacao: 'boa', trechoDaResposta: 'Oi, tudo bem?' };
+
+    expect(avaliacaoSchema.parse(base)).toMatchObject({ mensagemId: null, execucaoId: null });
+    expect(avaliacaoSchema.parse({ ...base, mensagemId: MENSAGEM }).mensagemId).toBe(MENSAGEM);
+  });
+
+  it('recusa whatsapp com caso ou execução, e a mensagem fora do whatsapp', () => {
+    expect(
+      avaliacaoSchema.safeParse({
+        origem: 'whatsapp',
+        avaliacao: 'boa',
+        trechoDaResposta: 'Oi',
+        execucaoId: MENSAGEM,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      avaliacaoSchema.safeParse({
+        origem: 'simulador',
+        avaliacao: 'boa',
+        trechoDaResposta: 'Oi',
+        mensagemId: MENSAGEM,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('o número vira só dígitos com DDI 55; inválido é recusado', () => {
+    expect(numeroDeTesteSchema.parse({ numero: '5511912345678' }).numero).toBe('5511912345678');
+    expect(numeroDeTesteSchema.parse({ numero: '(11) 91234-5678' }).numero).toBe('5511912345678');
+    expect(numeroDeTesteSchema.parse({ numero: '+55 11 3456-7890' }).numero).toBe('551134567890');
+    expect(numeroDeTesteSchema.safeParse({ numero: '1234' }).success).toBe(false);
+    expect(numeroDeTesteSchema.safeParse({ numero: '' }).success).toBe(false);
+    expect(numeroDeTesteSchema.safeParse({}).success).toBe(false);
+    expect(numeroDeTesteSchema.safeParse({ numero: '5511912345678', x: 1 }).success).toBe(false);
   });
 });

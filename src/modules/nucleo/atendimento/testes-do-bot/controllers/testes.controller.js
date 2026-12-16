@@ -19,6 +19,7 @@ import {
   editarCasoSchema,
   execucaoParamSchema,
   executarSchema,
+  numeroDeTesteSchema,
   publicarSchema,
 } from '../schemas/testes.schema.js';
 import { listarAvaliacoes, registrarAvaliacao } from '../services/avaliacoes.service.js';
@@ -39,6 +40,12 @@ import {
   obterExecucao,
   publicar,
 } from '../services/execucao.service.js';
+import {
+  definirNumeroDeTeste,
+  listarRespostasDoWhatsappDeTeste,
+  obterNumeroDeTeste,
+  removerNumeroDeTeste,
+} from '../services/whatsapp-de-teste.service.js';
 
 /**
  * CONTROLLER (base `/atendimento/configuracao/testes-do-bot`):
@@ -47,6 +54,8 @@ import {
  * - `GET /casos`, `POST /casos` (201), `GET|PUT|DELETE /casos/:id`, `PUT /casos/:id/ativo`
  * - `GET /` a situação (última execução, histórico, publicações), `GET /estimativa` o aviso de custo
  * - `POST /execucoes` roda os casos em segundo plano (`confirmaCusto: true`), `GET /execucoes/:id`
+ * - `GET|PUT|DELETE /whatsapp-de-teste` o número de teste do dono, `GET /whatsapp-de-teste/respostas`
+ *   as respostas do bot nele para o 👍/👎 (S2-A17)
  * - `POST /publicacoes` publica em cima de uma execução (`confirmarReprovados` se reprovou)
  * - `GET /casos-de-ouro`, `PUT /casos-de-ouro/:id/ativo` (desligar pede `confirmaDesligar`)
  * - `GET /avaliacoes` o resumo 👍/👎 e os mais recentes, `POST /avaliacoes` registra uma avaliação
@@ -167,6 +176,25 @@ export function registrarRotasDosTestes(app) {
       HTTP_STATUS.CREATED,
     );
   });
+
+  app.get(`${base}/whatsapp-de-teste`, doDono, async (req, reply) =>
+    sendSuccess(reply, await obterNumeroDeTeste(req.tenantContext.tenantId)),
+  );
+
+  app.put(`${base}/whatsapp-de-teste`, doDono, async (req, reply) => {
+    const { tenantId, userId } = req.tenantContext;
+    const { numero } = numeroDeTesteSchema.parse(req.body);
+
+    return sendSuccess(reply, await definirNumeroDeTeste(tenantId, { usuarioId: userId }, numero));
+  });
+
+  app.delete(`${base}/whatsapp-de-teste`, doDono, async (req, reply) =>
+    sendSuccess(reply, await removerNumeroDeTeste(req.tenantContext.tenantId)),
+  );
+
+  app.get(`${base}/whatsapp-de-teste/respostas`, doDono, async (req, reply) =>
+    sendSuccess(reply, await listarRespostasDoWhatsappDeTeste(req.tenantContext.tenantId)),
+  );
 
   app.post(`${base}/publicacoes`, doDono, async (req, reply) => {
     const { tenantId, userId } = req.tenantContext;

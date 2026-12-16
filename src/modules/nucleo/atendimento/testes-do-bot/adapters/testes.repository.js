@@ -586,7 +586,8 @@ export async function definirCasoDeOuroDoTenant(tx, tenantId, casoId, ativo, usu
  * @param {string} tenantId
  * @param {{
  *   origem: string, avaliacao: string, comentario: string | null, trechoDaResposta: string,
- *   casoReferencia: string | null, execucaoId: string | null, usuarioId: string,
+ *   casoReferencia: string | null, execucaoId: string | null, mensagemId?: string | null,
+ *   usuarioId: string,
  * }} dados
  */
 export async function inserirAvaliacao(tx, tenantId, dados) {
@@ -600,6 +601,7 @@ export async function inserirAvaliacao(tx, tenantId, dados) {
         trecho_da_resposta,
         caso_referencia,
         execucao_id,
+        mensagem_id,
         avaliado_por
       )
     VALUES
@@ -611,6 +613,7 @@ export async function inserirAvaliacao(tx, tenantId, dados) {
         ${dados.trechoDaResposta},
         ${dados.casoReferencia},
         ${dados.execucaoId}::UUID,
+        ${dados.mensagemId ?? null}::UUID,
         ${dados.usuarioId}::UUID
       )
     RETURNING
@@ -699,4 +702,28 @@ export async function contarOperadoresAtivos(tx, tenantId) {
   `;
 
   return linha?.total ?? 0;
+}
+
+/**
+ * A mensagem é uma resposta do bot (saída da IA) deste tenant? (S2-A17: só ela se avalia.)
+ *
+ * @param {Transacao} tx
+ * @param {string} tenantId
+ * @param {string} mensagemId
+ * @returns {Promise<boolean>}
+ */
+export async function mensagemDoBotNoTenant(tx, tenantId, mensagemId) {
+  const [linha] = await tx.$queryRaw`
+    SELECT
+      COUNT(*)::INT AS total
+    FROM
+      modulo_atendimento.mensagens
+    WHERE
+      tenant_id = ${tenantId}::UUID
+      AND id = ${mensagemId}::UUID
+      AND direcao = 'saida'
+      AND tipo_envio = 'ia'
+  `;
+
+  return linha.total > 0;
 }
