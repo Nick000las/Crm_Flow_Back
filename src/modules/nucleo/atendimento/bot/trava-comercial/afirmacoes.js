@@ -544,12 +544,17 @@ function conferirContas(texto, valores, fontes) {
 
       return achado ? Number(achado[1]) : 1;
     };
-    const simples = itens.reduce((soma, item) => soma + item.centavos, 0);
-    const comQuantidade = itens.reduce((soma, item) => soma + quantidade(item) * item.centavos, 0);
-    const bate =
-      total.centavos === simples ||
-      total.centavos === comQuantidade ||
-      itens.some((item) => item.centavos === total.centavos);
+    // A soma de todos os itens citados antes, ou só dos da frase do total ("o kit custa R$ 1.200,
+    // total R$ 1.200"). Igual a UM item com outros na conta não vale: é conta errada do modelo.
+    const frase = fraseDe(frases, total.inicio);
+    const daFrase = itens.filter((item) => item.inicio >= (frase?.inicio ?? 0));
+    const bate = [itens, daFrase].some(
+      (lista) =>
+        lista.length > 0 &&
+        (total.centavos === lista.reduce((soma, item) => soma + item.centavos, 0) ||
+          total.centavos ===
+            lista.reduce((soma, item) => soma + quantidade(item) * item.centavos, 0)),
+    );
 
     decididos.add(total.inicio);
 

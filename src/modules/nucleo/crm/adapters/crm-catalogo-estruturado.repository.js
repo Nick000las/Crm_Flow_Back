@@ -38,7 +38,9 @@ const COLUNAS = Prisma.sql`
   arquivado_em,
   ordem,
   versao,
-  updated_by::text
+  updated_by::text,
+  politica_preco,
+  midias::text[] AS midias
 `;
 
 /** Escapa `%`, `_` e `\` para a busca por trecho ser literal. @param {string} busca */
@@ -286,7 +288,9 @@ export async function inserirItemEstruturado(tx, tenantId, c, usuarioId) {
         prazo_unidade,
         ativo,
         ordem,
-        updated_by
+        updated_by,
+        politica_preco,
+        midias
       )
     VALUES
       (
@@ -309,7 +313,9 @@ export async function inserirItemEstruturado(tx, tenantId, c, usuarioId) {
         ${c.prazoUnidade},
         ${c.ativo},
         ${c.ordem}::integer,
-        ${usuarioId}::uuid
+        ${usuarioId}::uuid,
+        COALESCE(${c.politicaPreco}::text, 'mostrar'),
+        COALESCE(${c.midias}::UUID[], '{}'::UUID[])
       )
     RETURNING
       ${COLUNAS}
@@ -353,6 +359,8 @@ export async function gravarItemEstruturado(tx, tenantId, itemId, c, usuarioId) 
         ELSE FALSE
       END,
       ordem = ${c.ordem}::integer,
+      politica_preco = COALESCE(${c.politicaPreco}::text, politica_preco),
+      midias = COALESCE(${c.midias}::UUID[], midias),
       updated_by = ${usuarioId}::uuid,
       updated_at = CURRENT_TIMESTAMP
     WHERE

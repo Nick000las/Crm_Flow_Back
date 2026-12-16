@@ -161,6 +161,13 @@ rodar('Fonte da resposta do bot (S2-C04) no banco', { timeout: TIMEOUT_MS }, () 
         },
         instrucoes: true,
         faq: [{ id: null, titulo: 'Entregam aos sábados?' }],
+        // S2-AJ09: a primeira versão citava preço sem fonte e foi refeita.
+        travaComercial: {
+          resultado: 'regenerada',
+          regeneracoes: 1,
+          chamadasExtras: 1,
+          violacoes: [{ tipo: 'valor', trecho: 'R$ 999,00', regra: 'sem_fonte' }],
+        },
       }),
     );
   }, TIMEOUT_MS);
@@ -208,6 +215,12 @@ rodar('Fonte da resposta do bot (S2-C04) no banco', { timeout: TIMEOUT_MS }, () 
     expect(fonte.documentos[0].trecho.texto.length).toBeLessThanOrEqual(LIMITE_DO_TRECHO);
     expect(JSON.stringify(fonte)).not.toContain(CAUDA);
     expect(fonte.regrasDoDono).toEqual({ instrucoes: true });
+
+    expect(fonte.travaComercial).toEqual({
+      resultado: 'regenerada',
+      regeneracoes: 1,
+      violacoes: [{ tipo: 'valor', regra: 'sem_fonte', trecho: 'R$ 999,00' }],
+    });
   });
 
   it('trecho que saiu da base aparece como indisponível', async () => {

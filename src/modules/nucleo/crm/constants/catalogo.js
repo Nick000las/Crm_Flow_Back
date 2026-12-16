@@ -51,6 +51,16 @@ export const INCLUSOES = Object.freeze({
   NAO_INCLUSO: 'nao_incluso',
 });
 
+/** Política de exibição de preço do item para o bot (S2-AJ02, estende o VEN-04). */
+export const POLITICAS_DE_PRECO = Object.freeze({
+  MOSTRAR: 'mostrar',
+  APOS_DIAGNOSTICO: 'apos_diagnostico',
+  OCULTAR: 'ocultar',
+});
+
+/** Mídias por item: arquivos da biblioteca enviável (S2-D01). */
+export const MIDIAS_POR_ITEM_MAXIMO = 5;
+
 export const UNIDADES_DO_PRAZO = Object.freeze({ DIAS: 'dias', HORAS: 'horas' });
 
 export const MOEDA_DO_CATALOGO = 'BRL';

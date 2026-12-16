@@ -142,6 +142,8 @@ describe('formatarItemEstruturado', () => {
       precoVigente: { centavos: PRECO, aPartirDe: true, especial: false },
       composicao: [],
       prazo: null,
+      politicaPreco: 'mostrar',
+      midias: [],
       ativo: true,
       arquivado: false,
       arquivadoEm: null,
@@ -298,6 +300,8 @@ describe('colunasDoCorpo', () => {
       prazoTexto: 'x',
       prazoValor: PRAZO_VALOR,
       prazoUnidade: 'dias',
+      politicaPreco: null,
+      midias: null,
       ativo: false,
       ordem: ORDEM,
     });
@@ -341,5 +345,51 @@ describe('camposQueMudaram', () => {
     };
 
     expect(camposQueMudaram(antes, depois)).toEqual(['nome', 'preco', 'composicao', 'ativo']);
+  });
+});
+
+describe('política de preço e mídias (S2-AJ02)', () => {
+  const FOTO = '00000000-0000-4000-8000-0000000000f1';
+
+  it('linha antiga: política "mostrar" e sem mídias; o bot não recebe nada disso', () => {
+    const item = formatarItemEstruturado(linhaLegada({ versao: 1 }), AGORA);
+
+    expect(item).toMatchObject({ politicaPreco: 'mostrar', midias: [] });
+    expect(estruturaParaOBot(linhaLegada({ versao: 1 }), AGORA)).toEqual({ tipo: 'produto' });
+  });
+
+  it('o bot recebe a política (fora a padrão) e as mídias', () => {
+    const extra = estruturaParaOBot(
+      linhaCompleta({ politica_preco: 'apos_diagnostico', midias: [FOTO] }),
+      AGORA,
+    );
+
+    expect(extra).toMatchObject({ politicaPreco: 'apos_diagnostico', midias: [FOTO] });
+    expect(extra.preco).toEqual({ centavos: PRECO_ESPECIAL, aPartirDe: false });
+  });
+
+  it('"ocultar": o valor não chega ao bot (preço, preço cheio e adicional dos opcionais)', () => {
+    const extra = estruturaParaOBot(
+      linhaCompleta({ politica_preco: 'ocultar', midias: [FOTO] }),
+      AGORA,
+    );
+
+    expect(extra).toMatchObject({ politicaPreco: 'ocultar', preco: null, midias: [FOTO] });
+    expect(extra).not.toHaveProperty('precoCheio');
+    expect(extra).not.toHaveProperty('especialAte');
+    expect(extra.composicao.every((c) => c.precoAdicionalCentavos === null)).toBe(true);
+    expect(JSON.stringify(extra)).not.toContain(String(PRECO));
+    expect(JSON.stringify(extra)).not.toContain(String(ADICIONAL));
+  });
+
+  it('colunasDoCorpo: ausente vira null (não mexe); presente passa', () => {
+    expect(colunasDoCorpo({ nome: 'A', tipo: 'produto', ativo: true, ordem: 0 })).toMatchObject({
+      politicaPreco: null,
+      midias: null,
+    });
+
+    expect(
+      colunasDoCorpo({ nome: 'A', tipo: 'produto', politicaPreco: 'ocultar', midias: [FOTO] }),
+    ).toMatchObject({ politicaPreco: 'ocultar', midias: [FOTO] });
   });
 });

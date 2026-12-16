@@ -5,7 +5,7 @@
  * padrões: é o leitor de compatibilidade.
  * @layer service
  */
-import { INCLUSOES, MOEDA_DO_CATALOGO, TIPOS_DE_ITEM } from '../constants.js';
+import { INCLUSOES, MOEDA_DO_CATALOGO, POLITICAS_DE_PRECO, TIPOS_DE_ITEM } from '../constants.js';
 
 /**
  * @typedef {{ nome: string, inclusao: 'incluso' | 'opcional' | 'nao_incluso',
@@ -28,6 +28,8 @@ import { INCLUSOES, MOEDA_DO_CATALOGO, TIPOS_DE_ITEM } from '../constants.js';
  * @property {{ centavos: number, aPartirDe: boolean, especial: boolean } | null} precoVigente
  * @property {Componente[]} composicao
  * @property {Prazo | null} prazo
+ * @property {'mostrar' | 'apos_diagnostico' | 'ocultar'} politicaPreco
+ * @property {string[]} midias  ids de arquivos da biblioteca enviável
  * @property {boolean} ativo
  * @property {boolean} arquivado
  * @property {string | null} arquivadoEm
@@ -164,6 +166,8 @@ export function formatarItemEstruturado(linha, agora = new Date()) {
     precoVigente: precoVigente(preco, precoEspecial, agora),
     composicao: composicaoDaLinha(linha.composicao),
     prazo: prazoDaLinha(linha),
+    politicaPreco: linha.politica_preco ?? POLITICAS_DE_PRECO.MOSTRAR,
+    midias: Array.isArray(linha.midias) ? linha.midias : [],
     ativo: Boolean(linha.ativo),
     arquivado: Boolean(linha.arquivado_em),
     arquivadoEm: emIso(linha.arquivado_em),
@@ -192,11 +196,38 @@ export function estruturaParaOBot(linha, agora = new Date()) {
   /** @type {Record<string, unknown>} */
   const extra = { tipo: item.tipo };
 
+  // "Ocultar": o valor nem chega ao bot (preço, preço cheio e adicional dos opcionais saem), o
+  // que também o tira do que a trava de números autoriza. O item fica como "sob consulta".
+  if (item.politicaPreco === POLITICAS_DE_PRECO.OCULTAR) {
+    extra.politicaPreco = item.politicaPreco;
+    extra.preco = null;
+
+    return { ...extra, ...restoDoItemParaOBot(item, true) };
+  }
+
+  if (item.politicaPreco !== POLITICAS_DE_PRECO.MOSTRAR) {
+    extra.politicaPreco = item.politicaPreco;
+  }
+
   if (item.precoVigente?.especial && item.preco && item.precoEspecial) {
     extra.preco = { centavos: item.precoVigente.centavos, aPartirDe: false };
     extra.precoCheio = item.preco.centavos;
     extra.especialAte = item.precoEspecial.fim;
   }
+
+  return { ...extra, ...restoDoItemParaOBot(item, false) };
+}
+
+/**
+ * Categoria, descrição curta, unidade, prazo, composição e mídias, só o que está preenchido.
+ * Com o preço oculto, o adicional dos opcionais também sai.
+ *
+ * @param {ItemEstruturado} item
+ * @param {boolean} semValores
+ */
+function restoDoItemParaOBot(item, semValores) {
+  /** @type {Record<string, unknown>} */
+  const resto = {};
 
   for (const [chave, valor] of Object.entries({
     categoria: item.categoria,
@@ -205,15 +236,21 @@ export function estruturaParaOBot(linha, agora = new Date()) {
     prazo: item.prazo,
   })) {
     if (valor !== null) {
-      extra[chave] = valor;
+      resto[chave] = valor;
     }
   }
 
   if (item.composicao.length > 0) {
-    extra.composicao = item.composicao;
+    resto.composicao = semValores
+      ? item.composicao.map((c) => ({ ...c, precoAdicionalCentavos: null }))
+      : item.composicao;
   }
 
-  return extra;
+  if (item.midias.length > 0) {
+    resto.midias = item.midias;
+  }
+
+  return resto;
 }
 
 /**
@@ -239,6 +276,9 @@ export function colunasDoCorpo(corpo) {
     prazoTexto: corpo.prazo?.texto ?? null,
     prazoValor: corpo.prazo?.valor ?? null,
     prazoUnidade: corpo.prazo?.unidade ?? null,
+    // `null` = não mexe (na criação o banco usa o padrão): ver o schema.
+    politicaPreco: corpo.politicaPreco ?? null,
+    midias: corpo.midias ?? null,
     ativo: corpo.ativo,
     ordem: corpo.ordem,
   };
@@ -256,6 +296,8 @@ const CAMPOS_COMPARADOS = Object.freeze([
   'precoEspecial',
   'composicao',
   'prazo',
+  'politicaPreco',
+  'midias',
   'ativo',
   'ordem',
 ]);

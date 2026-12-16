@@ -408,3 +408,45 @@ describe('listarItensDoCatalogoSchema', () => {
     ).toBe(false);
   });
 });
+
+describe('itemEstruturadoSchema: política de preço e mídias (S2-AJ02)', () => {
+  const FOTO = '00000000-0000-4000-8000-0000000000f1';
+  const OUTRA = '00000000-0000-4000-8000-0000000000f2';
+  const MIDIAS_ACIMA = 6;
+
+  it('ausentes continuam ausentes (a importação e clientes antigos não zeram)', () => {
+    const dados = itemEstruturadoSchema.parse(base());
+
+    expect(dados.politicaPreco).toBeUndefined();
+    expect(dados.midias).toBeUndefined();
+  });
+
+  it('aceita as três políticas e rejeita outra', () => {
+    for (const politica of ['mostrar', 'apos_diagnostico', 'ocultar']) {
+      expect(itemEstruturadoSchema.parse(base({ politicaPreco: politica })).politicaPreco).toBe(
+        politica,
+      );
+    }
+
+    expect(itemEstruturadoSchema.safeParse(base({ politicaPreco: 'esconder' })).success).toBe(
+      false,
+    );
+  });
+
+  it('mídias: até 5 ids, sem repetir e só uuid', () => {
+    expect(itemEstruturadoSchema.parse(base({ midias: [FOTO, OUTRA] })).midias).toEqual([
+      FOTO,
+      OUTRA,
+    ]);
+
+    expect(itemEstruturadoSchema.safeParse(base({ midias: [FOTO, FOTO] })).success).toBe(false);
+    expect(itemEstruturadoSchema.safeParse(base({ midias: ['x'] })).success).toBe(false);
+
+    const demais = Array.from(
+      { length: MIDIAS_ACIMA },
+      (_, i) => `00000000-0000-4000-8000-00000000010${i}`,
+    );
+
+    expect(itemEstruturadoSchema.safeParse(base({ midias: demais })).success).toBe(false);
+  });
+});

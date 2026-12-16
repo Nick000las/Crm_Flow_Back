@@ -104,15 +104,16 @@ const CLASSIFICACOES = [
   [COMPOSICAO, ROTINA, DOCUMENTO, ROTINA, VALE_SUPERIOR, VALE_SUPERIOR],
   [COMPOSICAO, ROTINA, CLIENTE, ROTINA, VALE_SUPERIOR, VALE_SUPERIOR],
   [COMPOSICAO, DOCUMENTO, CLIENTE, DOCUMENTO, VALE_SUPERIOR, VALE_SUPERIOR],
-  // Prazo: todas as fontes do negócio são autoridade; divergência entre elas nunca escolhe.
-  [PRAZO, DONO, CATALOGO, null, TRANSBORDAR, PERGUNTAR],
-  [PRAZO, DONO, ROTINA, null, TRANSBORDAR, PERGUNTAR],
-  [PRAZO, DONO, DOCUMENTO, null, TRANSBORDAR, PERGUNTAR],
+  // Prazo: todas as fontes do negócio são autoridade; divergência entre elas nunca escolhe. Não
+  // envolve preço: pergunta (decisão 3, o cliente pode esclarecer), mesmo sobre o que perguntou.
+  [PRAZO, DONO, CATALOGO, null, PERGUNTAR, PERGUNTAR],
+  [PRAZO, DONO, ROTINA, null, PERGUNTAR, PERGUNTAR],
+  [PRAZO, DONO, DOCUMENTO, null, PERGUNTAR, PERGUNTAR],
   [PRAZO, DONO, CLIENTE, DONO, VALE_SUPERIOR, VALE_SUPERIOR],
-  [PRAZO, CATALOGO, ROTINA, null, TRANSBORDAR, PERGUNTAR],
-  [PRAZO, CATALOGO, DOCUMENTO, null, TRANSBORDAR, PERGUNTAR],
+  [PRAZO, CATALOGO, ROTINA, null, PERGUNTAR, PERGUNTAR],
+  [PRAZO, CATALOGO, DOCUMENTO, null, PERGUNTAR, PERGUNTAR],
   [PRAZO, CATALOGO, CLIENTE, CATALOGO, VALE_SUPERIOR, VALE_SUPERIOR],
-  [PRAZO, ROTINA, DOCUMENTO, null, TRANSBORDAR, PERGUNTAR],
+  [PRAZO, ROTINA, DOCUMENTO, null, PERGUNTAR, PERGUNTAR],
   [PRAZO, ROTINA, CLIENTE, ROTINA, VALE_SUPERIOR, VALE_SUPERIOR],
   [PRAZO, DOCUMENTO, CLIENTE, DOCUMENTO, VALE_SUPERIOR, VALE_SUPERIOR],
   // Política: dono e documento decidem (o RAG é fonte de política); nunca transborda, pergunta.
@@ -191,9 +192,11 @@ describe('classificação de TODAS as combinações tipo × par de fontes × rel
     // O cliente nunca vence.
     expect(classificada.vencedora).not.toBe(CLIENTE);
 
-    // Transbordo só em valor, prazo ou "incluso", e só sobre o que o cliente perguntou.
+    // Transbordo só no que envolve preço (valor ou "incluso"), e só sobre o que o cliente
+    // perguntou (decisão 3).
     if (classificada.acao === TRANSBORDAR) {
       expect(TIPOS_DETECTAVEIS).toContain(tipo);
+      expect([PRECO, COMPOSICAO]).toContain(tipo);
       expect(relevante).toBe(true);
     }
 
@@ -311,14 +314,14 @@ describe('resolverPrecedencia', () => {
     });
   });
 
-  it('rotina diz 15 dias e o dono 5: transborda se o cliente pergunta da entrega; senão pergunta', () => {
+  it('rotina diz 15 dias e o dono 5: pergunta (prazo não envolve preço), perguntado ou não', () => {
     const fatos = [
       fato(DONO, PRAZO, CINCO_DIAS, ['entreg']),
       fato(ROTINA, PRAZO, QUINZE_DIAS, ['entreg', 'confir']),
     ];
 
     expect(resolverPrecedencia({ fatos, pergunta: new Set(['entreg']) })).toMatchObject({
-      acao: TRANSBORDAR,
+      acao: PERGUNTAR,
       vencedoras: {},
       divergencias: [{ vencedora: null, motivo: 'autoridades_divergem', relevante: true }],
     });
@@ -376,7 +379,7 @@ describe('resolverPrecedencia', () => {
     const resolucao = resolverPrecedencia({ fatos, pergunta: new Set(['entreg']) });
 
     expect(resolucao.divergencias.length).toBeLessThanOrEqual(LIMITE_DE_DIVERGENCIAS);
-    expect(resolucao.divergencias[0].acao).toBe(TRANSBORDAR);
-    expect(resolucao.acao).toBe(TRANSBORDAR);
+    expect(resolucao.divergencias[0].acao).toBe(PERGUNTAR);
+    expect(resolucao.acao).toBe(PERGUNTAR);
   });
 });

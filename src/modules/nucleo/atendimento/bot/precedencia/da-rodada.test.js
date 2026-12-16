@@ -193,7 +193,97 @@ describe('precedenciaDaRodada', () => {
     expect(JSON.stringify(resultado.auditoria)).not.toMatch(/ar-condicionado|opcional\.|Troca/u);
   });
 
-  it('rotina em andamento diz 15 dias e o dono 5: perguntado, transborda sem linha', () => {
+  describe('catálogo estruturado (S2-AJ02: composição por item)', () => {
+    const KIT_ESTRUTURADO = {
+      id: 'p2',
+      nome: 'Kit Pro',
+      descricao: null,
+      preco: { centavos: MIL_E_DUZENTOS, aPartirDe: false },
+      composicao: [{ nome: 'ar-condicionado', inclusao: 'incluso' }],
+    };
+    const PERGUNTA = 'O ar-condicionado do Kit Pro está incluso?';
+
+    it('"incluso" no catálogo e o PDF omite: nada diverge, nenhuma linha, o trecho fica', () => {
+      const conhecimento = conhecimentoCom(trecho('a', 'O Kit Pro vem com manual em português.'));
+      const resultado = precedenciaDaRodada({
+        contexto: CONTEXTO,
+        catalogo: [KIT_ESTRUTURADO],
+        conhecimento,
+        textoDoCliente: PERGUNTA,
+      });
+
+      expect(resultado).toMatchObject({ transbordar: false, linhas: [], auditoria: null });
+      expect(resultado.conhecimento).toBe(conhecimento);
+    });
+
+    it('"incluso" no catálogo e o PDF diz "pago à parte": vale o catálogo, registrado', () => {
+      const resultado = precedenciaDaRodada({
+        contexto: CONTEXTO,
+        catalogo: [KIT_ESTRUTURADO],
+        conhecimento: conhecimentoCom(
+          trecho('a', 'No Kit Pro o ar-condicionado é opcional, pago à parte.'),
+        ),
+        textoDoCliente: PERGUNTA,
+      });
+
+      expect(resultado.transbordar).toBe(false);
+
+      expect(resultado.linhas).toEqual([
+        'Precedência entre fontes:',
+        '- Fonte de autoridade para itens inclusos: catálogo.',
+      ]);
+
+      expect(resultado.conhecimento.trechos).toHaveLength(0);
+
+      expect(resultado.auditoria).toMatchObject({
+        resultado: 'vale_superior',
+        vencedoras: { composicao: 'catalogo' },
+        trechosRetirados: ['doc-a#t-a'],
+      });
+
+      // Uma divergência por termo negativo do trecho ("opcional", "à parte"): todas iguais.
+      expect(resultado.auditoria?.divergencias.length).toBeGreaterThan(0);
+
+      for (const divergencia of resultado.auditoria?.divergencias ?? []) {
+        expect(divergencia).toMatchObject({
+          tipo: 'composicao',
+          superior: { fonte: 'catalogo', ref: 'catalogo:p2' },
+          inferior: { fonte: 'documento', ref: 'documento:doc-a#t-a' },
+          vencedora: 'catalogo',
+          acao: 'vale_superior',
+          motivo: 'inferior_so_informa',
+          relevante: true,
+        });
+      }
+    });
+
+    it('dono diz que o ar-condicionado é opcional e o catálogo "incluso": envolve preço, transborda', () => {
+      const resultado = precedenciaDaRodada({
+        contexto: { ...CONTEXTO, instrucoes: 'No Kit Pro o ar-condicionado é opcional.' },
+        catalogo: [KIT_ESTRUTURADO],
+        conhecimento: { bloco: null, fontes: null },
+        textoDoCliente: PERGUNTA,
+      });
+
+      expect(resultado).toMatchObject({ transbordar: true, linhas: [] });
+
+      expect(resultado.auditoria).toMatchObject({
+        resultado: 'transbordar',
+        divergencias: [
+          {
+            tipo: 'composicao',
+            superior: { fonte: 'dono', ref: 'instrucoes' },
+            inferior: { fonte: 'catalogo', ref: 'catalogo:p2' },
+            vencedora: null,
+            acao: 'transbordar',
+            motivo: 'autoridades_divergem',
+          },
+        ],
+      });
+    });
+  });
+
+  it('rotina em andamento diz 15 dias e o dono 5: perguntado, pergunta (prazo não envolve preço)', () => {
     const rotina = {
       id: 'r1',
       quandoUsar: 'Cliente quer comprar.',
@@ -209,17 +299,23 @@ describe('precedenciaDaRodada', () => {
       textoDoCliente: 'Em quanto tempo chega a entrega?',
     });
 
-    expect(resultado).toMatchObject({ transbordar: true, linhas: [] });
+    expect(resultado.transbordar).toBe(false);
+
+    expect(resultado.linhas).toEqual([
+      'Precedência entre fontes:',
+      '- As fontes divergem sobre prazo: não afirme; pergunte o que o cliente precisa ou decida "transbordar".',
+    ]);
 
     expect(resultado.auditoria).toMatchObject({
-      resultado: 'transbordar',
+      resultado: 'perguntar',
       divergencias: [
         {
           tipo: 'prazo',
           superior: { fonte: 'dono', ref: 'faq:f1' },
           inferior: { fonte: 'rotina', ref: 'rotina:r1' },
           vencedora: null,
-          acao: 'transbordar',
+          acao: 'perguntar',
+          relevante: true,
           motivo: 'autoridades_divergem',
           valores: { superior: ['5 dia(s)'], inferior: '15 dia(s)' },
         },

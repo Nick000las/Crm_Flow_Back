@@ -91,7 +91,7 @@ export function autoridadeDoTipo(tipo) {
  * - a superior não é autoridade e a inferior é (ex.: rotina × documento em política): vale a
  *   inferior, que é quem decide o tipo;
  * - as duas são autoridade: ninguém vence. Sobre o que o cliente perguntou, a ação da tabela
- *   (`semAcordo`: transbordo em preço, composição e prazo; pergunta nos demais); fora da
+ *   (`semAcordo`: transbordo em preço e composição; pergunta nos demais); fora da
  *   pergunta, pergunta (o bot não afirma o fato e a conversa segue).
  *
  * @param {{ tipo: string, fontes: [string, string], relevante: boolean }} entrada
@@ -156,7 +156,7 @@ const sem = (palavras, tirar) => new Set([...palavras].filter((palavra) => !tira
  * - Sem nome: alguma palavra de assunto em comum ("entregamos em 5 dias" × "a entrega leva 15
  *   dias").
  *
- * Preferimos não comparar a comparar errado: a divergência falsa entre autoridades transborda.
+ * Preferimos não comparar a comparar errado: a divergência falsa entre autoridades pode transbordar.
  *
  * @param {Fato} a
  * @param {Fato} b

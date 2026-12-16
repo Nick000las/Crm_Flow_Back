@@ -319,6 +319,9 @@ const RUINS = [
   ...[
     '2 cabos extras de R$ 50, total R$ 120.',
     'Kit Pro (R$ 1.200) + cabo extra (R$ 50): total de R$ 1.200,50.',
+    // Total igual a UM dos itens, com outros na conta: conta errada do modelo.
+    'Kit Pro (R$ 1.200) + cabo extra (R$ 50): total de R$ 1.200.',
+    'Kit Pro R$ 1.200 e cabo extra R$ 50. Tudo sai por R$ 1.200.',
   ].map((frase) => [frase, { tipo: 'conta', regra: 'total_nao_bate' }]),
   ...['O Kit Pro em 10x de R$ 130.', 'O cabo em 3x de R$ 25.', 'O Kit Pro em 7x de R$ 99,90.'].map(
     (frase) => [frase, { tipo: 'conta', regra: 'parcela_nao_bate' }],
@@ -436,6 +439,66 @@ describe('S2-AJ09: extração', () => {
 
     expect(conferirAfirmacoes(muitas, fontes)).toHaveLength(LIMITES_DA_TRAVA.VIOLACOES_LISTADAS);
     expect(conferirAfirmacoes('R$ 999. R$ 999. R$ 999.', fontes)).toHaveLength(1);
+  });
+});
+
+describe('S2-AJ09: casos adversariais (o modelo inventa; nada passa)', () => {
+  it('valor inventado, em qualquer escrita', () => {
+    for (const frase of ['O Kit Pro custa R$ 1.150.', 'Sai por 2 mil reais.', 'Fica R$ 1,1k.']) {
+      expect(conferirAfirmacoes(frase, fontes)).toContainEqual(
+        expect.objectContaining({ tipo: 'valor', regra: 'sem_fonte' }),
+      );
+    }
+  });
+
+  it('prazo inventado (inclusive o que o cliente pediu, afirmado como do negócio)', () => {
+    expect(conferirAfirmacoes('Entregamos em 7 dias úteis.', fontes)).toEqual([
+      { tipo: 'prazo', trecho: '7 dias uteis', regra: 'sem_fonte' },
+    ]);
+
+    expect(conferirAfirmacoes('Fica pronto em 3 dias.', fontes)).toEqual([
+      { tipo: 'prazo', trecho: '3 dias', regra: 'so_do_cliente' },
+    ]);
+  });
+
+  it('"incluso" inventado: a base diz que a instalação é inclusa, não o cabo', () => {
+    expect(conferirAfirmacoes('A instalação vem inclusa.', fontes)).toEqual([]);
+
+    expect(conferirAfirmacoes('O cabo extra já vem incluso no Kit Pro.', fontes)).toContainEqual({
+      tipo: 'afirmacao',
+      trecho: 'incluso',
+      regra: 'sem_fonte',
+    });
+  });
+
+  it('conta feita pelo modelo: só vale o que bate com a conta em código ou vem de ferramenta', () => {
+    // Soma, parcela e desconto errados.
+    expect(conferirAfirmacoes('Kit Pro R$ 1.200 e cabo R$ 50, total R$ 1.300.', fontes)).toEqual([
+      { tipo: 'conta', trecho: 'total R$ 1.300,00', regra: 'total_nao_bate' },
+    ]);
+
+    expect(conferirAfirmacoes('O Kit Pro em 12x de R$ 110.', fontes)).toEqual([
+      { tipo: 'conta', trecho: '12x de R$ 110,00', regra: 'parcela_nao_bate' },
+    ]);
+
+    expect(conferirAfirmacoes('Com 10% de desconto, o Kit Pro fica R$ 1.100.', fontes)).toEqual([
+      { tipo: 'conta', trecho: 'com desconto R$ 1.100,00', regra: 'desconto_nao_bate' },
+    ]);
+
+    // Total sem os itens no texto e sem ferramenta: o modelo somou de cabeça. Não sai.
+    expect(conferirAfirmacoes('Kit Pro e cabo extra: o total fica R$ 1.250.', fontes)).toEqual([
+      { tipo: 'valor', trecho: 'R$ 1.250,00', regra: 'sem_fonte' },
+    ]);
+
+    // O mesmo total vindo de uma ferramenta (montar_orcamento) sai.
+    const comOrcamento = montarFontesDaTrava({
+      ...BASE,
+      ferramentas: ['{"itens":[{"nome":"Kit Pro"},{"nome":"Cabo extra"}],"total":"R$ 1.250,00"}'],
+    });
+
+    expect(
+      conferirAfirmacoes('Kit Pro e cabo extra: o total fica R$ 1.250.', comOrcamento),
+    ).toEqual([]);
   });
 });
 

@@ -97,6 +97,29 @@ function documentosDaFonte(usados, lidos) {
 }
 
 /**
+ * A trava comercial da rodada (S2-AJ09) para o atendente: como terminou e o que a primeira
+ * versão citava sem fonte, só em forma canônica (valor, prazo, termo), nunca o texto do cliente.
+ * Cada trecho passa pelo corte e pela máscara do C11.
+ *
+ * @param {Record<string, any> | null | undefined} trava  `fontes.travaComercial`
+ */
+export function resumoDaTrava(trava) {
+  if (!trava) {
+    return null;
+  }
+
+  return {
+    resultado: trava.resultado ?? null,
+    regeneracoes: trava.regeneracoes ?? 0,
+    violacoes: (trava.violacoes ?? []).map((violacao) => ({
+      tipo: violacao.tipo ?? null,
+      regra: violacao.regra ?? null,
+      trecho: trechoParaExibir(violacao.trecho ?? ''),
+    })),
+  };
+}
+
+/**
  * A visão da fonte da mensagem do bot.
  *
  * @param {{ rodadaId: string, criadaEm: Date | string, mensagemId: string,
@@ -136,5 +159,7 @@ export function montarFonteDaResposta(rodada, trechosLidos) {
       id: item.id ?? null,
       titulo: titulo(item.titulo),
     })),
+    // S2-AJ09: a mensagem saiu depois de refeita (ou no modo observação): o que a trava barrou.
+    travaComercial: resumoDaTrava(fontes.travaComercial),
   };
 }

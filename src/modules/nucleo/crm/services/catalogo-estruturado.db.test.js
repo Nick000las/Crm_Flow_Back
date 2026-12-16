@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
+import { listarAtivosParaOPrompt } from '#modules/nucleo/atendimento/arquivos-enviaveis/adapters/arquivos-enviaveis.repository.js';
 import { ROLES } from '#shared/constants/index.js';
 
 import { buscarItensDoCatalogoPorIds } from '../adapters/crm-orcamentos.repository.js';
@@ -49,6 +50,8 @@ const UM_DIA_MS = 86_400_000;
 const VERSAO_INICIAL = 1;
 const SEGUNDA_VERSAO = 2;
 const COMPONENTES_ACIMA_DO_TETO = 31;
+const TAMANHO_DO_HASH = 64;
+const LIMITE_DO_PROMPT = 20;
 const QUASE_CHEIO = L.ITENS_POR_EMPRESA - 1;
 
 const corpo = (mudanca = {}) => ({
@@ -487,6 +490,119 @@ rodar('catálogo estruturado no banco (CRM_DB_TESTS=1)', () => {
 
       expect(lista.total).toBe(L.ITENS_POR_EMPRESA);
       expect(lista.itens).toHaveLength(L.LISTA_MAXIMA);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'política de preço e mídias: padrão, gravação, importação que preserva, bot sem o valor e arquivos primeiro',
+    async () => {
+      // Padrão: o item de antes e o criado sem os campos novos saem "mostrar" e sem mídias.
+      const legado = await obterItemEstruturado(tenantA, legadoId);
+
+      expect(legado).toMatchObject({ politicaPreco: 'mostrar', midias: [] });
+
+      // Três arquivos da biblioteca enviável: o mais antigo NÃO é o do item.
+      const arquivos = [];
+
+      for (const nome of ['antigo', 'recente', 'foto-do-item']) {
+        const [{ id }] = await prisma.$queryRaw`
+          INSERT INTO public.arquivos (tenant_id, modulo, mime, tamanho_bytes, chave, estado)
+          VALUES (${tenantA}::uuid, 'atendimento', 'image/png', 10, ${`smoke/${randomUUID()}`}, 'disponivel')
+          RETURNING id::text`;
+        const [{ id: enviavel }] = await prisma.$queryRaw`
+          INSERT INTO modulo_atendimento.arquivos_enviaveis
+            (tenant_id, arquivo_id, nome, quando_enviar, tipo, mime, tamanho_bytes, hash_sha256, created_at)
+          VALUES (${tenantA}::uuid, ${id}::uuid, ${nome}, 'quando pedirem', 'imagem', 'image/png', 10,
+            ${randomUUID().replaceAll('-', '').padEnd(TAMANHO_DO_HASH, '0')}, now() + (${arquivos.length} * interval '1 minute'))
+          RETURNING id::text`;
+
+        arquivos.push(enviavel);
+      }
+
+      const foto = arquivos[2];
+      const criado = await criarItemEstruturado(
+        quemA,
+        corpo({
+          nome: 'Kit com foto',
+          codigo: 'KIT-FOTO',
+          politicaPreco: 'ocultar',
+          midias: [foto],
+        }),
+      );
+
+      expect(criado).toMatchObject({ politicaPreco: 'ocultar', midias: [foto] });
+
+      // Salvar sem os campos novos não mexe neles; mudar a política sobe a versão e audita o campo.
+      const semMexer = await salvarItemEstruturado(quemA, criado.id, {
+        ...corpo({ nome: 'Kit com foto', codigo: 'KIT-FOTO' }),
+        versao: criado.versao,
+      });
+
+      expect(semMexer).toMatchObject({ politicaPreco: 'ocultar', midias: [foto] });
+
+      const mudado = await salvarItemEstruturado(quemA, criado.id, {
+        ...corpo({ nome: 'Kit com foto', codigo: 'KIT-FOTO', politicaPreco: 'apos_diagnostico' }),
+        versao: semMexer.versao,
+      });
+
+      expect(mudado.politicaPreco).toBe('apos_diagnostico');
+      expect(mudado.versao).toBe(semMexer.versao + 1);
+
+      expect((await auditoriaDoItem(tenantA, criado.id)).eventos[0].campos).toContain(
+        'politicaPreco',
+      );
+
+      // Banco: política inválida é recusada.
+      await expect(
+        getTenantClient(
+          tenantA,
+          (tx) => tx.$executeRaw`
+            UPDATE modulo_crm.catalogo_item SET politica_preco = 'esconder' WHERE id = ${criado.id}::uuid`,
+        ),
+      ).rejects.toThrow(/politica_preco/u);
+
+      // Importação por CSV atualiza o item sem zerar política nem mídias.
+      await importarCatalogo(quemA, 'codigo;nome;preco\nKIT-FOTO;Kit com foto;900,00');
+
+      expect(await obterItemEstruturado(tenantA, criado.id)).toMatchObject({
+        politicaPreco: 'apos_diagnostico',
+        midias: [foto],
+      });
+
+      // Bot: "ocultar" não leva valor nenhum; "após o diagnóstico" leva valor e a política.
+      await salvarItemEstruturado(quemA, criado.id, {
+        ...corpo({ nome: 'Kit com foto', codigo: 'KIT-FOTO', politicaPreco: 'ocultar' }),
+        versao: (await obterItemEstruturado(tenantA, criado.id)).versao,
+      });
+
+      const { itens } = await listarItensParaOBot(tenantA, { ativo: true });
+      const oculto = itens.find((i) => i.id === criado.id);
+
+      expect(oculto).toMatchObject({ politicaPreco: 'ocultar', preco: null, midias: [foto] });
+      expect(JSON.stringify(oculto)).not.toContain(String(PRECO));
+      expect(JSON.stringify(oculto)).not.toContain(String(SUPORTE));
+      expect(oculto.composicao.map((c) => c.nome)).toContain('Ar-condicionado');
+
+      // Orçamento (equipe) continua com o preço do item.
+      const [paraOrcamento] = await buscarItensDoCatalogoPorIds(tenantA, [criado.id]);
+
+      expect(paraOrcamento.preco_centavos ?? paraOrcamento.precoCentavos).toBe(PRECO);
+
+      // Arquivos do prompt: o anexado a item ativo vem primeiro, mesmo sendo o mais novo.
+      const lista = await listarAtivosParaOPrompt(tenantA, LIMITE_DO_PROMPT);
+
+      expect(lista[0].id).toBe(foto);
+      expect(lista.map((a) => a.id).slice(1)).toEqual([arquivos[0], arquivos[1]]);
+
+      // Item arquivado deixa de priorizar o arquivo.
+      await mudarArquivamento(quemA, criado.id, true);
+
+      expect((await listarAtivosParaOPrompt(tenantA, LIMITE_DO_PROMPT))[0].id).toBe(arquivos[0]);
+
+      // Outro tenant não vê os arquivos nem prioriza com o item do A.
+      expect(await listarAtivosParaOPrompt(tenantB, LIMITE_DO_PROMPT)).toEqual([]);
+      expect(quemB.tenantId).toBe(tenantB);
     },
     TIMEOUT_MS,
   );

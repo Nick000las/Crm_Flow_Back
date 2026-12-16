@@ -16,10 +16,11 @@ import { responderMensagem } from '../services/orquestrador.service.js';
  * S2-AJ08 contra o Postgres: a rodada real (orquestrador inteiro; só a IA e o envio são dublês)
  * com a regra do dono (FAQ) e os documentos da base de conhecimento de verdade (busca textual).
  *
- * - Dono diz 5 dias e o documento 15, e o cliente pergunta do prazo: a rodada grava `transbordar`
- *   com o motivo `divergencia_de_fontes`, SEM chamar a IA, com o transbordo (gatilho `regra`), e
- *   a auditoria em `rodadas_bot.fontes.precedencia` (fontes, vencedora, motivo, tipo; sem texto
- *   do documento nem do cliente).
+ * - Dono diz 5 dias e o documento 15, e o cliente pergunta do prazo: prazo não envolve preço,
+ *   então a rodada PERGUNTA (decisão 3): a IA é chamada sem o trecho e com a linha de "não
+ *   afirme", nenhum transbordo, e a auditoria em `rodadas_bot.fontes.precedencia` (fontes,
+ *   vencedora, motivo, tipo; sem texto do documento nem do cliente). O transbordo por preço
+ *   (dono × catálogo) é testado no orquestrador (`orquestrador.precedencia.test.js`).
  * - Dono diz R$ 1.200 e o documento R$ 900: vale o dono (o documento só informa preço); a IA é
  *   chamada sem o trecho e com a linha de autoridade; a auditoria registra.
  * - Isolamento: o tenant B tem o mesmo documento e nenhuma regra do dono: nada diverge (a regra
@@ -228,31 +229,30 @@ descrever(
       expect(restantes).toBe(0);
     });
 
-    it('dono × documento no prazo perguntado: transbordo sem IA, auditado', async () => {
+    it('dono × documento no prazo perguntado: pergunta (sem transbordo), auditado', async () => {
       const mensagemId = await receber('a', 'Qual o prazo de entrega do pedido?');
 
       await expect(responderMensagem({ tenantId: tenants.a, mensagemId })).resolves.toMatchObject({
         resultado: 'concluida',
-        decisao: 'transbordar',
-        motivo: 'divergencia_de_fontes',
-        entrega: 'nenhuma',
+        decisao: 'responder',
       });
 
-      expect(dubles.gerarRespostaIA).not.toHaveBeenCalled();
-      expect(dubles.enviarMensagem).not.toHaveBeenCalled();
+      expect(dubles.gerarRespostaIA).toHaveBeenCalledTimes(UMA);
+
+      const sistema = dubles.gerarRespostaIA.mock.calls[0][0].mensagens[0].content;
+
+      expect(sistema).toContain('- As fontes divergem sobre prazo: não afirme;');
+      expect(sistema).not.toContain('feita em 15');
 
       const rodada = await rodadaDe('a', mensagemId);
 
-      expect(rodada).toMatchObject({
-        decisao: 'transbordar',
-        motivo: 'divergencia_de_fontes',
-        entrega: 'nenhuma',
-        resposta: null,
-        custo: null,
-      });
+      expect(rodada).toMatchObject({ decisao: 'responder' });
+      expect(rodada.motivo).not.toBe('divergencia_de_fontes');
 
       expect(rodada.fontes.precedencia).toMatchObject({
-        resultado: 'transbordar',
+        resultado: 'perguntar',
+        vencedoras: {},
+        trechosRetirados: [trechos[`prazo:${tenants.a}`]],
         divergencias: [
           {
             tipo: 'prazo',
@@ -262,7 +262,7 @@ descrever(
               ref: `documento:${trechos[`prazo:${tenants.a}`]}`,
             },
             vencedora: null,
-            acao: 'transbordar',
+            acao: 'perguntar',
             motivo: 'autoridades_divergem',
             relevante: true,
             valores: { superior: ['5 dia(s)'], inferior: '15 dia(s)' },
@@ -273,13 +273,12 @@ descrever(
       // Sem texto do documento nem do cliente na auditoria.
       expect(JSON.stringify(rodada.fontes.precedencia)).not.toMatch(/feita em|do pedido\?/u);
 
-      const [transbordo] = await prisma.$queryRaw`
-      SELECT gatilho, motivo FROM modulo_atendimento.transbordos
+      const transbordos = await prisma.$queryRaw`
+      SELECT id FROM modulo_atendimento.transbordos
       WHERE tenant_id = ${tenants.a}::uuid AND conversa_id = ${conversas.a.conversa}::uuid
-      ORDER BY created_at DESC LIMIT 1
     `;
 
-      expect(transbordo).toEqual({ gatilho: 'regra', motivo: 'divergencia_de_fontes' });
+      expect(transbordos).toHaveLength(0);
     });
 
     it('dono × documento no preço: vale o dono, a IA vê só a linha de autoridade', async () => {

@@ -12,7 +12,9 @@ import {
   INCLUSOES,
   LIMITES_CATALOGO,
   LIMITES_CATALOGO_ESTRUTURADO as L,
+  MIDIAS_POR_ITEM_MAXIMO,
   MOEDA_DO_CATALOGO,
+  POLITICAS_DE_PRECO,
   TIPOS_DE_ITEM,
   UNIDADES_DO_PRAZO,
 } from '../constants.js';
@@ -230,6 +232,20 @@ const camposDoItem = {
     .optional()
     .default([]),
   prazo: prazo.optional().default(null),
+  // Sem padrão: ausente = não mexe (a importação por CSV e clientes antigos não zeram o que a
+  // tela configurou); na criação o banco usa 'mostrar' e lista vazia.
+  politicaPreco: z
+    .enum(Object.values(POLITICAS_DE_PRECO), {
+      errorMap: () => ({ message: 'Escolha mostrar, só após o diagnóstico ou ocultar' }),
+    })
+    .optional(),
+  midias: z
+    .array(z.string().uuid('Id de arquivo inválido'), {
+      invalid_type_error: 'Informe as mídias como lista',
+    })
+    .max(MIDIAS_POR_ITEM_MAXIMO, `Use até ${MIDIAS_POR_ITEM_MAXIMO} mídias por item`)
+    .refine((ids) => new Set(ids).size === ids.length, 'Mídia repetida')
+    .optional(),
   ativo: z.boolean({ invalid_type_error: 'Informe se o item está ativo' }).optional().default(true),
   ordem: z
     .number({ invalid_type_error: 'Informe a ordem como número inteiro' })

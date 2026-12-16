@@ -289,4 +289,57 @@ describe('fonte de autoridade: trava (AJ09), precedência (AJ08) e regra de pre�
       precosProibidos('Sai por R$ 900,00.', { catalogo: [especial], autorizados: [] }),
     ).toEqual([{ centavos: INVENTADO, motivo: 'fora_do_catalogo' }]);
   });
+
+  describe('política de preço e mídias do item (S2-AJ02)', () => {
+    const FOTO = '00000000-0000-4000-8000-0000000000f1';
+    const comMidia = { ...KIT_PRO, midias: [FOTO] };
+
+    it('item com ar-condicionado incluso: o prompt diz incluso, nunca opcional pago, e traz a foto', () => {
+      const bloco = blocoDoCatalogo([comMidia]).join('\n');
+
+      expect(bloco).toContain('inclui: Ar-condicionado, Instalação');
+      expect(bloco).not.toMatch(/opcional:[^;]*Ar-condicionado/u);
+      expect(bloco).toContain('Nunca ofereça como opcional pago o que está incluso.');
+      expect(bloco).toContain(`arquivos para enviar (enviar_arquivo): ${FOTO}`);
+      expect(bloco).toContain('envie junto o arquivo');
+    });
+
+    it('sem mídia, o prompt não menciona arquivo', () => {
+      expect(blocoDoCatalogo([KIT_PRO]).join('\n')).not.toContain('enviar_arquivo');
+    });
+
+    it('após o diagnóstico: o valor fica na linha, com a ordem de perguntar antes', () => {
+      const linha = linhaDoItem({ ...KIT_PRO, politicaPreco: 'apos_diagnostico' });
+
+      expect(linha).toContain('só informe o preço depois de entender o que o cliente precisa');
+      expect(linha).toContain('R$ 1.200,00');
+
+      expect(
+        blocoDoCatalogo([{ ...KIT_PRO, politicaPreco: 'apos_diagnostico' }]).join('\n'),
+      ).toContain('Política de preço:');
+
+      expect(precosDoItem({ ...KIT_PRO, politicaPreco: 'apos_diagnostico' })).toContain(
+        KIT_PRO_CENTAVOS,
+      );
+    });
+
+    it('ocultar: sem valor na linha, nem na fonte da trava, e nenhum preço autorizado', () => {
+      const oculto = {
+        ...KIT_PRO,
+        politicaPreco: 'ocultar',
+        preco: null,
+        composicao: KIT_PRO.composicao.map((c) => ({ ...c, precoAdicionalCentavos: null })),
+      };
+
+      expect(linhaDoItem(oculto)).toContain('passe ao vendedor');
+      expect(linhaDoItem(oculto)).not.toMatch(/R\$/u);
+      expect(textoDoItemParaFontes(oculto)).not.toMatch(/R\$/u);
+      expect(precosDoItem(oculto)).toEqual([]);
+      expect(precosDoItem({ ...KIT_PRO, politicaPreco: 'ocultar' })).toEqual([]);
+
+      expect(
+        precosProibidos('Sai por R$ 1.200,00.', { catalogo: [oculto], autorizados: [] }),
+      ).toEqual([{ centavos: KIT_PRO_CENTAVOS, motivo: 'fora_do_catalogo' }]);
+    });
+  });
 });
