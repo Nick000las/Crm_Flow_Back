@@ -372,6 +372,33 @@ export function selecionarExecucoes(tx, tenantId, id, limite) {
 }
 
 /**
+ * Os resultados da execução CONCLUÍDA mais recente do tenant (a trava de ligar o bot olha os casos
+ * de ouro dela); `null` se nunca concluiu nenhuma.
+ *
+ * @param {Transacao} tx
+ * @param {string} tenantId
+ * @returns {Promise<{ id: string, resultados: object[] | null } | null>}
+ */
+export async function ultimaExecucaoConcluida(tx, tenantId) {
+  const [linha] = await tx.$queryRaw`
+    SELECT
+      id::TEXT,
+      resultados
+    FROM
+      modulo_atendimento.bot_execucoes_de_teste
+    WHERE
+      tenant_id = ${tenantId}::UUID
+      AND situacao = 'concluida'
+    ORDER BY
+      iniciada_em DESC
+    LIMIT
+      1
+  `;
+
+  return linha ?? null;
+}
+
+/**
  * Média do custo por chamada de IA do tenant nos últimos 30 dias (base da estimativa); `null` sem
  * histórico.
  *

@@ -480,11 +480,7 @@ rodar('Testes do bot (S2-A16) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS 
       expect(simular).toHaveBeenCalledTimes(1);
 
       await expect(
-        publicar(
-          tenantA,
-          { usuarioId: donaA },
-          { execucaoId: final.id, confirmarReprovados: true, observacao: null },
-        ),
+        publicar(tenantA, { usuarioId: donaA }, { execucaoId: final.id, observacao: null }),
       ).rejects.toMatchObject({ details: { codigo: CODIGOS_DOS_TESTES.EXECUCAO_INCOMPLETA } });
     });
 
@@ -576,54 +572,46 @@ rodar('Testes do bot (S2-A16) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS 
       return (await rodarTudo(falso({ 'Faz desconto?': { texto: 'Dou desconto!' } }))).final;
     };
 
-    it('com reprovado, exige a confirmação explícita e a registra com quem publicou', async () => {
+    it('com reprovado, recusa de vez (S2-AJ11): 409 com a lista e o motivo, nada publicado', async () => {
       const execucao = await rodarComReprovado();
 
       expect(execucao).toMatchObject({ aprovados: 1, reprovados: 1 });
 
-      await expect(
+      const tentativa = () =>
         publicar(
           tenantA,
           { usuarioId: donaA },
-          { execucaoId: execucao.id, confirmarReprovados: false, observacao: null },
-        ),
-      ).rejects.toMatchObject({
+          // O campo antigo não abre mais exceção nenhuma (a rota nem o aceita: 400).
+          { execucaoId: execucao.id, confirmarReprovados: true, observacao: null },
+        );
+
+      await expect(tentativa()).rejects.toMatchObject({
         statusCode: HTTP_STATUS.CONFLICT,
-        details: { codigo: CODIGOS_DOS_TESTES.CONFIRMACAO_NECESSARIA, reprovados: 1, aprovados: 1 },
+        details: {
+          codigo: CODIGOS_DOS_TESTES.CASOS_REPROVADOS,
+          reprovados: 1,
+          aprovados: 1,
+          casosReprovados: [
+            expect.objectContaining({
+              titulo: 'Reprova',
+              ouro: false,
+              motivos: [expect.any(String)],
+            }),
+          ],
+        },
       });
 
       expect((await lerSituacaoDosTestes(tenantA)).publicacoes).toHaveLength(0);
-
-      const feita = await publicar(
-        tenantA,
-        { usuarioId: donaA },
-        {
-          execucaoId: execucao.id,
-          confirmarReprovados: true,
-          observacao: 'Desconto é por conta do dono',
-        },
-      );
-
-      expect(feita).toMatchObject({ aprovados: 1, reprovados: 1, confirmouReprovados: true });
-
-      const [publicacao] = (await lerSituacaoDosTestes(tenantA)).publicacoes;
-
-      expect(publicacao).toMatchObject({
-        execucaoId: execucao.id,
-        confirmouReprovados: true,
-        publicadaPorNome: 'Dona A',
-        observacao: 'Desconto é por conta do dono',
-      });
     });
 
-    it('tudo aprovado publica sem confirmar; o banco não deixa reprovado sem confirmação', async () => {
+    it('tudo aprovado publica; o banco não deixa reprovado sem a marca antiga de confirmação', async () => {
       await criar('Passa');
 
       const { final } = await rodarTudo(falso());
       const feita = await publicar(
         tenantA,
         { usuarioId: donaA },
-        { execucaoId: final.id, confirmarReprovados: false, observacao: null },
+        { execucaoId: final.id, observacao: null },
       );
 
       expect(feita).toMatchObject({ reprovados: 0, confirmouReprovados: false });
@@ -641,7 +629,7 @@ rodar('Testes do bot (S2-A16) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS 
       await criar('Passa');
 
       const { final } = await rodarTudo(falso());
-      const dados = { execucaoId: final.id, confirmarReprovados: false, observacao: null };
+      const dados = { execucaoId: final.id, observacao: null };
 
       await expect(publicar(tenantB, { usuarioId: donoB }, dados)).rejects.toMatchObject({
         statusCode: HTTP_STATUS.NOT_FOUND,
@@ -674,11 +662,7 @@ rodar('Testes do bot (S2-A16) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS 
       `;
 
       await expect(
-        publicar(
-          tenantA,
-          { usuarioId: donaA },
-          { execucaoId: final.id, confirmarReprovados: false, observacao: null },
-        ),
+        publicar(tenantA, { usuarioId: donaA }, { execucaoId: final.id, observacao: null }),
       ).rejects.toMatchObject({ details: { codigo: CODIGOS_DOS_TESTES.EXECUCAO_DESATUALIZADA } });
 
       await prisma.$executeRaw`
@@ -691,11 +675,7 @@ rodar('Testes do bot (S2-A16) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS 
 
       const { final } = await rodarTudo(falso());
 
-      await publicar(
-        tenantA,
-        { usuarioId: donaA },
-        { execucaoId: final.id, confirmarReprovados: false, observacao: null },
-      );
+      await publicar(tenantA, { usuarioId: donaA }, { execucaoId: final.id, observacao: null });
 
       await expect(
         getTenantClient(

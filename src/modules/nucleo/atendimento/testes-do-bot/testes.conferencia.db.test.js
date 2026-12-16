@@ -9,17 +9,21 @@ import { getAdminClient } from '#core/db/tenantClient.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 
+import { definirBotGeral, obterConfiguracaoDoBot } from '../configuracao/services/bot.service.js';
 import { gravarAutonomiaDoTenant } from '../ferramentas/adapters/ferramentas.repository.js';
 import { definirModoObservacao } from '../ferramentas/services/configuracao.service.js';
 import { CHAVE_DOS_GATILHOS_DE_ETAPA } from '../gatilhos-de-etapa/constants.js';
+import { CASOS_DE_OURO } from './casos-de-ouro.js';
 import { CODIGOS_DA_CONFERENCIA } from './conferencia/constants.js';
+import { definirCasoDeOuro } from './services/casos-de-ouro.service.js';
 import { conferirTenant } from './services/conferencia.service.js';
 import { iniciarExecucao, obterExecucao, publicar } from './services/execucao.service.js';
 
 /**
  * S2-AJ10 contra o Postgres (migration 0175): a conferência lê a configuração REAL do tenant,
  * isola um tenant do outro, o Publicar recusa bloqueio e exige a confirmação dos avisos, e o
- * resumo fica na publicação (com os CHECKs do banco). Simulador FALSO (nenhuma rede). Grava
+ * resumo fica na publicação (com os CHECKs do banco). Ligar o bot passa pela mesma conferência
+ * (bloqueio recusa; desligar sempre passa). Simulador FALSO (nenhuma rede). Grava
  * tenants SMOKE e os apaga: só roda com `CRM_DB_TESTS=1`.
  */
 
@@ -70,6 +74,7 @@ rodar(
 
     const limpar = async () => {
       for (const tabela of [
+        'config_bot',
         'bot_publicacoes',
         'bot_execucoes_de_teste',
         'bot_casos_de_ouro_do_tenant',
@@ -123,7 +128,13 @@ rodar(
               ${JSON.stringify(extra.ferramentas ?? [])}::jsonb)
       RETURNING id::text`;
 
+    // Aqui o foco é a conferência: os casos de ouro (que o simulador falso não passa) ficam
+    // desligados, porque caso reprovado barra publicar de vez (S2-AJ11).
     const publicarComCasos = async (dados) => {
+      for (const caso of CASOS_DE_OURO) {
+        await definirCasoDeOuro(tenantA, caso.id, { ativo: false, confirmaDesligar: true }, donaA);
+      }
+
       const { execucao, pronta } = await iniciarExecucao(tenantA, ator, {
         simular: simuladorFalso(),
       });
@@ -135,7 +146,6 @@ rodar(
         { usuarioId: donaA },
         {
           execucaoId: (await obterExecucao(tenantA, execucao.id)).id,
-          confirmarReprovados: true,
           observacao: null,
           ...dados,
         },
@@ -331,6 +341,43 @@ rodar(
         confirmouAvisos: false,
         regras: [],
       });
+    });
+
+    it('ligar o bot com bloqueio é recusado (geral) e nada muda; desligar sempre passa', async () => {
+      await novaRotina(tenantA, 'Agendar visita', {
+        ferramentas: [{ nome: 'agendar_horario', autonomia: 'sombra' }],
+      });
+
+      await expect(
+        definirBotGeral(tenantA, { ligado: true, usuarioId: donaA }),
+      ).rejects.toMatchObject({
+        statusCode: HTTP_STATUS.CONFLICT,
+        details: {
+          codigo: CODIGOS_DA_CONFERENCIA.BOT_NAO_PODE_LIGAR,
+          bloqueios: 1,
+          inconsistencias: [expect.objectContaining({ regra: 'rotina_usa_ferramenta_desligada' })],
+          casosDeOuroReprovados: [],
+        },
+      });
+
+      expect((await obterConfiguracaoDoBot(tenantA)).ligado).toBe(false);
+
+      await expect(
+        definirBotGeral(tenantA, { ligado: false, usuarioId: donaA }),
+      ).resolves.toMatchObject({ ligado: false });
+
+      // O outro tenant, sem bloqueio, liga normalmente.
+      await expect(
+        definirBotGeral(tenantB, { ligado: true, usuarioId: donoB }),
+      ).resolves.toMatchObject({ ligado: true });
+    });
+
+    it('aviso não barra ligar (a tela pede a leitura)', async () => {
+      await definirModoObservacao(atorA, { ligado: true });
+
+      await expect(
+        definirBotGeral(tenantA, { ligado: true, usuarioId: donaA }),
+      ).resolves.toMatchObject({ ligado: true });
     });
 
     it('o banco recusa publicação com bloqueio ou com aviso sem confirmação', async () => {

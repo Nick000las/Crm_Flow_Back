@@ -5,9 +5,9 @@
  *   um de cada vez, e o resultado de cada caso diz aprovado ou reprovado com o esperado e o obtido.
  *   UMA execução por vez por tenant (índice único parcial) e no máximo 10 por dia. Gasta IA: o
  *   dono confirma a estimativa antes (`confirmaCusto`) e o custo real fica medido no C6.
- * - Publicar: registra, em cima de uma execução recente e completa, quem publicou, o resultado e
- *   se confirmou publicar com caso reprovado. Hoje a publicação é o MARCO auditado do conjunto
- *   que o dono testou (rotinas, ferramentas, autonomia, políticas); o bot de produção continua
+ * - Publicar: registra, em cima de uma execução recente, completa e sem caso reprovado, quem
+ *   publicou e o resultado (reprovado barra de vez, S2-AJ11). Hoje a publicação é o MARCO
+ *   auditado do conjunto que o dono testou (rotinas, ferramentas, autonomia, políticas); o bot de produção continua
  *   lendo a configuração salva (ver docs/bot/contratos.md, S2-A16).
  * @layer service
  */
@@ -32,7 +32,7 @@ import {
   selecionarPublicacoes,
   ultimaMudancaDaConfiguracao,
 } from '../adapters/testes.repository.js';
-import { avaliarCaso, resumirResultados } from '../avaliacao.js';
+import { avaliarCaso, listarCasosReprovados, resumirResultados } from '../avaliacao.js';
 import { CASOS_DE_OURO } from '../casos-de-ouro.js';
 import {
   CODIGOS_DOS_TESTES,
@@ -356,12 +356,12 @@ export async function lerSituacaoDosTestes(tenantId) {
 
 /**
  * Publica em cima de uma execução recente, completa e que ainda vale (nada mudou depois dela).
- * Caso reprovado exige `confirmarReprovados`: sem ela, 409 com o resumo. Só grava a auditoria.
+ * Caso reprovado (de ouro ou do dono) barra de vez (S2-AJ11): 409 `CASOS_REPROVADOS` com a lista e o
+ * motivo de cada um; não há confirmação que publique. Só grava a auditoria.
  *
  * @param {string} tenantId
  * @param {{ usuarioId: string }} ator
- * @param {{ execucaoId: string, confirmarReprovados: boolean, confirmarAvisos: boolean,
- *   observacao: string | null }} dados
+ * @param {{ execucaoId: string, confirmarAvisos: boolean, observacao: string | null }} dados
  * @param {{ agora?: Date }} [opcoes]
  */
 export function publicar(tenantId, { usuarioId }, dados, { agora = new Date() } = {}) {
@@ -392,31 +392,36 @@ export function publicar(tenantId, { usuarioId }, dados, { agora = new Date() } 
       );
     }
 
-    // S2-AJ10: a conferência da configuração vale NA HORA de publicar (bloqueio nunca passa).
-    const conferencia = exigirConferenciaLimpa(await conferirTenant(tenantId), {
-      confirmarAvisos: dados.confirmarAvisos,
-    });
     const reprovadosDeOuro = contarReprovadosDeOuro(execucao.resultados);
 
-    if (execucao.reprovados > 0 && !dados.confirmarReprovados) {
+    // S2-AJ11: caso reprovado barra de vez (não há confirmação que publique). Vem antes da
+    // conferência para o dono não confirmar avisos de algo que não vai publicar.
+    if (execucao.reprovados > 0) {
       throw conflito(
-        `${execucao.reprovados} caso(s) reprovaram. Corrija ou confirme que quer publicar mesmo assim.`,
-        CODIGOS_DOS_TESTES.CONFIRMACAO_NECESSARIA,
+        `${execucao.reprovados} caso(s) reprovaram. Corrija a configuração e rode os casos de novo para publicar.`,
+        CODIGOS_DOS_TESTES.CASOS_REPROVADOS,
         {
           total: execucao.total,
           aprovados: execucao.aprovados,
           reprovados: execucao.reprovados,
           reprovadosDeOuro,
+          casosReprovados: listarCasosReprovados(execucao.resultados),
         },
       );
     }
+
+    // S2-AJ10: a conferência da configuração vale NA HORA de publicar (bloqueio nunca passa).
+    const conferencia = exigirConferenciaLimpa(await conferirTenant(tenantId), {
+      confirmarAvisos: dados.confirmarAvisos,
+    });
 
     const publicacao = await inserirPublicacao(tx, tenantId, {
       execucaoId: execucao.id,
       total: execucao.total,
       aprovados: execucao.aprovados,
       reprovados: execucao.reprovados,
-      confirmouReprovados: execucao.reprovados > 0 && dados.confirmarReprovados,
+      // A coluna fica para o histórico das publicações antigas; desde o S2-AJ11 é sempre `false`.
+      confirmouReprovados: false,
       observacao: dados.observacao,
       usuarioId,
       conferencia,
@@ -433,7 +438,7 @@ export function publicar(tenantId, { usuarioId }, dados, { agora = new Date() } 
       total: execucao.total,
       aprovados: execucao.aprovados,
       reprovados: execucao.reprovados,
-      confirmouReprovados: execucao.reprovados > 0,
+      confirmouReprovados: false,
       reprovadosDeOuro,
       conferencia,
       publicadaEm: publicacao.publicadaEm,

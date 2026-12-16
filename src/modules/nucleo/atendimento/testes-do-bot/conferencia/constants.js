@@ -19,6 +19,8 @@ export const TELAS_DA_CONFERENCIA = Object.freeze({
 export const CODIGOS_DA_CONFERENCIA = Object.freeze({
   CONFERENCIA_BLOQUEIA: 'CONFERENCIA_BLOQUEIA',
   AVISOS_NAO_CONFIRMADOS: 'AVISOS_NAO_CONFIRMADOS',
+  /** Ligar o bot (geral ou canal) com bloqueio na conferência ou caso de ouro reprovado. */
+  BOT_NAO_PODE_LIGAR: 'BOT_NAO_PODE_LIGAR',
 });
 
 export const LIMITES_DA_CONFERENCIA = Object.freeze({

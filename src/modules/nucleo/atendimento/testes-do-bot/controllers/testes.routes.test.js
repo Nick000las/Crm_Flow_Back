@@ -250,7 +250,7 @@ describe('execução e publicação', () => {
   it('publicar: 201 e o autor vem do login', async () => {
     const resposta = await chamar('POST', '/publicacoes', {
       execucaoId: EXECUCAO,
-      confirmarReprovados: true,
+      confirmarAvisos: true,
     });
 
     expect(resposta.statusCode).toBe(HTTP_STATUS.CREATED);
@@ -258,8 +258,18 @@ describe('execução e publicação', () => {
     expect(mocks.publicar).toHaveBeenCalledWith(
       TENANT,
       { usuarioId: 'u1' },
-      expect.objectContaining({ execucaoId: EXECUCAO, confirmarReprovados: true }),
+      expect.objectContaining({ execucaoId: EXECUCAO, confirmarAvisos: true }),
     );
+  });
+
+  it('publicar com o campo antigo "confirmarReprovados": 400 e nada publicado', async () => {
+    const resposta = await chamar('POST', '/publicacoes', {
+      execucaoId: EXECUCAO,
+      confirmarReprovados: true,
+    });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(mocks.publicar).not.toHaveBeenCalled();
   });
 
   it('publicar com id inválido ou campo a mais: 400', async () => {

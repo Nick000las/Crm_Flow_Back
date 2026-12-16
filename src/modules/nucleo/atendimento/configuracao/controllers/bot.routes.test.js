@@ -4,7 +4,7 @@
 import Fastify from 'fastify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { erroNaoEncontrado } from '#core/errors/app-error.js';
+import { AppError, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { registerErrorHandlers } from '#core/errors/error-handler.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
@@ -173,5 +173,21 @@ describe('chave do canal', () => {
     });
 
     expect(resposta.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
+  });
+
+  it('ligar com bloqueio → 409 do service chega com o código estável e a lista', async () => {
+    definirBotGeral.mockRejectedValue(
+      new AppError({
+        statusCode: HTTP_STATUS.CONFLICT,
+        code: ERROR_CODES.RESOURCE_CONFLICT,
+        message: 'O bot não pode ser ligado',
+        details: { codigo: 'BOT_NAO_PODE_LIGAR', bloqueios: 1, casosDeOuroReprovados: [] },
+      }),
+    );
+
+    const resposta = await app.inject({ method: 'PUT', url: URL, payload: { ligado: true } });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.CONFLICT);
+    expect(resposta.json().error.details).toMatchObject({ codigo: 'BOT_NAO_PODE_LIGAR' });
   });
 });

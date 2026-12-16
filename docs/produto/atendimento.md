@@ -882,6 +882,12 @@ Conversa velha é apagada sozinha (S0-12, B8). O prazo é o `retencao_conversa_m
 - Mídia em job separado, 3 tentativas; falha final, acima do teto ou recusa do armazenamento: `midia_indisponivel`.
 - Cadastro de canais só por DONO e MASTER e só com `atendimento.canal_whatsapp`, com o token cifrado por `CANAL_TOKEN_KEY`. Ativar exige token e WABA; com token e WABA, o número é conferido na Meta antes de gravar (R-30: 400 `CANAL_POSSE_NAO_CONFIRMADA`, 503 com a Meta fora, 429 acima de 10 conferências em 10 min); apagar o token de canal ativo é recusado; `phoneNumberId` é único no banco inteiro (409). Sem exclusão de canal.
 
+## Limitações conhecidas
+
+- **Bloqueio de contato e automação:** o bloqueio (S2-G08) segura o bot e as mensagens de automação. Uma automação que só mexe no CRM (muda campo, etapa ou etiqueta, sem enviar mensagem) não é bloqueada por ele.
+- **Exportação LGPD interrompida:** se o processo cair no meio da geração, o pedido fica `pendente`. Depois de 30 min, na próxima leitura, vira `falhou` (`INTERROMPIDA`) e o titular pede de novo.
+- **Trava de números sem itens para somar:** o total só é conferido com a conta feita em código quando há valores citados antes dele na resposta. Sem esses valores, como em "Levando o Kit Pro e o cabo, o total fica R$ 1.200", a conta não é checada; o número só passa se estiver numa fonte (catálogo, base do dono ou fala do cliente).
+
 ## Fica de fora
 
 | Item                                                            | Motivo                                                                                   | Quando volta |
