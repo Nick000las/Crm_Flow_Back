@@ -16,7 +16,7 @@ import {
   TEMPO,
   TIPOS_DE_ACAO,
 } from '../constants.js';
-import { configuracaoSchema } from '../schemas/gatilhos.schema.js';
+import { configuracaoSchema, esperaEmHoras } from '../schemas/gatilhos.schema.js';
 
 /**
  * @typedef {import('zod').infer<typeof configuracaoSchema>} Configuracao
@@ -98,6 +98,104 @@ export function gatilhosDaEntrada(gatilhos, entrada) {
     .filter(({ acoes }) => acoes.length > 0);
 }
 
+/** O evento do CRM que marca o ganho do negócio. */
+const EVENTO_DE_GANHO = 'deal.won';
+const EVENTO_DE_REABERTURA = 'deal.reopened';
+
+/** @param {{ tipo?: string } | null | undefined} evento */
+export const ehGanho = (evento) => evento?.tipo === EVENTO_DE_GANHO;
+
+/** @param {{ tipo?: string } | null | undefined} evento */
+export const ehReabertura = (evento) => evento?.tipo === EVENTO_DE_REABERTURA;
+
+/**
+ * Os gatilhos "ganho" ativos do funil e da etapa de ganho em que o negócio entrou, com as ações
+ * que rodam (as "Nunca faz" saem; o índice original fica para a trava de idempotência).
+ *
+ * @param {Gatilho[]} gatilhos
+ * @param {Entrada} entrada
+ */
+export function gatilhosDeGanho(gatilhos, entrada) {
+  return gatilhosDoTipo(gatilhos, QUANDO.GANHO).filter(
+    ({ gatilho }) => gatilho.pipelineId === entrada.pipelineId && gatilho.etapa === entrada.etapa,
+  );
+}
+
+/**
+ * Os gatilhos ativos de um tipo com as ações ligadas.
+ *
+ * @param {Gatilho[]} gatilhos
+ * @param {string} quando
+ * @returns {{ gatilho: Gatilho, acoes: { indice: number, acao: Acao }[] }[]}
+ */
+export function gatilhosDoTipo(gatilhos, quando) {
+  return gatilhos
+    .filter((gatilho) => gatilho.ativo && gatilho.quando === quando)
+    .map((gatilho) => ({
+      gatilho,
+      acoes: gatilho.acoes
+        .map((acao, indice) => ({ indice, acao }))
+        .filter(({ acao }) => acao.autonomia !== AUTONOMIAS.DESLIGADO),
+    }))
+    .filter(({ acoes }) => acoes.length > 0);
+}
+
+/**
+ * A espera do gatilho em milissegundos (0 sem espera).
+ *
+ * @param {Gatilho} gatilho
+ */
+export function esperaEmMs(gatilho) {
+  return gatilho.espera ? esperaEmHoras(gatilho.espera) * TEMPO.MS_POR_HORA : 0;
+}
+
+/**
+ * Quando a ação de um gatilho de ganho deve rodar: o instante do ganho mais a espera.
+ *
+ * @param {Gatilho} gatilho
+ * @param {Date} ganhoEm
+ */
+export function instanteDaAcaoDoGanho(gatilho, ganhoEm) {
+  return new Date(ganhoEm.getTime() + esperaEmMs(gatilho));
+}
+
+/**
+ * O `evento_id` da rodada de follow-up: uma por mensagem sem resposta (a mesma mensagem nunca
+ * gera duas rodadas; a próxima nasce quando houver outra mensagem nossa).
+ *
+ * @param {string} ultimaMensagemId
+ */
+export const eventoDoFollowUp = (ultimaMensagemId) => `sr:${ultimaMensagemId}`;
+
+/**
+ * A janela de conversas que o gatilho olha: o silêncio completou a espera há no máximo
+ * `capturaMs` (nem antes da espera, nem muito depois).
+ *
+ * @param {Gatilho} gatilho
+ * @param {Date} agora
+ * @param {number} capturaMs
+ * @returns {{ desde: Date, ate: Date }}
+ */
+export function janelaDoSilencio(gatilho, agora, capturaMs) {
+  const ate = new Date(agora.getTime() - esperaEmMs(gatilho));
+
+  return { desde: new Date(ate.getTime() - capturaMs), ate };
+}
+
+/**
+ * A situação da conversa vira o motivo de não mandar o follow-up (`null` = segue sem resposta).
+ *
+ * @param {string} situacao  `sem_resposta`, `cliente_respondeu`, `conversa_andou` ou outra
+ * @returns {string | null}
+ */
+export function motivoDaSituacao(situacao) {
+  if (situacao === 'sem_resposta') {
+    return null;
+  }
+
+  return situacao === 'cliente_respondeu' ? MOTIVOS.CLIENTE_RESPONDEU : MOTIVOS.CONVERSA_ANDOU;
+}
+
 /**
  * Troca os gatilhos de UM funil na lista do tenant (os dos outros funis ficam como estão).
  *
@@ -119,12 +217,16 @@ export function trocarGatilhosDoFunil(todos, pipelineId, doFunil) {
  * @param {{
  *   pipelineId: string,
  *   etapas: string[] | null,
+ *   etapasDeGanho?: string[],
  *   templates: Set<string>,
  *   responsaveis: Set<string>,
  * }} existentes  `etapas: null` = o funil não existe (ou está desativado)
  * @returns {Record<string, string[]>}
  */
-export function errosDosGatilhos(gatilhos, { pipelineId, etapas, templates, responsaveis }) {
+export function errosDosGatilhos(
+  gatilhos,
+  { pipelineId, etapas, etapasDeGanho, templates, responsaveis },
+) {
   /** @type {Record<string, string[]>} */
   const erros = {};
 
@@ -137,6 +239,12 @@ export function errosDosGatilhos(gatilhos, { pipelineId, etapas, templates, resp
       erros[`gatilhos.${i}.pipelineId`] = [MENSAGENS.OUTRO_FUNIL];
     } else if (!etapas.includes(gatilho.etapa)) {
       erros[`gatilhos.${i}.etapa`] = [MENSAGENS.ETAPA_INEXISTENTE];
+    } else if (
+      gatilho.quando === QUANDO.GANHO &&
+      etapasDeGanho &&
+      !etapasDeGanho.includes(gatilho.etapa)
+    ) {
+      erros[`gatilhos.${i}.etapa`] = [MENSAGENS.ETAPA_DO_GANHO];
     }
 
     gatilho.acoes.forEach((acao, j) => {

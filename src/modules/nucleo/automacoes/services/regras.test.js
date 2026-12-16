@@ -11,7 +11,12 @@ import {
   configuracaoDoValor,
   entradaNaEtapa,
   errosDosGatilhos,
+  eventoDoFollowUp,
   gatilhosDaEntrada,
+  gatilhosDeGanho,
+  instanteDaAcaoDoGanho,
+  janelaDoSilencio,
+  motivoDaSituacao,
   trocarGatilhosDoFunil,
 } from './regras.js';
 
@@ -189,6 +194,133 @@ describe('classificarErro', () => {
       pulada: false,
       motivo: MOTIVOS.ERRO,
       codigo: 'TypeError',
+    });
+  });
+});
+
+describe('gatilhos por tempo (S2-F02 e S2-F03)', () => {
+  const dias = (quantidade) => ({ quantidade, unidade: 'dias' });
+  const horas = (quantidade) => ({ quantidade, unidade: 'horas' });
+  const lido = (extra) => listaDeGatilhosSchema.safeParse([gatilho(extra)]);
+  const MS_HORA = 3_600_000;
+  const SETE = 7;
+  const TRES = 3;
+  const TRINTA = 30;
+  const DEZ_HORAS = 10;
+  const DOIS = 2;
+
+  it('o gatilho antigo continua valendo (entrou na etapa, sem espera)', () => {
+    const { gatilhos } = configuracaoSchema.parse({ gatilhos: [gatilho()] });
+
+    expect(gatilhos[0]).toMatchObject({
+      quando: 'entrou_na_etapa',
+      espera: null,
+      maximoDeFollowUps: LIMITES.FOLLOW_UPS_PADRAO,
+    });
+  });
+
+  it('ganho pede a espera (0 a 60 dias); sem resposta, de 1 hora a 30 dias', () => {
+    expect(lido({ quando: 'ganho' }).success).toBe(false);
+    expect(lido({ quando: 'ganho', espera: dias(0) }).success).toBe(true);
+    expect(lido({ quando: 'ganho', espera: dias(SETE) }).success).toBe(true);
+
+    expect(lido({ quando: 'ganho', espera: dias(LIMITES.PRAZO_MAXIMO_DIAS + 1) }).success).toBe(
+      false,
+    );
+
+    expect(lido({ quando: 'sem_resposta', espera: horas(0) }).success).toBe(false);
+    expect(lido({ quando: 'sem_resposta', espera: horas(1) }).success).toBe(true);
+    expect(lido({ quando: 'sem_resposta', espera: dias(TRINTA) }).success).toBe(true);
+    expect(lido({ quando: 'sem_resposta', espera: dias(TRINTA + 1) }).success).toBe(false);
+
+    expect(
+      lido({ quando: 'sem_resposta', espera: { quantidade: DOIS, unidade: 'anos' } }).success,
+    ).toBe(false);
+
+    const erro = lido({ quando: 'ganho', espera: dias(LIMITES.PRAZO_MAXIMO_DIAS + 1) }).error;
+
+    expect(erro.issues[0]).toMatchObject({
+      path: [0, 'espera'],
+      message: MENSAGENS.ESPERA_DO_GANHO,
+    });
+  });
+
+  it('o máximo de follow-ups vai de 1 ao teto, padrão 2', () => {
+    const base = { quando: 'sem_resposta', espera: horas(TRES) };
+
+    expect(lido(base).data[0].maximoDeFollowUps).toBe(LIMITES.FOLLOW_UPS_PADRAO);
+    expect(lido({ ...base, maximoDeFollowUps: 0 }).success).toBe(false);
+    expect(lido({ ...base, maximoDeFollowUps: LIMITES.FOLLOW_UPS_TETO + 1 }).success).toBe(false);
+    expect(lido({ ...base, maximoDeFollowUps: LIMITES.FOLLOW_UPS_TETO }).success).toBe(true);
+  });
+
+  it('gatilhosDeGanho: só o ganho do funil e da etapa; o desligado e o "Nunca faz" saem', () => {
+    const entrada = {
+      pipelineId: funil,
+      etapa: 'ganho',
+      oportunidadeId: 'o',
+      pessoaId: 'p',
+      autorId: null,
+    };
+    const ganho = (extra) =>
+      gatilho({ quando: 'ganho', etapa: 'ganho', espera: dias(SETE), ...extra });
+    const lista = configuracaoSchema.parse({
+      gatilhos: [
+        ganho(),
+        ganho({ ativo: false }),
+        ganho({ pipelineId: outroFunil }),
+        ganho({ etapa: 'outra' }),
+        gatilho({ etapa: 'ganho' }),
+        ganho({ acoes: [tarefa({ autonomia: AUTONOMIAS.DESLIGADO })] }),
+      ],
+    }).gatilhos;
+
+    expect(gatilhosDeGanho(lista, entrada)).toHaveLength(1);
+    expect(gatilhosDaEntrada(lista, entrada)).toHaveLength(1);
+  });
+
+  it('o instante do pós-venda é o ganho mais a espera; a janela do silêncio recua a espera', () => {
+    const agora = new Date('2026-12-16T12:00:00Z');
+    const posVenda = configuracaoSchema.parse({
+      gatilhos: [gatilho({ quando: 'ganho', espera: dias(SETE) })],
+    }).gatilhos[0];
+    const silencio = configuracaoSchema.parse({
+      gatilhos: [gatilho({ quando: 'sem_resposta', espera: horas(TRES) })],
+    }).gatilhos[0];
+
+    expect(instanteDaAcaoDoGanho(posVenda, agora)).toEqual(new Date('2026-12-23T12:00:00Z'));
+
+    const { desde, ate } = janelaDoSilencio(silencio, agora, DEZ_HORAS * MS_HORA);
+
+    expect(ate).toEqual(new Date(agora.getTime() - TRES * MS_HORA));
+    expect(desde).toEqual(new Date(ate.getTime() - DEZ_HORAS * MS_HORA));
+  });
+
+  it('a rodada do follow-up é uma por mensagem sem resposta; a situação vira motivo', () => {
+    expect(eventoDoFollowUp('abc')).toBe('sr:abc');
+    expect(motivoDaSituacao('sem_resposta')).toBeNull();
+    expect(motivoDaSituacao('cliente_respondeu')).toBe(MOTIVOS.CLIENTE_RESPONDEU);
+    expect(motivoDaSituacao('conversa_andou')).toBe(MOTIVOS.CONVERSA_ANDOU);
+    expect(motivoDaSituacao('qualquer_outra')).toBe(MOTIVOS.CONVERSA_ANDOU);
+  });
+
+  it('o PUT confere que o gatilho "ganho" está numa etapa de ganho do funil', () => {
+    const doFunil = {
+      pipelineId: funil,
+      etapas: ['proposta', 'ganho'],
+      etapasDeGanho: ['ganho'],
+      templates: new Set([template]),
+      responsaveis: new Set(),
+    };
+    const ganho = (etapa) =>
+      configuracaoSchema.parse({
+        gatilhos: [gatilho({ quando: 'ganho', etapa, espera: dias(SETE) })],
+      }).gatilhos;
+
+    expect(errosDosGatilhos(ganho('ganho'), doFunil)).toEqual({});
+
+    expect(errosDosGatilhos(ganho('proposta'), doFunil)).toEqual({
+      'gatilhos.0.etapa': [MENSAGENS.ETAPA_DO_GANHO],
     });
   });
 });

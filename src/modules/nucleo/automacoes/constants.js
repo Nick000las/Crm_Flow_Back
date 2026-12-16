@@ -16,9 +16,20 @@ export const DEPENDENCIAS = Object.freeze({
 /** Id estável da chave (S2-A18; prefixo `automacoes.`). */
 export const CHAVE_DOS_GATILHOS = 'automacoes.gatilhos';
 
-/** Catálogo de gatilhos (C15). F02 e F03 entram aqui (ganho, sem resposta). */
+/**
+ * Catálogo de gatilhos (C15). `ganho` (F02): X dias depois do ganho. `sem_resposta` (F03): o lead
+ * parou de responder há X horas ou dias.
+ */
 export const QUANDO = Object.freeze({
   ENTROU_NA_ETAPA: 'entrou_na_etapa',
+  GANHO: 'ganho',
+  SEM_RESPOSTA: 'sem_resposta',
+});
+
+/** Unidades da espera dos gatilhos por tempo. */
+export const UNIDADES_DE_ESPERA = Object.freeze({
+  HORAS: 'horas',
+  DIAS: 'dias',
 });
 
 /** Catálogo de ações (C15). As outras (responsável, rotina, mover etapa) entram depois. */
@@ -36,6 +47,8 @@ export const AUTONOMIAS = Object.freeze({
 
 export const ESTADOS_DA_EXECUCAO = Object.freeze({
   PROCESSANDO: 'processando',
+  /** O ganho já aconteceu; a ação espera `executar_em` (S2-F02). */
+  AGENDADA: 'agendada',
   EXECUTADA: 'executada',
   PULADA: 'pulada',
   FALHOU: 'falhou',
@@ -57,6 +70,16 @@ export const MOTIVOS = Object.freeze({
   SEM_PESSOA: 'sem_pessoa',
   /** Quem configurou não é mais DONO ativo: ninguém responde pela ação. */
   SEM_RESPONSAVEL: 'sem_responsavel',
+  /** O negócio ganho foi reaberto antes de a ação vencer. */
+  REABERTA: 'reaberta',
+  /** O gatilho foi desligado ou removido antes de a ação vencer. */
+  GATILHO_DESLIGADO: 'gatilho_desligado',
+  /** O cliente respondeu: o follow-up para (e nunca sai depois da resposta). */
+  CLIENTE_RESPONDEU: 'cliente_respondeu',
+  /** A conversa andou (alguém falou com o cliente) desde que o gatilho viu o silêncio. */
+  CONVERSA_ANDOU: 'conversa_andou',
+  /** O negócio saiu da etapa do follow-up. */
+  SAIU_DA_ETAPA: 'saiu_da_etapa',
   /** O módulo da ação (CRM, atendimento) não está contratado. */
   MODULO_DESLIGADO: 'modulo_desligado',
   SEM_PERMISSAO: 'sem_permissao',
@@ -108,6 +131,14 @@ export const LIMITES = Object.freeze({
   TITULO_DA_TAREFA: 200,
   NOTAS_DA_TAREFA: 500,
   PRAZO_MAXIMO_DIAS: 60,
+  /** Espera do pós-venda (depois do ganho), em horas: de 0 a 60 dias. */
+  ESPERA_DO_GANHO_MAXIMA_HORAS: 60 * 24,
+  /** Silêncio do lead para o follow-up, em horas: de 1 hora a 30 dias. */
+  SILENCIO_MINIMO_HORAS: 1,
+  SILENCIO_MAXIMO_HORAS: 30 * 24,
+  /** Follow-ups por lead (por gatilho, até o cliente responder): padrão e teto. */
+  FOLLOW_UPS_PADRAO: 2,
+  FOLLOW_UPS_TETO: 5,
   /** Linhas por página do histórico. */
   PAGINA: 50,
 });
@@ -127,6 +158,21 @@ export const CONSUMIDOR = Object.freeze({
   INTERVALO_MS: 5_000,
 });
 
+/** Gatilhos por tempo (worker): a cada quanto o motor olha o que venceu e quem ficou em silêncio. */
+export const VARREDURA = Object.freeze({
+  INTERVALO_MS: 60_000,
+  /** Ações agendadas que vencem por rodada e por tenant. */
+  AGENDADAS_POR_RODADA: 100,
+  /** Conversas olhadas por gatilho de follow-up e por rodada. */
+  CONVERSAS_POR_GATILHO: 100,
+  /**
+   * O follow-up só pega conversa cujo silêncio completou a espera há no máximo este tempo: gatilho
+   * novo não sai mandando mensagem para quem sumiu há meses (e o worker parado por mais que isso
+   * perde a rodada, em vez de atrasar muito).
+   */
+  CAPTURA_MS: 48 * 60 * 60 * 1000,
+});
+
 /** O evento novo entra na etapa em que nasceu. */
 export const EVENTO_DE_CRIACAO = 'deal.created';
 
@@ -139,6 +185,10 @@ export const PAPEIS = Object.freeze({
 export const PREFIXO_DO_LOG = '[automacoes]';
 
 export const MENSAGENS = Object.freeze({
+  ESPERA_DO_GANHO: `Use de 0 a ${LIMITES.PRAZO_MAXIMO_DIAS} dias depois do ganho.`,
+  ESPERA_DO_SILENCIO: 'Use de 1 hora a 30 dias sem resposta do cliente.',
+  ESPERA_OBRIGATORIA: 'Informe quanto tempo depois.',
+  ETAPA_DO_GANHO: 'Escolha uma etapa de ganho deste funil.',
   REVISAR: 'Revise os gatilhos destacados antes de salvar.',
   FUNIL_INEXISTENTE: 'Este funil não existe ou está desativado. Recarregue a página.',
   ETAPA_INEXISTENTE: 'Esta etapa não existe mais neste funil. Escolha outra etapa.',

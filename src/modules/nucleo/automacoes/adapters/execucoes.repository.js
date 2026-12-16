@@ -28,6 +28,9 @@ import { getTenantClient } from '#core/db/tenantClient.js';
  * @property {Date | null} decididoEm
  * @property {Date | null} concluidaEm
  * @property {Date} criadaEm
+ * @property {string} quando  qual gatilho gerou a linha (`entrou_na_etapa`, `ganho`, `sem_resposta`)
+ * @property {Date | null} executarEm  quando a ação agendada pode rodar (só `ganho`)
+ * @property {Record<string, unknown>} contexto  só ids do que o gatilho viu (conversa, mensagem)
  */
 
 const COLUNAS = Prisma.sql`
@@ -48,7 +51,10 @@ const COLUNAS = Prisma.sql`
   decidido_por_id::TEXT AS "decididoPorId",
   decidido_em AS "decididoEm",
   concluida_em AS "concluidaEm",
-  created_at AS "criadaEm"
+  created_at AS "criadaEm",
+  quando,
+  executar_em AS "executarEm",
+  contexto
 `;
 
 /** @template T @param {T[]} linhas @returns {T | null} */
@@ -61,10 +67,13 @@ const primeiro = (linhas) => linhas[0] ?? null;
  * @param {string} tenantId
  * @param {{ eventoId: string, gatilhoId: string, acaoIndice: number, acaoTipo: string,
  *   acao: object, pipelineId: string, etapa: string, oportunidadeId: string | null,
- *   pessoaId: string | null, autorDoMovimentoId: string | null }} dados
+ *   pessoaId: string | null, autorDoMovimentoId: string | null, quando?: string,
+ *   estado?: string, executarEm?: Date | null, contexto?: object }} dados
  * @returns {Promise<LinhaDaExecucao | null>}
  */
 export function reservarExecucao(tenantId, dados) {
+  const { quando = 'entrou_na_etapa', estado = 'processando', executarEm = null } = dados;
+
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
       INSERT INTO
@@ -79,7 +88,11 @@ export function reservarExecucao(tenantId, dados) {
           etapa,
           oportunidade_id,
           pessoa_id,
-          autor_do_movimento_id
+          autor_do_movimento_id,
+          quando,
+          estado,
+          executar_em,
+          contexto
         )
       VALUES
         (
@@ -93,7 +106,11 @@ export function reservarExecucao(tenantId, dados) {
           ${dados.etapa},
           ${dados.oportunidadeId}::uuid,
           ${dados.pessoaId}::uuid,
-          ${dados.autorDoMovimentoId}::uuid
+          ${dados.autorDoMovimentoId}::uuid,
+          ${quando},
+          ${estado},
+          ${executarEm}::timestamptz,
+          ${JSON.stringify(dados.contexto ?? {})}::jsonb
         )
       ON CONFLICT (tenant_id, evento_id, gatilho_id, acao_indice) DO NOTHING
       RETURNING
@@ -191,7 +208,7 @@ export async function gatilhoRodouNoNegocio(tenantId, consulta) {
               AND oportunidade_id = ${consulta.oportunidadeId}::uuid
               AND gatilho_id = ${consulta.gatilhoId}::uuid
               AND evento_id <> ${consulta.excetoEvento}
-              AND created_at >= ${consulta.desde}
+              AND COALESCE(executar_em, created_at) >= ${consulta.desde}
               AND estado IN ('processando', 'executada', 'aguardando_aprovacao', 'falhou')
           ) AS existe
       `,
@@ -220,8 +237,8 @@ export async function contarExecucoesDoNegocio(tenantId, { oportunidadeId, desde
         WHERE
           tenant_id = ${tenantId}::uuid
           AND oportunidade_id = ${oportunidadeId}::uuid
-          AND created_at >= ${desde}
-          AND estado <> 'pulada'
+          AND COALESCE(executar_em, created_at) >= ${desde}
+          AND estado NOT IN ('pulada', 'agendada')
       `,
     )
   );
@@ -251,7 +268,7 @@ export async function contarMensagensDaPessoa(tenantId, { pessoaId, desde, excet
           AND pessoa_id = ${pessoaId}::uuid
           AND acao_tipo = 'enviar_template'
           AND estado IN ('processando', 'executada')
-          AND created_at >= ${desde}
+          AND COALESCE(executar_em, created_at) >= ${desde}
           AND id <> ${excetoId}::uuid
       `,
     )
@@ -290,6 +307,98 @@ export function listarExecucoes(tenantId, { pipelineId, estado, limite }) {
         ${limite}::INT
     `,
   );
+}
+
+/**
+ * Descarta as ações agendadas do negócio (reabriu antes de vencer). Devolve quantas.
+ *
+ * @param {string} tenantId
+ * @param {string} oportunidadeId
+ * @param {string} motivo
+ * @returns {Promise<number>}
+ */
+export async function descartarAgendadasDoNegocio(tenantId, oportunidadeId, motivo) {
+  const linhas = /** @type {{ id: string }[]} */ (
+    await getTenantClient(
+      tenantId,
+      (tx) => tx.$queryRaw`
+        UPDATE modulo_automacoes.execucoes
+        SET
+          estado = 'descartada',
+          motivo = ${motivo},
+          concluida_em = now(),
+          updated_at = now()
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND oportunidade_id = ${oportunidadeId}::uuid
+          AND estado = 'agendada'
+        RETURNING
+          id::TEXT
+      `,
+    )
+  );
+
+  return linhas.length;
+}
+
+/**
+ * As ações agendadas que já venceram (as mais antigas primeiro), sem tomar posse.
+ *
+ * @param {string} tenantId
+ * @param {{ agora: Date, limite: number }} consulta
+ * @returns {Promise<LinhaDaExecucao[]>}
+ */
+export function listarAgendadasVencidas(tenantId, { agora, limite }) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        ${COLUNAS}
+      FROM
+        modulo_automacoes.execucoes
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND estado = 'agendada'
+        AND executar_em <= ${agora}::timestamptz
+      ORDER BY
+        executar_em,
+        id
+      LIMIT
+        ${limite}::INT
+    `,
+  );
+}
+
+/**
+ * Follow-ups já feitos na sequência: as rodadas (um `evento_id` cada) do gatilho para a pessoa
+ * desde `desde` (a última resposta do cliente). Pulada e descartada não contam (nada saiu);
+ * falhou conta (houve tentativa: não insiste em loop).
+ *
+ * @param {string} tenantId
+ * @param {{ gatilhoId: string, pessoaId: string, desde: Date }} consulta
+ * @returns {Promise<number>}
+ */
+export async function contarRodadasDeFollowUp(tenantId, { gatilhoId, pessoaId, desde }) {
+  const linhas = /** @type {{ total: number }[]} */ (
+    await getTenantClient(
+      tenantId,
+      (tx) => tx.$queryRaw`
+        SELECT
+          count(DISTINCT evento_id)::INT AS total
+        FROM
+          modulo_automacoes.execucoes
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND gatilho_id = ${gatilhoId}::uuid
+          AND pessoa_id = ${pessoaId}::uuid
+          AND quando = 'sem_resposta'
+          AND created_at > ${desde}::timestamptz
+          AND estado IN ('processando', 'executada', 'aguardando_aprovacao', 'falhou')
+      `,
+    )
+  );
+
+  return linhas[0]?.total ?? 0;
 }
 
 /**

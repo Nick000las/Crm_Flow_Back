@@ -126,7 +126,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (59)
+### `modulo_atendimento` (61)
 
 - `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
 - `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
@@ -171,12 +171,14 @@
 - `modulo_atendimento.lembretes_config` — origem: `0171_atendimento_lembretes_da_agenda`
 - `modulo_atendimento.lembretes_enviados` — origem: `0171_atendimento_lembretes_da_agenda`
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
+- `modulo_atendimento.notas_internas` — origem: `0196_atendimento_respostas_rapidas_e_notas_internas`
 - `modulo_atendimento.orcamentos_do_bot` — origem: `0181_atendimento_orcamentos_do_bot`
 - `modulo_atendimento.pausas_bot` — origem: `0086_atendimento_pausas_bot`
 - `modulo_atendimento.persona` — origem: `0098_atendimento_persona`
 - `modulo_atendimento.pesquisas_de_satisfacao` — origem: `0192_atendimento_pesquisa_de_satisfacao`
 - `modulo_atendimento.promessas_proibidas` — origem: `0103_atendimento_espera_e_promessas`
 - `modulo_atendimento.rascunhos_bot` — origem: `0080_atendimento_rascunhos_bot`
+- `modulo_atendimento.respostas_rapidas` — origem: `0196_atendimento_respostas_rapidas_e_notas_internas`
 - `modulo_atendimento.rodadas_bot` — origem: `0077_atendimento_rodadas_bot`
 - `modulo_atendimento.rotinas` — origem: `0119_atendimento_rotinas`
 - `modulo_atendimento.rotinas_uso` — origem: `0119_atendimento_rotinas`

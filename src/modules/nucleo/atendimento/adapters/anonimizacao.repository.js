@@ -232,6 +232,21 @@ export function anonimizarDadosDoTitular(tenantId, pessoaId) {
         )
     `;
 
+    // Notas internas da equipe (S2-G03, 0196): falam do cliente; saem junto com as mensagens.
+    await tx.$executeRaw`
+      WITH
+        ${alcance(tenantId, pessoaId)}
+      DELETE FROM modulo_atendimento.notas_internas n
+      WHERE
+        n.tenant_id = ${tenantId}::uuid
+        AND n.conversa_id IN (
+          SELECT
+            id
+          FROM
+            alvo_conversas
+        )
+    `;
+
     // Texto que o bot redigiu (S1-C01, 0077): sai junto com as mensagens; a rodada fica.
     await tx.$executeRaw`
       WITH
