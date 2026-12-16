@@ -42,6 +42,11 @@ const mocks = vi.hoisted(() => ({
   avisarConversa: vi.fn(),
   pedirRespostaDoBot: vi.fn(),
   listarConversasAbertasDaPessoa: vi.fn(),
+  ehWhatsappDeTeste: vi.fn(),
+}));
+
+vi.mock('../testes-do-bot/whatsapp-de-teste.publico.js', () => ({
+  ehWhatsappDeTeste: mocks.ehWhatsappDeTeste,
 }));
 
 vi.mock('../bot/services/pedido.service.js', () => ({
@@ -413,6 +418,7 @@ describe('processarEntrada', () => {
     });
 
     mocks.identificarOuCriarPessoa.mockResolvedValue({ pessoaId: PESSOA });
+    mocks.ehWhatsappDeTeste.mockResolvedValue(false);
     mocks.registrarOptOut.mockResolvedValue({ ok: true });
     mocks.podeReceberMarketing.mockResolvedValue({ permitido: true });
 
@@ -491,6 +497,22 @@ describe('processarEntrada', () => {
     });
 
     expect(mocks.buscarCanalPorNumero).not.toHaveBeenCalled();
+  });
+
+  it('número de teste do dono (S2-A17): grava, pede o bot e NÃO cria nem liga pessoa', async () => {
+    mocks.ehWhatsappDeTeste.mockResolvedValue(true);
+
+    const relatorio = await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+    expect(relatorio).toEqual({ gravadas: 1, repetidas: 0, invalidas: 0, statusAtualizados: 0 });
+    expect(mocks.ehWhatsappDeTeste).toHaveBeenCalledWith(TENANT, WA_ID);
+    expect(mocks.identificarOuCriarPessoa).not.toHaveBeenCalled();
+    expect(mocks.ligarPessoaAoContato).not.toHaveBeenCalled();
+
+    expect(mocks.pedirRespostaDoBot).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      mensagemId: MENSAGEM,
+    });
   });
 
   it('texto novo: grava no tenant do canal e liga a pessoa pelo telefone (ator BOT)', async () => {

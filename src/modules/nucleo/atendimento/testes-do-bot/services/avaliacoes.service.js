@@ -12,6 +12,7 @@ import {
   contarAvaliacoes,
   inserirAvaliacao,
   lerDosTestes,
+  mensagemDoBotNoTenant,
   selecionarAvaliacoes,
   selecionarExecucoes,
 } from '../adapters/testes.repository.js';
@@ -27,7 +28,7 @@ const POR_CENTO = 100;
  * @param {{ usuarioId: string }} ator
  * @param {{
  *   origem: string, avaliacao: string, comentario: string | null, trechoDaResposta: string,
- *   casoReferencia: string | null, execucaoId: string | null,
+ *   casoReferencia: string | null, execucaoId: string | null, mensagemId?: string | null,
  * }} dados
  */
 export function registrarAvaliacao(tenantId, { usuarioId }, dados) {
@@ -40,8 +41,21 @@ export function registrarAvaliacao(tenantId, { usuarioId }, dados) {
       }
     }
 
+    if (dados.mensagemId) {
+      const existe = await mensagemDoBotNoTenant(tx, tenantId, dados.mensagemId);
+
+      if (!existe) {
+        throw erroNaoEncontrado('Resposta não encontrada para avaliar.');
+      }
+    }
+
     const comentario = sanearComentario(dados.comentario);
-    const linha = await inserirAvaliacao(tx, tenantId, { ...dados, comentario, usuarioId });
+    const linha = await inserirAvaliacao(tx, tenantId, {
+      ...dados,
+      mensagemId: dados.mensagemId ?? null,
+      comentario,
+      usuarioId,
+    });
 
     return {
       id: linha.id,

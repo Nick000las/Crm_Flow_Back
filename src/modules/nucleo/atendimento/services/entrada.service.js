@@ -52,6 +52,7 @@ import {
   lerReferral,
   origemDaEntrada,
 } from '../origem/origem-da-entrada.js';
+import { ehWhatsappDeTeste } from '../testes-do-bot/whatsapp-de-teste.publico.js';
 import { avisarSemFalhar } from './avisar-conversa.service.js';
 import { avisarPessoaArquivada } from './avisar-pessoa-arquivada.service.js';
 
@@ -459,6 +460,15 @@ async function garantirPessoa(contexto, gravada, waId, nomePerfil, origem) {
   const ligar = (pessoaId) =>
     ligarPessoaAoContato(tenantId, { contatoId: contato.id, conversaId: conversa.id, pessoaId });
   const semPessoa = { pessoaId: null, candidatos: [] };
+
+  // S2-A17: o número de teste do dono conversa com o bot, mas não vira pessoa nem negócio no CRM.
+  if (!contato.leadId && (await ehWhatsappDeTeste(tenantId, waId))) {
+    console.info(
+      `${PREFIXO_DO_LOG} pessoa não criada (número de teste): mensagem ${mensagemId} (tenant ${tenantId})`,
+    );
+
+    return semPessoa;
+  }
 
   if (contato.leadId) {
     if (!conversa.leadId) {

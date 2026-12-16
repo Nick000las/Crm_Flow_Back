@@ -126,7 +126,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (57)
+### `modulo_atendimento` (58)
 
 - `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
 - `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
@@ -139,6 +139,7 @@
 - `modulo_atendimento.bot_casos_de_teste` — origem: `0141_atendimento_testes_do_bot`
 - `modulo_atendimento.bot_execucoes_de_teste` — origem: `0141_atendimento_testes_do_bot`
 - `modulo_atendimento.bot_publicacoes` — origem: `0141_atendimento_testes_do_bot`
+- `modulo_atendimento.bot_whatsapp_de_teste` — origem: `0185_atendimento_whatsapp_de_teste`
 - `modulo_atendimento.campos_coletados` — origem: `0100_atendimento_campos_coletados`
 - `modulo_atendimento.canais` — origem: `0070_atendimento_base`
 - `modulo_atendimento.config_bot` — origem: `0092_atendimento_config_bot`

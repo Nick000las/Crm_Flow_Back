@@ -26,6 +26,10 @@ const mocks = vi.hoisted(() => ({
   listarAvaliacoes: vi.fn(),
   conferirTenant: vi.fn(),
   exigirConferenciaLimpa: vi.fn(),
+  obterNumeroDeTeste: vi.fn(),
+  definirNumeroDeTeste: vi.fn(),
+  removerNumeroDeTeste: vi.fn(),
+  listarRespostas: vi.fn(),
 }));
 
 vi.mock('#core/tenant/feature-flags.js', () => ({
@@ -57,6 +61,13 @@ vi.mock('../services/casos-de-ouro.service.js', () => ({
 vi.mock('../services/avaliacoes.service.js', () => ({
   registrarAvaliacao: mocks.registrarAvaliacao,
   listarAvaliacoes: mocks.listarAvaliacoes,
+}));
+
+vi.mock('../services/whatsapp-de-teste.service.js', () => ({
+  obterNumeroDeTeste: mocks.obterNumeroDeTeste,
+  definirNumeroDeTeste: mocks.definirNumeroDeTeste,
+  removerNumeroDeTeste: mocks.removerNumeroDeTeste,
+  listarRespostasDoWhatsappDeTeste: mocks.listarRespostas,
 }));
 
 vi.mock('../services/conferencia.service.js', () => ({
@@ -108,6 +119,10 @@ beforeEach(async () => {
   mocks.listarCasosDeOuro.mockResolvedValue([]);
   mocks.definirCasoDeOuro.mockResolvedValue({ id: 'ouro-1', ativo: false });
   mocks.registrarAvaliacao.mockResolvedValue({ id: 'a1' });
+  mocks.obterNumeroDeTeste.mockResolvedValue({ numero: null });
+  mocks.definirNumeroDeTeste.mockResolvedValue({ numero: '5511912345678' });
+  mocks.removerNumeroDeTeste.mockResolvedValue({ numero: null });
+  mocks.listarRespostas.mockResolvedValue({ itens: [] });
   mocks.listarAvaliacoes.mockResolvedValue({ resumo: { total: 0 }, ultimas: [] });
 
   await app?.close();
@@ -136,6 +151,11 @@ describe('acesso', () => {
     ['PUT', '/casos-de-ouro/ouro-1/ativo', { ativo: true }],
     ['GET', '/avaliacoes', undefined],
     ['POST', '/avaliacoes', { origem: 'simulador', avaliacao: 'boa', trechoDaResposta: 'Oi' }],
+    ['POST', '/avaliacoes', { origem: 'whatsapp', avaliacao: 'boa', trechoDaResposta: 'Oi' }],
+    ['GET', '/whatsapp-de-teste', undefined],
+    ['PUT', '/whatsapp-de-teste', { numero: '11912345678' }],
+    ['DELETE', '/whatsapp-de-teste', undefined],
+    ['GET', '/whatsapp-de-teste/respostas', undefined],
   ])('%s %s: MASTER e OPERADOR recebem 403', async (metodo, url, corpo) => {
     for (const papel of ['MASTER', 'OPERADOR']) {
       expect((await chamar(metodo, url, corpo, papel)).statusCode).toBe(HTTP_STATUS.FORBIDDEN);
@@ -327,6 +347,52 @@ describe('casos de ouro e avaliações (S2-AJ11, S2-A17)', () => {
     ).toBe(HTTP_STATUS.BAD_REQUEST);
 
     expect(mocks.registrarAvaliacao).not.toHaveBeenCalled();
+  });
+
+  it('avaliação do WhatsApp de teste: 201 e leva a mensagem avaliada', async () => {
+    const resposta = await chamar('POST', '/avaliacoes', {
+      origem: 'whatsapp',
+      avaliacao: 'boa',
+      trechoDaResposta: 'Temos horário amanhã.',
+      mensagemId: EXECUCAO,
+    });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.CREATED);
+
+    expect(mocks.registrarAvaliacao).toHaveBeenCalledWith(
+      TENANT,
+      { usuarioId: 'u1' },
+      expect.objectContaining({ origem: 'whatsapp', mensagemId: EXECUCAO, execucaoId: null }),
+    );
+  });
+
+  it('número de teste: lê, grava normalizado (autor do login), remove e lista as respostas', async () => {
+    expect((await chamar('GET', '/whatsapp-de-teste')).statusCode).toBe(HTTP_STATUS.OK);
+    expect(mocks.obterNumeroDeTeste).toHaveBeenCalledWith(TENANT);
+
+    const gravou = await chamar('PUT', '/whatsapp-de-teste', { numero: '(11) 91234-5678' });
+
+    expect(gravou.statusCode).toBe(HTTP_STATUS.OK);
+
+    expect(mocks.definirNumeroDeTeste).toHaveBeenCalledWith(
+      TENANT,
+      { usuarioId: 'u1' },
+      '5511912345678',
+    );
+
+    expect((await chamar('DELETE', '/whatsapp-de-teste')).statusCode).toBe(HTTP_STATUS.OK);
+    expect(mocks.removerNumeroDeTeste).toHaveBeenCalledWith(TENANT);
+
+    expect((await chamar('GET', '/whatsapp-de-teste/respostas')).statusCode).toBe(HTTP_STATUS.OK);
+    expect(mocks.listarRespostas).toHaveBeenCalledWith(TENANT);
+  });
+
+  it('número de teste inválido: 400 e nada é gravado', async () => {
+    expect((await chamar('PUT', '/whatsapp-de-teste', { numero: '123' })).statusCode).toBe(
+      HTTP_STATUS.BAD_REQUEST,
+    );
+
+    expect(mocks.definirNumeroDeTeste).not.toHaveBeenCalled();
   });
 
   it('lista o resumo 👍/👎', async () => {
