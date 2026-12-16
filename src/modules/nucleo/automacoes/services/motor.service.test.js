@@ -20,8 +20,13 @@ const banco = vi.hoisted(() => ({ linhas: [], usuario: null, laco: false, cascat
 const crm = vi.hoisted(() => ({
   criarTarefa: vi.fn(),
   podeReceberMarketing: vi.fn(),
+  etapasAbertasDaPessoa: vi.fn(),
 }));
-const atendimento = vi.hoisted(() => ({ enviarTemplateAutomatico: vi.fn() }));
+const atendimento = vi.hoisted(() => ({
+  enviarTemplateAutomatico: vi.fn(),
+  listarConversasSemResposta: vi.fn(),
+  situacaoDaConversaSemResposta: vi.fn(),
+}));
 const configuracao = vi.hoisted(() => ({ valor: {}, atualizadoPor: null, ativo: true }));
 
 vi.mock('../adapters/execucoes.repository.js', () => ({
@@ -40,7 +45,10 @@ vi.mock('../adapters/execucoes.repository.js', () => ({
     const linha = {
       ...dados,
       id: randomUUID(),
-      estado: E.PROCESSANDO,
+      quando: dados.quando ?? 'entrou_na_etapa',
+      estado: dados.estado ?? E.PROCESSANDO,
+      executarEm: dados.executarEm ?? null,
+      contexto: dados.contexto ?? {},
       motivo: null,
       resultado: {},
       criadaEm: new Date(),
@@ -85,6 +93,33 @@ vi.mock('../adapters/execucoes.repository.js', () => ({
       ).length,
   ),
   listarExecucoes: vi.fn(async () => banco.linhas),
+  descartarAgendadasDoNegocio: vi.fn(async (_tenantId, oportunidadeId, motivo) => {
+    const alvo = banco.linhas.filter(
+      (linha) => linha.oportunidadeId === oportunidadeId && linha.estado === E.AGENDADA,
+    );
+
+    alvo.forEach((linha) => Object.assign(linha, { estado: E.DESCARTADA, motivo }));
+
+    return alvo.length;
+  }),
+  listarAgendadasVencidas: vi.fn(async (_tenantId, { agora }) =>
+    banco.linhas.filter((linha) => linha.estado === E.AGENDADA && linha.executarEm <= agora),
+  ),
+  contarRodadasDeFollowUp: vi.fn(
+    async (_tenantId, { gatilhoId, pessoaId: dela, desde }) =>
+      new Set(
+        banco.linhas
+          .filter(
+            (linha) =>
+              linha.gatilhoId === gatilhoId &&
+              linha.pessoaId === dela &&
+              linha.quando === 'sem_resposta' &&
+              linha.criadaEm > desde &&
+              [E.PROCESSANDO, E.EXECUTADA, E.AGUARDANDO_APROVACAO, E.FALHOU].includes(linha.estado),
+          )
+          .map((linha) => linha.eventoId),
+      ).size,
+  ),
 }));
 
 vi.mock('#core/configuracao-tenant/configuracao-tenant.service.js', () => ({
@@ -104,6 +139,7 @@ vi.mock('#core/tenant/module-access.js', () => ({
 
 const { aprovarExecucao, descartarExecucao, tratarEventoDoCrm } =
   await import('./motor.service.js');
+const { executarAgendadas, seguirLeadsSemResposta } = await import('./tempo.service.js');
 
 const tenantId = randomUUID();
 const dono = randomUUID();
@@ -151,6 +187,9 @@ describe('motor dos gatilhos de etapa (teste 10)', () => {
     configuracao.ativo = true;
     crm.criarTarefa.mockResolvedValue({ criada: true, tarefa: { id: 'tarefa-1' } });
     crm.podeReceberMarketing.mockResolvedValue({ permitido: true, motivo: null });
+    crm.etapasAbertasDaPessoa.mockResolvedValue([]);
+    atendimento.listarConversasSemResposta.mockResolvedValue([]);
+    atendimento.situacaoDaConversaSemResposta.mockResolvedValue('sem_resposta');
 
     atendimento.enviarTemplateAutomatico.mockResolvedValue({
       enviado: true,
@@ -321,5 +360,412 @@ describe('motor dos gatilhos de etapa (teste 10)', () => {
 
     expect((await descartarExecucao(ator, banco.linhas[1].id)).estado).toBe(E.DESCARTADA);
     expect(crm.criarTarefa).not.toHaveBeenCalled();
+  });
+});
+
+const DIAS = 86_400_000;
+const HORAS = 3_600_000;
+const SETE_DIAS = 7;
+const DOIS_DIAS = 2;
+const TRES_HORAS = 3;
+const QUATRO_HORAS = 4;
+const VINTE_HORAS = 20;
+const LIMITE_FOLGADO = 5;
+const TRES_RODADAS = 3;
+const QUATRO_RODADAS = 4;
+const UM_SEGUNDO = 1000;
+const OUTRA_ETAPA_DO_FUNIL = 'ganho';
+const oportunidadeId = randomUUID();
+
+const eventoDeGanho = () => ({
+  ...evento(),
+  tipo: 'deal.won',
+  entidade: { tipo: 'deal', id: oportunidadeId },
+  chaves: {
+    leadId: pessoaId,
+    pipelineId: funil,
+    status: OUTRA_ETAPA_DO_FUNIL,
+    statusAnterior: 'proposta',
+  },
+});
+
+const gatilhoDeGanho = (acoes, dias = SETE_DIAS) => ({
+  id: randomUUID(),
+  pipelineId: funil,
+  etapa: OUTRA_ETAPA_DO_FUNIL,
+  quando: 'ganho',
+  espera: { quantidade: dias, unidade: 'dias' },
+  acoes,
+});
+
+describe('pós-venda: a ação sai X dias depois do ganho (S2-F02)', () => {
+  const ganhoEm = new Date('2026-12-16T12:00:00Z');
+  const vence = new Date(ganhoEm.getTime() + SETE_DIAS * DIAS);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    banco.linhas = [];
+    banco.usuario = { id: dono, papel: 'DONO', ativo: true };
+    banco.laco = false;
+    banco.cascata = 0;
+    configuracao.atualizadoPor = dono;
+    configuracao.ativo = true;
+    crm.criarTarefa.mockResolvedValue({ criada: true, tarefa: { id: 'tarefa-1' } });
+    crm.podeReceberMarketing.mockResolvedValue({ permitido: true, motivo: null });
+    crm.etapasAbertasDaPessoa.mockResolvedValue([]);
+
+    atendimento.enviarTemplateAutomatico.mockResolvedValue({
+      enviado: true,
+      motivo: null,
+      conversaId: 'c1',
+      mensagemId: 'm1',
+      janelaAberta: false,
+    });
+  });
+
+  it('o ganho só agenda; a mensagem sai quando passam os X dias, não antes', async () => {
+    configurar([gatilhoDeGanho([tarefa(), mensagem()])]);
+
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+
+    expect(estados()).toEqual([
+      ['criar_tarefa', E.AGENDADA, null],
+      ['enviar_template', E.AGENDADA, null],
+    ]);
+
+    expect(banco.linhas[0].executarEm).toEqual(vence);
+    expect(banco.linhas[0].quando).toBe('ganho');
+
+    expect(await executarAgendadas(tenantId, { agora: new Date(vence.getTime() - HORAS) })).toBe(0);
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+
+    expect(await executarAgendadas(tenantId, { agora: new Date(vence.getTime() + HORAS) })).toBe(
+      DUAS_ACOES,
+    );
+
+    expect(estados()).toEqual([
+      ['criar_tarefa', E.EXECUTADA, null],
+      ['enviar_template', E.EXECUTADA, null],
+    ]);
+
+    expect(atendimento.enviarTemplateAutomatico).toHaveBeenCalledTimes(1);
+
+    // Rodar de novo não repete (a linha já saiu de "agendada").
+    expect(await executarAgendadas(tenantId, { agora: new Date(vence.getTime() + DIAS) })).toBe(0);
+    expect(atendimento.enviarTemplateAutomatico).toHaveBeenCalledTimes(1);
+  });
+
+  it('o mesmo evento de ganho entregue duas vezes agenda uma vez só', async () => {
+    configurar([gatilhoDeGanho([mensagem()])]);
+
+    const ganho = eventoDeGanho();
+
+    await tratarEventoDoCrm(ganho, { tenantId }, { agora: ganhoEm });
+    await tratarEventoDoCrm(ganho, { tenantId }, { agora: ganhoEm });
+
+    expect(banco.linhas).toHaveLength(1);
+  });
+
+  it('só o gatilho "ganho" do funil e da etapa de ganho agenda; a entrada comum não', async () => {
+    configurar([
+      gatilhoDeGanho([mensagem()]),
+      { ...gatilhoDeGanho([mensagem()]), etapa: 'outra_de_ganho' },
+      { ...gatilhoDeGanho([mensagem()]), pipelineId: randomUUID() },
+      { ...gatilhoDeGanho([mensagem()]), ativo: false },
+    ]);
+
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+
+    expect(banco.linhas).toHaveLength(1);
+
+    // Evento que não é de ganho (mesma etapa por outro caminho): não agenda.
+    await tratarEventoDoCrm(
+      { ...eventoDeGanho(), tipo: 'deal.status_changed' },
+      { tenantId },
+      { agora: ganhoEm },
+    );
+
+    expect(banco.linhas).toHaveLength(1);
+  });
+
+  it('reabrir o negócio antes de vencer descarta o que estava agendado', async () => {
+    configurar([gatilhoDeGanho([mensagem()])]);
+
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+
+    await tratarEventoDoCrm(
+      {
+        ...evento(),
+        tipo: 'deal.reopened',
+        entidade: { tipo: 'deal', id: oportunidadeId },
+        chaves: {
+          leadId: pessoaId,
+          pipelineId: funil,
+          status: 'proposta',
+          statusAnterior: 'ganho',
+        },
+      },
+      { tenantId },
+      { agora: ganhoEm },
+    );
+
+    expect(estados()).toEqual([['enviar_template', E.DESCARTADA, MOTIVOS.REABERTA]]);
+    expect(await executarAgendadas(tenantId, { agora: new Date(vence.getTime() + DIAS) })).toBe(0);
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+  });
+
+  it('negócio reaberto sem o evento chegar ainda: a conferência no vencimento segura', async () => {
+    configurar([gatilhoDeGanho([mensagem()])]);
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+
+    crm.etapasAbertasDaPessoa.mockResolvedValue([
+      { oportunidadeId, pipelineId: funil, etapa: 'proposta' },
+    ]);
+
+    await executarAgendadas(tenantId, { agora: new Date(vence.getTime() + HORAS) });
+
+    expect(estados()).toEqual([['enviar_template', E.PULADA, MOTIVOS.REABERTA]]);
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+  });
+
+  it('gatilho desligado ou apagado na espera: não sai', async () => {
+    configurar([gatilhoDeGanho([mensagem()])]);
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+
+    configurar([]);
+    await executarAgendadas(tenantId, { agora: new Date(vence.getTime() + HORAS) });
+
+    expect(estados()).toEqual([['enviar_template', E.PULADA, MOTIVOS.GATILHO_DESLIGADO]]);
+  });
+
+  it('opt-out e limite por pessoa por dia valem no vencimento', async () => {
+    configurar([gatilhoDeGanho([mensagem()])]);
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+
+    crm.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'opt_out' });
+    await executarAgendadas(tenantId, { agora: new Date(vence.getTime() + HORAS) });
+
+    expect(estados()).toEqual([['enviar_template', E.PULADA, MOTIVOS.OPT_OUT]]);
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+  });
+
+  it('sem responsável (o DONO saiu): a ação é pulada, não roda', async () => {
+    configurar([gatilhoDeGanho([tarefa()])]);
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+
+    banco.usuario = { id: dono, papel: 'DONO', ativo: false };
+    await executarAgendadas(tenantId, { agora: new Date(vence.getTime() + HORAS) });
+
+    expect(estados()).toEqual([['criar_tarefa', E.PULADA, MOTIVOS.SEM_RESPONSAVEL]]);
+    expect(crm.criarTarefa).not.toHaveBeenCalled();
+  });
+
+  it('"Pede minha aprovação": espera o dono; o prazo de 72 h conta do vencimento, não do ganho', async () => {
+    configurar([gatilhoDeGanho([mensagem({ autonomia: AUTONOMIAS.APROVACAO })])]);
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+    await executarAgendadas(tenantId, { agora: new Date(vence.getTime() + HORAS) });
+
+    expect(estados()).toEqual([['enviar_template', E.AGUARDANDO_APROVACAO, null]]);
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+
+    const ator = { tenantId, usuarioId: dono, papel: 'DONO', origem: 'usuario' };
+    const dezDiasDepoisDoGanho = new Date(ganhoEm.getTime() + (SETE_DIAS + DOIS_DIAS) * DIAS);
+    const aprovada = await aprovarExecucao(ator, banco.linhas[0].id, {
+      agora: dezDiasDepoisDoGanho,
+    });
+
+    expect(aprovada.estado).toBe(E.EXECUTADA);
+  });
+
+  it('"Nunca faz" não agenda', async () => {
+    configurar([gatilhoDeGanho([mensagem({ autonomia: AUTONOMIAS.DESLIGADO })])]);
+    await tratarEventoDoCrm(eventoDeGanho(), { tenantId }, { agora: ganhoEm });
+
+    expect(banco.linhas).toEqual([]);
+  });
+});
+
+describe('follow-up de lead que parou de responder (S2-F03)', () => {
+  const agora = new Date('2026-12-16T12:00:00Z');
+  const ultimaEntradaEm = new Date(agora.getTime() - VINTE_HORAS * HORAS);
+  const conversaId = randomUUID();
+  let mensagemNumero = 0;
+
+  const conversa = (extra = {}) => {
+    mensagemNumero += 1;
+
+    return {
+      conversaId,
+      pessoaId,
+      ultimaMensagemId: `msg-${mensagemNumero}`,
+      ultimaMensagemEm: new Date(agora.getTime() - QUATRO_HORAS * HORAS),
+      ultimaEntradaEm,
+      ...extra,
+    };
+  };
+
+  const gatilhoSemResposta = (extra = {}) => ({
+    id: randomUUID(),
+    pipelineId: funil,
+    etapa: 'proposta',
+    quando: 'sem_resposta',
+    espera: { quantidade: TRES_HORAS, unidade: 'horas' },
+    acoes: [mensagem()],
+    ...extra,
+  });
+
+  const noFunil = [{ oportunidadeId, pipelineId: funil, etapa: 'proposta' }];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    banco.linhas = [];
+    banco.usuario = { id: dono, papel: 'DONO', ativo: true };
+    banco.laco = false;
+    banco.cascata = 0;
+    configuracao.atualizadoPor = dono;
+    configuracao.ativo = true;
+    crm.criarTarefa.mockResolvedValue({ criada: true, tarefa: { id: 'tarefa-1' } });
+    crm.podeReceberMarketing.mockResolvedValue({ permitido: true, motivo: null });
+    crm.etapasAbertasDaPessoa.mockResolvedValue(noFunil);
+    atendimento.situacaoDaConversaSemResposta.mockResolvedValue('sem_resposta');
+
+    atendimento.enviarTemplateAutomatico.mockResolvedValue({
+      enviado: true,
+      motivo: null,
+      conversaId: 'c1',
+      mensagemId: 'm1',
+      janelaAberta: false,
+    });
+  });
+
+  it('manda o template depois do silêncio (janela de 24 h fechada: só template) e olha a janela certa', async () => {
+    configurar([gatilhoSemResposta()]);
+    atendimento.listarConversasSemResposta.mockResolvedValue([conversa()]);
+
+    expect(await seguirLeadsSemResposta(tenantId, { agora })).toBe(1);
+
+    expect(estados()).toEqual([['enviar_template', E.EXECUTADA, null]]);
+    expect(banco.linhas[0].quando).toBe('sem_resposta');
+    expect(banco.linhas[0].eventoId).toMatch(/^sr:msg-/u);
+    expect(banco.linhas[0].resultado).toMatchObject({ janelaAberta: false });
+    expect(atendimento.enviarTemplateAutomatico).toHaveBeenCalledTimes(1);
+
+    const { desde, ate, limite } = atendimento.listarConversasSemResposta.mock.calls[0][1];
+
+    expect(ate).toEqual(new Date(agora.getTime() - TRES_HORAS * HORAS));
+    expect(desde.getTime()).toBeLessThan(ate.getTime());
+    expect(limite).toBeGreaterThan(0);
+  });
+
+  it('varredura repetida sobre a mesma mensagem sem resposta não manda de novo', async () => {
+    configurar([gatilhoSemResposta()]);
+
+    const mesma = conversa();
+
+    atendimento.listarConversasSemResposta.mockResolvedValue([mesma]);
+
+    await seguirLeadsSemResposta(tenantId, { agora });
+    await seguirLeadsSemResposta(tenantId, { agora });
+    await seguirLeadsSemResposta(tenantId, { agora });
+
+    expect(atendimento.enviarTemplateAutomatico).toHaveBeenCalledTimes(1);
+    expect(banco.linhas).toHaveLength(1);
+  });
+
+  it('para no máximo de follow-ups (padrão 2) e a conta zera quando o cliente responde', async () => {
+    // Limite diário folgado: aqui quem segura é o máximo de follow-ups.
+    configurar([gatilhoSemResposta()], { mensagensPorPessoaPorDia: LIMITE_FOLGADO });
+
+    for (let rodada = 0; rodada < QUATRO_RODADAS; rodada += 1) {
+      atendimento.listarConversasSemResposta.mockResolvedValue([conversa()]);
+      await seguirLeadsSemResposta(tenantId, { agora });
+    }
+
+    // A 3ª e a 4ª mensagens do lead sem resposta não geram follow-up: o máximo é 2.
+    expect(atendimento.enviarTemplateAutomatico).toHaveBeenCalledTimes(DOIS_DIAS);
+
+    // O cliente respondeu (a última mensagem dele é posterior aos follow-ups) e calou de novo.
+    atendimento.listarConversasSemResposta.mockResolvedValue([
+      conversa({ ultimaEntradaEm: new Date(Date.now() + UM_SEGUNDO) }),
+    ]);
+
+    await seguirLeadsSemResposta(tenantId, { agora });
+
+    expect(atendimento.enviarTemplateAutomatico).toHaveBeenCalledTimes(DOIS_DIAS + 1);
+  });
+
+  it('o máximo é configurável por gatilho', async () => {
+    configurar([gatilhoSemResposta({ maximoDeFollowUps: 1 })]);
+
+    for (let rodada = 0; rodada < TRES_RODADAS; rodada += 1) {
+      atendimento.listarConversasSemResposta.mockResolvedValue([conversa()]);
+      await seguirLeadsSemResposta(tenantId, { agora });
+    }
+
+    expect(atendimento.enviarTemplateAutomatico).toHaveBeenCalledTimes(1);
+  });
+
+  it('o cliente respondeu no meio: não sai, nem se o dono aprovar depois', async () => {
+    configurar([gatilhoSemResposta({ acoes: [mensagem({ autonomia: AUTONOMIAS.APROVACAO })] })]);
+    atendimento.listarConversasSemResposta.mockResolvedValue([conversa()]);
+
+    await seguirLeadsSemResposta(tenantId, { agora });
+
+    expect(estados()).toEqual([['enviar_template', E.AGUARDANDO_APROVACAO, null]]);
+
+    atendimento.situacaoDaConversaSemResposta.mockResolvedValue('cliente_respondeu');
+
+    const ator = { tenantId, usuarioId: dono, papel: 'DONO', origem: 'usuario' };
+    const decidida = await aprovarExecucao(ator, banco.linhas[0].id, { agora });
+
+    expect(decidida).toMatchObject({ estado: E.PULADA, motivo: MOTIVOS.CLIENTE_RESPONDEU });
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+  });
+
+  it('a conversa andou (um atendente falou) entre o silêncio e o envio: não sai', async () => {
+    configurar([gatilhoSemResposta()]);
+    atendimento.listarConversasSemResposta.mockResolvedValue([conversa()]);
+    atendimento.situacaoDaConversaSemResposta.mockResolvedValue('conversa_andou');
+
+    await seguirLeadsSemResposta(tenantId, { agora });
+
+    expect(estados()).toEqual([['enviar_template', E.PULADA, MOTIVOS.CONVERSA_ANDOU]]);
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+  });
+
+  it('o negócio não está na etapa do gatilho: nem cria linha', async () => {
+    configurar([gatilhoSemResposta()]);
+    atendimento.listarConversasSemResposta.mockResolvedValue([conversa()]);
+
+    crm.etapasAbertasDaPessoa.mockResolvedValue([
+      { oportunidadeId, pipelineId: funil, etapa: 'negociacao' },
+    ]);
+
+    expect(await seguirLeadsSemResposta(tenantId, { agora })).toBe(0);
+    expect(banco.linhas).toEqual([]);
+  });
+
+  it('opt-out e limite por pessoa por dia valem; a tarefa não é mensagem e segue', async () => {
+    configurar([gatilhoSemResposta({ acoes: [tarefa(), mensagem()] })]);
+    atendimento.listarConversasSemResposta.mockResolvedValue([conversa()]);
+    crm.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'opt_out' });
+
+    await seguirLeadsSemResposta(tenantId, { agora });
+
+    expect(estados()).toEqual([
+      ['criar_tarefa', E.EXECUTADA, null],
+      ['enviar_template', E.PULADA, MOTIVOS.OPT_OUT],
+    ]);
+
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+  });
+
+  it('só gatilhos "sem resposta" ativos varrem; sem gatilho nem consulta o atendimento', async () => {
+    configurar([gatilhoSemResposta({ ativo: false }), gatilhoDeGanho([mensagem()])]);
+
+    expect(await seguirLeadsSemResposta(tenantId, { agora })).toBe(0);
+    expect(atendimento.listarConversasSemResposta).not.toHaveBeenCalled();
   });
 });

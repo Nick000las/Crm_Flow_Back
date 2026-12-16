@@ -19,6 +19,7 @@ import {
   AUTONOMIAS,
   CHAVE_DOS_GATILHOS,
   DEPENDENCIAS,
+  LIMITES,
   MENSAGENS,
   PREFIXO_DO_LOG,
   TEMPO,
@@ -99,6 +100,12 @@ export async function obterGatilhos(tenantId, { pipelineId } = {}) {
         mensagensPorPessoaTeto: TRAVAS.MENSAGENS_POR_PESSOA_TETO,
         lacoMinutos: TRAVAS.LACO_MS / TEMPO.MS_POR_MINUTO,
         aprovacaoHoras: TRAVAS.APROVACAO_MS / TEMPO.MS_POR_HORA,
+        // S2-F02/F03: os limites da espera e dos follow-ups (a tela valida com eles).
+        esperaDoGanhoMaximaHoras: LIMITES.ESPERA_DO_GANHO_MAXIMA_HORAS,
+        silencioMinimoHoras: LIMITES.SILENCIO_MINIMO_HORAS,
+        silencioMaximoHoras: LIMITES.SILENCIO_MAXIMO_HORAS,
+        followUpsPadrao: LIMITES.FOLLOW_UPS_PADRAO,
+        followUpsTeto: LIMITES.FOLLOW_UPS_TETO,
       },
     },
   };
@@ -152,6 +159,9 @@ export async function salvarGatilhosDoFunil(ator, pipelineId, corpo) {
   const erros = errosDosGatilhos(/** @type {Gatilho[]} */ (lidos.data), {
     pipelineId,
     etapas: funil ? funil.etapas.map((etapa) => etapa.chave) : null,
+    etapasDeGanho: funil
+      ? funil.etapas.filter((etapa) => etapa.categoria === 'ganho').map((etapa) => etapa.chave)
+      : [],
     templates: new Set(templates.map((template) => template.id)),
     responsaveis: new Set(equipe),
   });

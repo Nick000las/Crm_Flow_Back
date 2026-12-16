@@ -13,6 +13,7 @@ import {
   registrarRotasAdminDeUsoIA,
   registrarRotasDeUsoIA,
 } from './controllers/uso-ia.controller.js';
+import { registrarCopiloto } from './copiloto/registro.js';
 import { CONFIGURACAO_DOS_CUSTOS_DA_META } from './custos/configuracao.js';
 import { registrarRotasDeCustos } from './custos/controllers/custos.controller.js';
 import { registrarEnvio } from './envio/registro.js';
@@ -27,11 +28,13 @@ import { registrarHistoricoDaPessoa } from './historico-da-pessoa/registro.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
 import { registrarLembretes } from './lembretes/registro.js';
 import { registrarMetricas } from './metricas/registro.js';
+import { registrarNotasInternas } from './notas-internas/registro.js';
 import { CONFIGURACAO_DA_PESQUISA } from './pesquisa-de-satisfacao/configuracao.js';
 import { registrarPesquisaDeSatisfacao } from './pesquisa-de-satisfacao/registro.js';
 import { CONFIGURACAO_DA_PONTUACAO } from './pontuacao/configuracao.js';
 import { registrarPontuacao } from './pontuacao/registro.js';
 import { apiPublicaDoAtendimento } from './public-api.js';
+import { registrarRespostasRapidas } from './respostas-rapidas/registro.js';
 import { registrarRotinas } from './rotinas/registro.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
@@ -102,6 +105,7 @@ export const atendimentoModule = {
     registrarFormulariosDaConversa(app);
     registrarLembretes(app);
     registrarBot(app);
+    registrarCopiloto(app);
     registrarTransbordo(app);
     registrarFerramentas(app);
     registrarRotasDasPoliticas(app);
@@ -112,6 +116,8 @@ export const atendimentoModule = {
     registrarHistoricoDaPessoa(app);
     registrarMetricas(app);
     registrarPesquisaDeSatisfacao(app);
+    registrarRespostasRapidas(app);
+    registrarNotasInternas(app);
   },
   // Rotas da equipe da plataforma (MASTER), sob `/admin`: uso de IA e teto.
   async registerAdminRoutes(app) {

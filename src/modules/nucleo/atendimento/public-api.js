@@ -7,9 +7,16 @@ import {
   enviarTemplateAutomatico,
   listarTemplatesParaAutomacao,
 } from './envio/services/envio-automatico.service.js';
+import {
+  listarConversasSemResposta,
+  situacaoDaConversaSemResposta,
+} from './envio/services/sem-resposta.service.js';
 
 /** @type {import('#core/types/module.js').ApiPublica} */
 export const apiPublicaDoAtendimento = Object.freeze({
   listarTemplatesParaAutomacao,
   enviarTemplateAutomatico: (ator, pedido) => enviarTemplateAutomatico(ator, pedido),
+  // S2-F03 (C15 v2): o silêncio do cliente, para o follow-up.
+  listarConversasSemResposta,
+  situacaoDaConversaSemResposta,
 });

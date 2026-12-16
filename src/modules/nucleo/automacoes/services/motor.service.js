@@ -25,6 +25,7 @@ import {
   buscarUsuario,
   contarExecucoesDoNegocio,
   contarMensagensDaPessoa,
+  descartarAgendadasDoNegocio,
   gatilhoRodouNoNegocio,
   listarExecucoes as listarExecucoesGravadas,
   mudarEstadoDaExecucao,
@@ -39,6 +40,7 @@ import {
   MODULO_AUTOMACOES,
   MOTIVOS,
   PREFIXO_DO_LOG,
+  QUANDO,
   TIPOS_DE_ACAO,
   TRAVAS,
 } from '../constants.js';
@@ -46,8 +48,13 @@ import {
   chaveDaTarefa,
   classificarErro,
   configuracaoDoValor,
+  ehGanho,
+  ehReabertura,
   entradaNaEtapa,
   gatilhosDaEntrada,
+  gatilhosDeGanho,
+  instanteDaAcaoDoGanho,
+  motivoDaSituacao,
   motivoDeNaoReceber,
   prazoDaTarefa,
 } from './regras.js';
@@ -70,7 +77,7 @@ const api = (chave) => /** @type {any} */ (obterApiPublica(chave));
  * @param {string | null} usuarioId
  * @returns {Promise<Ator | null>}
  */
-async function responsavelPelaAutomacao(tenantId, usuarioId) {
+export async function responsavelPelaAutomacao(tenantId, usuarioId) {
   if (!usuarioId) {
     return null;
   }
@@ -80,6 +87,55 @@ async function responsavelPelaAutomacao(tenantId, usuarioId) {
   return usuario?.ativo && usuario.papel === ROLES.DONO
     ? { tenantId, usuarioId: usuario.id, papel: usuario.papel, origem: 'sistema' }
     : null;
+}
+
+/**
+ * O gatilho por tempo ainda vale quando a ação vai rodar? Confere o que mudou desde que ele
+ * olhou: o gatilho foi desligado ou removido; o negócio ganho foi reaberto; o cliente respondeu
+ * (ou a conversa andou) desde o silêncio visto; o negócio saiu da etapa do follow-up. `null` =
+ * pode seguir. Vale também na aprovação (dias depois): o cliente que respondeu no meio nunca
+ * recebe o follow-up.
+ *
+ * @param {string} tenantId
+ * @param {Linha} linha
+ * @returns {Promise<string | null>}
+ */
+async function travaDoContexto(tenantId, linha) {
+  if (linha.quando === QUANDO.ENTROU_NA_ETAPA || !linha.pessoaId) {
+    return null;
+  }
+
+  const { valor } = await configuracaoDoTenant(tenantId);
+  const gatilho = valor.gatilhos.find((item) => item.id === linha.gatilhoId);
+
+  if (!gatilho?.ativo) {
+    return MOTIVOS.GATILHO_DESLIGADO;
+  }
+
+  const abertas = await api(DEPENDENCIAS.CRM).etapasAbertasDaPessoa(tenantId, linha.pessoaId);
+
+  if (linha.quando === QUANDO.GANHO) {
+    return abertas.some((item) => item.oportunidadeId === linha.oportunidadeId)
+      ? MOTIVOS.REABERTA
+      : null;
+  }
+
+  const contexto = /** @type {{ conversaId?: string, ultimaMensagemId?: string }} */ (
+    linha.contexto ?? {}
+  );
+  const situacao = await api(DEPENDENCIAS.ATENDIMENTO).situacaoDaConversaSemResposta(tenantId, {
+    conversaId: contexto.conversaId,
+    ultimaMensagemId: contexto.ultimaMensagemId,
+  });
+  const motivo = motivoDaSituacao(situacao);
+
+  if (motivo) {
+    return motivo;
+  }
+
+  return abertas.some((item) => item.pipelineId === linha.pipelineId && item.etapa === linha.etapa)
+    ? null
+    : MOTIVOS.SAIU_DA_ETAPA;
 }
 
 /**
@@ -200,10 +256,16 @@ async function executarAcao(ator, linha, agora) {
  * @param {{ ator: Ator | null, limite: number, agora: Date, aprovada: boolean }} contexto
  * @returns {Promise<Desfecho>}
  */
-async function decidir(tenantId, linha, { ator, limite, agora, aprovada }) {
+export async function decidir(tenantId, linha, { ator, limite, agora, aprovada }) {
   try {
     if (!ator) {
       return { estado: E.PULADA, motivo: MOTIVOS.SEM_RESPONSAVEL };
+    }
+
+    const contexto = await travaDoContexto(tenantId, linha);
+
+    if (contexto) {
+      return { estado: E.PULADA, motivo: contexto };
     }
 
     const trava = aprovada ? null : await travaDoNegocio(tenantId, linha, agora);
@@ -245,7 +307,7 @@ async function decidir(tenantId, linha, { ator, limite, agora, aprovada }) {
  * @param {Linha} linha
  * @param {Desfecho} desfecho
  */
-function gravarDesfecho(tenantId, linha, desfecho) {
+export function gravarDesfecho(tenantId, linha, desfecho) {
   return mudarEstadoDaExecucao(tenantId, linha.id, {
     deEstado: E.PROCESSANDO,
     estado: desfecho.estado,
@@ -256,7 +318,7 @@ function gravarDesfecho(tenantId, linha, desfecho) {
 }
 
 /** A configuração do tenant e quem responde por ela. @param {string} tenantId */
-async function configuracaoDoTenant(tenantId) {
+export async function configuracaoDoTenant(tenantId) {
   const configuracao = await obterConfiguracao(tenantId, CHAVE_DOS_GATILHOS);
 
   return {
@@ -275,6 +337,11 @@ async function configuracaoDoTenant(tenantId) {
  * @param {Opcoes} [opcoes]
  */
 export async function tratarEventoDoCrm(evento, { tenantId }, opcoes = {}) {
+  // Reabriu: o pós-venda que ainda esperava não faz mais sentido.
+  if (ehReabertura(evento) && evento.entidade?.id) {
+    await descartarAgendadasDoNegocio(tenantId, evento.entidade.id, MOTIVOS.REABERTA);
+  }
+
   const entrada = entradaNaEtapa(/** @type {any} */ (evento));
 
   if (!entrada) {
@@ -282,29 +349,34 @@ export async function tratarEventoDoCrm(evento, { tenantId }, opcoes = {}) {
   }
 
   const { valor, atualizadoPor } = await configuracaoDoTenant(tenantId);
+  const doGanho = ehGanho(evento) ? gatilhosDeGanho(valor.gatilhos, entrada) : [];
   const alvos = gatilhosDaEntrada(valor.gatilhos, entrada);
 
-  if (alvos.length === 0 || !(await moduloAtivo(tenantId, MODULO_AUTOMACOES))) {
+  if (alvos.length + doGanho.length === 0 || !(await moduloAtivo(tenantId, MODULO_AUTOMACOES))) {
     return;
   }
 
   const agora = opcoes.agora ?? new Date();
   const ator = await responsavelPelaAutomacao(tenantId, atualizadoPor);
 
+  // Pós-venda (S2-F02): a ação fica agendada para X depois do ganho; o worker a pega no vencimento.
+  for (const { gatilho, acoes } of doGanho) {
+    for (const { indice, acao } of acoes) {
+      await reservarExecucao(tenantId, {
+        ...dadosDaEntrada(evento, gatilho, indice, acao, entrada),
+        quando: QUANDO.GANHO,
+        estado: E.AGENDADA,
+        executarEm: instanteDaAcaoDoGanho(gatilho, agora),
+      });
+    }
+  }
+
   for (const { gatilho, acoes } of alvos) {
     for (const { indice, acao } of acoes) {
-      const linha = await reservarExecucao(tenantId, {
-        eventoId: evento.id,
-        gatilhoId: gatilho.id,
-        acaoIndice: indice,
-        acaoTipo: acao.tipo,
-        acao,
-        pipelineId: entrada.pipelineId,
-        etapa: entrada.etapa,
-        oportunidadeId: entrada.oportunidadeId,
-        pessoaId: entrada.pessoaId,
-        autorDoMovimentoId: entrada.autorId,
-      });
+      const linha = await reservarExecucao(
+        tenantId,
+        dadosDaEntrada(evento, gatilho, indice, acao, entrada),
+      );
 
       // Evento já entregue antes (at-least-once): nada roda de novo.
       if (!linha) {
@@ -323,13 +395,37 @@ export async function tratarEventoDoCrm(evento, { tenantId }, opcoes = {}) {
   }
 }
 
+/**
+ * Os dados da linha de uma ação disparada por um evento do CRM.
+ *
+ * @param {{ id: string }} evento
+ * @param {import('./regras.js').Gatilho} gatilho
+ * @param {number} indice
+ * @param {import('./regras.js').Acao} acao
+ * @param {import('./regras.js').Entrada} entrada
+ */
+function dadosDaEntrada(evento, gatilho, indice, acao, entrada) {
+  return {
+    eventoId: evento.id,
+    gatilhoId: gatilho.id,
+    acaoIndice: indice,
+    acaoTipo: acao.tipo,
+    acao,
+    pipelineId: entrada.pipelineId,
+    etapa: entrada.etapa,
+    oportunidadeId: entrada.oportunidadeId,
+    pessoaId: entrada.pessoaId,
+    autorDoMovimentoId: entrada.autorId,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Aprovação e histórico
 // ---------------------------------------------------------------------------
 
-/** @param {Linha} linha */
+/** O prazo conta do instante em que a ação podia rodar (agendada: o vencimento, não o ganho). @param {Linha} linha */
 function venceEm(linha) {
-  return new Date(new Date(linha.criadaEm).getTime() + TRAVAS.APROVACAO_MS);
+  return new Date(new Date(linha.executarEm ?? linha.criadaEm).getTime() + TRAVAS.APROVACAO_MS);
 }
 
 /**
@@ -349,6 +445,8 @@ function paraTela(linha) {
     oportunidadeId: linha.oportunidadeId,
     pessoaId: linha.pessoaId,
     autorDoMovimentoId: linha.autorDoMovimentoId,
+    quando: linha.quando,
+    executarEm: linha.executarEm,
     estado: linha.estado,
     motivo: linha.motivo,
     resultado: linha.resultado,

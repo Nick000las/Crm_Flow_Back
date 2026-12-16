@@ -1974,8 +1974,47 @@ O v0 é o embrião do C15. No F01 (automações), a regra passa ao módulo de au
 
 ### Limites conhecidos (v1)
 
-- Só o gatilho "entrou na etapa"; "ficou X dias parada", "ganho" e "sem resposta há X horas" entram com F02 e F03. Ações "trocar responsável", "ligar ou parar rotina" e "mover etapa" ainda não existem (a trava de cascata já está pronta para elas).
+- Só o gatilho "entrou na etapa"; "ficou X dias parada" ainda não existe. "Ganho" e "sem resposta" entraram no C15 v2 (abaixo). Ações "trocar responsável", "ligar ou parar rotina" e "mover etapa" ainda não existem (a trava de cascata já está pronta para elas).
 - Sem conversa no WhatsApp do template, a mensagem não sai (não abre conversa nova). Não respeita o horário de atendimento (o movimento do card já acontece em horário de trabalho).
+
+## C15 v2 — Gatilhos por tempo: pós-venda após o ganho e follow-up de lead sem resposta (S2-F02, S2-F03)
+
+> **Implementado (Onda 18, 16/12/2026).** Mesmo módulo `automacoes`, mesma chave (`automacoes.gatilhos`, esquema só ganhou campos com padrão: gatilho antigo continua válido), mesmas ações, mesmas travas. Migration **`0194_automacoes_gatilhos_por_tempo`**. Tela: editor de funil → aba Automações → "Gatilhos por etapa" (novos tipos de gatilho). Antes existia só o "Ao ganhar, criar card em [Pós-venda]" (S2-011, cria **card** em outro funil, sem mensagem nem espera); ele não muda.
+
+### Regra (campos novos do gatilho)
+
+- `quando`: `entrou_na_etapa` (padrão) | `ganho` | `sem_resposta`. `espera: { quantidade, unidade: 'horas' | 'dias' } | null`: **obrigatória** em `ganho` (0 a 60 dias depois do ganho) e em `sem_resposta` (1 hora a 30 dias de silêncio). `maximoDeFollowUps`: 1 a 5, padrão **2** (só `sem_resposta`). Erros por campo: `gatilhos.N.espera`, `gatilhos.N.etapa` (o `ganho` só aceita etapa de categoria ganho do funil).
+- `ganho`: `etapa` é a etapa de ganho do funil. `sem_resposta`: `etapa` é a etapa em que o negócio **aberto** da pessoa precisa estar.
+- Ações: as mesmas (`criar_tarefa`, `enviar_template`) com a mesma autonomia por ação ("Faz sozinho", "Pede minha aprovação", "Nunca faz"). Quem responde: o DONO que salvou (como no v1).
+
+### Pós-venda (F02)
+
+- O `deal.won` (C1) **agenda**: cada ação vira uma linha `agendada` com `executar_em` = ganho + espera (a trava única da 0188 impede agendar o mesmo evento duas vezes). Nada roda no ganho.
+- O worker (varredura a cada 60 s, `varrerGatilhosPorTempo`) toma as vencidas de forma atômica (`agendada` -> `processando`: dois workers nunca rodam a mesma) e passa pelas **mesmas travas** (anti-laço, cascata, opt-out, pessoa arquivada ou anonimizada, limite diário por pessoa, autonomia). As travas contam do `executar_em`, não do ganho; o prazo de 72 h da aprovação também.
+- Conferido no vencimento (e de novo na aprovação): gatilho desligado ou apagado (`pulada: gatilho_desligado`), negócio reaberto (`pulada: reaberta`). `deal.reopened` descarta as agendadas na hora (`descartada: reaberta`).
+
+### Follow-up (F03)
+
+- Varredura do worker (a mesma): para cada gatilho `sem_resposta` ativo, o atendimento lista as conversas **abertas de WhatsApp ativo**, de pessoa do CRM, que já receberam mensagem do cliente e cuja **última mensagem é nossa** (não falhou) e completou a espera há no máximo 48 h (`VARREDURA.CAPTURA_MS`: gatilho novo não sai mandando para quem sumiu há meses). O motor exige negócio **aberto** da pessoa na etapa do gatilho.
+- **Idempotência:** `evento_id = sr:<id da última mensagem>`. A mesma mensagem sem resposta nunca gera duas rodadas (varredura repetida, dois workers); a próxima rodada só nasce depois de outra mensagem nossa.
+- **Máximo por lead:** conta as rodadas (eventos distintos, sem contar pulada e descartada; falhou conta) do gatilho para a pessoa **desde a última mensagem do cliente**. Atingiu `maximoDeFollowUps`: para. **O cliente responder zera a sequência** (se calar de novo, recomeça) e nenhum follow-up sai depois da resposta.
+- **Cliente que responde no meio:** antes de agir, inclusive na aprovação dias depois, o motor confere a conversa (`situacaoDaConversaSemResposta`): a última mensagem ainda é a que o gatilho viu? Cliente respondeu: `pulada: cliente_respondeu`; um atendente falou: `pulada: conversa_andou`; negócio saiu da etapa: `pulada: saiu_da_etapa`.
+- **Janela de 24 h:** a mensagem é sempre **template aprovado** (`enviarTemplateAutomatico`), que vale dentro e fora da janela; texto livre não existe como ação. O resultado grava `janelaAberta`. Opt-out de qualquer categoria, arquivada, anonimizada e o limite por pessoa por dia valem (os dois follow-ups padrão cabem no limite padrão de 2; quem sobe o máximo precisa subir o limite).
+
+### Dados e API
+
+- `execucoes` ganhou `quando`, `executar_em` e `contexto` (só ids: conversa e última mensagem do follow-up) e o estado `agendada`. `GET /automacoes/execucoes` devolve `quando` e `executarEm`. `GET /automacoes/gatilhos` devolve `opcoes.travas` com `esperaDoGanhoMaximaHoras`, `silencioMinimoHoras`, `silencioMaximoHoras`, `followUpsPadrao`, `followUpsTeto`.
+- API pública nova do atendimento: `listarConversasSemResposta(tenantId, { desde, ate, limite })` e `situacaoDaConversaSemResposta(tenantId, { conversaId, ultimaMensagemId })` -> `sem_resposta | cliente_respondeu | conversa_andou`.
+
+### Limites conhecidos (v2)
+
+- Follow-up `pulada` (limite diário, opt-out...) não é tentado de novo para a mesma mensagem sem resposta; tenta na próxima.
+- Só conversa aberta (não pausada nem resolvida): conversa com atendente humano não recebe follow-up automático.
+- Não respeita horário de atendimento; a espera é em horas corridas.
+
+### Testes de aceite
+
+`automacoes/services/{regras,motor.service}.test.js` (espera e máximo no esquema, agenda e vencimento, reabrir, gatilho desligado, opt-out, aprovação com prazo contado do vencimento, duplicidade, máximo de follow-ups e zerar na resposta, cliente que responde antes da aprovação) e `automacoes/automacoes.db.test.js` (`CRM_DB_TESTS=1`: gravação conferida, agenda e vencimento com dois workers em paralelo, reabrir, opt-out, janela aberta e fechada, máximo por lead, resposta zera a sequência, aprovação com cliente que respondeu, negócio que saiu da etapa).
 
 ## Testes do bot: casos com resposta esperada e publicação (S2-A16, TST-02, TST-03)
 

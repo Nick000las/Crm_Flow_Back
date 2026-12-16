@@ -60,8 +60,12 @@ import { encerrarFilasDoAtendimento } from '#modules/nucleo/atendimento/services
 import { JOB_DO_STATUS_DE_TEMPLATE } from '#modules/nucleo/atendimento/templates/constants.js';
 import { tratarStatusDeTemplate } from '#modules/nucleo/atendimento/templates/templates.publico.js';
 import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/constants.js';
-import { CONSUMIDOR as CONSUMIDOR_DAS_AUTOMACOES } from '#modules/nucleo/automacoes/constants.js';
+import {
+  CONSUMIDOR as CONSUMIDOR_DAS_AUTOMACOES,
+  VARREDURA as VARREDURA_DAS_AUTOMACOES,
+} from '#modules/nucleo/automacoes/constants.js';
 import { processarEventosDasAutomacoes } from '#modules/nucleo/automacoes/services/consumidor.service.js';
+import { varrerGatilhosPorTempo } from '#modules/nucleo/automacoes/services/tempo.service.js';
 
 /**
  * Entrypoint do worker do Atendimento: processo separado do HTTP
@@ -272,6 +276,31 @@ async function rodarEventosDasAutomacoes() {
     console.error('[atendimento] automações falhou:', codigoDoErro(erro));
   } finally {
     lendoAutomacoes = false;
+  }
+}
+
+/** S2-F02/F03: uma varredura dos gatilhos por tempo (pós-venda vencido, follow-up) por vez nesta instância. */
+let varrendoAutomacoes = false;
+
+async function rodarVarreduraDasAutomacoes() {
+  if (varrendoAutomacoes) {
+    return;
+  }
+
+  varrendoAutomacoes = true;
+
+  try {
+    const { agendadas, followUps, falhas } = await varrerGatilhosPorTempo();
+
+    if (agendadas > 0 || followUps > 0 || falhas > 0) {
+      console.info(
+        `[atendimento] automações por tempo: ${agendadas} pós-venda(s), ${followUps} follow-up(s), ${falhas} falha(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] automações por tempo falhou:', codigoDoErro(erro));
+  } finally {
+    varrendoAutomacoes = false;
   }
 }
 
@@ -595,6 +624,11 @@ async function main() {
     CONSUMIDOR_DAS_AUTOMACOES.INTERVALO_MS,
   );
 
+  const automacoesPorTempo = setInterval(
+    () => void rodarVarreduraDasAutomacoes(),
+    VARREDURA_DAS_AUTOMACOES.INTERVALO_MS,
+  );
+
   const etapas = setInterval(
     () => void rodarEventosDasEtapas(),
     CONSUMIDOR_DAS_ETAPAS.INTERVALO_MS,
@@ -623,6 +657,7 @@ async function main() {
     clearInterval(pausas);
     clearInterval(etapas);
     clearInterval(automacoes);
+    clearInterval(automacoesPorTempo);
     clearInterval(pontuacao);
     clearInterval(pontuacaoPeloTempo);
     clearInterval(pesquisa);

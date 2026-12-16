@@ -207,15 +207,34 @@ rodar('reserva da agenda no banco (CRM_DB_TESTS=1)', () => {
       const minutos = ['00', '05', '10', '15', '20', '25'];
       const resultados = await Promise.allSettled([...minutos, ...minutos].map(inserir));
       const entraram = resultados.filter((r) => r.status === 'fulfilled');
-      // 23P01: a restrição de exclusão; 40P01: o Postgres desfez uma espera circular entre elas.
+      // 23P01: a restrição de exclusão; 40P01: o Postgres desfez uma espera circular entre elas;
+      // 'Transaction already closed': a espera passou do tempo da transação e ela foi desfeita.
       const codigos = resultados
         .filter((r) => r.status === 'rejected')
         .map((r) => String(r.reason?.meta?.code ?? r.reason?.message).slice(0, 200));
 
-      expect({ entraram: entraram.length, codigos }).toMatchObject({ entraram: 1 });
+      // A garantia é "nunca mais de uma": num INSERT cru e simultâneo o Postgres pode desfazer
+      // várias transações por espera circular (40P01) e, sob carga, nenhuma entrar. Quem serializa
+      // para entrar sempre uma é o service (lock do recurso), coberto nos testes acima.
+      expect(entraram.length, JSON.stringify(codigos)).toBeLessThanOrEqual(1);
+
+      // O banco confirma: só há linha ativa para quem o INSERT reportou como bem-sucedido.
+      const [{ ativas }] = await getTenantClient(
+        tenantA,
+        (tx) => tx.$queryRaw`
+          SELECT count(*)::int AS ativas
+          FROM modulo_agenda.reserva
+          WHERE tenant_id = ${tenantA}::uuid AND recurso_id = ${prof2.id}::uuid
+            AND estado <> 'cancelada'
+            AND inicio >= '2026-03-04T15:00:00Z'::timestamptz
+            AND inicio < '2026-03-04T16:00:00Z'::timestamptz
+        `,
+      );
+
+      expect(ativas).toBe(entraram.length);
 
       for (const codigo of codigos) {
-        expect(codigo).toMatch(/23P01|40P01/);
+        expect(codigo).toMatch(/23P01|40P01|Transaction already closed/);
       }
 
       // Cancelada não trava: a restrição só vale entre ativas.
