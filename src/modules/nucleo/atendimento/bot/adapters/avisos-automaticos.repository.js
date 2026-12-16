@@ -112,9 +112,9 @@ export function reservarAvisoAutomatico(tenantId, pedido) {
 /**
  * A conversa `v` está aberta e com o bot sozinho: `autopilot` sem pausa (com prazo ou do
  * anti-loop), sem responsável, sem humano na conversa e sem transbordo pendente. Vale na
- * listagem e de novo na reserva do encerramento.
+ * listagem e de novo na reserva do encerramento (e do "ainda está aí?", S2-G09).
  */
-const SO_COM_O_BOT = Prisma.sql`
+export const SO_COM_O_BOT = Prisma.sql`
   (
     v.status = 'aberta'
     AND v.modo_ia = 'autopilot'

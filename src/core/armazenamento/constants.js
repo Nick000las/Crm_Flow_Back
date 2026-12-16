@@ -109,6 +109,12 @@ export const TIPOS_SOB_PEDIDO = Object.freeze({
     extensoes: ['txt'],
     assinatura: ASSINATURA_DE_TEXTO,
   },
+  // Exportação das conversas de um titular (S2-G11, LGPD): JSON de texto, sem byte nulo.
+  'application/json': {
+    grupo: GRUPOS_DE_TIPO.DOCUMENTO,
+    extensoes: ['json'],
+    assinatura: ASSINATURA_DE_TEXTO,
+  },
 });
 
 /** Teto por arquivo: 16 MB (16 × 1024 × 1024 bytes). */

@@ -3,6 +3,7 @@
  */
 import { registrarArquivosEnviaveis } from './arquivos-enviaveis/registro.js';
 import { registrarAssinatura } from './assinatura/registro.js';
+import { CONFIGURACAO_DO_COMPORTAMENTO } from './bot/comportamento/configuracao.js';
 import { registrarRotasDasPoliticas } from './bot/politicas/controllers/politicas.controller.js';
 import { CONFIGURACAO_DAS_POLITICAS } from './bot/politicas/politicas.js';
 import { registrarBot } from './bot/registro.js';
@@ -20,6 +21,7 @@ import { registrarRotasDeCustos } from './custos/controllers/custos.controller.j
 import { registrarEnvio } from './envio/registro.js';
 import { registrarEtiquetas } from './etiquetas/registro.js';
 import { fonteDeEventosDoAtendimento } from './eventos/services/eventos-fonte.service.js';
+import { registrarExportacaoDoTitular } from './exportacao-do-titular/registro.js';
 import { CONFIGURACOES_DO_MOTOR } from './ferramentas/configuracoes.js';
 import { registrarFerramentas } from './ferramentas/registro.js';
 import { registrarFormulariosDaConversa } from './formularios/registro.js';
@@ -77,6 +79,9 @@ export const atendimentoModule = {
     CONFIGURACAO_DOS_CUSTOS_DA_META,
     // S2-F04: pesquisa de satisfação após o atendimento (opt-in, desligada por padrão).
     CONFIGURACAO_DA_PESQUISA,
+    // S2-G09: irritação vira transbordo, resposta citada, dividir resposta longa e "ainda está
+    // aí?" (tudo desligado por padrão).
+    CONFIGURACAO_DO_COMPORTAMENTO,
   ],
   reconciliar: reconciliarTenant,
   // S2-F01: o que o módulo `automacoes` chama (templates aprovados e o envio automático).
@@ -116,6 +121,7 @@ export const atendimentoModule = {
     registrarPontuacao(app);
     registrarTestesDoBot(app);
     registrarHistoricoDaPessoa(app);
+    registrarExportacaoDoTitular(app);
     registrarMetricas(app);
     registrarPesquisaDeSatisfacao(app);
     registrarRespostasRapidas(app);

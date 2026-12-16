@@ -223,6 +223,8 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
       ultimaSaidaManual: linha.ultimaSaidaManual === true,
       ultimaDecisao: linha.ultimaDecisao ?? null,
       transbordoPendente: linha.transbordoPendente === true,
+      // S2-G08: lido na consulta, mas não chegava à rodada (o envio é que barrava).
+      contatoBloqueado: linha.contatoBloqueado === true,
       haEntradaMaisNova: linha.haEntradaMaisNova === true,
       audioSemTranscricao: linha.audioSemTranscricao === true,
       rajadaJaRespondida: linha.rajadaJaRespondida === true,
