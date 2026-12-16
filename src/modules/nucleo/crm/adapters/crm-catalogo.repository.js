@@ -65,7 +65,9 @@ export function listarItens(tenantId, { busca, ativo, limite }) {
         prazo_unidade,
         arquivado_em,
         ordem,
-        versao
+        versao,
+        politica_preco,
+        midias::TEXT[] AS midias
       FROM
         modulo_crm.catalogo_item
       WHERE

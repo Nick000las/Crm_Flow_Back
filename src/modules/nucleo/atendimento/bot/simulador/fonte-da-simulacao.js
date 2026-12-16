@@ -6,7 +6,7 @@
  * @layer service
  */
 import { LIMITES_DA_AUDITORIA } from '../auditoria/constants.js';
-import { montarFonteDaResposta, trechoParaExibir } from '../auditoria/fonte-da-resposta.js';
+import { montarFonteDaResposta } from '../auditoria/fonte-da-resposta.js';
 
 /** @param {unknown} texto */
 const titulo = (texto) => String(texto ?? '').slice(0, LIMITES_DA_AUDITORIA.TITULO_DA_FONTE);
@@ -39,27 +39,6 @@ function resumoDaPrecedencia(precedencia) {
   };
 }
 
-/** @param {{ tipo?: string, trecho?: string, regra?: string }[] | undefined} violacoes */
-const violacoesParaExibir = (violacoes) =>
-  (violacoes ?? []).map((violacao) => ({
-    tipo: violacao.tipo ?? null,
-    regra: violacao.regra ?? null,
-    trecho: trechoParaExibir(violacao.trecho ?? ''),
-  }));
-
-/** @param {Record<string, any> | null | undefined} trava */
-function resumoDaTrava(trava) {
-  if (!trava) {
-    return null;
-  }
-
-  return {
-    resultado: trava.resultado ?? null,
-    regeneracoes: trava.regeneracoes ?? 0,
-    violacoes: violacoesParaExibir(trava.violacoes),
-  };
-}
-
 /**
  * @param {Record<string, any> | null | undefined} fontes  `fontes` da rodada simulada
  * @param {import('../auditoria/fonte-da-resposta.js').TrechoLido[]} [trechosLidos]
@@ -80,6 +59,6 @@ export function montarFonteDaSimulacao(fontes, trechosLidos = []) {
     dadosFixos,
     catalogo,
     precedencia: resumoDaPrecedencia(fontes?.precedencia),
-    travaComercial: resumoDaTrava(fontes?.travaComercial),
+    travaComercial: base.travaComercial,
   };
 }

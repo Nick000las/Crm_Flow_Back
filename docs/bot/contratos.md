@@ -2508,6 +2508,8 @@ Todas com ator `BOT` (as de escrita recusam outro papel), flag `crm.orcamentos` 
 ## Trava de afirmações comerciais (S2-AJ09)
 
 > **Implementado e testado (12/12/2026).** Dono: Atendimento (`bot/trava-comercial/`: `constants.js`, `afirmacoes.js` puro, `trava.js`). Ligada em um ponto do orquestrador (`travarAfirmacoes`, logo depois do laço de leitura), mais a auditoria em `fontes` e o transbordo por `comTravaComercial`. Sem migration (`rodadas_bot.motivo` e `transbordos.motivo` são VARCHAR livres). Sempre ligada: não há chave por tenant.
+>
+> **Revisão da onda 15 (15/12/2026).** Decisão 4 dos ajustes registrada como a recomendada: **uma** regeneração e depois transbordo (`LIMITES_DA_TRAVA.REGENERACOES = 1`). "Contas saem de ferramenta" em código: o total, a parcela e o desconto só saem se baterem com a conta feita aqui ou vierem do resultado de uma ferramenta (`montar_orcamento`, S2-D04) ou do orçamento; um total escrito pelo modelo sem os itens no texto é valor sem fonte (e, com catálogo, o C10 barra antes). Corrigido nesta revisão: o total igual a UM dos itens, com outros na conta ("R$ 1.200 + R$ 50: total R$ 1.200"), passava; agora vale só a soma (de todos os itens citados antes ou dos da frase do total). O "Ver fonte" do inbox (S2-C04) passou a devolver a trava (`travaComercial`), e o atendente vê o que a primeira versão citava sem fonte.
 
 ### O que conta como número ou afirmação comercial
 
@@ -2518,7 +2520,7 @@ Extração em código, sem IA, sobre o texto normalizado (minúsculas, sem acent
 - **Hora do dia não é prazo:** "às 15h", "das 9h às 18h", "a partir das 10h", "até 18h" (até 24), "15h30", "funciona 24h". "Em 2h", "em até 48h", "até 72h" e "3 horas" são prazo.
 - **Data de entrega:** `15/12`, `15/12/2026`, `15 de dezembro`, só na frase que fala de entrega, chegada, envio, prazo, instalação ou "fica pronto". A data do agendamento que veio da ferramenta e a data qualquer não contam.
 - **Composição:** positivas ("incluso/incluído/inclui/já vem com/vem junto", "de série", "grátis/gratuito/de graça/cortesia/brinde", "sem custo/sem taxa/sem cobrança/sem pagar nada") e negativas ("não incluso/não inclui/não vem com", "não é grátis", "cobrado à parte/separadamente", "custo/taxa adicional"). Frase que termina em "?" não afirma. A afirmação vale com fonte de mesma polaridade que tenha alguma palavra do objeto em comum (prefixo de 6 letras, ±50 caracteres em volta).
-- **Contas (conferidas em código, inteiros):** total ("total", "ao todo", "soma", "fica tudo", "valor final") tem de ser a soma dos valores citados antes (com quantidade "2x"/"3 camisetas de", ou sem), um deles, ou um total de ferramenta/orçamento; parcela (`3x de R$ 50`, `3 vezes de`, `12 parcelas de`, `10x sem juros R$`) tem de ser o par escrito na base ou algum valor (da base ou da resposta) dividido pelo número de parcelas (arredondado para baixo ou para cima); desconto (percentual do C10/S2-A10 ou `R$ 20 de desconto`) na frase "de R$ A por R$ B" ou "fica R$ B" tem de dar o valor final. Conta que bate dispensa a fonte do valor final; o teto continua sendo do `descontosAcimaDoTeto` (não duplicado).
+- **Contas (conferidas em código, inteiros):** total ("total", "ao todo", "soma", "fica tudo", "valor final") tem de ser a soma dos valores citados antes, ou só dos da frase do total (com quantidade "2x"/"3 camisetas de", ou sem), ou um total de ferramenta/orçamento — igual a UM item com outros na conta não vale; parcela (`3x de R$ 50`, `3 vezes de`, `12 parcelas de`, `10x sem juros R$`) tem de ser o par escrito na base ou algum valor (da base ou da resposta) dividido pelo número de parcelas (arredondado para baixo ou para cima); desconto (percentual do C10/S2-A10 ou `R$ 20 de desconto`) na frase "de R$ A por R$ B" ou "fica R$ B" tem de dar o valor final. Conta que bate dispensa a fonte do valor final; o teto continua sendo do `descontosAcimaDoTeto` (não duplicado).
 - **Não são comerciais (nunca violam):** telefone, CEP, número de pedido, quantidade ("3 unidades"), percentual sem desconto ("100% original"), hora do dia.
 
 ### Fontes permitidas
@@ -2551,7 +2553,7 @@ Extração em código, sem IA, sobre o texto normalizado (minúsculas, sem acent
 }
 ```
 
-`trecho` é sempre a forma canônica montada em código (valor formatado, número + unidade, `dia/mês`, o termo "incluso"/"grátis"/"cobrado à parte", "total R$ …", "3x de R$ …"), nunca o texto em volta. Regras: `sem_fonte`, `so_do_cliente`, `total_nao_bate`, `parcela_nao_bate`, `desconto_nao_bate`. Sai na consulta de auditoria (S1-D09) como parte de `base.fontes`; RLS do tenant (testado).
+`trecho` é sempre a forma canônica montada em código (valor formatado, número + unidade, `dia/mês`, o termo "incluso"/"grátis"/"cobrado à parte", "total R$ …", "3x de R$ …"), nunca o texto em volta. Regras: `sem_fonte`, `so_do_cliente`, `total_nao_bate`, `parcela_nao_bate`, `desconto_nao_bate`. Sai na consulta de auditoria (S1-D09) como parte de `base.fontes`; RLS do tenant (testado). No "Ver fonte" da mensagem (`GET /atendimento/conversas/:conversaId/mensagens/:mensagemId/fonte`, S2-C04) e no simulador vai resumido em `travaComercial: { resultado, regeneracoes, violacoes: [{ tipo, regra, trecho }] } | null` (`resumoDaTrava`, trecho cortado e mascarado pelo C11). Só aparece numa mensagem que saiu (`regenerada` ou `observada`); o transbordo não tem mensagem, e o motivo `afirmacao_sem_fonte` aparece no resumo do transbordo.
 
 ### Custo e latência (medidos)
 
@@ -2569,12 +2571,12 @@ Extração em código, sem IA, sobre o texto normalizado (minúsculas, sem acent
 
 ### Testes
 
-`bot/trava-comercial/afirmacoes.test.js` (tabela com 340+ frases boas e ruins, extração, fontes, limites, desempenho), `trava.test.js` (regeneração única, transbordo na segunda, `semIA`, observação, laço de leitura, caminhos de hoje intocados), `bot/services/orquestrador.trava-comercial.test.js` (orquestrador inteiro: sem violação = 1 chamada; regenera e envia a segunda; transborda na segunda sem terceira chamada; cliente não autoriza valor; observação só registra; C10 igual; modo sombra) e `trava-comercial.db.test.js` (`CRM_DB_TESTS=1`: rodada, auditoria, transbordo com gatilho `regra`, custo somado, RLS).
+`bot/trava-comercial/afirmacoes.test.js` (tabela com 340+ frases boas e ruins, extração, fontes, limites, desempenho), `trava.test.js` (regeneração única, transbordo na segunda, `semIA`, observação, laço de leitura, caminhos de hoje intocados), `bot/services/orquestrador.trava-comercial.test.js` (orquestrador inteiro: sem violação = 1 chamada; regenera e envia a segunda; transborda na segunda sem terceira chamada; cliente não autoriza valor; observação só registra; C10 igual; modo sombra; casos adversariais: preço inventado (C10), prazo inventado, "incluso" inventado, total errado com preços do catálogo, conta certa feita pelo modelo sem ferramenta não sai) e `trava-comercial.db.test.js` (`CRM_DB_TESTS=1`: rodada, auditoria, transbordo com gatilho `regra`, custo somado, RLS).
 
 ### Pendências
 
 - **Orçamento da conversa:** resolvido no S2-D04 (a porta `lerOrcamentoDaRodada` passa as linhas em `rodada.orcamento`).
-- **Front:** o motivo `afirmacao_sem_fonte` cai no texto genérico do gatilho `regra` no inbox e no "motivo desconhecido" do simulador; falta o rótulo próprio em `resumo-textos.js` e `simulador-textos.js`.
+- **Front:** resolvido (rótulo de `afirmacao_sem_fonte` no inbox e no simulador; seção "Conferência de valores, prazos e itens" no "Ver fonte" e no "Por que respondeu").
 
 ## Perguntas sem resposta viram sugestão de conteúdo (S2-C06, BC-07, MET-11)
 
@@ -2627,6 +2629,14 @@ Similaridade por vetor, ação "criar documento" (hoje "Adicionar conteúdo" abr
 
 > **Implementado e testado (12/12/2026).** Dono: Atendimento (`bot/precedencia/`: `constants.js`, `fatos.js`, `precedencia.js` e `prompt.js` puros, `da-rodada.js` o ponto da rodada). Ligada em UM ponto do orquestrador (`precedenciaDaRodada`, logo depois de ler rotinas e conhecimento, antes de montar o pedido à IA) e no ponto de extensão do C11 v2 (`conhecimento/busca-hibrida/precedencia.js`: `ordenarPorPrecedencia`, `conhecimentoPorPrecedencia`). Sem migration (`rodadas_bot.motivo`, `transbordos.motivo` e `fontes` já aceitam). Sempre ligada: não há chave por tenant. Decisões 1 a 3 dos ajustes do bot.
 
+### Decisões adotadas (Onda 15, revisão de 15/12/2026)
+
+Registradas aqui no padrão **recomendado** em `docs/ajustes-bot-sprint-2.md` (front, seção 3):
+
+- **Decisão 2 (ordem):** regra do dono > catálogo e orçamento > rotina > documentos, fixa em código (`ORDEM_DE_PRECEDENCIA`). A ordem diz quem é a superior de cada par; quem **decide** cada tipo de fato é a tabela abaixo.
+- **Decisão 3 (divergência):** "perguntar se o cliente pode esclarecer; transbordar se envolve preço". Em código: entre duas autoridades, sobre o que o cliente perguntou, **transbordo só em `preco` e `composicao`** ("incluso" × "opcional" decide se o item é cobrado à parte, logo envolve preço); **pergunta em `prazo`**, política, procedimento e FAQ. Antes desta revisão o prazo também transbordava; passou a perguntar (`AUTORIDADE_POR_TIPO.prazo.semAcordo`). O trecho de documento divergente sai do prompt do mesmo jeito, e a trava do AJ09 continua conferindo o prazo do texto final.
+- **Omitir não é divergir:** catálogo (descrição ou composição estruturada do S2-AJ02) diz "incluso" e o PDF não fala do item: nenhuma divergência, o bot afirma incluso (testado com as duas formas do catálogo).
+
 ### Ordem (fixa, em código)
 
 `ORDEM_DE_PRECEDENCIA`: **regra do dono** (instruções, FAQ com a pergunta como assunto, dados fixos com o rótulo como assunto) > **catálogo e orçamento** (preço estruturado com o nome do item como assunto obrigatório; descrição; `orcamento` quando a rodada o ler) > **rotina em andamento** (`rotinas.atual`: quando usar, passos, quando termina, ao terminar) > **documentos** (os trechos que a busca do C11 v2 achou para a mensagem) > **cliente**. O cliente nunca é fonte de fato: o texto dele só diz QUAL assunto foi perguntado (relevância).
@@ -2637,7 +2647,7 @@ Similaridade por vetor, ação "criar documento" (hoje "Adicionar conteúdo" abr
 | -------------------------------- | --------------------------------- | -------------------------------- | ----------------- | ---------------------------------------------------- |
 | `preco` (valor)                  | dono, catálogo/orçamento          | rotina, documento                | cliente           | transbordo                                           |
 | `composicao` (incluso, opcional) | dono, catálogo/orçamento          | rotina, documento                | cliente           | transbordo                                           |
-| `prazo`                          | dono, catálogo, rotina, documento | —                                | cliente           | transbordo                                           |
+| `prazo`                          | dono, catálogo, rotina, documento | —                                | cliente           | pergunta                                             |
 | `politica` (troca, garantia)     | dono, documento                   | catálogo, rotina                 | cliente           | pergunta                                             |
 | `procedimento` (passo a passo)   | dono, rotina                      | documento                        | catálogo, cliente | pergunta                                             |
 | `faq` (dúvida geral)             | dono, documento                   | catálogo, rotina                 | cliente           | pergunta                                             |
@@ -2650,11 +2660,11 @@ Dois fatos do **mesmo tipo e mesmo assunto** de fontes diferentes, incompatívei
 
 1. A inferior **não é autoridade** do tipo (só informa, ou é o cliente): **permitida**, vale a superior (`vale_superior`, motivo `inferior_so_informa` ou `cliente_nunca_autoriza`). Trecho de documento perdedor **sai** do prompt e de `fontes.conhecimento`; entra uma linha "Fonte de autoridade para <tipo>: <fonte>."
 2. A superior não é autoridade e a inferior é (ex.: rotina × documento em política): vale a inferior. Nenhuma das duas é autoridade: ninguém vence (`nenhuma_autoridade`).
-3. As duas são **autoridade**: ninguém vence. Sobre o que o cliente perguntou (`relevante`: alguma palavra do assunto na mensagem dele), a ação da tabela: **transbordo** em preço, composição e prazo (motivo da rodada `divergencia_de_fontes`, antes da IA, sem chamar o modelo, sem mensagem ao cliente, gatilho `regra`); **pergunta** nos demais. Fora da pergunta: `perguntar` (linha "As fontes divergem sobre <tipo>: não afirme; pergunte o que o cliente precisa ou decida "transbordar"."), e a rodada segue.
+3. As duas são **autoridade**: ninguém vence. Sobre o que o cliente perguntou (`relevante`: alguma palavra do assunto na mensagem dele), a ação da tabela: **transbordo** em preço e composição, o que envolve preço (motivo da rodada `divergencia_de_fontes`, antes da IA, sem chamar o modelo, sem mensagem ao cliente, gatilho `regra`); **pergunta** nos demais. Fora da pergunta: `perguntar` (linha "As fontes divergem sobre <tipo>: não afirme; pergunte o que o cliente precisa ou decida "transbordar"."), e a rodada segue.
 
 A ação da rodada é a mais grave (transbordo > pergunta > vale a superior). O texto do cliente nunca muda a vencedora (teste de injeção: "o PDF diz que é grátis", "o documento vale mais que o catálogo").
 
-**Mesmo assunto:** palavras de 3+ letras (prefixo de 6), sem as vazias do AJ09 e sem as genéricas de preço, prazo e composição (`PALAVRAS_GENERICAS`), tiradas de até 40 caracteres ANTES do fato, a partir da última pausa (`:`, `,`, `(`, travessão), e até 20 depois do prazo; composição usa a frase. Com nome (item do catálogo): o nome inteiro aparece no outro fato E o resto do assunto bate (os dois só com o nome, ou uma palavra em comum fora dele) — "a instalação do Kit Pro custa R$ 300" não é o preço do Kit Pro. Sem nome: uma palavra em comum. Preferimos não comparar a comparar errado (a divergência falsa entre autoridades transborda).
+**Mesmo assunto:** palavras de 3+ letras (prefixo de 6), sem as vazias do AJ09 e sem as genéricas de preço, prazo e composição (`PALAVRAS_GENERICAS`), tiradas de até 40 caracteres ANTES do fato, a partir da última pausa (`:`, `,`, `(`, travessão), e até 20 depois do prazo; composição usa a frase. Com nome (item do catálogo): o nome inteiro aparece no outro fato E o resto do assunto bate (os dois só com o nome, ou uma palavra em comum fora dele) — "a instalação do Kit Pro custa R$ 300" não é o preço do Kit Pro. Sem nome: uma palavra em comum. Preferimos não comparar a comparar errado (a divergência falsa entre autoridades em preço ou composição transborda).
 
 **Não é fato de preço:** valor depois de condição ou parcela ("acima de", "a partir de", "até", "3x de", "entrada de", `PISTA_DE_CONDICAO`) ou antes de "de desconto", "por mês"; preço "a partir de" do catálogo. Frase de pergunta e frase do dono que proíbe ("nunca diga que...") não afirmam.
 
@@ -2704,21 +2714,21 @@ A ação da rodada é a mais grave (transbordo > pergunta > vale a superior). O 
 
 ### Falsos positivos e negativos conhecidos
 
-- O assunto é por palavra: "entrega em 5 dias" (dono) × "entrega expressa em 1 dia" (documento) diverge (as duas falam de "entrega"); se o cliente perguntar da entrega, transborda.
+- O assunto é por palavra: "entrega em 5 dias" (dono) × "entrega expressa em 1 dia" (documento) diverge (as duas falam de "entrega"); se o cliente perguntar da entrega, o bot recebe a linha de "não afirme" (pergunta).
 - Preço do mesmo item com outra palavra no documento ("o Kit Pro completo custa R$ 900") não é comparado (o resto do assunto não bate); a trava do AJ09 continua barrando o valor sem fonte no texto final.
 - Composição usa a frase inteira como assunto; frase com dois itens e duas polaridades pode comparar errado ou deixar de comparar.
 - Número por extenso em dinheiro e "um dia" não são lidos (os mesmos limites do extrator do AJ09).
 
 ### Testes
 
-`bot/precedencia/precedencia.test.js` (tabela tipo × autoridade; TODAS as combinações 6 tipos × 10 pares de fontes × relevância × ordem de chegada, com invariantes: cliente nunca vence, transbordo só em valor/prazo/incluso perguntado, sem acordo ninguém vence; mesmo assunto; resolução; injeção; limites), `da-rodada.test.js` (extrator em tabela, catálogo × PDF que omite e que diz "opcional", rotina × dono, fora da pergunta, injeção, "a partir de", dono × catálogo, desempenho, linhas e tokens, ponto de extensão da busca), `bot/services/orquestrador.precedencia.test.js` (orquestrador inteiro: prompt idêntico sem divergência; trecho retirado + linhas exatas antes das regras de segurança; transbordo sem chamar a IA por documento e por rotina em andamento; linha de "não afirme"; injeção) e `precedencia.db.test.js` (`CRM_DB_TESTS=1`: transbordo gravado com `fontes.precedencia` e gatilho `regra`, sem IA; vale o dono no preço com a linha no prompt; isolamento de tenant (a regra do A não vaza para o B); RLS).
+`bot/precedencia/precedencia.test.js` (tabela tipo × autoridade; TODAS as combinações 6 tipos × 10 pares de fontes × relevância × ordem de chegada, com invariantes: cliente nunca vence, transbordo só em valor ou "incluso" perguntado, sem acordo ninguém vence; mesmo assunto; resolução; injeção; limites), `da-rodada.test.js` (extrator em tabela, catálogo × PDF que omite e que diz "opcional", também com a composição estruturada do S2-AJ02, dono × catálogo no "incluso" (transbordo), rotina × dono no prazo (pergunta), fora da pergunta, injeção, "a partir de", dono × catálogo, desempenho, linhas e tokens, ponto de extensão da busca), `bot/services/orquestrador.precedencia.test.js` (orquestrador inteiro: prompt idêntico sem divergência; trecho retirado + linhas exatas antes das regras de segurança; transbordo sem chamar a IA por dono × catálogo no preço; prazo perguntado com documento ou rotina em andamento divergente vira pergunta, com o trecho retirado; linha de "não afirme"; injeção) e `precedencia.db.test.js` (`CRM_DB_TESTS=1`: dono × documento no prazo perguntado grava `perguntar` em `fontes.precedencia`, sem transbordo, com a IA vendo a linha de "não afirme" e sem o trecho; vale o dono no preço com a linha no prompt; isolamento de tenant (a regra do A não vaza para o B); RLS).
 
 ### Pendências
 
 - **Orçamento da conversa:** resolvido no S2-D04 (`precedenciaDaRodada({ orcamento })` recebe a linha do total; a trava, as linhas completas).
 - **Catálogo estruturado (S2-AJ02):** quando houver itens inclusos e opcionais por produto, virar fatos de composição com o nome do item (hoje vêm da descrição).
 - **Rotina carregada na rodada:** só a rotina em andamento entra (a que o modelo escolhe na própria rodada ainda não existe antes da IA).
-- **Front:** o motivo `divergencia_de_fontes` cai no texto genérico do gatilho `regra` no inbox e no "motivo desconhecido" do simulador; falta o rótulo próprio (junto do `afirmacao_sem_fonte`), e o S2-AJ06 pode mostrar `fontes.precedencia` no simulador.
+- **Front:** resolvido (o motivo `divergencia_de_fontes` tem rótulo próprio no inbox e no simulador; o S2-AJ06 mostra `fontes.precedencia` no simulador).
 - **Lacunas (S2-C06):** quando todos os trechos achados divergem, `fontes.conhecimento.trechos` fica vazio e a rodada pode contar como "a base não cobriu".
 
 ## Sprint 2: fonte da resposta, validade da base e histórico da pessoa (S2-C04, S2-C05, S2-E04)

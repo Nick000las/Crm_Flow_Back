@@ -13,8 +13,10 @@ import { responderMensagem } from './orquestrador.service.js';
  * - Sem divergência: o prompt fica IDÊNTICO ao de sem documento divergente (medição: +0 token).
  * - Catálogo × PDF (preço, "incluso"): vale o catálogo; o trecho sai do prompt, entra UMA linha
  *   ("Fonte de autoridade para ..."), a auditoria registra (sem texto de documento).
- * - Dono × documento ou rotina no prazo perguntado: transborda SEM chamar a IA, com o motivo
+ * - Dono × catálogo no preço perguntado (envolve preço): transborda SEM chamar a IA, com o motivo
  *   `divergencia_de_fontes`, sem mensagem ao cliente, registrado em `fontes.precedencia`.
+ * - Dono × documento ou rotina no prazo perguntado (não envolve preço): pergunta. A IA é chamada
+ *   com a linha de "não afirme", o trecho divergente sai e a auditoria registra (decisão 3).
  * - Texto do cliente nunca muda a autoridade (injeção).
  */
 
@@ -370,9 +372,17 @@ describe('S2-AJ08: catálogo × PDF (permitida: vale o catálogo)', () => {
   });
 });
 
-describe('S2-AJ08: autoridades divergem no que o cliente perguntou (transbordo sem IA)', () => {
-  it('dono 5 dias × PDF 15 dias, cliente pergunta do prazo: transborda sem chamar a IA', async () => {
-    rodadaCom('Qual o prazo de entrega?', [PRAZO_DIVERGENTE]);
+describe('S2-AJ08: autoridades divergem no que o cliente perguntou', () => {
+  const LINHA_NAO_AFIRME =
+    '- As fontes divergem sobre prazo: não afirme; pergunte o que o cliente precisa ou decida "transbordar".';
+
+  it('dono R$ 1.000 × catálogo R$ 1.200, cliente pergunta o preço: transborda sem chamar a IA', async () => {
+    mocks.obterContextoDoNegocio.mockResolvedValue({
+      ...CONTEXTO,
+      instrucoes: 'O Kit Pro sai por R$ 1.000 este mês.',
+    });
+
+    rodadaCom('Quanto custa o Kit Pro?', [NEUTRO]);
 
     const resultado = await responderMensagem(JOB, { agora: AGORA });
 
@@ -401,21 +411,57 @@ describe('S2-AJ08: autoridades divergem no que o cliente perguntou (transbordo s
           linhasNoPrompt: 0,
           divergencias: [
             {
-              tipo: 'prazo',
-              superior: { fonte: 'dono', ref: 'faq:f1' },
-              inferior: {
-                fonte: 'documento',
-                ref: `documento:${DOC_PRAZO}#${PRAZO_DIVERGENTE.trechoId}`,
-              },
+              tipo: 'preco',
+              superior: { fonte: 'dono', ref: 'instrucoes' },
+              inferior: { fonte: 'catalogo', ref: 'catalogo:p1' },
               vencedora: null,
               acao: 'transbordar',
               motivo: 'autoridades_divergem',
               relevante: true,
-              valores: { superior: ['5 dia(s)'], inferior: '15 dia(s)' },
             },
           ],
         },
       },
+    });
+
+    expect(JSON.stringify(decisaoGravada().fontes)).not.toMatch(/este mês/u);
+  });
+
+  it('dono 5 dias × PDF 15 dias, cliente pergunta do prazo: pergunta (não afirma), registrado', async () => {
+    rodadaCom('Qual o prazo de entrega?', [PRAZO_DIVERGENTE]);
+
+    await expect(responderMensagem(JOB, { agora: AGORA })).resolves.toMatchObject({
+      decisao: 'responder',
+    });
+
+    expect(mocks.chamarIA).toHaveBeenCalledTimes(1);
+    expect(mocks.pedirTransbordo).not.toHaveBeenCalled();
+
+    const [sistema] = mensagensAoModelo();
+
+    expect(sistema.content).toContain(LINHA_NAO_AFIRME);
+    expect(sistema.content).not.toContain('feita em 15');
+    expect(sistema.content.endsWith(REGRAS_DE_SEGURANCA)).toBe(true);
+
+    expect(decisaoGravada().fontes.precedencia).toMatchObject({
+      resultado: 'perguntar',
+      vencedoras: {},
+      trechosRetirados: [`${DOC_PRAZO}#${PRAZO_DIVERGENTE.trechoId}`],
+      divergencias: [
+        {
+          tipo: 'prazo',
+          superior: { fonte: 'dono', ref: 'faq:f1' },
+          inferior: {
+            fonte: 'documento',
+            ref: `documento:${DOC_PRAZO}#${PRAZO_DIVERGENTE.trechoId}`,
+          },
+          vencedora: null,
+          acao: 'perguntar',
+          motivo: 'autoridades_divergem',
+          relevante: true,
+          valores: { superior: ['5 dia(s)'], inferior: '15 dia(s)' },
+        },
+      ],
     });
 
     expect(JSON.stringify(decisaoGravada().fontes)).not.toMatch(/feita em 15/u);
@@ -427,15 +473,11 @@ describe('S2-AJ08: autoridades divergem no que o cliente perguntou (transbordo s
     await responderMensagem(JOB, { agora: AGORA });
 
     expect(mocks.chamarIA).toHaveBeenCalledTimes(1);
-
-    expect(mensagensAoModelo()[0].content).toContain(
-      '- As fontes divergem sobre prazo: não afirme; pergunte o que o cliente precisa ou decida "transbordar".',
-    );
-
+    expect(mensagensAoModelo()[0].content).toContain(LINHA_NAO_AFIRME);
     expect(decisaoGravada().fontes.precedencia).toMatchObject({ resultado: 'perguntar' });
   });
 
-  it('rotina em andamento diz 15 dias e o dono 5: transborda sem chamar a IA', async () => {
+  it('rotina em andamento diz 15 dias e o dono 5: pergunta, sem transbordo', async () => {
     rodadaCom('E a entrega, demora quanto?', []);
 
     mocks.listarRotinasAtivas.mockResolvedValue([
@@ -461,17 +503,18 @@ describe('S2-AJ08: autoridades divergem no que o cliente perguntou (transbordo s
       },
     ]);
 
-    await expect(responderMensagem(JOB, { agora: AGORA })).resolves.toMatchObject({
-      decisao: 'transbordar',
-      motivo: 'divergencia_de_fontes',
-    });
+    await responderMensagem(JOB, { agora: AGORA });
 
-    expect(mocks.chamarIA).not.toHaveBeenCalled();
+    expect(mocks.chamarIA).toHaveBeenCalledTimes(1);
+    expect(mocks.pedirTransbordo).not.toHaveBeenCalled();
+    expect(mensagensAoModelo()[0].content).toContain(LINHA_NAO_AFIRME);
 
     expect(decisaoGravada().fontes.precedencia.divergencias[0]).toMatchObject({
       tipo: 'prazo',
       superior: { fonte: 'dono', ref: 'faq:f1' },
       inferior: { fonte: 'rotina', ref: `rotina:${ROTINA}` },
+      acao: 'perguntar',
+      relevante: true,
     });
   });
 });

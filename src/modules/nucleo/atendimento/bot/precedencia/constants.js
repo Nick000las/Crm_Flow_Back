@@ -8,7 +8,7 @@
 
 /**
  * `rodadas_bot.motivo` e `transbordos.motivo` (VARCHAR livre) quando duas fontes de autoridade
- * divergem sobre valor, prazo ou "incluso" do que o cliente perguntou. Gatilho `regra` (S1-D04).
+ * divergem sobre valor ou "incluso" do que o cliente perguntou. Gatilho `regra` (S1-D04).
  */
 export const MOTIVO_DIVERGENCIA_DE_FONTES = 'divergencia_de_fontes';
 
@@ -60,7 +60,7 @@ export const ACOES_DA_PRECEDENCIA = Object.freeze({
   VALE_SUPERIOR: 'vale_superior',
   /** Autoridades divergem sobre algo que o cliente não perguntou, ou o tipo é seguro: não afirmar. */
   PERGUNTAR: 'perguntar',
-  /** Autoridades divergem sobre valor, prazo ou "incluso" do que o cliente perguntou. */
+  /** Autoridades divergem sobre valor ou "incluso" (envolve preço) do que o cliente perguntou. */
   TRANSBORDAR: 'transbordar',
 });
 
@@ -79,7 +79,9 @@ const A = ACOES_DA_PRECEDENCIA;
  * A tabela tipo × autoridade. `autoridades` em ordem de precedência; `informam`: a fonte pode
  * confirmar ou gerar divergência, mas nunca decide; fonte fora das duas listas (o cliente sempre)
  * nunca autoriza. `semAcordo`: a ação quando duas AUTORIDADES divergem sobre o que o cliente
- * perguntou (decisão 3: transbordar se envolve valor, prazo ou "incluso"; senão, perguntar).
+ * perguntou. Decisão 3 dos ajustes do bot, no padrão recomendado: transbordar se envolve preço
+ * (valor, e "incluso", que decide se o item é cobrado à parte); senão, perguntar, porque o cliente
+ * pode esclarecer (prazo, política, procedimento, FAQ: "para qual cidade?", "qual modelo?").
  */
 export const AUTORIDADE_POR_TIPO = Object.freeze({
   [T.PRECO]: Object.freeze({
@@ -95,7 +97,7 @@ export const AUTORIDADE_POR_TIPO = Object.freeze({
   [T.PRAZO]: Object.freeze({
     autoridades: Object.freeze([F.DONO, F.CATALOGO, F.ROTINA, F.DOCUMENTO]),
     informam: Object.freeze([]),
-    semAcordo: A.TRANSBORDAR,
+    semAcordo: A.PERGUNTAR,
   }),
   [T.POLITICA]: Object.freeze({
     autoridades: Object.freeze([F.DONO, F.DOCUMENTO]),

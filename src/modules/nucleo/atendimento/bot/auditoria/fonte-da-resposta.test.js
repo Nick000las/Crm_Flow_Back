@@ -166,6 +166,36 @@ describe('fonte da resposta do bot (S2-C04)', () => {
       regrasDoDono: { instrucoes: false },
       faq: [],
       catalogo: [],
+      travaComercial: null,
+    });
+  });
+
+  it('trava comercial (S2-AJ09): o que a primeira versão citava sem fonte, só em forma canônica', () => {
+    const fonte = montarFonteDaResposta(
+      {
+        ...RODADA,
+        fontes: {
+          travaComercial: {
+            resultado: 'regenerada',
+            regeneracoes: 1,
+            chamadasExtras: 1,
+            violacoes: [
+              { tipo: 'valor', trecho: 'R$ 999,00', regra: 'sem_fonte' },
+              { tipo: 'conta', trecho: 'total R$ 1.300,00', regra: 'total_nao_bate' },
+            ],
+          },
+        },
+      },
+      [],
+    );
+
+    expect(fonte.travaComercial).toEqual({
+      resultado: 'regenerada',
+      regeneracoes: 1,
+      violacoes: [
+        { tipo: 'valor', regra: 'sem_fonte', trecho: 'R$ 999,00' },
+        { tipo: 'conta', regra: 'total_nao_bate', trecho: 'total R$ 1.300,00' },
+      ],
     });
   });
 });

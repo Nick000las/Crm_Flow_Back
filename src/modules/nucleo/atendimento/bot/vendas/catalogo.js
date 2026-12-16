@@ -18,6 +18,7 @@ import { LIMITES_DO_CATALOGO_NO_PROMPT } from './constants.js';
  *   especialAte?: string | null, tipo?: string, categoria?: string, unidade?: string,
  *   composicao?: ComponenteDoBot[], prazo?: { texto: string, valor: number | null,
  *   unidade: string | null },
+ *   politicaPreco?: 'mostrar' | 'apos_diagnostico' | 'ocultar', midias?: string[],
  * }} ItemDoCatalogoDoBot
  */
 
@@ -59,6 +60,10 @@ function diaDoMes(iso) {
 
 /** O preço legível, com unidade e preço especial. @param {ItemDoCatalogoDoBot} item */
 function precoDoItem(item) {
+  if (item.politicaPreco === 'ocultar') {
+    return 'preço não é informado pelo bot: passe ao vendedor';
+  }
+
   if (!item.preco) {
     return 'sob consulta';
   }
@@ -66,13 +71,16 @@ function precoDoItem(item) {
   const valor = `${item.preco.aPartirDe ? 'a partir de ' : ''}${emReais(item.preco.centavos)}`;
   const unidade = item.unidade ? ` por ${item.unidade}` : '';
 
-  if (typeof item.precoCheio !== 'number') {
-    return `${valor}${unidade}`;
-  }
+  const completo =
+    typeof item.precoCheio === 'number'
+      ? `${valor}${unidade}, preço especial${
+          diaDoMes(item.especialAte) ? ` até ${diaDoMes(item.especialAte)}` : ''
+        }; normal ${emReais(item.precoCheio)}`
+      : `${valor}${unidade}`;
 
-  const ate = diaDoMes(item.especialAte);
-
-  return `${valor}${unidade}, preço especial${ate ? ` até ${ate}` : ''}; normal ${emReais(item.precoCheio)}`;
+  return item.politicaPreco === 'apos_diagnostico'
+    ? `só informe o preço depois de entender o que o cliente precisa: ${completo}`
+    : completo;
 }
 
 /** @param {ComponenteDoBot} c */
@@ -99,10 +107,10 @@ function composicaoLegivel(composicao) {
 
   return [
     ...lista(de('incluso'), 'inclui', nomeDoComponente),
-    ...lista(
-      de('opcional'),
-      'opcional',
-      (c) => `${nomeDoComponente(c)} (+${emReais(c.precoAdicionalCentavos ?? 0)})`,
+    ...lista(de('opcional'), 'opcional', (c) =>
+      c.precoAdicionalCentavos === null || c.precoAdicionalCentavos === undefined
+        ? `${nomeDoComponente(c)} (cobrado à parte, valor com o vendedor)`
+        : `${nomeDoComponente(c)} (+${emReais(c.precoAdicionalCentavos)})`,
     ),
     ...lista(de('nao_incluso'), 'não inclui', nomeDoComponente),
   ];
@@ -122,6 +130,9 @@ export function linhaDoItem(item) {
   const partes = [
     ...composicaoLegivel(item.composicao ?? []),
     ...(item.prazo ? [`prazo: ${item.prazo.texto}`] : []),
+    ...((item.midias ?? []).length > 0
+      ? [`arquivos para enviar (enviar_arquivo): ${item.midias.join(', ')}`]
+      : []),
   ];
 
   return `- ${item.nome} (${precoDoItem(item)})${descricao ? `: ${cortar(descricao)}` : ''}${
@@ -179,9 +190,22 @@ export function blocoDoCatalogo(catalogo, { pergunta = null } = {}) {
     .sort((a, b) => b.nota - a.nota || a.indice - b.indice)
     .map(({ item }) => item);
   const temComposicao = catalogo.some((item) => (item.composicao ?? []).length > 0);
+  const temMidia = catalogo.some((item) => (item.midias ?? []).length > 0);
   const cabecalho = [
     '',
     'Produtos e serviços (o que não está aqui não tem preço prometido):',
+    ...(catalogo.some((item) => item.politicaPreco && item.politicaPreco !== 'mostrar')
+      ? [
+          'Política de preço: onde diz "só informe o preço depois de entender o que o cliente precisa", ' +
+            'faça antes a pergunta de diagnóstico; onde diz "passe ao vendedor", nunca cite valor.',
+        ]
+      : []),
+    ...(temMidia
+      ? [
+          'Item com "arquivos para enviar": ao explicá-lo, se a ferramenta enviar_arquivo estiver ' +
+            'disponível, envie junto o arquivo pelo id indicado (foto ou material do item).',
+        ]
+      : []),
     ...(temComposicao
       ? [
           'Composição: "inclui" já está no preço; "opcional" é cobrado à parte pelo valor indicado; ' +
@@ -237,7 +261,9 @@ export function textoEstruturadoDoItem(item) {
       frases.push(`${item.nome} não inclui ${nomeDoComponente(c)}.`);
     } else {
       frases.push(
-        `${nomeDoComponente(c)} é opcional no ${item.nome}, cobrado à parte: ${emReais(c.precoAdicionalCentavos ?? 0)}.`,
+        c.precoAdicionalCentavos === null || c.precoAdicionalCentavos === undefined
+          ? `${nomeDoComponente(c)} é opcional no ${item.nome}, cobrado à parte.`
+          : `${nomeDoComponente(c)} é opcional no ${item.nome}, cobrado à parte: ${emReais(c.precoAdicionalCentavos)}.`,
       );
     }
   }
@@ -295,6 +321,10 @@ export function descricaoDoItemParaFontes(item) {
  * @returns {number[]}
  */
 export function precosExtrasDoItem(item) {
+  if (item.politicaPreco === 'ocultar') {
+    return [];
+  }
+
   return [
     ...(typeof item.precoCheio === 'number' ? [item.precoCheio] : []),
     ...(item.composicao ?? [])
@@ -310,5 +340,9 @@ export function precosExtrasDoItem(item) {
  * @returns {number[]}
  */
 export function precosDoItem(item) {
+  if (item.politicaPreco === 'ocultar') {
+    return [];
+  }
+
   return [...(item.preco ? [item.preco.centavos] : []), ...precosExtrasDoItem(item)];
 }

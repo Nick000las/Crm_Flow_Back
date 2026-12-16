@@ -238,6 +238,20 @@ export function listarAtivosParaOPrompt(tenantId, limite) {
         tenant_id = ${tenantId}::uuid
         AND estado = 'ativo'
       ORDER BY
+        -- Os anexados a itens ativos do catálogo (S2-AJ02) entram primeiro: a lista do prompt é
+        -- curta e o bot precisa poder enviar a foto do item que está explicando.
+        (
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_crm.catalogo_item ci
+            WHERE
+              ci.tenant_id = modulo_atendimento.arquivos_enviaveis.tenant_id
+              AND ci.ativo
+              AND modulo_atendimento.arquivos_enviaveis.id = ANY (ci.midias)
+          )
+        ) DESC,
         created_at ASC,
         id
       LIMIT

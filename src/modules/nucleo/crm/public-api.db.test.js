@@ -241,6 +241,12 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'removerTags',
         'resolverMovimentoDeEtapa',
         'resumirOportunidadesAbertas',
+        'gravarScoreDoLead',
+        'lerScoreDoLead',
+        'lerScoresDosLeads',
+        'listarEventosDaPessoaNoCrm',
+        'listarSinaisParaRecalculo',
+        'pessoaVisivelParaOPapel',
       ].sort(),
     );
   });

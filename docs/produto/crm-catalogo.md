@@ -156,10 +156,28 @@ A, B; opcional: C (+R$ 50,00); não inclui: D; prazo: 5 dias úteis`; o item rel
 - **Ferramentas do bot (S2-D04)**: `listarItensDoCatalogo(ator, { ids?, ativos? })` na API pública
   do CRM (C3), no formato `ItemEstruturado`.
 
+### Política de preço e mídias (0186, fecha parte das pendências do AJ02)
+
+| Campo (API)     | Coluna            | Regra                                                                                                                                                    |
+| --------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `politicaPreco` | `politica_preco`  | `mostrar` (padrão), `apos_diagnostico` ou `ocultar`. Ausente no PUT/POST/CSV = não mexe (criação usa `mostrar`)                                          |
+| `midias`        | `midias` (UUID[]) | até 5 ids de arquivos da biblioteca enviável (S2-D01); sem repetir. Ausente = não mexe. Sem FK de array: o bot só envia o que a `enviar_arquivo` oferece |
+
+- **Bot**: `mostrar` = como antes. `apos_diagnostico`: o valor vai ao prompt com a ordem "só informe o
+  preço depois de entender o que o cliente precisa" (e continua autorizado na trava). `ocultar`: o
+  valor NÃO chega ao bot (`preco: null`, sem `precoCheio` nem adicional dos opcionais), a linha diz
+  "passe ao vendedor" e nenhum preço do item é autorizado na trava. O orçamento da equipe segue com o
+  preço do item.
+- **Mídias**: a linha do item no prompt traz `arquivos para enviar (enviar_arquivo): <ids>` e a
+  regra de enviar junto da explicação. Os arquivos anexados a itens ativos entram primeiro na lista
+  do bloco "Arquivos que você pode enviar" (a lista é curta), para o id sempre estar entre os
+  oferecidos. A importação/exportação CSV não leva as duas colunas; reimportar preserva o que a tela
+  configurou.
+- A auditoria do item inclui `politicaPreco` e `midias` entre os campos que mudaram.
+
 ### Pendências
 
-- Política de exibição de preço por item ou etapa (mostrar, só após diagnóstico, ocultar) e mídia
-  nativa por item, citadas no AJ02 original, não entraram nesta entrega.
-- Variantes (tamanho, cor) como itens filhos não existem: cada variante é um item.
+- Política por **etapa** do funil (só por item foi feita) e variantes (tamanho, cor) como itens filhos:
+  cada variante é um item.
 - A tela antiga do CRM (Configurações → Catálogo) e o seletor do orçamento seguem nas rotas antigas
   e mostram o preço normal; o orçamento aceita o preço vigente.

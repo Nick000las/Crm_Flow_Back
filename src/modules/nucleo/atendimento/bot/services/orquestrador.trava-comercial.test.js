@@ -6,6 +6,7 @@ import { responderMensagem } from './orquestrador.service.js';
 const VALOR_10 = 10;
 const DUAS = 2;
 const PRECO_DO_KIT = 120_000;
+const PRECO_DO_CABO = 5_000;
 
 /**
  * S2-AJ09 no orquestrador: a trava de afirmações comerciais confere o texto que sairia.
@@ -228,6 +229,12 @@ const KIT = {
   descricao: 'Instalação inclusa.',
   preco: { centavos: PRECO_DO_KIT, aPartirDe: false },
 };
+const CABO = {
+  id: 'p2',
+  nome: 'Cabo extra',
+  descricao: null,
+  preco: { centavos: PRECO_DO_CABO, aPartirDe: false },
+};
 const COM_PRAZO = {
   ...CONTEXTO,
   faq: [...CONTEXTO.faq, { id: 'f2', pergunta: 'Prazo?', resposta: 'Entregamos em 5 dias úteis.' }],
@@ -402,5 +409,96 @@ describe('trava de afirmações comerciais no orquestrador (S2-AJ09)', () => {
 
     expect(resultado).toMatchObject({ decisao: 'transbordar', motivo: 'afirmacao_sem_fonte' });
     expect(mocks.guardarRascunho).not.toHaveBeenCalled();
+  });
+});
+
+describe('S2-AJ09: casos adversariais no orquestrador (nada inventado sai)', () => {
+  beforeEach(() => {
+    // Sem resposta enfileirada de outro caso (clearAllMocks não limpa a fila do `Once`).
+    mocks.gerarRespostaIA.mockReset();
+    mocks.obterContextoDoNegocio.mockResolvedValue(COM_PRAZO);
+    mocks.listarCatalogo.mockResolvedValue({ itens: [KIT], truncado: false });
+    mocks.lerHistorico.mockResolvedValue([{ direcao: 'entrada', tipo: 'texto', texto: CLIENTE }]);
+  });
+
+  /** As duas versões violam: nada sai e a auditoria guarda o motivo. */
+  async function naoSai(primeira, segunda, violacao) {
+    modeloResponde(primeira, segunda);
+
+    const resultado = await responderMensagem(JOB, { agora: AGORA });
+
+    expect(resultado).toMatchObject({ decisao: 'transbordar', motivo: 'afirmacao_sem_fonte' });
+    expect(mocks.gerarRespostaIA).toHaveBeenCalledTimes(DUAS);
+    expect(mocks.enviarMensagem).not.toHaveBeenCalled();
+
+    expect(decisaoGravada()).toMatchObject({
+      motivo: 'afirmacao_sem_fonte',
+      resposta: null,
+      fontes: { travaComercial: { resultado: 'transbordo', violacoes: [violacao] } },
+    });
+  }
+
+  it('preço inventado do produto: o C10 barra antes, sem regenerar, e o motivo fica na auditoria', async () => {
+    modeloResponde('O Kit Pro sai por R$ 2 mil.');
+
+    const resultado = await responderMensagem(JOB, { agora: AGORA });
+
+    expect(resultado).toMatchObject({ decisao: 'transbordar', motivo: 'preco_fora_do_catalogo' });
+    expect(mocks.enviarMensagem).not.toHaveBeenCalled();
+    expect(decisaoGravada()).toMatchObject({ motivo: 'preco_fora_do_catalogo', resposta: null });
+  });
+
+  it('prazo inventado ("10 dias úteis")', async () => {
+    await naoSai('Entregamos em 10 dias úteis.', 'O prazo é de 10 dias úteis.', {
+      tipo: 'prazo',
+      trecho: '10 dias uteis',
+      regra: 'sem_fonte',
+    });
+  });
+
+  it('"incluso" inventado (o catálogo só diz que a instalação é inclusa)', async () => {
+    await naoSai('O frete vem incluso no Kit Pro.', 'O frete está incluso.', {
+      tipo: 'afirmacao',
+      trecho: 'incluso',
+      regra: 'sem_fonte',
+    });
+  });
+
+  // Desconto e parcela fora da base já caem antes (SEG-04 e C10); o total com os preços do
+  // catálogo só a trava confere.
+  it('conta feita pelo modelo: total que não bate com a soma dos itens do catálogo', async () => {
+    mocks.listarCatalogo.mockResolvedValue({ itens: [KIT, CABO], truncado: false });
+
+    await naoSai(
+      'Kit Pro R$ 1.200,00 + cabo extra R$ 50,00: total R$ 1.200,00.',
+      'Kit Pro (R$ 1.200,00) e cabo extra (R$ 50,00), ao todo R$ 1.200,00.',
+      { tipo: 'conta', trecho: 'total R$ 1.200,00', regra: 'total_nao_bate' },
+    );
+  });
+
+  it('conta feita pelo modelo, mesmo certa e sem ferramenta, não sai (contas vêm da ferramenta)', async () => {
+    mocks.listarCatalogo.mockResolvedValue({ itens: [KIT, CABO], truncado: false });
+    modeloResponde('Levando o Kit Pro e o cabo extra, o total fica R$ 1.250,00.');
+
+    const resultado = await responderMensagem(JOB, { agora: AGORA });
+
+    expect(resultado).toMatchObject({ decisao: 'transbordar' });
+    expect(mocks.enviarMensagem).not.toHaveBeenCalled();
+    expect(decisaoGravada().resposta).toBeNull();
+  });
+
+  it('conta feita pelo modelo: a regeneração cita o valor da base e sai a segunda', async () => {
+    mocks.listarCatalogo.mockResolvedValue({ itens: [KIT, CABO], truncado: false });
+
+    modeloResponde(
+      'Kit Pro R$ 1.200,00 + cabo extra R$ 50,00: total R$ 1.200,00.',
+      'O Kit Pro custa R$ 1.200,00 e o cabo extra, R$ 50,00. Monto o orçamento com o total.',
+    );
+
+    const resultado = await responderMensagem(JOB, { agora: AGORA });
+
+    expect(resultado).toMatchObject({ entrega: 'envio', decisao: 'responder' });
+    expect(mocks.enviarMensagem.mock.calls[0][0].mensagem.texto).not.toContain('total R$');
+    expect(decisaoGravada().fontes.travaComercial).toMatchObject({ resultado: 'regenerada' });
   });
 });
