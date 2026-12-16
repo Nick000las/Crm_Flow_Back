@@ -31,6 +31,7 @@ const rodar =
 
 const TIMEOUT_MS = 60_000;
 const SUFIXO = 8;
+const CONCORRENTES = 5;
 const TEXTO_DO_TITULAR = 'mensagem-do-titular-A-1f3a';
 const TEXTO_DE_OUTRO_TITULAR = 'mensagem-do-titular-B-9c2e';
 
@@ -316,6 +317,76 @@ rodar('Exportação das conversas do titular (S2-G11) no banco', { timeout: TIME
 
     expect(erro).toMatchObject({ statusCode: HTTP_STATUS.TOO_MANY_REQUESTS, code: 'RATE_LIMITED' });
     expect(erro.headers['retry-after']).toMatch(/^\d+$/);
+  });
+
+  it('5b. falha de infraestrutura não consome o limite; pronto consome; concorrência gera 1 pedido', async () => {
+    const quem = { tenantId: tenants.a, usuarioId: usuarios.donoA };
+    const pessoa = randomUUID();
+    const contar = () =>
+      noTenant(
+        tenants.a,
+        (tx) => tx.$queryRaw`
+          SELECT count(*)::int AS total FROM modulo_atendimento.exportacoes_do_titular
+          WHERE tenant_id = ${tenants.a}::uuid AND pessoa_id = ${pessoa}::uuid
+            AND criada_em > CURRENT_TIMESTAMP - interval '1 hour'
+            AND status IN ('pendente', 'pronta')
+        `,
+      );
+
+    await noTenant(
+      tenants.a,
+      (tx) => tx.$executeRaw`
+        INSERT INTO modulo_crm.leads (id, tenant_id, nome, telefone)
+        VALUES (${pessoa}::uuid, ${tenants.a}::uuid, 'Pessoa', '11911110077')
+      `,
+    );
+
+    // Falha de armazenamento: a nova tentativa passa.
+    const falha = await solicitarExportacao(quem, pessoa, { agendar });
+
+    await noTenant(
+      tenants.a,
+      (tx) => tx.$executeRaw`
+        UPDATE modulo_atendimento.exportacoes_do_titular
+        SET status = 'falhou', erro_codigo = 'ARMAZENAMENTO_INDISPONIVEL', concluida_em = CURRENT_TIMESTAMP
+        WHERE tenant_id = ${tenants.a}::uuid AND id = ${falha.id}::uuid
+      `,
+    );
+
+    // Concorrência: cinco pedidos juntos, só um passa.
+    const juntos = await Promise.allSettled(
+      Array.from({ length: CONCORRENTES }, () => solicitarExportacao(quem, pessoa, { agendar })),
+    );
+
+    expect(juntos.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+
+    expect(
+      juntos.filter((r) => r.reason?.statusCode === HTTP_STATUS.TOO_MANY_REQUESTS),
+    ).toHaveLength(CONCORRENTES - 1);
+
+    expect((await contar())[0].total).toBe(1);
+
+    // Pronto: o próximo pedido leva 429.
+    const [{ id }] = await noTenant(
+      tenants.a,
+      (tx) => tx.$queryRaw`
+        SELECT id::text FROM modulo_atendimento.exportacoes_do_titular
+        WHERE tenant_id = ${tenants.a}::uuid AND pessoa_id = ${pessoa}::uuid AND status = 'pendente'
+      `,
+    );
+
+    await noTenant(
+      tenants.a,
+      (tx) => tx.$executeRaw`
+        UPDATE modulo_atendimento.exportacoes_do_titular
+        SET status = 'pronta', concluida_em = CURRENT_TIMESTAMP
+        WHERE tenant_id = ${tenants.a}::uuid AND id = ${id}::uuid
+      `,
+    );
+
+    await expect(solicitarExportacao(quem, pessoa, { agendar })).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.TOO_MANY_REQUESTS,
+    });
   });
 
   it('6. isolamento de tenant: o tenant B não vê, não pede e não baixa a exportação do tenant A', async () => {

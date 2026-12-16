@@ -17,11 +17,21 @@ export const ERROS_DA_EXPORTACAO = Object.freeze({
   FALHA_INTERNA: 'FALHA_INTERNA',
 });
 
-/** Um pedido por titular a cada janela de uma hora (conta também pedido pendente ou falho). */
+/**
+ * Um pedido por titular a cada janela de uma hora. Conta o pedido `pendente`, o `pronta` e a falha
+ * causada pelo próprio pedido (`EXPORTACAO_GRANDE_DEMAIS`: tentar de novo falharia igual). Falha de
+ * infraestrutura (armazenamento indisponível, geração interrompida, falha interna) NÃO conta: o
+ * titular tenta de novo na hora. Nenhum pedido simultâneo duplica, pela trava por pessoa no banco.
+ */
 export const LIMITE_DE_EXPORTACAO = Object.freeze({
   JANELA_SEGUNDOS: 60 * 60,
   PEDIDOS_POR_JANELA: 1,
 });
+
+/** Códigos de falha que contam no limite (causados pelo próprio pedido). */
+export const ERROS_QUE_CONTAM_NO_LIMITE = Object.freeze([
+  ERROS_DA_EXPORTACAO.EXPORTACAO_GRANDE_DEMAIS,
+]);
 
 /** Milissegundos em um segundo. */
 export const MS_POR_SEGUNDO = 1000;
