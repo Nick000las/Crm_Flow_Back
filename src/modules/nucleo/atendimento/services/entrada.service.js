@@ -52,6 +52,7 @@ import {
   lerReferral,
   origemDaEntrada,
 } from '../origem/origem-da-entrada.js';
+import { responderPesquisa } from '../pesquisa-de-satisfacao/services/pesquisa.service.js';
 import { ehWhatsappDeTeste } from '../testes-do-bot/whatsapp-de-teste.publico.js';
 import { avisarSemFalhar } from './avisar-conversa.service.js';
 import { avisarPessoaArquivada } from './avisar-pessoa-arquivada.service.js';
@@ -707,6 +708,12 @@ async function seguePeloBot({ tenantId }, gravada, mensagem) {
  */
 async function receberMensagem(contexto, mensagem) {
   const { tenantId, canalId } = contexto;
+
+  // S2-F04: a nota da pesquisa de satisfação não vira mensagem, nem pessoa, nem rodada do bot.
+  if (await responderPesquisa(tenantId, { canalId, ...mensagem })) {
+    return false;
+  }
+
   const gravada = await gravarMensagemDeEntrada(tenantId, { canalId, ...mensagem });
 
   if (gravada.inserida) {

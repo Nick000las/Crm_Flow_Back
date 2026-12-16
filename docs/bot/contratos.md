@@ -1942,6 +1942,41 @@ O v0 é o embrião do C15. No F01 (automações), a regra passa ao módulo de au
 
 `gatilhos-de-etapa/gatilhos.test.js` (esquema, o que vale, erros do PUT, entrada pelo evento, rotina preferida, linha do prompt) e `gatilhos-de-etapa/gatilhos.db.test.js` (`CRM_DB_TESTS=1`: versão e autor, rotina inativa/de outro tenant e etapa inexistente no PUT, isolamento entre tenants, pessoa move → para em todas as conversas abertas com evento e auditoria, sair não devolve, devolver e entrar de novo, sistema não para, Ganho e Perdido, decisão 7 com o motor e a aprovação, bot autônomo ignorado, rotina preferida na rodada e desativada).
 
+## C15 v1 — Módulo `automacoes`: gatilhos por etapa do funil (S2-F01)
+
+> **Implementado (S2-F01, 16/12/2026).** Dono: módulo novo do núcleo `src/modules/nucleo/automacoes` (key `automacoes`, contratado por tenant em `tenant_modules`). Migration **`0188_automacoes_execucoes`**. Tela: editor de funil → aba **Automações** → "Gatilhos por etapa" (front). O C15 v0 (parar o bot e rotina preferida, no atendimento) continua onde está; a migração dele para cá fica para depois.
+
+### Regra (configuração por tenant, S2-A18)
+
+- Chave **`automacoes.gatilhos`** = `{ gatilhos: [{ id, pipelineId, etapa, quando: 'entrou_na_etapa', nome, ativo, acoes: [...] }], mensagensPorPessoaPorDia }` (Zod estrito; até 100 gatilhos, 5 por etapa, 5 ações por gatilho; `mensagensPorPessoaPorDia` de 0 a 5, padrão 2).
+- Ações (catálogo aberto): `criar_tarefa { titulo, notas, prazoEmDias (0 a 60), responsavelId }` e `enviar_template { templateId }`. Cada ação tem **autonomia**: `autonomo` ("Faz sozinho"), `aprovacao` ("Pede minha aprovação"), `desligado` ("Nunca faz").
+- Quem responde pela ação: o usuário que salvou a chave (`atualizadoPor`), se ainda é **DONO ativo**; a ação roda com o ator `{ papel: DONO, origem: 'sistema' }`. Sem DONO ativo: `pulada: sem_responsavel`.
+
+### Rotas (DONO grava e aprova; DONO, MASTER e OPERADOR leem)
+
+- `GET /automacoes/gatilhos?pipelineId=` → `{ gatilhos, mensagensPorPessoaPorDia, versao, atualizadoEm, atualizadoPor, opcoes: { funis (com etapas), templates (aprovados), autonomias, travas } }`.
+- `PUT /automacoes/funis/:pipelineId/gatilhos` `{ gatilhos, mensagensPorPessoaPorDia?, versaoAtual? }`: troca só os gatilhos daquele funil. 400 com `fields['gatilhos.N.etapa' | 'gatilhos.N.acoes.M.templateId' | '...responsavelId' | 'pipelineId']`; `versaoAtual` velha: 409.
+- `GET /automacoes/execucoes?pipelineId=&estado=&limite=` (histórico e auditoria; só ids e códigos).
+- `POST /automacoes/execucoes/:id/aprovar` e `/descartar` (só `aguardando_aprovacao`; vence em 72 h: 409 e vira `descartada: aprovacao_vencida`).
+
+### Motor (consumidor do C1 `automacoes_etapas`, fonte `crm`, `deal.*`, no worker do atendimento a cada 5 s)
+
+- **Entrada na etapa** como no v0 (criado, mudou de etapa, trocou de funil), de **qualquer autor**.
+- **Idempotência (teste 10):** `modulo_automacoes.execucoes` tem `UNIQUE (tenant_id, evento_id, gatilho_id, acao_indice)`. A linha nasce `processando` antes da ação: o mesmo evento entregue de novo não dispara nada; queda no meio não repete a ação (no máximo uma vez). A tarefa ainda usa `chave = automacao:<execucaoId>` no `criarTarefa` do C3.
+- **Travas no código (o dono não desliga):** anti-laço (o mesmo gatilho no mesmo negócio no máximo 1 vez a cada 30 min: `pulada: laco`), cascata (mais de 12 ações no negócio na última hora: `pulada: cascata`), e para mensagem: **opt-out de qualquer categoria** (mensagem automática nunca vai para quem pediu para sair; também arquivada e anonimizada, por `podeReceberMarketing`) e **limite de mensagens automáticas por pessoa em 24 h** (`pulada: limite_diario`).
+- **Janela de 24 h:** a automação só manda **template aprovado** (a saída permitida fora da janela), pela API pública nova do atendimento `enviarTemplateAutomatico(ator, { pessoaId, templateId })`: conversa da pessoa no canal do template, preparo do C10 (aprovação, canal, variáveis, T4) e envio do C9 como `automacao`. Texto livre não existe como ação. O resultado grava `janelaAberta`.
+- Recusa de outro módulo (4xx) vira `pulada` com o motivo dele (`sem_conversa`, `template_nao_aprovado`, `variavel_sem_valor`...); erro inesperado vira `falhou` com o código (nunca a mensagem).
+
+### API pública nova do atendimento (`obterApiPublica('atendimento')`)
+
+- `listarTemplatesParaAutomacao(tenantId)` → aprovados de categoria aceita (atendimento ou WhatsApp desligado: `[]`).
+- `enviarTemplateAutomatico(ator, { pessoaId, templateId })` → `{ enviado, motivo, conversaId, mensagemId, janelaAberta }`.
+
+### Limites conhecidos (v1)
+
+- Só o gatilho "entrou na etapa"; "ficou X dias parada", "ganho" e "sem resposta há X horas" entram com F02 e F03. Ações "trocar responsável", "ligar ou parar rotina" e "mover etapa" ainda não existem (a trava de cascata já está pronta para elas).
+- Sem conversa no WhatsApp do template, a mensagem não sai (não abre conversa nova). Não respeita o horário de atendimento (o movimento do card já acontece em horário de trabalho).
+
 ## Testes do bot: casos com resposta esperada e publicação (S2-A16, TST-02, TST-03)
 
 ### Desenho escolhido (o menor que cumpre o pedido)
