@@ -149,6 +149,32 @@ export const CHAVES_DAS_CONTAGENS = Object.freeze({
   ENCERRADAS: 'encerradas',
 });
 
+/** Tamanho do texto da busca nas conversas (S2-G04). */
+export const BUSCA_DO_INBOX = Object.freeze({ MINIMO: 2, MAXIMO: 80 });
+
+/** Pessoas do CRM que a busca por nome traz (máximo da API pública do CRM). */
+export const PESSOAS_DA_BUSCA = 20;
+
+export const LIMITES_DA_BUSCA = Object.freeze({
+  /** Termos que entram na consulta (o resto é ignorado). */
+  TERMOS_MAXIMOS: 6,
+  /** Dígitos mínimos para casar telefone. */
+  DIGITOS_MINIMOS: 3,
+  /** Largura do trecho mostrado, em caracteres. */
+  TRECHO: 140,
+  /** Quanto do texto antes do primeiro acerto cabe no trecho. */
+  ANTES_DO_ACERTO: 40,
+  /** Menor pedaço de termo que ainda vale destacar (o radical do português). */
+  RADICAL_MINIMO: 3,
+});
+
+export const ORIGENS_DA_BUSCA = Object.freeze({
+  MENSAGEM: 'mensagem',
+  CONTATO: 'contato',
+  TELEFONE: 'telefone',
+  PESSOA: 'pessoa',
+});
+
 /** Paginação por cursor da lista de conversas e das mensagens da conversa. */
 export const PAGINACAO_DO_INBOX = Object.freeze({
   CONVERSAS_PADRAO: 20,

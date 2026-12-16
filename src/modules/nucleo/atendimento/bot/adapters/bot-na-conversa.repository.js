@@ -25,7 +25,7 @@ import {
  *   pausadoPorId: string | null, pausadoPorNome: string | null, devolvidoEm: Date | null,
  *   devolvidoPorId: string | null, devolvidoPorNome: string | null, aguardandoHumano: boolean,
  *   pausadoPorLoop: boolean, saidaHumana: boolean, transbordoPendente: boolean,
- *   transbordoGatilho: string | null,
+ *   transbordoGatilho: string | null, contatoBloqueado: boolean,
  * }} LinhaDoBotNaConversa
  */
 
@@ -69,7 +69,17 @@ export function lerBotDaConversa(tenantId, conversaId) {
               AND p.retomada_em IS NULL
           ) AS "pausadoPorLoop",
           ${SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO} AS "saidaHumana",
-          ${TRANSBORDO_PENDENTE} AS "transbordoPendente"
+          ${TRANSBORDO_PENDENTE} AS "transbordoPendente",
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.contatos_canal ct
+            WHERE
+              ct.tenant_id = v.tenant_id
+              AND ct.id = v.contato_id
+              AND ct.bloqueado_em IS NOT NULL
+          ) AS "contatoBloqueado"
         FROM
           modulo_atendimento.conversas v
           LEFT JOIN public.usuarios up ON up.tenant_id = v.tenant_id
@@ -94,6 +104,7 @@ export function lerBotDaConversa(tenantId, conversaId) {
       pausadoPorLoop: linha.pausadoPorLoop === true,
       saidaHumana: linha.saidaHumana === true,
       transbordoPendente: linha.transbordoPendente === true,
+      contatoBloqueado: linha.contatoBloqueado === true,
     };
   });
 }

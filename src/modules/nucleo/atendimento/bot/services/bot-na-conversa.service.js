@@ -93,6 +93,7 @@ const pessoa = (id, nome) => (id ? { id, nome: nome ?? null } : null);
  */
 function quemRespondeNaConversa(linha, sinais) {
   return quemResponde({
+    contatoBloqueado: linha.contatoBloqueado === true,
     conversaResolvida: linha.status === STATUS_DA_CONVERSA.RESOLVIDA,
     modoIa: linha.modoIa,
     pausadoAte: linha.pausadoAte ?? null,

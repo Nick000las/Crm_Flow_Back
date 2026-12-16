@@ -198,7 +198,7 @@ describe('eventos da conversa: builders (S2-E01)', () => {
       }),
     ).toThrow();
 
-    expect(() => eventoConversaResolvida({ conversaId, origem: 'pessoa' })).toThrow();
+    expect(() => eventoConversaResolvida({ conversaId, origem: 'pesquisa' })).toThrow();
     expect(() => eventoIntencaoDefinida({ conversaId, intencao: 'qualquer' })).toThrow();
   });
 

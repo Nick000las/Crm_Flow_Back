@@ -22,16 +22,20 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import {
   buscarConversaDoInbox,
+  buscarMensagensQueCasam,
   contarConversasDoInbox,
   listarConversasDoInbox,
   listarMensagensDaConversa,
 } from '../adapters/inbox.repository.js';
 import { buscarResponsavelDaConversa } from '../adapters/tempo-real.repository.js';
+import { montarTrecho, prepararBusca } from '../busca.js';
 import {
   AUTORES_DA_MENSAGEM,
   CHAVES_DAS_CONTAGENS,
   ESCOPOS_DA_LISTA,
+  ORIGENS_DA_BUSCA,
   PAGINACAO_DO_INBOX,
+  PESSOAS_DA_BUSCA,
   PESSOAS_POR_CONSULTA_AO_CRM,
   RESUMO_DA_ULTIMA_MENSAGEM,
 } from '../constants.js';
@@ -237,6 +241,74 @@ async function oportunidadesDoCrm(leitor, pessoaIds) {
   return porId;
 }
 
+/**
+ * S2-G04: as pessoas do CRM cujo nome (ou outro dado que o CRM busca, já filtrado pela permissão
+ * por campo do papel) casa com o texto. Só entram as que o CRM devolve COM nome ao leitor. CRM
+ * recusando o leitor (403) ou sem a função: nenhuma pessoa, e a busca segue só pelo inbox.
+ *
+ * @param {Leitor} leitor
+ * @param {string} texto
+ * @returns {Promise<string[]>}
+ */
+async function pessoaIdsDaBusca(leitor, texto) {
+  try {
+    const { itens } = await apiDoCrm().buscarPessoasParaVinculo(atorDoLeitor(leitor), {
+      busca: texto,
+      limite: PESSOAS_DA_BUSCA,
+    });
+
+    return itens.filter((item) => item.nome).map((item) => item.pessoaId);
+  } catch (erro) {
+    if (!crmRecusou(erro)) {
+      throw erro;
+    }
+
+    return [];
+  }
+}
+
+/**
+ * S2-G04: de onde veio o acerto e o trecho destacado (segmentos, nunca HTML). A mensagem tem
+ * prioridade; depois o nome do perfil, o telefone e o nome da pessoa do CRM.
+ *
+ * @param {any} conversa  o item já no formato da resposta
+ * @param {{ termos: string[], digitos: string | null }} busca
+ * @param {{ mensagemId: string, texto: string } | undefined} mensagem
+ */
+function acertoDaBusca(conversa, busca, mensagem) {
+  const { termos, digitos } = busca;
+
+  if (mensagem) {
+    const trecho = montarTrecho(mensagem.texto, termos);
+
+    if (trecho.achou) {
+      return {
+        origem: ORIGENS_DA_BUSCA.MENSAGEM,
+        mensagemId: mensagem.mensagemId,
+        segmentos: trecho.segmentos,
+      };
+    }
+  }
+
+  const perfil = montarTrecho(conversa.contato.nomePerfil, termos);
+
+  if (perfil.achou) {
+    return { origem: ORIGENS_DA_BUSCA.CONTATO, mensagemId: null, segmentos: perfil.segmentos };
+  }
+
+  const telefone = digitos ? montarTrecho(conversa.contato.telefone, [digitos]) : null;
+
+  if (telefone?.achou) {
+    return { origem: ORIGENS_DA_BUSCA.TELEFONE, mensagemId: null, segmentos: telefone.segmentos };
+  }
+
+  return {
+    origem: ORIGENS_DA_BUSCA.PESSOA,
+    mensagemId: null,
+    segmentos: montarTrecho(conversa.pessoa?.nome, termos).segmentos,
+  };
+}
+
 /** @param {Date | null | undefined} data */
 const iso = (data) => (data ? data.toISOString() : null);
 
@@ -252,6 +324,9 @@ function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etique
   return {
     id: linha.id,
     status: linha.status,
+    // S2-G05: a marcação da equipe (`nenhuma`, `pendente` ou `adiada`) e a data do adiamento.
+    situacao: linha.situacao ?? 'nenhuma',
+    adiadaAte: iso(linha.adiadaAte),
     modoIa: linha.modoIa,
     canal: { id: linha.canalId, nome: linha.canalNome, tipo: linha.canalTipo },
     contato: {
@@ -352,18 +427,32 @@ function pagina(linhas, limite, ordem) {
  *
  * O `recorte` (INB-03, `com_bot` ou `aguardando_humano`) soma-se ao escopo e ao status.
  *
+ * `busca` (S2-G04) soma-se a tudo isso (escopo, papel, status, etiquetas): texto de mensagem,
+ * nome/telefone do contato e pessoa do CRM; cada item volta com `busca` (origem e trecho). O texto
+ * da busca nunca é registrado em log.
+ *
  * @param {Leitor} leitor
- * @param {{ escopo: string, recorte?: string, status?: string[], etiquetas?: string[], etiquetasModo?: string, limite: number, cursor?: string }} filtro
+ * @param {{ escopo: string, recorte?: string, status?: string[], etiquetas?: string[], etiquetasModo?: string, busca?: string, limite: number, cursor?: string }} filtro
  * @returns {Promise<{ itens: object[], proximoCursor: string | null }>}
  */
 export async function listarConversas(leitor, filtro) {
   const posicao = lerCursor(filtro.cursor, PAGINACAO_DO_INBOX.ORDEM_DAS_CONVERSAS);
+  const preparada = filtro.busca ? prepararBusca(filtro.busca) : null;
+  const busca = preparada
+    ? {
+        ...preparada,
+        pessoaIds: preparada.termos.length ? await pessoaIdsDaBusca(leitor, filtro.busca) : [],
+        comTelefone: await telefoneVisivel(leitor),
+      }
+    : undefined;
   const linhas = await listarConversasDoInbox(leitor.tenantId, {
     recorte: recorteDoLeitor(leitor, filtro.escopo),
     recorteDoBot: filtro.recorte ?? null,
     status: filtro.status,
+    situacao: filtro.situacao,
     etiquetas: filtro.etiquetas,
     etiquetasModo: filtro.etiquetasModo,
+    busca,
     posicao,
     quantos: filtro.limite + 1,
     tamanhoDoResumo: RESUMO_DA_ULTIMA_MENSAGEM,
@@ -379,7 +468,28 @@ export async function listarConversas(leitor, filtro) {
     podeVerConversa(leitorDaVisibilidade(leitor), { responsavelId: linha.responsavelId ?? null }),
   );
 
-  return { itens: await conversasDaResposta(leitor, visiveis), proximoCursor };
+  const conversas = await conversasDaResposta(leitor, visiveis);
+
+  if (!busca) {
+    return { itens: conversas, proximoCursor };
+  }
+
+  const mensagens = busca.tsquery
+    ? await buscarMensagensQueCasam(
+        leitor.tenantId,
+        conversas.map((conversa) => conversa.id),
+        busca.tsquery,
+      )
+    : [];
+  const porConversa = new Map(mensagens.map((mensagem) => [mensagem.conversaId, mensagem]));
+
+  return {
+    itens: conversas.map((conversa) => ({
+      ...conversa,
+      busca: acertoDaBusca(conversa, busca, porConversa.get(conversa.id)),
+    })),
+    proximoCursor,
+  };
 }
 
 /**
@@ -501,6 +611,8 @@ function mensagemDaResposta(linha) {
     midia: midiaDaMensagem(linha),
     // S2-D04: o PDF do orçamento que o bot enviou (o rótulo 'Orçamento nº X enviado').
     orcamentoEnviado: linha.orcamentoNumero ? { numero: Number(linha.orcamentoNumero) } : null,
+    ofensiva: Boolean(linha.ofensivaEm),
+    ofensivaEm: linha.ofensivaEm ?? null,
     autor: autorDaMensagem(linha),
     statusEntrega: statusDeSaida(linha.direcao, linha.statusEntrega),
     envioEstado: linha.envioEstado ?? null,

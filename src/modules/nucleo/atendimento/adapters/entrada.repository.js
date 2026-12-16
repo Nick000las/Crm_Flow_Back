@@ -172,7 +172,13 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
           SET
             ultima_mensagem_em = GREATEST(v.ultima_mensagem_em, EXCLUDED.ultima_mensagem_em),
             janela_24h_expira_em = GREATEST(v.janela_24h_expira_em, EXCLUDED.janela_24h_expira_em),
-            lead_id = COALESCE(v.lead_id, EXCLUDED.lead_id)
+            lead_id = COALESCE(v.lead_id, EXCLUDED.lead_id),
+            -- S2-G05: a mensagem do cliente devolve a conversa adiada antes da data.
+            situacao = CASE
+              WHEN v.situacao = 'adiada' THEN 'nenhuma'
+              ELSE v.situacao
+            END,
+            adiada_ate = NULL
           RETURNING
             v.id::text,
             v.lead_id::text AS "leadId",

@@ -49,6 +49,7 @@ const TEM_LEITURA_DE_IMAGEM = Prisma.sql`(${LEITURA_DA_IMAGEM} IS NOT NULL)`;
  *   ultimaSaidaManual: boolean,
  *   ultimaDecisao: string | null,
  *   transbordoPendente?: boolean,
+ *   contatoBloqueado?: boolean,
  *   haEntradaMaisNova: boolean,
  *   audioSemTranscricao?: boolean,
  *   rajadaJaRespondida?: boolean,
@@ -91,6 +92,17 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
           v.janela_24h_expira_em AS "janelaExpiraEm",
           ${SAIDA_HUMANA_DEPOIS_DA_DEVOLUCAO} AS "ultimaSaidaManual",
           ${TRANSBORDO_PENDENTE} AS "transbordoPendente",
+          -- S2-G08: o contato bloqueado não recebe o bot nem automação.
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.contatos_canal ct
+            WHERE
+              ct.tenant_id = v.tenant_id
+              AND ct.id = v.contato_id
+              AND ct.bloqueado_em IS NOT NULL
+          ) AS "contatoBloqueado",
           (
             SELECT
               r.decisao

@@ -17,6 +17,7 @@ export const QUEM_RESPONDE = Object.freeze({
 
 /** A regra que decidiu (`regraAplicada`). Ids estáveis: o front traduz cada uma. */
 export const REGRAS_DE_QUEM_RESPONDE = Object.freeze({
+  CONTATO_BLOQUEADO: 'contato_bloqueado',
   NAO_E_ENTRADA: 'nao_e_entrada',
   SEM_TEXTO: 'sem_texto',
   CONVERSA_RESOLVIDA: 'conversa_resolvida',
@@ -51,6 +52,7 @@ const { BOT, HUMANO, NINGUEM } = QUEM_RESPONDE;
  *
  * @typedef {object} ContextoDeQuemResponde
  * @property {MensagemDaRodada} [mensagem]
+ * @property {boolean} [contatoBloqueado]  S2-G08: o contato foi bloqueado; o bot e as automações calam
  * @property {boolean} [conversaResolvida]
  * @property {string} [modoIa]  `autopilot`, `shadow` ou `desativado` (o modo em vigor)
  * @property {Date | string | null} [pausadoAte]  prazo da pausa manual ainda valendo (TRA-13)
@@ -90,6 +92,14 @@ const pausadoNaConversa = (c) => c.modoIa === MODOS_DA_IA.DESATIVADO;
  *   vale: (c: ContextoDeQuemResponde) => boolean }>}
  */
 const REGRAS = Object.freeze([
+  {
+    // S2-G08: bloqueado vence tudo do bot e das automações. A equipe continua podendo atender
+    // à mão (`responde: humano`); só o que sai sem uma pessoa fica calado.
+    regra: R.CONTATO_BLOQUEADO,
+    responde: HUMANO,
+    motivo: 'O contato está bloqueado: o bot e as automações não respondem.',
+    vale: (c) => c.contatoBloqueado === true,
+  },
   {
     regra: R.NAO_E_ENTRADA,
     responde: NINGUEM,

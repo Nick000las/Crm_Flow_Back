@@ -95,6 +95,8 @@ export const MOTIVOS_DA_RODADA = Object.freeze({
 /** Por que a mensagem não abriu rodada (só log e retorno; nada gravado). */
 export const MOTIVOS_PARA_IGNORAR = Object.freeze({
   MENSAGEM_AUSENTE: 'mensagem_ausente',
+  /** S2-G08: o contato foi bloqueado pela equipe; o bot e as automações não respondem. */
+  CONTATO_BLOQUEADO: 'contato_bloqueado',
   NAO_E_ENTRADA: 'nao_e_entrada',
   SEM_TEXTO: 'sem_texto',
   CONVERSA_RESOLVIDA: 'conversa_resolvida',

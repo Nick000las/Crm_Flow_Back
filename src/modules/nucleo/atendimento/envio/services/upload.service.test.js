@@ -52,6 +52,8 @@ describe('subirArquivoDoAtendente', () => {
   it.each([
     ['image/png', 'imagem'],
     ['audio/ogg; codecs=opus', 'audio'],
+    ['audio/ogg;codecs=opus', 'audio'],
+    ['audio/mp4;codecs=mp4a.40.2', 'audio'],
     ['application/pdf', 'documento'],
   ])('aceita %s como %s e grava no módulo atendimento', async (mime, midia) => {
     const resultado = await subirArquivoDoAtendente(pedido({ mime }));
@@ -63,7 +65,7 @@ describe('subirArquivoDoAtendente', () => {
     );
   });
 
-  it.each(['video/mp4', 'image/webp', 'text/html'])(
+  it.each(['video/mp4', 'image/webp', 'text/html', 'audio/webm', 'audio/webm;codecs=opus'])(
     'recusa %s com 400 no campo mime',
     async (mime) => {
       await expect(subirArquivoDoAtendente(pedido({ mime }))).rejects.toMatchObject({

@@ -126,11 +126,12 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (61)
+### `modulo_atendimento` (64)
 
 - `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
 - `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
 - `modulo_atendimento.arquivos_enviaveis_auditoria` — origem: `0165_atendimento_arquivos_enviaveis_auditoria`
+- `modulo_atendimento.assinatura_do_atendente` — origem: `0200_atendimento_bloqueio_assinatura_ofensiva`
 - `modulo_atendimento.atendimento_event` — origem: `0111_atendimento_eventos`
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.avisos_automaticos` — origem: `0085_atendimento_textos_automaticos`
@@ -142,11 +143,13 @@
 - `modulo_atendimento.bot_whatsapp_de_teste` — origem: `0185_atendimento_whatsapp_de_teste`
 - `modulo_atendimento.campos_coletados` — origem: `0100_atendimento_campos_coletados`
 - `modulo_atendimento.canais` — origem: `0070_atendimento_base`
+- `modulo_atendimento.config_assinatura_atendente` — origem: `0200_atendimento_bloqueio_assinatura_ofensiva`
 - `modulo_atendimento.config_bot` — origem: `0092_atendimento_config_bot`
 - `modulo_atendimento.config_bot_canal` — origem: `0092_atendimento_config_bot`
 - `modulo_atendimento.config_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.config_prazo_aprovacao` — origem: `0081_atendimento_prazo_aprovacao`
 - `modulo_atendimento.config_transbordo` — origem: `0082_atendimento_transbordo`
+- `modulo_atendimento.contatos_bloqueio_auditoria` — origem: `0200_atendimento_bloqueio_assinatura_ofensiva`
 - `modulo_atendimento.contatos_canal` — origem: `0070_atendimento_base`
 - `modulo_atendimento.conversa_etiquetas` — origem: `0126_atendimento_conversa_etiquetas`
 - `modulo_atendimento.conversa_eventos` — origem: `0095_atendimento_conversa_eventos`

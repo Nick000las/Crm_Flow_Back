@@ -25,4 +25,18 @@ describe('urlParaLog', () => {
     expect(urlParaLog('/crm/leads?busca=ana')).toBe('/crm/leads?busca=ana');
     expect(urlParaLog('/publicar')).toBe('/publicar');
   });
+
+  it('esconde o texto da busca nas conversas e mantém os demais filtros', () => {
+    expect(urlParaLog('/atendimento/conversas?escopo=todas&busca=Maria%20Silva&limite=20')).toBe(
+      '/atendimento/conversas?escopo=todas&busca=[oculto]&limite=20',
+    );
+
+    expect(urlParaLog('/atendimento/conversas?busca=123')).toBe(
+      '/atendimento/conversas?busca=[oculto]',
+    );
+
+    expect(urlParaLog('/atendimento/conversas?escopo=minhas')).toBe(
+      '/atendimento/conversas?escopo=minhas',
+    );
+  });
 });

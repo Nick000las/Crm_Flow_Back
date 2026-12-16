@@ -12,6 +12,7 @@ import { PERSONA_DO_ASSISTENTE_PADRAO } from '#modules/nucleo/atendimento/config
 import { MODOS_DA_IA, STATUS_DA_CONVERSA } from '#modules/nucleo/atendimento/constants.js';
 
 import { RECORTES_DA_LISTA } from '../constants.js';
+import { condicaoDaSituacao } from './situacao.sql.js';
 
 /**
  * Recorte pelo responsável, já decidido pelo service: `todos`, ou a união de "atribuídas a
@@ -22,6 +23,9 @@ import { RECORTES_DA_LISTA } from '../constants.js';
  * @typedef {{ em: string, id: string, seq?: string }} Posicao  o cursor já lido (`seq` só nas
  *   mensagens, R-28)
  */
+
+/** Quanto do texto da mensagem volta para montar o trecho da busca. */
+const TAMANHO_DO_TEXTO_DA_BUSCA = 4000;
 
 const NOME_PADRAO_DO_ASSISTENTE = PERSONA_DO_ASSISTENTE_PADRAO.nomeAssistente;
 
@@ -51,6 +55,8 @@ function conversaDoInbox(tamanhoDoResumo) {
       u.nome AS "responsavelNome",
       v.janela_24h_expira_em AS "janelaExpiraEm",
       v.aguardando_humano_desde AS "aguardandoHumanoDesde",
+      v.situacao,
+      v.adiada_ate AS "adiadaAte",
       v.transbordo_gatilho AS "transbordoGatilho",
       v.transbordo_motivo AS "transbordoMotivo",
       v.transbordo_termo AS "transbordoTermo",
@@ -160,6 +166,74 @@ function condicaoDasEtiquetas(etiquetas, modo) {
     : Prisma.sql`(${vinculadas}) > 0`;
 }
 
+/**
+ * O texto da mensagem como o índice GIN da migration 0197 o guarda (minúsculas, sem acento,
+ * conteúdo + transcrição). Mesma expressão do índice: mudar aqui exige mudar lá.
+ *
+ * @param {string} alias  o alias da tabela de mensagens
+ */
+const textoDaMensagemNormalizado = (alias) =>
+  Prisma.raw(`to_tsvector(
+    'portuguese'::regconfig,
+    translate(
+      lower(coalesce(${alias}.conteudo, '') || ' ' || coalesce(${alias}.transcricao, '')),
+      'áàâãäåéèêëíìîïóòôõöúùûüçñ',
+      'aaaaaaeeeeiiiiooooouuuucn'
+    )
+  )`);
+
+/**
+ * S2-G04: a conversa `v` casa com a busca se (a) alguma mensagem casa (índice GIN, prefixo por
+ * termo, todos os termos), (b) o nome do perfil tem todos os termos, (c) o telefone tem os dígitos
+ * (só se o leitor vê telefone) ou (d) a pessoa vinculada está entre as que o CRM achou. O texto
+ * sempre vai como parâmetro (nunca concatenado) e a consulta nunca é registrada em log.
+ *
+ * @typedef {{ termos: string[], tsquery: string | null, digitos: string | null, pessoaIds: string[], comTelefone: boolean }} BuscaDoInbox
+ * @param {BuscaDoInbox | undefined} busca
+ */
+function condicaoDaBusca(busca) {
+  if (!busca) {
+    return Prisma.sql`TRUE`;
+  }
+
+  const partes = [];
+
+  if (busca.tsquery) {
+    partes.push(Prisma.sql`
+      EXISTS (
+        SELECT
+          1
+        FROM
+          modulo_atendimento.mensagens bm
+        WHERE
+          bm.tenant_id = v.tenant_id
+          AND bm.conversa_id = v.id
+          AND ${textoDaMensagemNormalizado('bm')} @@ to_tsquery('portuguese'::regconfig, ${busca.tsquery})
+      )
+    `);
+
+    const nome = Prisma.sql`translate(lower(coalesce(c.nome_perfil, '')), 'áàâãäåéèêëíìîïóòôõöúùûüçñ', 'aaaaaaeeeeiiiiooooouuuucn')`;
+
+    partes.push(
+      Prisma.sql`(${Prisma.join(
+        busca.termos.map((termo) => Prisma.sql`position(${termo} in ${nome}) > 0`),
+        ' AND ',
+      )})`,
+    );
+  }
+
+  if (busca.digitos && busca.comTelefone) {
+    partes.push(Prisma.sql`position(${busca.digitos} in c.identificador_externo) > 0`);
+  }
+
+  if (busca.pessoaIds.length) {
+    partes.push(Prisma.sql`v.lead_id = ANY(${busca.pessoaIds}::uuid[])`);
+  }
+
+  // Texto sem nenhum termo útil (só símbolos) não casa com nada.
+  return partes.length ? Prisma.sql`(${Prisma.join(partes, ' OR ')})` : Prisma.sql`FALSE`;
+}
+
 /** Há rascunho do bot pendente na conversa `v` (S1-D01). */
 const COM_RASCUNHO_PENDENTE = Prisma.sql`
   EXISTS (
@@ -209,7 +283,7 @@ const condicaoDoCursorDaConversa = (posicao) =>
  * quem chama pede uma a mais para saber se há próxima página.
  *
  * @param {string} tenantId
- * @param {{ recorte: RecorteDeResponsavel, recorteDoBot?: string | null, status?: string[], etiquetas?: string[], etiquetasModo?: string, posicao: Posicao | null, quantos: number, tamanhoDoResumo: number }} consulta
+ * @param {{ recorte: RecorteDeResponsavel, recorteDoBot?: string | null, status?: string[], etiquetas?: string[], etiquetasModo?: string, busca?: BuscaDoInbox, posicao: Posicao | null, quantos: number, tamanhoDoResumo: number }} consulta
  * @returns {Promise<any[]>}
  */
 export function listarConversasDoInbox(tenantId, consulta) {
@@ -217,8 +291,10 @@ export function listarConversasDoInbox(tenantId, consulta) {
     recorte,
     recorteDoBot,
     status,
+    situacao,
     etiquetas,
     etiquetasModo,
+    busca,
     posicao,
     quantos,
     tamanhoDoResumo,
@@ -233,13 +309,50 @@ export function listarConversasDoInbox(tenantId, consulta) {
         AND ${condicaoDoResponsavel(recorte)}
         AND ${condicaoDoRecorteDoBot(recorteDoBot)}
         AND ${condicaoDoStatus(status)}
+        AND ${condicaoDaSituacao(situacao)}
         AND ${condicaoDasEtiquetas(etiquetas, etiquetasModo)}
+        AND ${condicaoDaBusca(busca)}
         AND ${condicaoDoCursorDaConversa(posicao)}
       ORDER BY
         COALESCE(v.ultima_mensagem_em, v.created_at) DESC,
         v.id DESC
       LIMIT
         ${quantos}
+    `,
+  );
+}
+
+/**
+ * S2-G04: de cada conversa da página, a mensagem MAIS RECENTE que casa com a busca (para o trecho
+ * destacado). Conversa sem mensagem que case (achada pelo contato ou pela pessoa) não volta.
+ *
+ * @param {string} tenantId
+ * @param {string[]} conversaIds
+ * @param {string} tsquery  só `[a-z0-9]`, `:*` e `&` (de `prepararBusca`)
+ * @returns {Promise<{ conversaId: string, mensagemId: string, texto: string }[]>}
+ */
+export function buscarMensagensQueCasam(tenantId, conversaIds, tsquery) {
+  if (conversaIds.length === 0) {
+    return Promise.resolve([]);
+  }
+
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT DISTINCT
+        ON (bm.conversa_id) bm.conversa_id::text AS "conversaId",
+        bm.id::text AS "mensagemId",
+        LEFT(coalesce(bm.conteudo, '') || ' ' || coalesce(bm.transcricao, ''), ${TAMANHO_DO_TEXTO_DA_BUSCA}::int) AS texto
+      FROM
+        modulo_atendimento.mensagens bm
+      WHERE
+        bm.tenant_id = ${tenantId}::uuid
+        AND bm.conversa_id = ANY (${conversaIds}::UUID[])
+        AND ${textoDaMensagemNormalizado('bm')} @@ to_tsquery('portuguese'::regconfig, ${tsquery})
+      ORDER BY
+        bm.conversa_id,
+        bm.created_at DESC,
+        bm.seq DESC
     `,
   );
 }
@@ -392,6 +505,7 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
         m.erro_codigo AS "erroCodigo",
         r.id::text AS "respondendoA",
         m.created_at AS "criadaEm",
+        m.ofensiva_em AS "ofensivaEm",
         to_char(m.created_at, ${FORMATO_DO_CURSOR}) AS "cursorEm",
         m.seq::text AS seq,
         li.tipo AS "leituraTipo",

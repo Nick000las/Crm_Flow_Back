@@ -46,6 +46,8 @@ export const PREFIXO_ADMIN = '/admin';
 /** Prefixo das rotas chamadas por serviço de fora (`Module.registerWebhooks`). */
 export const PREFIXO_WEBHOOKS = '/webhooks';
 
+const PREFIXO_DAS_CONVERSAS = '/atendimento/conversas';
+
 /**
  * Limite por IP em todo `/webhooks`: a Meta manda de poucos IPs e em rajada
  * (C8), então é bem maior que o do `/public`. Corpo até 1 MB.
@@ -353,6 +355,11 @@ export function urlParaLog(url) {
 
   if (caminho === PREFIXO_WEBHOOKS || caminho.startsWith(`${PREFIXO_WEBHOOKS}/`)) {
     return caminho;
+  }
+
+  // S2-G04: o texto digitado na busca do inbox é dado de cliente e não vai para o log.
+  if (caminho === PREFIXO_DAS_CONVERSAS && url.includes('?')) {
+    return `${caminho}?${url.split('?')[1].replace(/(^|&)busca=[^&]*/g, '$1busca=[oculto]')}`;
   }
 
   if (!caminho.startsWith(`${PREFIXO_PUBLICO}/`)) {

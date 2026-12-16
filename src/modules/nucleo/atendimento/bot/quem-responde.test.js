@@ -23,10 +23,10 @@ const AGORA = new Date('2026-12-12T12:00:00Z');
 const DEPOIS = new Date('2026-12-13T12:00:00Z');
 const ANTES = new Date('2026-12-11T12:00:00Z');
 const PRAZO = '2026-12-12T13:00:00Z';
-/** 17 regras = 136 pares, menos os 5 exclusivos. */
-const PARES_CONFERIDOS = 131;
-/** 2·2·2·3·2·3·2·3·2·2·2 situações × 16 combinações dos sinais do tenant. */
-const CASOS_DA_TABELA = 110_592;
+/** 18 regras = 153 pares, menos os 5 exclusivos. */
+const PARES_CONFERIDOS = 148;
+/** 2·2·2·2·3·2·3·2·3·2·2·2 situações (inclui o contato bloqueado) × 16 combinações dos sinais. */
+const CASOS_DA_TABELA = 221_184;
 /** Quantas divergências mostrar se a equivalência quebrar. */
 const AMOSTRA = 3;
 
@@ -48,6 +48,7 @@ const BASE = Object.freeze({
 
 /** O mínimo que liga cada regra, a partir da base. */
 const LIGA = Object.freeze({
+  [R.CONTATO_BLOQUEADO]: { contatoBloqueado: true },
   [R.NAO_E_ENTRADA]: { mensagem: { ...BASE.mensagem, entrada: false } },
   [R.SEM_TEXTO]: { mensagem: { ...BASE.mensagem, temTexto: false } },
   [R.CONVERSA_RESOLVIDA]: { conversaResolvida: true },
@@ -99,6 +100,7 @@ const PARES_EXCLUSIVOS = new Set([
 describe('ordem de precedência (S2-AJ04)', () => {
   it('é a escrita no contrato (docs/bot/contratos.md, "Precedência etapa × bot")', () => {
     expect(ORDEM_DE_PRECEDENCIA).toEqual([
+      'contato_bloqueado',
       'nao_e_entrada',
       'sem_texto',
       'conversa_resolvida',
@@ -244,6 +246,10 @@ describe('equivalência com o orquestrador antes do S2-AJ04 (tabela exaustiva)',
   function antes(situacao, sinais) {
     const { mensagem, conversa } = situacao;
 
+    if (situacao.contatoBloqueado) {
+      return MOTIVOS_PARA_IGNORAR.CONTATO_BLOQUEADO;
+    }
+
     if (mensagem.direcao !== 'entrada') {
       return MOTIVOS_PARA_IGNORAR.NAO_E_ENTRADA;
     }
@@ -320,29 +326,32 @@ describe('equivalência com o orquestrador antes do S2-AJ04 (tabela exaustiva)',
 
   /** Gera todas as combinações dos sinais da rodada. */
   function* combinacoes() {
-    for (const direcao of ['entrada', 'saida']) {
-      for (const texto of ['Oi', null]) {
-        for (const status of ['aberta', 'resolvida']) {
-          for (const modoIa of ['autopilot', 'shadow', 'desativado']) {
-            for (const ultimaSaidaManual of BOOLEANOS) {
-              for (const transbordoPendente of [false, true, undefined]) {
-                for (const ultimaDecisao of ['responder', 'transbordar']) {
-                  for (const janelaExpiraEm of [DEPOIS, ANTES, null]) {
-                    for (const haEntradaMaisNova of BOOLEANOS) {
-                      for (const rajadaJaRespondida of BOOLEANOS) {
-                        for (const audioSemTranscricao of BOOLEANOS) {
-                          const situacao = {
-                            mensagem: { direcao, texto },
-                            conversa: { status, modoIa, janelaExpiraEm },
-                            ultimaSaidaManual,
-                            ultimaDecisao,
-                            haEntradaMaisNova,
-                            rajadaJaRespondida,
-                            audioSemTranscricao,
-                            ...(transbordoPendente === undefined ? {} : { transbordoPendente }),
-                          };
+    for (const contatoBloqueado of BOOLEANOS) {
+      for (const direcao of ['entrada', 'saida']) {
+        for (const texto of ['Oi', null]) {
+          for (const status of ['aberta', 'resolvida']) {
+            for (const modoIa of ['autopilot', 'shadow', 'desativado']) {
+              for (const ultimaSaidaManual of BOOLEANOS) {
+                for (const transbordoPendente of [false, true, undefined]) {
+                  for (const ultimaDecisao of ['responder', 'transbordar']) {
+                    for (const janelaExpiraEm of [DEPOIS, ANTES, null]) {
+                      for (const haEntradaMaisNova of BOOLEANOS) {
+                        for (const rajadaJaRespondida of BOOLEANOS) {
+                          for (const audioSemTranscricao of BOOLEANOS) {
+                            const situacao = {
+                              contatoBloqueado,
+                              mensagem: { direcao, texto },
+                              conversa: { status, modoIa, janelaExpiraEm },
+                              ultimaSaidaManual,
+                              ultimaDecisao,
+                              haEntradaMaisNova,
+                              rajadaJaRespondida,
+                              audioSemTranscricao,
+                              ...(transbordoPendente === undefined ? {} : { transbordoPendente }),
+                            };
 
-                          yield situacao;
+                            yield situacao;
+                          }
                         }
                       }
                     }

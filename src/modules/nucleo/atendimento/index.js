@@ -2,6 +2,7 @@
  * @file Definição e registro público do módulo de atendimento (rotas, webhooks, reconcile e anonimização).
  */
 import { registrarArquivosEnviaveis } from './arquivos-enviaveis/registro.js';
+import { registrarAssinatura } from './assinatura/registro.js';
 import { registrarRotasDasPoliticas } from './bot/politicas/controllers/politicas.controller.js';
 import { CONFIGURACAO_DAS_POLITICAS } from './bot/politicas/politicas.js';
 import { registrarBot } from './bot/registro.js';
@@ -28,6 +29,7 @@ import { registrarHistoricoDaPessoa } from './historico-da-pessoa/registro.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
 import { registrarLembretes } from './lembretes/registro.js';
 import { registrarMetricas } from './metricas/registro.js';
+import { registrarModeracao } from './moderacao/registro.js';
 import { registrarNotasInternas } from './notas-internas/registro.js';
 import { CONFIGURACAO_DA_PESQUISA } from './pesquisa-de-satisfacao/configuracao.js';
 import { registrarPesquisaDeSatisfacao } from './pesquisa-de-satisfacao/registro.js';
@@ -118,6 +120,8 @@ export const atendimentoModule = {
     registrarPesquisaDeSatisfacao(app);
     registrarRespostasRapidas(app);
     registrarNotasInternas(app);
+    registrarModeracao(app);
+    registrarAssinatura(app);
   },
   // Rotas da equipe da plataforma (MASTER), sob `/admin`: uso de IA e teto.
   async registerAdminRoutes(app) {

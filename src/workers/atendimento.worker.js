@@ -38,6 +38,8 @@ import { ligarGanchoDasEtapas } from '#modules/nucleo/atendimento/gatilhos-de-et
 import { processarEventosDasEtapas } from '#modules/nucleo/atendimento/gatilhos-de-etapa/services/consumidor.service.js';
 import { FILA_DE_LEITURA_DE_IMAGEM } from '#modules/nucleo/atendimento/imagens/constants.js';
 import { lerImagemDaMensagem } from '#modules/nucleo/atendimento/imagens/services/leitura-de-imagem.service.js';
+import { devolverAdiadasVencidas } from '#modules/nucleo/atendimento/inbox/services/situacao.service.js';
+import { ADIAMENTO } from '#modules/nucleo/atendimento/inbox/situacao.constants.js';
 import { encerrarAvisos } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
 import { CONSUMIDOR_DA_PESQUISA } from '#modules/nucleo/atendimento/pesquisa-de-satisfacao/constants.js';
 import { processarEventosDaPesquisa } from '#modules/nucleo/atendimento/pesquisa-de-satisfacao/services/consumidor.service.js';
@@ -89,6 +91,8 @@ import { varrerGatilhosPorTempo } from '#modules/nucleo/automacoes/services/temp
  * - A cada minuto, o prazo de aprovação dos rascunhos do modo sombra (S1-D02).
  * - A cada minuto, a pausa do bot vencida volta ao modo de antes (S1-D07), sem esperar alguém
  *   abrir a conversa.
+ * - A cada minuto, a conversa adiada volta ao foco na data (S2-G05, INB-15) e avisa o responsável
+ *   pelo sino; cada adiamento devolve uma vez.
  * - A cada 5 s, o consumidor `atendimento_etapas` do C1 lê os `deal.*` do CRM e para o bot nas
  *   conversas da pessoa quando alguém da equipe move o card para uma etapa com "parar o bot"
  *   (S2-A09, C15 v0).
@@ -125,6 +129,31 @@ async function reprocessarExclusoes() {
     console.error('[atendimento] reprocessar exclusões pendentes falhou:', codigoDoErro(erro));
   } finally {
     rodando = false;
+  }
+}
+
+/** Uma varredura das adiadas por vez nesta instância (o `SKIP LOCKED` cuida do resto). */
+let devolvendoAdiadas = false;
+
+async function rodarDevolucaoDasAdiadas() {
+  if (devolvendoAdiadas) {
+    return;
+  }
+
+  devolvendoAdiadas = true;
+
+  try {
+    const { devolvidas, falhas } = await devolverAdiadasVencidas();
+
+    if (devolvidas > 0 || falhas > 0) {
+      console.info(
+        `[atendimento] adiadas devolvidas: ${devolvidas} (tenants com falha: ${falhas})`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] devolver adiadas falhou:', codigoDoErro(erro));
+  } finally {
+    devolvendoAdiadas = false;
   }
 }
 
@@ -619,6 +648,13 @@ async function main() {
 
   void rodarRetomadaDasPausas();
 
+  const adiadas = setInterval(
+    () => void rodarDevolucaoDasAdiadas(),
+    ADIAMENTO.INTERVALO_DA_VARREDURA_MS,
+  );
+
+  void rodarDevolucaoDasAdiadas();
+
   const automacoes = setInterval(
     () => void rodarEventosDasAutomacoes(),
     CONSUMIDOR_DAS_AUTOMACOES.INTERVALO_MS,
@@ -655,6 +691,7 @@ async function main() {
     clearInterval(resumos);
     clearInterval(prazos);
     clearInterval(pausas);
+    clearInterval(adiadas);
     clearInterval(etapas);
     clearInterval(automacoes);
     clearInterval(automacoesPorTempo);
