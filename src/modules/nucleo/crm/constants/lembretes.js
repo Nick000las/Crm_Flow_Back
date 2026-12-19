@@ -12,10 +12,12 @@ const MS_POR_MINUTO = 60_000;
 /** Canais de lembrete (M6.2 entrega `email`; M6.3 acrescenta `whatsapp`). */
 export const CANAIS_LEMBRETE = Object.freeze({
   EMAIL: 'email',
+  WHATSAPP: 'whatsapp',
 });
 
 export const OPCOES_CANAL_LEMBRETE = Object.freeze([
   Object.freeze({ key: CANAIS_LEMBRETE.EMAIL, label: 'E-mail' }),
+  Object.freeze({ key: CANAIS_LEMBRETE.WHATSAPP, label: 'WhatsApp' }),
 ]);
 
 /** Antecedências fixas decididas pelo dono (em minutos). */
@@ -37,6 +39,24 @@ export const OPCOES_ANTECEDENCIA_LEMBRETE = Object.freeze([
 
 /** Variáveis substituídas no assunto e no texto do lembrete por e-mail. */
 export const VARIAVEIS_LEMBRETE = Object.freeze(['{nome}', '{data}', '{hora}', '{empresa_tenant}']);
+
+/**
+ * Valores que a regra de WhatsApp liga a cada variável do template (M6.3). Sem mapeamento, vale
+ * o campo do CRM do próprio template.
+ */
+export const VALORES_DO_TEMPLATE_LEMBRETE = Object.freeze({
+  NOME: 'nome',
+  DATA: 'data',
+  HORA: 'hora',
+  EMPRESA_TENANT: 'empresa_tenant',
+});
+
+export const OPCOES_VALOR_DO_TEMPLATE_LEMBRETE = Object.freeze(
+  Object.values(VALORES_DO_TEMPLATE_LEMBRETE),
+);
+
+/** O lembrete do WhatsApp só confere a falha da mensagem por esta janela. */
+export const JANELA_DA_CONFERENCIA_MS = 60 * MS_POR_MINUTO;
 
 /** Limites e tempos do domínio de lembretes (M6.2). */
 export const LEMBRETES = Object.freeze({
@@ -67,6 +87,14 @@ export const MOTIVO_LEMBRETE = Object.freeze({
   OPT_OUT_EMAIL: 'opt_out_email',
   SEM_EMAIL_RESPOSTA: 'sem_email_resposta',
   ERRO_SMTP: 'erro_smtp',
+  // M6.3 (WhatsApp).
+  SEM_TELEFONE: 'sem_telefone',
+  OPT_OUT_MARKETING: 'opt_out_marketing',
+  TEMPLATE_INDISPONIVEL: 'template_indisponivel',
+  CANAL_INDISPONIVEL: 'canal_indisponivel',
+  SEM_VALOR: 'sem_valor',
+  CONTATO_DE_OUTRA_PESSOA: 'contato_de_outra_pessoa',
+  ERRO_WHATSAPP: 'erro_whatsapp',
   // Decisão do dono (19/12): na mesma tarefa, a regra de menor antecedência com a janela
   // aberta envia; as outras abertas ao mesmo tempo ficam como superadas.
   SUPERADA: 'superada',

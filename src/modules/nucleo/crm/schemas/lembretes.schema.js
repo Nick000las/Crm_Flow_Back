@@ -5,7 +5,12 @@ import { z } from 'zod';
 
 import { TEXT_LIMITS } from '#shared/constants/index.js';
 
-import { ANTECEDENCIAS_LEMBRETE_MINUTOS, CANAIS_LEMBRETE, LEMBRETES } from '../constants.js';
+import {
+  ANTECEDENCIAS_LEMBRETE_MINUTOS,
+  CANAIS_LEMBRETE,
+  LEMBRETES,
+  OPCOES_VALOR_DO_TEMPLATE_LEMBRETE,
+} from '../constants.js';
 
 const tipoAtividade = z
   .string({
@@ -15,10 +20,7 @@ const tipoAtividade = z
   .trim()
   .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o tipo de tarefa');
 
-const canal = z.enum([CANAIS_LEMBRETE.EMAIL], {
-  required_error: 'Informe o canal do lembrete',
-  invalid_type_error: 'Canal de lembrete inválido',
-});
+const MENSAGEM_CANAL = 'Canal de lembrete inválido';
 
 const antecedenciaMinutos = z
   .number({
@@ -61,14 +63,58 @@ export const salvarConfigLembretesBodySchema = z.object({
     .nullable(),
 });
 
-export const criarRegraLembreteBodySchema = z.object({
-  tipoAtividade,
-  canal,
-  antecedenciaMinutos,
-  assunto,
-  texto,
-  ativo: z.boolean({ invalid_type_error: 'Informe sim ou não para ativo' }).default(true),
-});
+const ativo = z.boolean({ invalid_type_error: 'Informe sim ou não para ativo' });
+
+const templateId = z
+  .string({
+    required_error: 'Informe o template do WhatsApp',
+    invalid_type_error: 'Template inválido',
+  })
+  .uuid('Template inválido');
+
+/** Posição da variável do template (`"1"`, `"2"`…) → o que a regra coloca nela. */
+const variaveisDoTemplate = z
+  .record(
+    z.string().regex(/^\d+$/, 'Posição de variável inválida'),
+    z.enum(OPCOES_VALOR_DO_TEMPLATE_LEMBRETE, {
+      invalid_type_error: 'Valor de variável inválido',
+      message: 'A variável aceita apenas nome, data, hora ou empresa_tenant',
+    }),
+  )
+  .superRefine((variaveis, contexto) => {
+    const posicoes = Object.keys(variaveis).map(Number);
+
+    if (new Set(posicoes).size !== posicoes.length) {
+      contexto.addIssue({ code: 'custom', message: 'Posição de variável repetida' });
+    }
+  })
+  // "07" e "7" são a mesma posição: o envio lê pela forma canônica.
+  .transform((variaveis) =>
+    Object.fromEntries(Object.entries(variaveis).map(([posicao, valor]) => [Number(posicao), valor])),
+  );
+
+export const criarRegraLembreteBodySchema = z.discriminatedUnion(
+  'canal',
+  [
+    z.object({
+      canal: z.literal(CANAIS_LEMBRETE.EMAIL),
+      tipoAtividade,
+      antecedenciaMinutos,
+      assunto,
+      texto,
+      ativo: ativo.default(true),
+    }),
+    z.object({
+      canal: z.literal(CANAIS_LEMBRETE.WHATSAPP),
+      tipoAtividade,
+      antecedenciaMinutos,
+      templateId,
+      variaveis: variaveisDoTemplate.default({}),
+      ativo: ativo.default(true),
+    }),
+  ],
+  { errorMap: () => ({ message: MENSAGEM_CANAL }) },
+);
 
 export const editarRegraLembreteBodySchema = z
   .object({
@@ -76,7 +122,9 @@ export const editarRegraLembreteBodySchema = z
     antecedenciaMinutos: antecedenciaMinutos.optional(),
     assunto: assunto.optional(),
     texto: texto.optional(),
-    ativo: z.boolean({ invalid_type_error: 'Informe sim ou não para ativo' }).optional(),
+    templateId: templateId.optional(),
+    variaveis: variaveisDoTemplate.optional(),
+    ativo: ativo.optional(),
   })
   .refine((dados) => Object.keys(dados).length > 0, {
     message: 'Informe ao menos um campo para atualizar',

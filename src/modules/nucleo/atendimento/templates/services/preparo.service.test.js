@@ -1,3 +1,4 @@
+/* eslint-disable no-magic-numbers -- posições das variáveis do template */
 /**
  * @file Testes do preparo do envio de template (S1-F03, C10): variáveis do CRM, botões e marketing.
  */
@@ -111,6 +112,60 @@ describe('prepararEnvioDeTemplate', () => {
     const manual = await prepararEnvioDeTemplate(DONO, { ...PEDIDO, valoresManuais: { 1: 'Ana' } });
 
     expect(manual.mensagem.componentes.corpo).toEqual(['Ana']);
+  });
+
+  // M6.3: o lembrete de tarefa dá os valores do sistema (nome, data, hora, empresa).
+  it('valores do sistema (só do BOT): valem mais que o campo do CRM, e o resto vem do CRM', async () => {
+    buscarTemplate.mockResolvedValue(
+      template({
+        corpo: 'Olá {{1}}, sua visita é em {{2}}.',
+        variaveis: [
+          { posicao: 1, exemplo: 'Nome', campo: 'nome' },
+          { posicao: 2, exemplo: 'Data', campo: null },
+        ],
+      }),
+    );
+
+    const preparado = await prepararEnvioDeTemplate(BOT, {
+      ...PEDIDO,
+      valoresDoSistema: { 2: '20/12/2026' },
+    });
+
+    expect(preparado.mensagem.componentes.corpo).toEqual(['Maria', '20/12/2026']);
+
+    const preparadoDoSistema = await prepararEnvioDeTemplate(BOT, {
+      ...PEDIDO,
+      valoresDoSistema: { 1: 'Ana', 2: '20/12/2026' },
+    });
+
+    expect(preparadoDoSistema.textoRenderizado).toBe('Olá Ana, sua visita é em 20/12/2026.');
+  });
+
+  it('valor do sistema não cobre a posição e o CRM também não: variavel_sem_valor', async () => {
+    buscarTemplate.mockResolvedValue(
+      template({
+        corpo: 'Olá {{1}}, sua visita é em {{2}}.',
+        variaveis: [
+          { posicao: 1, exemplo: 'Nome', campo: 'nome' },
+          { posicao: 2, exemplo: 'Data', campo: null },
+        ],
+      }),
+    );
+
+    const erro = await falha(
+      prepararEnvioDeTemplate(BOT, { ...PEDIDO, valoresDoSistema: { 1: 'Ana' } }),
+    );
+
+    expect(erro.details).toEqual({ motivo: 'variavel_sem_valor', posicoes: [2] });
+  });
+
+  it('a pessoa logada não passa valores do sistema: são ignorados', async () => {
+    const preparado = await prepararEnvioDeTemplate(DONO, {
+      ...PEDIDO,
+      valoresDoSistema: { 1: 'Invasor' },
+    });
+
+    expect(preparado.mensagem.componentes.corpo).toEqual(['Maria']);
   });
 
   it('T4: marketing em opt-out: 422 MARKETING_RECUSADO sem ler a pessoa', async () => {

@@ -11,11 +11,26 @@ import { CANAIS_LEMBRETE, ESTADO_ENVIO_LEMBRETE, LEMBRETES } from '../constants.
 
 const FIRST_RESULT_INDEX = 0;
 
+const COLUNAS_REGRA = Prisma.sql`
+  id,
+  tipo_atividade,
+  canal,
+  antecedencia_minutos,
+  assunto,
+  texto,
+  ativo,
+  template_id::text,
+  variaveis_template,
+  created_at,
+  updated_at
+`;
+
 /**
  * @typedef {{ email_resposta: string | null, updated_at: Date }} ConfigLembreteLinha
  * @typedef {{
  *   id: string, tipo_atividade: string, canal: string, antecedencia_minutos: number,
  *   assunto: string | null, texto: string | null, ativo: boolean,
+ *   template_id: string | null, variaveis_template: Record<string, string>,
  *   created_at: Date, updated_at: Date,
  * }} RegraLembreteLinha
  * @typedef {{
@@ -25,10 +40,12 @@ const FIRST_RESULT_INDEX = 0;
  * }} EnvioLembreteLinha
  * @typedef {{
  *   regra_id: string, canal: string, antecedencia_minutos: number,
- *   assunto: string, texto: string, atividade_id: string, atividade_titulo: string,
+ *   assunto: string | null, texto: string | null, template_id: string | null,
+ *   variaveis_template: Record<string, string>, atividade_id: string, atividade_titulo: string,
  *   agendada_para: Date, autor_ativo_id: string | null,
  *   lead_id: string, lead_nome: string, lead_primeiro_nome: string | null,
- *   lead_email: string | null, email_opt_out_at: Date | null, ja_superada: boolean,
+ *   lead_email: string | null, lead_telefone: string | null,
+ *   email_opt_out_at: Date | null, marketing_opt_out_at: Date | null, ja_superada: boolean,
  * }} ElegivelLembreteLinha
  */
 
@@ -82,15 +99,7 @@ export function listarRegrasLembretes(tenantId) {
     tenantId,
     (tx) => tx.$queryRaw`
       SELECT
-        id,
-        tipo_atividade,
-        canal,
-        antecedencia_minutos,
-        assunto,
-        texto,
-        ativo,
-        created_at,
-        updated_at
+        ${COLUNAS_REGRA}
       FROM
         modulo_crm.crm_lembrete_regra
       WHERE
@@ -112,15 +121,7 @@ export function buscarRegraLembretePorId(tenantId, regraId) {
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
       SELECT
-        id,
-        tipo_atividade,
-        canal,
-        antecedencia_minutos,
-        assunto,
-        texto,
-        ativo,
-        created_at,
-        updated_at
+        ${COLUNAS_REGRA}
       FROM
         modulo_crm.crm_lembrete_regra
       WHERE
@@ -137,7 +138,8 @@ export function buscarRegraLembretePorId(tenantId, regraId) {
  * @param {string} tenantId
  * @param {{
  *   tipoAtividade: string, canal: string, antecedenciaMinutos: number,
- *   assunto: string, texto: string, ativo: boolean,
+ *   assunto: string | null, texto: string | null, ativo: boolean,
+ *   templateId: string | null, variaveisTemplate: Record<string, string>,
  * }} dados
  * @returns {Promise<{ regra: RegraLembreteLinha | null, limiteAtingido: boolean }>}
  */
@@ -164,7 +166,17 @@ export function criarRegraLembrete(tenantId, dados) {
 
     const [regra] = await tx.$queryRaw`
       INSERT INTO
-        modulo_crm.crm_lembrete_regra (tenant_id, tipo_atividade, canal, antecedencia_minutos, assunto, texto, ativo)
+        modulo_crm.crm_lembrete_regra (
+          tenant_id,
+          tipo_atividade,
+          canal,
+          antecedencia_minutos,
+          assunto,
+          texto,
+          ativo,
+          template_id,
+          variaveis_template
+        )
       VALUES
         (
           ${tenantId}::uuid,
@@ -173,18 +185,12 @@ export function criarRegraLembrete(tenantId, dados) {
           ${dados.antecedenciaMinutos}::int,
           ${dados.assunto},
           ${dados.texto},
-          ${dados.ativo}::boolean
+          ${dados.ativo}::boolean,
+          ${dados.templateId}::uuid,
+          ${JSON.stringify(dados.variaveisTemplate)}::jsonb
         )
       RETURNING
-        id,
-        tipo_atividade,
-        canal,
-        antecedencia_minutos,
-        assunto,
-        texto,
-        ativo,
-        created_at,
-        updated_at
+        ${COLUNAS_REGRA}
     `;
 
     return { regra, limiteAtingido: false };
@@ -200,6 +206,7 @@ export function criarRegraLembrete(tenantId, dados) {
  * @param {{
  *   tipoAtividade?: string, antecedenciaMinutos?: number,
  *   assunto?: string, texto?: string, ativo?: boolean,
+ *   templateId?: string, variaveisTemplate?: Record<string, string>,
  * }} dados
  * @returns {Promise<{ regra: RegraLembreteLinha | null, limiteAtingido: boolean }>}
  */
@@ -264,6 +271,16 @@ export function atualizarRegraLembrete(tenantId, regraId, dados) {
       atribuicoes.push(Prisma.sql`ativo = ${dados.ativo}::boolean`);
     }
 
+    if (dados.templateId !== undefined) {
+      atribuicoes.push(Prisma.sql`template_id = ${dados.templateId}::uuid`);
+    }
+
+    if (dados.variaveisTemplate !== undefined) {
+      atribuicoes.push(
+        Prisma.sql`variaveis_template = ${JSON.stringify(dados.variaveisTemplate)}::jsonb`,
+      );
+    }
+
     atribuicoes.push(Prisma.sql`updated_at = now()`);
 
     const [regra] = await tx.$queryRaw`
@@ -274,15 +291,7 @@ export function atualizarRegraLembrete(tenantId, regraId, dados) {
         tenant_id = ${tenantId}::uuid
         AND id = ${regraId}::uuid
       RETURNING
-        id,
-        tipo_atividade,
-        canal,
-        antecedencia_minutos,
-        assunto,
-        texto,
-        ativo,
-        created_at,
-        updated_at
+        ${COLUNAS_REGRA}
     `;
 
     return { regra, limiteAtingido: false };
@@ -361,7 +370,7 @@ export function listarEnviosDaAtividade(tenantId, leadId, atividadeId) {
 }
 
 /**
- * Pares `(regra ativa de e-mail, tarefa aberta)` cuja janela de envio já
+ * Pares `(regra ativa, tarefa aberta)` cuja janela de envio já
  * abriu (`agendada_para - antecedência <= agora < agendada_para`) e ainda não
  * têm registro em `crm_lembrete_envio` para aquela data. Pessoa arquivada
  * entra; pessoa na lixeira ou anonimizada fica de fora. Vêm ordenados por
@@ -384,6 +393,8 @@ export function buscarElegiveisParaEnvio(tenantId, agora, lote = LEMBRETES.LOTE_
             r.antecedencia_minutos,
             r.assunto,
             r.texto,
+            r.template_id::text AS template_id,
+            r.variaveis_template,
             a.id AS atividade_id,
             a.titulo AS atividade_titulo,
             a.agendada_para,
@@ -392,7 +403,9 @@ export function buscarElegiveisParaEnvio(tenantId, agora, lote = LEMBRETES.LOTE_
             l.nome AS lead_nome,
             l.primeiro_nome AS lead_primeiro_nome,
             l.email AS lead_email,
+            l.telefone AS lead_telefone,
             l.email_opt_out_at,
+            l.marketing_opt_out_at,
             -- Uma regra de antecedência menor já tem registro nesta tarefa e data
             -- (enviou, falhou ou está enviando): esta ficou superada.
             EXISTS (
@@ -419,7 +432,6 @@ export function buscarElegiveisParaEnvio(tenantId, agora, lote = LEMBRETES.LOTE_
           WHERE
             r.tenant_id = ${tenantId}::uuid
             AND r.ativo = TRUE
-            AND r.canal = ${CANAIS_LEMBRETE.EMAIL}
             AND a.concluida_em IS NULL
             AND a.agendada_para IS NOT NULL
             AND a.agendada_para > (${agora}::timestamptz AT TIME ZONE 'UTC')
@@ -462,6 +474,8 @@ export function buscarElegiveisParaEnvio(tenantId, agora, lote = LEMBRETES.LOTE_
         pares.agendada_para,
         pares.atividade_id,
         pares.antecedencia_minutos,
+        -- Empate entre canais: o WhatsApp vence, sempre o mesmo.
+        (pares.canal = ${CANAIS_LEMBRETE.WHATSAPP}) DESC,
         pares.regra_id
     `,
   );
@@ -479,9 +493,11 @@ export function buscarElegiveisParaEnvio(tenantId, agora, lote = LEMBRETES.LOTE_
  *   antecedenciaMinutos: number, agendadaPara: Date, agora: Date,
  * }} dados
  * @returns {Promise<{
- *   id: string, lead_email: string | null, email_opt_out_at: Date | null,
- *   assunto: string | null, texto: string | null,
- * } | undefined>}  `assunto` e `texto`: os da regra agora, não os do lote
+ *   id: string, lead_email: string | null, lead_telefone: string | null,
+ *   email_opt_out_at: Date | null, marketing_opt_out_at: Date | null,
+ *   assunto: string | null, texto: string | null, template_id: string | null,
+ *   variaveis_template: Record<string, string>,
+ * } | undefined>}  o conteúdo (`assunto`, `texto`, `template_id`, `variaveis_template`) é o da regra agora, não o do lote
  */
 export function reservarEnvioLembrete(tenantId, dados) {
   return getTenantClient(tenantId, (tx) =>
@@ -490,9 +506,13 @@ export function reservarEnvioLembrete(tenantId, dados) {
         atual AS (
           SELECT
             l.email AS lead_email,
+            l.telefone AS lead_telefone,
             l.email_opt_out_at,
+            l.marketing_opt_out_at,
             r.assunto,
-            r.texto
+            r.texto,
+            r.template_id::text AS template_id,
+            r.variaveis_template
           FROM
             modulo_crm.crm_lembrete_regra r
             JOIN modulo_crm.crm_activity a ON a.tenant_id = r.tenant_id
@@ -534,7 +554,10 @@ export function reservarEnvioLembrete(tenantId, dados) {
             ${dados.canal},
             ${dados.antecedenciaMinutos}::int,
             (${dados.agendadaPara}::timestamptz AT TIME ZONE 'UTC'),
-            atual.lead_email,
+            CASE
+              WHEN ${dados.canal} = ${CANAIS_LEMBRETE.WHATSAPP} THEN atual.lead_telefone
+              ELSE atual.lead_email
+            END,
             ${ESTADO_ENVIO_LEMBRETE.ENVIANDO}
           FROM
             atual
@@ -547,9 +570,13 @@ export function reservarEnvioLembrete(tenantId, dados) {
       SELECT
         inserido.id,
         atual.lead_email,
+        atual.lead_telefone,
         atual.email_opt_out_at,
+        atual.marketing_opt_out_at,
         atual.assunto,
-        atual.texto
+        atual.texto,
+        atual.template_id,
+        atual.variaveis_template
       FROM
         inserido
         CROSS JOIN atual
@@ -563,14 +590,14 @@ export function reservarEnvioLembrete(tenantId, dados) {
  *
  * @param {string} tenantId
  * @param {Date} limite
- * @param {string} motivo
+ * @param {{ email: string, whatsapp: string }} motivos  o motivo da falha, por canal
  * @param {string} erro
  * @returns {Promise<{
- *   envio_id: string, atividade_id: string, atividade_titulo: string,
+ *   envio_id: string, canal: string, atividade_id: string, atividade_titulo: string,
  *   lead_id: string, lead_nome: string, autor_ativo_id: string | null,
  * }[]>}
  */
-export function recuperarEnviosPresos(tenantId, limite, motivo, erro) {
+export function recuperarEnviosPresos(tenantId, limite, motivos, erro) {
   return getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
@@ -579,7 +606,10 @@ export function recuperarEnviosPresos(tenantId, limite, motivo, erro) {
           UPDATE modulo_crm.crm_lembrete_envio
           SET
             estado = ${ESTADO_ENVIO_LEMBRETE.FALHOU},
-            motivo = ${motivo},
+            motivo = CASE
+              WHEN canal = ${CANAIS_LEMBRETE.WHATSAPP} THEN ${motivos.whatsapp}
+              ELSE ${motivos.email}
+            END,
             erro = ${erro},
             updated_at = now()
           WHERE
@@ -588,11 +618,13 @@ export function recuperarEnviosPresos(tenantId, limite, motivo, erro) {
             AND updated_at < ${limite}::timestamptz
           RETURNING
             id,
+            canal,
             atividade_id,
             lead_id
         )
       SELECT
         p.id AS envio_id,
+        p.canal,
         p.atividade_id,
         a.titulo AS atividade_titulo,
         p.lead_id,
@@ -617,7 +649,8 @@ export function recuperarEnviosPresos(tenantId, limite, motivo, erro) {
  *
  * @param {string} tenantId
  * @param {string} envioId
- * @param {{ estado: string, motivo?: string | null, erro?: string | null, enviadoEm?: Date | null }} dados
+ * @param {{ estado: string, motivo?: string | null, erro?: string | null,
+ *   enviadoEm?: Date | null, mensagemId?: string | null }} dados
  */
 export function atualizarEnvioLembrete(tenantId, envioId, dados) {
   return getTenantClient(
@@ -629,6 +662,7 @@ export function atualizarEnvioLembrete(tenantId, envioId, dados) {
         motivo = ${dados.motivo ?? null},
         erro = ${dados.erro ?? null},
         enviado_em = ${dados.enviadoEm ?? null},
+        mensagem_id = COALESCE(${dados.mensagemId ?? null}::uuid, mensagem_id),
         updated_at = now()
       WHERE
         tenant_id = ${tenantId}::uuid
@@ -661,4 +695,83 @@ export function registrarOptOutEmailPublico(tenantId, leadId) {
         AND anonimizado_em IS NULL
     `,
   );
+}
+
+/**
+ * Os envios de WhatsApp aceitos pelo atendimento na última hora cuja falha ainda não foi vista:
+ * a mensagem pode falhar na fila ou a Meta recusar depois, e só o atendimento sabe.
+ *
+ * @param {string} tenantId
+ * @param {Date} desde
+ * @returns {Promise<{
+ *   envio_id: string, mensagem_id: string, atividade_id: string, atividade_titulo: string,
+ *   lead_id: string, lead_nome: string, autor_ativo_id: string | null,
+ * }[]>}
+ */
+export function buscarEnviosParaConferir(tenantId, desde) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        e.id AS envio_id,
+        e.mensagem_id::text AS mensagem_id,
+        e.atividade_id,
+        a.titulo AS atividade_titulo,
+        e.lead_id,
+        l.nome AS lead_nome,
+        u.id AS autor_ativo_id
+      FROM
+        modulo_crm.crm_lembrete_envio e
+        JOIN modulo_crm.crm_activity a ON a.tenant_id = e.tenant_id
+        AND a.id = e.atividade_id
+        JOIN modulo_crm.leads l ON l.tenant_id = e.tenant_id
+        AND l.id = e.lead_id
+        LEFT JOIN public.usuarios u ON u.tenant_id = e.tenant_id
+        AND u.id = a.autor_id
+        AND u.ativo = TRUE
+        AND u.role IN ('DONO', 'OPERADOR')
+      WHERE
+        e.tenant_id = ${tenantId}::uuid
+        AND e.canal = ${CANAIS_LEMBRETE.WHATSAPP}
+        AND e.estado = ${ESTADO_ENVIO_LEMBRETE.ENVIADO}
+        AND e.entrega_conferida_em IS NULL
+        AND e.mensagem_id IS NOT NULL
+        AND e.enviado_em > ${desde}::timestamptz
+      ORDER BY
+        e.enviado_em
+      LIMIT
+        ${LEMBRETES.LOTE_POR_TENANT}::int
+    `,
+  );
+}
+
+/**
+ * Registra que o atendimento informou falha da mensagem: o envio passa a `falhou`. Só age se
+ * ainda estava `enviado` e sem falha vista (dois jobs não avisam duas vezes).
+ *
+ * @param {string} tenantId
+ * @param {string} envioId
+ * @param {{ motivo: string, erro: string }} falha
+ * @returns {Promise<boolean>} `true` se este processo registrou a falha
+ */
+export async function registrarFalhaDaEntrega(tenantId, envioId, { motivo, erro }) {
+  const linhas = await getTenantClient(
+    tenantId,
+    (tx) => tx.$executeRaw`
+      UPDATE modulo_crm.crm_lembrete_envio
+      SET
+        estado = ${ESTADO_ENVIO_LEMBRETE.FALHOU},
+        motivo = ${motivo},
+        erro = ${erro},
+        entrega_conferida_em = now(),
+        updated_at = now()
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${envioId}::uuid
+        AND estado = ${ESTADO_ENVIO_LEMBRETE.ENVIADO}
+        AND entrega_conferida_em IS NULL
+    `,
+  );
+
+  return linhas > 0;
 }

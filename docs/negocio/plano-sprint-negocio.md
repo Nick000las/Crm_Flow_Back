@@ -715,7 +715,46 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
   - uma regra excluída e recriada lembra de novo as tarefas abertas: o índice único é por regra;
   - `{nome}` vem do cadastro da pessoa: o texto plano não é escapado (o HTML é), e o risco é baixo.
 
-**Aceite do M6.3:** escrito no início do sub-marco.
+**Decisões do dono para o M6.3 (21/12)**
+- **Variáveis do template:** na regra, o DONO liga cada variável do template a `{nome}`, `{data}`, `{hora}` ou `{empresa_tenant}`. A variável que a regra não ligar usa o campo da pessoa que o template já tem. Sem valor possível, a regra não é criada (400) e, se o dado sumir na hora do envio, o lembrete falha com esse motivo.
+- **Dois canais na mesma tarefa:** vale a decisão de 19/12 para qualquer canal: só a regra de menor antecedência envia, e as outras ficam `superada`.
+- **Pessoa sem telefone ou com telefone inválido:** o lembrete não sai, fica no histórico com o motivo `sem_telefone` e o sino avisa (autor, ou DONOs sem autor), como na pessoa sem e-mail.
+- **Resposta da pessoa:** a conversa aberta pelo lembrete segue o fluxo de qualquer conversa nova (caixa de entrada e bot do tenant).
+- **Assumido a partir das decisões anteriores (confirme no relatório):** a pessoa com opt-out de marketing não recebe o WhatsApp e isso entra no histórico como `ignorado`, sem sino, como no opt-out de e-mail. O opt-out de e-mail não bloqueia o WhatsApp, e o de marketing não bloqueia o e-mail.
+
+**Fatos do código para o M6.3**
+- O envio de template exige uma conversa já existente (`prepararEnvioDeTemplate` e `enviarMensagem`). Só a mensagem recebida cria contato e conversa (`gravarMensagemDeEntrada`).
+- A variável do template só se liga a um campo da pessoa, e o BOT ignora valores manuais.
+- `enviarMensagem` grava a mensagem e a põe numa fila: o estado volta `pendente`. A Meta pode recusar depois; o estado final fica na mensagem da conversa.
+- Telefone: `leads.telefone` está em E.164; o contato do WhatsApp é `contatos_canal.identificador_externo` (só dígitos, com DDI), único por canal, com `chave_telefone` para casar números com e sem o nono dígito.
+- Conversa: no máximo uma não resolvida por contato.
+- O CRM chama o atendimento só por `obterApiPublica('atendimento')`, sem import e sem FK para as tabelas do atendimento.
+
+**Aceite do M6.3**
+- [x] O DONO cria regra de canal WhatsApp: escolhe um template aprovado de categoria aceita e liga as variáveis. Template inexistente, não aprovado ou de outra categoria → 400; variável sem ligação e sem campo da pessoa → 400; ligação para posição que o template não tem → 400. O limite de 3 por tipo conta os dois canais, e o OPERADOR recebe 403. Regra de WhatsApp não exige o e-mail para respostas. Evidência: `lembretes-whatsapp.db.test.js` (criação, 400 por template/variável/posição, teto de 3 nos dois canais, OPERADOR 403) e `lembretes-whatsapp.service.test.js`.
+- [x] O lembrete sai pelo template, pelo canal dele, com as variáveis trocadas (`{data}` e `{hora}` no fuso do tenant). Sem conversa, o atendimento abre contato e conversa ligados à pessoa; com conversa não resolvida da pessoa naquele canal, reaproveita. Evidência: `lembrete-template.db.test.js` (abre contato e conversa ligados à pessoa, reaproveita, casa por chave de telefone) e o e2e do CRM (mensagem `Olá Maria, sua consulta é em 20/12/2026.`).
+- [x] A idempotência, a remarcação, a janela, a regra da vez e as exclusões (concluída, passada, lixeira, anonimizada) valem para os dois canais, com a mesma lógica do e-mail. Evidência: e2e: duas execuções concorrentes enviam uma vez; remarcada lembra de novo na mesma conversa; dois canais, só a menor antecedência (`superada`).
+- [x] Opt-out de marketing não recebe WhatsApp (`ignorado`, sem sino); o opt-out de e-mail não bloqueia o WhatsApp. Evidência: e2e e unitário: `ignorado/opt_out_marketing` sem sino; o opt-out de e-mail não bloqueia.
+- [x] Falhas ficam no histórico e tocam o sino: `sem_telefone`, `template_indisponivel`, `canal_indisponivel`, `sem_valor`, `contato_de_outra_pessoa` e a recusa da Meta depois do envio (conferida pelo job). Evidência: unitário (7 recusas mapeadas) e e2e: `sem_telefone` com sino; falha informada depois vira `falhou/erro_whatsapp`, com sino uma vez só.
+- [x] O histórico mostra o canal e o estado, sem expor o erro cru. Evidência: e2e: histórico sem a propriedade `erro`.
+- [x] A migration e a abertura de conversa de saída respeitam RLS, FK e GRANT; `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam. Evidência: migrations 0118/0119 sem tabela nova (RLS e GRANT herdados); suíte de banco completa 4244 passados, `rls`, `fk` e isolamento incluídos.
+
+**Fechamento do M6.3 (21/12)**
+- Testes escritos antes: o preparo com `valoresDoSistema` falhou antes da mudança; os testes do CRM falharam (25 de 39) antes do service. Evidência em `m6-3-red.txt` da sessão.
+- Verificação: lint limpo; unitários verdes; suíte de banco (CRM, atendimento, core, api e workers) 4244 + 108 passados.
+- Revisão Sonnet, rodada 1 (sem crítico; 1 alto e 8 médios tratados):
+  - telefone estrangeiro com `+` não ganha mais o 55; zero de tronco é descartado;
+  - a conversa da pessoa só é reaproveitada se o contato for o número atual do CRM;
+  - template com botão de link dinâmico não serve (falharia sempre);
+  - posições `"07"`/`"7"` normalizadas e duplicadas recusadas;
+  - recusa de marketing por CRM fora do ar ou sem pessoa vira falha com sino, e não opt-out;
+  - o resultado do envio é gravado em duas tentativas;
+  - só o 404 do template vira `template_indisponivel`;
+  - índice da conferência refeito (0119);
+  - o OPERADOR não recebe `opcoes.templates`;
+  - ligação do contato à pessoa protegida contra corrida; empate de antecedência entre canais: o WhatsApp vence.
+- Não tratado (registrado): a chave de telefone de número estrangeiro no atendimento segue a regra antiga (acha por `identificador_externo`); a conferência olha só 1 hora; sem CHECK no banco contra assunto/texto em regra de WhatsApp.
+- Para o dono: (1) o opt-out de marketing bloqueia o WhatsApp mesmo com template de categoria utility; (2) a conferência de falha dura 1 hora depois do envio.
 
 ### M7: financeiro base
 

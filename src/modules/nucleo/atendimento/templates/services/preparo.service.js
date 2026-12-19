@@ -33,7 +33,8 @@ import { apiDoCrm, atorBotDoTenant, listarCamposDoTemplate } from './campos.serv
  * @typedef {{ tenantId: string, usuarioId: string, papel: string, origem?: string }} Ator
  */
 
-const SUFIXO_DE_URL_DINAMICA = '{{1}}';
+export const SUFIXO_DE_URL_DINAMICA = '{{1}}';
+
 const SITUACAO_ANONIMIZADA = 'anonimizada';
 
 /**
@@ -255,15 +256,24 @@ function textoRenderizado({ cabecalho, corpo, rodape }, valores) {
 /**
  * Monta a mensagem para o envio do C9. `valoresManuais` (posição → texto) e `valoresDosBotoes`
  * valem só para pessoa: com o BOT são ignorados, e variável sem valor impede o envio. O valor do CRM,
- * quando existe, vale mais que o manual. A `categoria` vai sempre na mensagem (o envio recusa
- * marketing por ela).
+ * quando existe, vale mais que o manual. `valoresDoSistema` (posição → texto) é o contrário: só o
+ * BOT (o sistema, como o lembrete de tarefa do M6.3) os passa, e valem mais que o campo do CRM.
+ * A `categoria` vai sempre na mensagem (o envio recusa marketing por ela).
  *
  * @param {Ator} ator
  * @param {{ templateId: string, conversaId: string, pessoaId?: string | null,
- *   valoresManuais?: Record<string, string>, valoresDosBotoes?: Record<string, string> }} pedido
+ *   valoresManuais?: Record<string, string>, valoresDosBotoes?: Record<string, string>,
+ *   valoresDoSistema?: Record<string, string> }} pedido
  */
 export async function prepararEnvioDeTemplate(ator, pedido) {
-  const { templateId, conversaId, pessoaId, valoresManuais = {}, valoresDosBotoes = {} } = pedido;
+  const {
+    templateId,
+    conversaId,
+    pessoaId,
+    valoresManuais = {},
+    valoresDosBotoes = {},
+    valoresDoSistema = {},
+  } = pedido;
   const { tenantId } = ator;
   const ehBot = ator.papel === ROLES.BOT;
   const template = uuidSchema.safeParse(templateId).success
@@ -301,6 +311,14 @@ export async function prepararEnvioDeTemplate(ator, pedido) {
 
   const posicoes = [...new Set(posicoesDasVariaveis(template.corpo))].toSorted((a, b) => a - b);
   const valores = await valoresDoCrm(tenantId, conversa.pessoaId, template.variaveis);
+
+  for (const [posicao, texto] of ehBot ? Object.entries(valoresDoSistema) : []) {
+    const limpo = limparTexto(texto);
+
+    if (limpo) {
+      valores.set(Number(posicao), limpo);
+    }
+  }
 
   for (const posicao of posicoes) {
     const manual = ehBot ? '' : limparTexto(valoresManuais[posicao]);

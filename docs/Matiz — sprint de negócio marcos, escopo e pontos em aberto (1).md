@@ -216,6 +216,8 @@ O marco separa dois remetentes: os e-mails da plataforma saem pelo e-mail da Mat
 
 **Pronto quando:** um tenant configura um lembrete, escolhe o canal e o contato recebe pelo canal escolhido; a resposta por e-mail cai no lead; os avisos da plataforma saem pelo domínio da Matiz.
 
+- [x] Lembrete por e-mail e por WhatsApp (um canal por regra, sem queda de um para o outro): back pronto em 19/12 (e-mail) e 21/12/2026 (WhatsApp); plano em docs/negocio/plano-sprint-negocio.md (M6.2 e M6.3). Resposta por e-mail cair no lead e endereço de entrada por tenant: fora desta entrega.
+
 ## Marco 7 — Financeiro base
 
 O marco entrega um núcleo financeiro genérico, igual para qualquer negócio, com as regras de cada vertical como configuração por tenant, usado também pela própria Matiz.

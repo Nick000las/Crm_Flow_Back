@@ -27,6 +27,14 @@ const repoMock = vi.hoisted(() => ({
   recuperarEnviosPresos: vi.fn(),
   atualizarEnvioLembrete: vi.fn(),
   registrarOptOutEmailPublico: vi.fn(),
+  buscarEnviosParaConferir: vi.fn().mockResolvedValue([]),
+  registrarFalhaDaEntrega: vi.fn(),
+}));
+
+const atendimentoMock = vi.hoisted(() => ({
+  listarTemplatesDeLembrete: vi.fn().mockResolvedValue([]),
+  enviarTemplateDeLembrete: vi.fn(),
+  estadoDasMensagens: vi.fn(),
 }));
 
 const schemaMock = vi.hoisted(() => ({
@@ -43,6 +51,7 @@ const usuariosMock = vi.hoisted(() => ({
 
 vi.mock('../adapters/crm-lembretes.repository.js', () => repoMock);
 vi.mock('./field-schema.service.js', () => schemaMock);
+vi.mock('../adapters/atendimento-lembretes.api.js', () => atendimentoMock);
 vi.mock('#core/notificacoes/notificacoes.js', () => notificacoesMock);
 vi.mock('../adapters/usuarios.repository.js', () => usuariosMock);
 
@@ -68,6 +77,7 @@ describe('M6.2: regras de negócio de lembretes por e-mail', () => {
     process.env.FRONTEND_URL = 'https://app.matiz.test';
 
     repoMock.recuperarEnviosPresos.mockResolvedValue([]);
+    repoMock.buscarEnviosParaConferir.mockResolvedValue([]);
 
     schemaMock.obterSchemaCampos.mockResolvedValue({
       listas: {

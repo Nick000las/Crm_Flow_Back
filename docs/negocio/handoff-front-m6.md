@@ -166,3 +166,63 @@ O link do e-mail leva ao front em `/lembretes/descadastro?token=…`.
 - O link não expira.
 - O descadastro só marca o opt-out de e-mail. O de marketing não muda.
 
+## M6.3: lembretes de tarefa por WhatsApp
+
+### O que mudou
+
+A regra de lembrete ganhou um segundo canal, `whatsapp`. O contato da tarefa recebe uma mensagem de **template aprovado pela Meta**, que o DONO escolhe na regra. O atendimento abre a conversa da pessoa (ou reaproveita a que já está aberta) e a resposta cai na caixa de entrada como qualquer conversa nova.
+
+O front precisa de:
+- o seletor de canal na regra (`email` ou `whatsapp`);
+- para WhatsApp: o seletor de template e o mapeamento das variáveis;
+- os novos motivos no histórico de envios da tarefa.
+
+### Configuração (só DONO)
+
+As rotas são as mesmas do M6.2. O `GET /crm/configuracoes/lembretes` traz mais dois campos em `opcoes`:
+- `opcoes.canais` agora tem `email` e `whatsapp`;
+- `opcoes.templates`: os templates que servem ao lembrete (aprovados, de categoria aceita e de canal ativo): `{ id, canalId, nome, categoria, corpo, posicoes: number[], posicoesComCampo: number[] }`. `corpo` traz o texto com `{{1}}`, `{{2}}`…;
+- `opcoes.valoresDeVariavel`: `["nome", "data", "hora", "empresa_tenant"]`.
+
+`POST /crm/configuracoes/lembretes/regras`, canal WhatsApp:
+
+```json
+{ "tipoAtividade": "reuniao", "canal": "whatsapp", "antecedenciaMinutos": 60,
+  "templateId": "…", "variaveis": { "1": "nome", "2": "data" }, "ativo": true }
+```
+
+- **`variaveis`:** posição da variável do template → o que a regra coloca nela. As chaves são as posições (`"1"`, `"2"`…) e os valores vêm de `opcoes.valoresDeVariavel`. `nome` é o primeiro nome; `data` e `hora` vêm no fuso do tenant; `empresa_tenant` é o nome do tenant.
+- **Posição sem ligação:** se o template já liga a posição a um campo da pessoa (ela está em `posicoesComCampo`), não precisa mapear. Se não está, o mapeamento é obrigatório.
+- **400**, no campo `templateId`: template inexistente, não aprovado, de categoria não aceita ou de canal inativo.
+- **400**, no campo `variaveis`: posição sem valor possível, ou posição que o template não tem.
+- A regra de WhatsApp **não** exige o e-mail para respostas, e não leva `assunto` nem `texto`.
+- O limite de **3 regras por tipo de tarefa** conta os dois canais juntos.
+- `PUT …/regras/:id`: aceita também `templateId` e `variaveis`. Regra de e-mail não aceita esses campos, e regra de WhatsApp não aceita `assunto` nem `texto` (400). Ao mexer no template, no mapeamento ou ao reativar a regra, o back confere o template de novo.
+
+`Regra` ganhou `templateId` (`null` no e-mail) e `variaveis` (`{}` no e-mail).
+
+### Histórico de envios da tarefa
+
+O formato é o do M6.2. Novos motivos:
+
+| `estado` | `motivo` | Texto sugerido |
+| --- | --- | --- |
+| `ignorado` | `opt_out_marketing` | "Não enviado: o contato pediu para não receber mensagens de marketing" |
+| `falhou` | `sem_telefone` | "Não enviado: o contato não tem um telefone válido" |
+| `falhou` | `template_indisponivel` | "Não enviado: o template não está mais disponível" |
+| `falhou` | `canal_indisponivel` | "Não enviado: o canal de WhatsApp não está ativo" |
+| `falhou` | `sem_valor` | "Não enviado: faltou um valor para preencher o template" |
+| `falhou` | `contato_de_outra_pessoa` | "Não enviado: o número já está ligado a outra pessoa no WhatsApp" |
+| `falhou` | `erro_whatsapp` | "Não foi possível entregar o lembrete pelo WhatsApp" |
+
+- `destinatario` é o telefone da pessoa.
+- `enviado` quer dizer que o atendimento aceitou a mensagem. Se a fila ou a Meta recusarem depois, o job muda o envio para `falhou` com `erro_whatsapp` (conferência de até 1 hora) e toca o sino. A tela deve ler o estado de novo ao abrir, e não fixar o `enviado`.
+- Com dois canais na mesma tarefa, vale a regra de antes: só a menor antecedência envia, de qualquer canal; as outras ficam `superada`.
+
+### Sino
+
+Os mesmos avisos do M6.2: autor da tarefa, ou DONOs sem autor. As falhas novas acima tocam o sino. O opt-out de marketing não toca.
+
+### Opt-outs
+
+O WhatsApp só respeita o opt-out de **marketing**. O de e-mail não bloqueia o WhatsApp, e o de marketing não bloqueia o e-mail. Deixe isso claro nos textos dos dois campos da pessoa.

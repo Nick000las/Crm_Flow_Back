@@ -42,9 +42,15 @@ export function registrarRotasLembretes(app) {
   const comAtividades = { preHandler: [exigirFeature(CRM_FEATURES.ATIVIDADES)] };
 
   app.get('/crm/configuracoes/lembretes', async (req, reply) => {
-    const { tenantId } = req.tenantContext;
+    const { tenantId, role } = req.tenantContext;
 
-    return sendSuccess(reply, await obterConfiguracoesDeLembretes(tenantId));
+    // Os templates são de quem monta as regras; o OPERADOR só lê as regras.
+    return sendSuccess(
+      reply,
+      await obterConfiguracoesDeLembretes(tenantId, {
+        incluirTemplates: PAPEIS_GESTAO.includes(role),
+      }),
+    );
   });
 
   app.put('/crm/configuracoes/lembretes', apenasGestao, async (req, reply) => {

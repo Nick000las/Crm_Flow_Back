@@ -269,3 +269,11 @@ export const VALOR_DE_PREVIA = '-';
 
 /** Teto do texto que o corpo da requisição aceita por variável (o preparo ainda corta). */
 export const VALOR_NO_PEDIDO_MAX = 1_000;
+
+/** `details.motivo` da recusa do envio do lembrete de tarefa (M6.3); o CRM os traduz em histórico. */
+export const MOTIVOS_DO_LEMBRETE = Object.freeze({
+  TELEFONE_INVALIDO: 'telefone_invalido',
+  TEMPLATE_INDISPONIVEL: 'template_indisponivel',
+  CANAL_INDISPONIVEL: 'canal_indisponivel',
+  CONTATO_DE_OUTRA_PESSOA: 'contato_de_outra_pessoa',
+});
