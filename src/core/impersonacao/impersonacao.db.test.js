@@ -441,6 +441,11 @@ rodar('M4: impersonação no banco', { timeout: TIMEOUT_MS }, () => {
         },
         { method: 'POST', url: `/crm/leads/${criado.json().data.id}/anonimizar` },
         { method: 'PUT', url: '/crm/configuracoes/lgpd', payload: {} },
+        // M6.2: o Reply-To e as regras mandam e-mail em nome do tenant.
+        { method: 'PUT', url: '/crm/configuracoes/lembretes', payload: {} },
+        { method: 'POST', url: '/crm/configuracoes/lembretes/regras', payload: {} },
+        { method: 'PUT', url: `/crm/configuracoes/lembretes/regras/${randomUUID()}`, payload: {} },
+        { method: 'DELETE', url: `/crm/configuracoes/lembretes/regras/${randomUUID()}` },
         { method: 'POST', url: `/impersonacoes/${id}/revogar` },
         { method: 'POST', url: `/impersonacoes/${id}/aprovar`, payload: {} },
         { method: 'POST', url: `/impersonacoes/${id}/recusar` },

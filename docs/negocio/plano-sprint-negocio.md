@@ -655,6 +655,12 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - **Tarefa sem autor** (bot, importação, usuário removido): o sino da falha vai para os DONOs ativos.
 - **Sem interruptor:** o lembrete depende só de existir regra ativa.
 
+**Decisões do dono para o M6.2, rodada 2 (19/12, vindas da revisão)**
+- **Várias janelas abertas ao mesmo tempo na mesma tarefa:** só a regra de menor antecedência envia. As outras ficam no histórico como `ignorado`, com o motivo `superada`.
+- **Mesclagem de pessoas:**
+  - se qualquer uma das duas tinha opt-out, de e-mail ou de marketing, a que fica passa a ter, com a data mais antiga;
+  - isso vale mesmo que o usuário escolha o lado sem opt-out.
+
 **Fatos do código para o M6.2**
 - O e-mail da pessoa é a coluna `leads.email` (Camada 1). Os estados da pessoa são `archived_at` e `deleted_at`.
 - O opt-out segue o padrão do `optOutMarketing` (M15). Os pontos a mexer:
@@ -670,14 +676,44 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - `agendada_para` é TIMESTAMP sem fuso, lido como UTC (convenção do código).
 
 **Aceite do M6.2**
-- [ ] O DONO cria até 3 regras por tipo de tarefa: canal e-mail, antecedência (15 min, 1 h, 2 h, 1 dia ou 2 dias), assunto e texto com `{nome}`, `{data}`, `{hora}` e `{empresa_tenant}`. A 4ª regra devolve 400; o OPERADOR recebe 403.
-- [ ] O DONO configura o "e-mail para respostas". Sem ele, ativar uma regra de e-mail devolve 400, e o envio falha com esse motivo.
-- [ ] O lembrete sai com o nome do tenant no remetente, o Reply-To do tenant, o texto com as variáveis trocadas e o link de descadastro.
-- [ ] Uma vez por (regra, tarefa, data), mesmo com o job repetido ou concorrente. A tarefa remarcada lembra de novo na data nova.
-- [ ] A tarefa criada já dentro da antecedência, mas antes da data, envia na hora. Não envia: tarefa concluída, excluída ou com a data passada, nem pessoa na lixeira. A pessoa arquivada recebe.
-- [ ] O opt-out de e-mail por contato, marcado pelo tenant ou pelo link assinado, impede o envio e fica no histórico com o motivo, sem sino. É separado do opt-out de marketing.
-- [ ] Na falha (incluindo a pessoa sem e-mail), o sino vai para o autor da tarefa, ou para os DONOs ativos se não houver autor. O histórico de envios da tarefa é visível para quem vê a pessoa.
-- [ ] As tabelas novas têm RLS, FK e GRANT; `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam.
+- [x] O DONO cria até 3 regras por tipo de tarefa: canal e-mail, antecedência (15 min, 1 h, 2 h, 1 dia ou 2 dias), assunto e texto com `{nome}`, `{data}`, `{hora}` e `{empresa_tenant}`. A 4ª regra devolve 400; o OPERADOR recebe 403. Evidência: `lembretes.db.test.js` (3 regras, 4ª → 400, OPERADOR → 403) e `lembretes.service.test.js` (tipo inexistente ou desativado → 400).
+- [x] O DONO configura o "e-mail para respostas". Sem ele, ativar uma regra de e-mail devolve 400, e o envio falha com esse motivo. Evidência: `lembretes.db.test.js` (ativar sem e-mail → 400; envio sem ele → `sem_email_resposta`) e `lembretes.service.test.js` (só ativar exige).
+- [x] O lembrete sai com o nome do tenant no remetente, o Reply-To do tenant, o texto com as variáveis trocadas e o link de descadastro. Evidência: `lembretes.db.test.js` (remetente com o nome do tenant, Reply-To, `{nome}`, `{data}` e `{hora}` no fuso, link `/lembretes/descadastro?token=`) e `lembretes-texto.service.test.js`.
+- [x] Uma vez por (regra, tarefa, data), mesmo com o job repetido ou concorrente. A tarefa remarcada lembra de novo na data nova. Evidência: `lembretes.db.test.js` (2 jobs concorrentes → 1 e-mail; remarcada envia de novo; várias janelas → 1 e-mail e as outras `superada`, também em empate) e `lembretes.service.test.js` (a regra da vez sem reserva não marca as outras).
+- [x] A tarefa criada já dentro da antecedência, mas antes da data, envia na hora. Não envia: tarefa concluída, excluída ou com a data passada, nem pessoa na lixeira. A pessoa arquivada recebe. Evidência: `lembretes.db.test.js` (na hora dentro da janela; concluída, passada e lixeira não; arquivada sim; anonimizada não reserva).
+- [x] O opt-out de e-mail por contato, marcado pelo tenant ou pelo link assinado, impede o envio e fica no histórico com o motivo, sem sino. É separado do opt-out de marketing. Evidência: `lembretes.db.test.js` (opt-out pelo link e manual → `ignorado` sem sino; o de marketing não muda) e `mesclagem.service.test.js` (o opt-out passa na mesclagem).
+- [x] Na falha (incluindo a pessoa sem e-mail), o sino vai para o autor da tarefa, ou para os DONOs ativos se não houver autor. O histórico de envios da tarefa é visível para quem vê a pessoa. Evidência: `lembretes.db.test.js` (sino do autor; sem autor → DONOs; OPERADOR recebe 404 em pipeline oculto; histórico sem `erro`).
+- [x] As tabelas novas têm RLS, FK e GRANT; `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam. Evidência: `rls-coverage`, `tenant-fk-coverage` e `tenant-isolation` passam; RLS com WITH CHECK e GRANT na migration 0115.
+
+**Fechamento do M6.2 (19/12/2026)**
+- **Origem:** a implementação foi escrita em 14/12 numa sessão que não chegou ao fechamento. Ela foi auditada em 18/12 contra os critérios acima.
+- **Evidência vermelha:** não há registro dela, porque o scratchpad daquela sessão foi limpo. Os testes novos das correções abaixo falharam antes da correção, pelo motivo certo.
+- **Verde:**
+  - `pnpm test`;
+  - os testes de banco do CRM, do core de e-mail e tenant, de impersonação e de cobertura de RLS e FK (1613 na rodada completa);
+  - lint sem erro nos arquivos do M6.2.
+  - No disco C: havia 483 MB livres (`ENOSPC`), então os testes rodaram com a pasta temporária no D:.
+- **Revisão Sonnet, rodada 1** (nada crítico, nenhum vazamento entre tenants). Corrigido:
+  - o opt-out passa na mesclagem (decisão do dono);
+  - a escrita da configuração é bloqueada na impersonação;
+  - a pessoa anonimizada não gera falha nem sino;
+  - a falta de configuração do servidor (`EMAIL_TOKEN_KEY`, `FRONTEND_URL`) não reserva nem queima lembretes;
+  - o histórico não expõe o erro cru do SMTP;
+  - a reserva revalida tipo, canal e antecedência e usa o texto atual da regra;
+  - editar uma regra ativa não exige o e-mail para respostas; só ativar exige;
+  - várias janelas abertas resultam num e-mail só (decisão do dono);
+  - índice em `crm_lembrete_envio(regra_id)` (migration 0117).
+- **Revisão Sonnet, rodada 2.** Corrigido:
+  - a regra da vez sem reserva não deixa as outras como superadas;
+  - o lote corta por tarefa, não por linha;
+  - uma regra menor já registrada marca as maiores como superadas na rodada seguinte;
+  - o texto de `superada` no handoff ficou neutro;
+  - os blocos de ambiente repetidos nos testes foram removidos.
+- **Não corrigido, com justificativa:**
+  - o `console.warn` do servidor sem configuração sai a cada minuto: é ruído aceitável, e o problema é do ambiente;
+  - `email_opt_out_at` é TIMESTAMPTZ e `marketing_opt_out_at` é TIMESTAMP: a mistura é inofensiva;
+  - uma regra excluída e recriada lembra de novo as tarefas abertas: o índice único é por regra;
+  - `{nome}` vem do cadastro da pessoa: o texto plano não é escapado (o HTML é), e o risco é baixo.
 
 **Aceite do M6.3:** escrito no início do sub-marco.
 

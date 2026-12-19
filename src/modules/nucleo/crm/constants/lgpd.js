@@ -57,6 +57,9 @@ export const CAMPOS_LGPD = Object.freeze({
   OPT_OUT_EM: 'optOutMarketingEm',
   /** Só no payload (sim/não): o back carimba `optOutMarketingEm`. */
   OPT_OUT: 'optOutMarketing',
+  /** M6.2: opt-out de e-mail por contato, separado do opt-out de marketing. */
+  OPT_OUT_EMAIL_EM: 'optOutEmailEm',
+  OPT_OUT_EMAIL: 'optOutEmail',
 });
 
 /**

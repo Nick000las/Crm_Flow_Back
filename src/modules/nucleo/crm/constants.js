@@ -45,6 +45,7 @@ export * from './constants/formularios.js';
 export * from './constants/historico.js';
 export * from './constants/inatividade.js';
 export * from './constants/layout.js';
+export * from './constants/lembretes.js';
 export * from './constants/lgpd.js';
 export * from './constants/listas.js';
 export * from './constants/oportunidades.js';

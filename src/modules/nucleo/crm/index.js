@@ -20,6 +20,10 @@ import { registrarRotasImportExport } from './controllers/import-export.controll
 import { registrarRotasInatividade } from './controllers/inatividade.controller.js';
 import { registrarRotasLayout } from './controllers/layout.controller.js';
 import { registrarRotasLeads } from './controllers/leads.controller.js';
+import {
+  registrarRotasLembretes,
+  registrarRotasPublicasLembretes,
+} from './controllers/lembretes.controller.js';
 import { registrarRotasLgpd } from './controllers/lgpd.controller.js';
 import { registrarRotasListas } from './controllers/listas.controller.js';
 import { registrarRotasOportunidades } from './controllers/oportunidades.controller.js';
@@ -56,6 +60,7 @@ export const crmModule = {
   // descobre o tenant pelo token e confere módulo e flag.
   registerPublicRoutes(app) {
     registrarRotasPublicasFormularios(app);
+    registrarRotasPublicasLembretes(app);
   },
   // Autenticação e módulo contratado já são aplicados por `#api/app.js`
   // a todo módulo, antes destas rotas.
@@ -83,6 +88,7 @@ export const crmModule = {
     registrarRotasPermissoes(app);
     registrarRotasScore(app);
     registrarRotasLgpd(app);
+    registrarRotasLembretes(app);
     registrarRotasFormularios(app);
     registrarRotasForecast(app);
     registrarRotasAssistente(app);

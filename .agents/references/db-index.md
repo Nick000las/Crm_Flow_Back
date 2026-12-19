@@ -69,7 +69,7 @@
 - `public.wallet_ledger` — origem: `0001_init`
 - `public.wallets` — origem: `0001_init`
 
-### `modulo_crm` (38)
+### `modulo_crm` (41)
 
 - `modulo_crm.catalogo_item` — origem: `0090_crm_catalogo`
 - `modulo_crm.crm_acao_permissao` — origem: `0052_crm_ator_bot`
@@ -97,6 +97,9 @@
 - `modulo_crm.crm_form_version` — origem: `0043_crm_formularios`
 - `modulo_crm.crm_layout_config` — origem: `0017_crm_layout`
 - `modulo_crm.crm_lead_event` — origem: `0019_crm_atividades_eventos`
+- `modulo_crm.crm_lembrete_config` — origem: `0115_crm_lembretes`
+- `modulo_crm.crm_lembrete_envio` — origem: `0115_crm_lembretes`
+- `modulo_crm.crm_lembrete_regra` — origem: `0115_crm_lembretes`
 - `modulo_crm.crm_lgpd_config` — origem: `0028_crm_lgpd`
 - `modulo_crm.crm_option` — origem: `0016_crm_option`
 - `modulo_crm.crm_pipeline` — origem: `0036_crm_pipeline`

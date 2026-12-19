@@ -100,6 +100,28 @@ describe('montarMesclagem (pura)', () => {
     expect(dados.tags).toEqual(['vip', 'b2b']);
     expect(dados.ultimaInteracaoEm).toEqual(new Date('2026-10-10T00:00:00Z'));
   });
+
+  // Decisão do dono (19/12): o opt-out de qualquer um dos dois fica, com a data mais antiga,
+  // mesmo que o usuário escolha o lado que não tinha.
+  it('opt-out de e-mail e de marketing: fica o de qualquer um, com a data mais antiga', () => {
+    const antiga = new Date('2026-01-05T00:00:00Z');
+    const nova = new Date('2026-06-01T00:00:00Z');
+    const dados = montarMesclagem(
+      { ...PRINCIPAL, email_opt_out_at: null, marketing_opt_out_at: nova },
+      { ...SECUNDARIO, email_opt_out_at: nova, marketing_opt_out_at: antiga },
+      { optOutEmailEm: 'principal', optOutMarketingEm: 'principal' },
+    );
+
+    expect(dados.optOutEmailEm).toEqual(nova);
+    expect(dados.optOutMarketingEm).toEqual(antiga);
+  });
+
+  it('sem opt-out em nenhum dos dois, continua sem', () => {
+    const dados = montarMesclagem(PRINCIPAL, SECUNDARIO);
+
+    expect(dados.optOutEmailEm).toBeNull();
+    expect(dados.optOutMarketingEm).toBeNull();
+  });
 });
 
 describe('mesclarLeads', () => {

@@ -4,7 +4,13 @@
 import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 
 import { mesclarLeads as mesclarLeadsRepository } from '../adapters/leads.repository.js';
-import { CAMPOS_COMERCIAIS, CAMPOS_SISTEMA, PROPRIEDADES_NO_HISTORICO } from '../constants.js';
+import {
+  CAMADA_2_CAMPOS,
+  CAMPOS_COMERCIAIS,
+  CAMPOS_LGPD,
+  CAMPOS_SISTEMA,
+  PROPRIEDADES_NO_HISTORICO,
+} from '../constants.js';
 import { obterSchemaCampos } from './field-schema.service.js';
 import { diffDoLead } from './historico.service.js';
 import { buscarLeadFormatado } from './leads.service.js';
@@ -28,8 +34,26 @@ import { valorAusente } from './tipos-campo.service.js';
  * @typedef {'principal' | 'secundario'} Lado
  */
 
+/**
+ * Opt-outs (decisão do dono, 19/12): o de qualquer um dos dois fica, com a
+ * data mais antiga, sem escolha do usuário. A pessoa pediu para não receber.
+ */
+const CHAVES_OPT_OUT = Object.freeze([CAMPOS_LGPD.OPT_OUT_EM, CAMPOS_LGPD.OPT_OUT_EMAIL_EM]);
+
 /** Calculados à parte (união / mais recente) ou da oportunidade, sem escolha do usuário. */
-const CHAVES_AUTOMATICAS = new Set(['tags', 'ultimaInteracaoEm', ...CAMPOS_COMERCIAIS]);
+const CHAVES_AUTOMATICAS = new Set([
+  'tags',
+  'ultimaInteracaoEm',
+  ...CAMPOS_COMERCIAIS,
+  ...CHAVES_OPT_OUT,
+]);
+
+/** @param {(Date | null | undefined)[]} datas */
+const maisAntiga = (datas) => {
+  const presentes = datas.filter(Boolean).map(Number);
+
+  return presentes.length > 0 ? new Date(Math.min(...presentes)) : null;
+};
 
 /** NUMERIC vem como Decimal do driver; o UPDATE recebe número. */
 function paraEscrita(valor) {
@@ -95,6 +119,12 @@ export function montarMesclagem(principal, secundario, escolhas = {}) {
 
   dados.ultimaInteracaoEm =
     interacoes.length > 0 ? new Date(Math.max(...interacoes.map(Number))) : null;
+
+  for (const chave of CHAVES_OPT_OUT) {
+    const coluna = CAMADA_2_CAMPOS[chave];
+
+    dados[chave] = maisAntiga([principal[coluna], secundario[coluna]]);
+  }
 
   const customPrincipal = principal.custom_fields ?? {};
   const customSecundario = secundario.custom_fields ?? {};

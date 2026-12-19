@@ -184,6 +184,12 @@ export async function obterSchemaDoPapel(tenantId, papel) {
   return schemaDoPapel(schema, papel);
 }
 
+/** Aliases de payload booleano que gravam uma coluna de Camada 2 de data. */
+const ALIAS_CAMPO_PERMISSAO = Object.freeze({
+  optOutMarketing: 'optOutMarketingEm',
+  optOutEmail: 'optOutEmailEm',
+});
+
 /**
  * Campo que o papel não edita no payload (com valor, inclusive `null`) →
  * 403 com cada campo em `fields`. Chave omitida (`undefined`) passa.
@@ -205,7 +211,8 @@ export function garantirEscritaPermitida(schema, input) {
       continue;
     }
 
-    const restricao = restritos.get(chave);
+    const chaveDoCampo = ALIAS_CAMPO_PERMISSAO[chave] ?? chave;
+    const restricao = restritos.get(chaveDoCampo);
 
     if (restricao && restricao.camada !== CAMADA.CAMADA_3) {
       bloqueados.push([chave, restricao]);

@@ -73,12 +73,12 @@ export async function listarTenantsDoModulo(moduleKey) {
 
 /**
  * Tenants com o módulo ativo (não desligado, tenant nem cancelado nem
- * suspenso, M1), com o fuso de cada um — pra job que fala com o usuário no
- * horário local dele (ex.: o resumo diário do CRM às 8h). Sem cache: roda
- * em worker.
+ * suspenso, M1), com o nome e o fuso de cada um — pra job que fala com o
+ * usuário no horário local dele (ex.: o resumo diário do CRM às 8h ou os
+ * lembretes por e-mail do M6.2). Sem cache: roda em worker.
  *
  * @param {string} moduleKey
- * @returns {Promise<{ tenantId: string, fusoHorario: string }[]>}
+ * @returns {Promise<{ tenantId: string, nome: string, fusoHorario: string }[]>}
  */
 export async function listarTenantsAtivosDoModulo(moduleKey) {
   const linhas = await getAdminClient().tenantModule.findMany({
@@ -87,12 +87,13 @@ export async function listarTenantsAtivosDoModulo(moduleKey) {
       disabledAt: null,
       tenant: { canceladoEm: null, status: { notIn: [...STATUS_BLOQUEADOS] } },
     },
-    select: { tenantId: true, tenant: { select: { fusoHorario: true } } },
+    select: { tenantId: true, tenant: { select: { nome: true, fusoHorario: true } } },
     orderBy: { tenantId: 'asc' },
   });
 
   return linhas.map((linha) => ({
     tenantId: linha.tenantId,
+    nome: linha.tenant.nome,
     fusoHorario: linha.tenant.fusoHorario,
   }));
 }

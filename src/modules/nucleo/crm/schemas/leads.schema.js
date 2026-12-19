@@ -90,6 +90,11 @@ const optOutMarketing = z
   .boolean({ invalid_type_error: 'Informe sim ou não para o opt-out' })
   .optional();
 
+// M6.2: opt-out de e-mail por contato, separado do opt-out de marketing.
+const optOutEmail = z
+  .boolean({ invalid_type_error: 'Informe sim ou não para o opt-out de e-mail' })
+  .optional();
+
 export const usuarioResponsavelIdSchema = z
   .string({ invalid_type_error: 'Informe um responsável válido' })
   .uuid('Informe um responsável válido');
@@ -137,6 +142,7 @@ export const criarLeadBodySchema = z
     usuarioResponsavelId: usuarioResponsavelIdSchema.optional(),
     ignorarDuplicados,
     optOutMarketing,
+    optOutEmail,
     ...camposCamada1,
     ...camposCamada2,
   })
@@ -173,6 +179,7 @@ export const atualizarLeadBodySchema = z.object({
   customFields: z.record(z.unknown()).optional(),
   ignorarDuplicados,
   optOutMarketing,
+  optOutEmail,
   ...aceitandoNull(camposCamada1),
   ...aceitandoNull(camposCamada2),
 });

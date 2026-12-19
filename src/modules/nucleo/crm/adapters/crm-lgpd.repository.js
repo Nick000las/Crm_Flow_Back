@@ -205,6 +205,22 @@ export function anonimizarLead(tenantId, leadId, { autorId, mantidos }) {
         AND title IS NOT NULL
     `;
 
+    // M6.2: limpa o e-mail e eventual erro SMTP (que pode citar o e-mail) do histórico de envios.
+    await tx.$executeRaw`
+      UPDATE modulo_crm.crm_lembrete_envio
+      SET
+        destinatario = NULL,
+        erro = NULL,
+        updated_at = now()
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND lead_id = ANY (${ids}::UUID[])
+        AND (
+          destinatario IS NOT NULL
+          OR erro IS NOT NULL
+        )
+    `;
+
     // Entrada do diff: `{ campo, campoId?, antes, depois }` — personalizado
     // tem `campo = 'customFields'` e o id do campo em `campoId`.
     const eventos = await tx.$executeRaw`

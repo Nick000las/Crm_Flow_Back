@@ -45,7 +45,7 @@ const COLUNAS_BASE = Prisma.sql`
   l.empresa, l.cargo, l.cpf, l.cnpj, l.cidade, l.uf, l.cep, l.endereco,
   l.campanha_utm, l.data_conversao, l.probabilidade_fechamento,
   l.data_prevista_fechamento, l.motivo_perda, l.lead_score, l.proximo_followup,
-  l.legal_basis, l.legal_basis_at, l.origem_registro, l.marketing_opt_out_at, l.anonimizado_em,
+  l.legal_basis, l.legal_basis_at, l.origem_registro, l.marketing_opt_out_at, l.email_opt_out_at, l.anonimizado_em,
   l.custom_fields, l.usuario_responsavel_id,
   l.created_at, l.updated_at, l.archived_at, l.deleted_at, l.mesclado_em_id,
   (SELECT m.nome FROM modulo_crm.leads m WHERE m.id = l.mesclado_em_id AND m.tenant_id = l.tenant_id) AS mesclado_em_nome,
@@ -264,7 +264,8 @@ export function criarLead(tenantId, dados, historico, novaOportunidade, pipeline
           legal_basis,
           legal_basis_at,
           origem_registro,
-          marketing_opt_out_at
+          marketing_opt_out_at,
+          email_opt_out_at
         )
       VALUES
         (
@@ -293,7 +294,8 @@ export function criarLead(tenantId, dados, historico, novaOportunidade, pipeline
           ${dados.baseLegal ?? null},
           ${dados.baseLegalEm ?? null},
           ${dados.origemRegistro ?? null},
-          ${dados.optOutMarketingEm ?? null}
+          ${dados.optOutMarketingEm ?? null},
+          ${dados.optOutEmailEm ?? null}
         )
       RETURNING
         id
@@ -482,6 +484,13 @@ export function montarAtribuicoes(dados) {
   if (dados.optOutMarketing !== undefined && dados.optOutMarketingEm === undefined) {
     atribuicoes.push(
       Prisma.sql`marketing_opt_out_at = CASE WHEN ${dados.optOutMarketing}::boolean THEN COALESCE(marketing_opt_out_at, now()) ELSE NULL END`,
+    );
+  }
+
+  // Opt-out de e-mail (M6.2): separado do opt-out de marketing; ligar mantém a primeira data.
+  if (dados.optOutEmail !== undefined && dados.optOutEmailEm === undefined) {
+    atribuicoes.push(
+      Prisma.sql`email_opt_out_at = CASE WHEN ${dados.optOutEmail}::boolean THEN COALESCE(email_opt_out_at, now()) ELSE NULL END`,
     );
   }
 
@@ -730,6 +739,17 @@ export function mesclarLeads(
       UPDATE modulo_crm.crm_activity
       SET
         lead_id = ${principalId}::uuid
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND lead_id = ${secundarioId}::uuid
+    `;
+
+    // M6.2: preserva o histórico e a trava de idempotência quando o lead secundário for purgado.
+    await tx.$executeRaw`
+      UPDATE modulo_crm.crm_lembrete_envio
+      SET
+        lead_id = ${principalId}::uuid,
+        updated_at = now()
       WHERE
         tenant_id = ${tenantId}::uuid
         AND lead_id = ${secundarioId}::uuid

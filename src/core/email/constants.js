@@ -43,4 +43,5 @@ export const ESTADO_EMAIL = Object.freeze({
 export const PROPOSITO_LINK = Object.freeze({
   STATUS_CONFIRMAR: 'status-confirmar',
   STATUS_DESCADASTRO: 'status-descadastro',
+  CRM_LEMBRETE_DESCADASTRO: 'crm-lembrete-descadastro',
 });

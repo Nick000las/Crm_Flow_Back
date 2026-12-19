@@ -27,6 +27,7 @@ import { AVISOS_DA_CONTA } from '#core/tenant/constants.js';
 import {
   CNPJ_FILA,
   IMPORT_FILA,
+  LEMBRETES,
   LIMPEZA_EVENTOS,
   MANUTENCAO_FILA,
   NOTIFICACAO_ESFRIANDO,
@@ -51,6 +52,7 @@ import {
   agendarResumoDeEsfriando,
   notificarLeadsEsfriando,
 } from '#modules/nucleo/crm/services/inatividade.service.js';
+import { processarLembretes } from '#modules/nucleo/crm/services/lembretes.service.js';
 
 /**
  * Entrypoint do worker do CRM — processo separado do HTTP
@@ -194,6 +196,39 @@ async function avisarTrials() {
   }
 }
 
+/** Uma rodada de lembretes de tarefas do CRM por vez neste processo (M6.2). */
+/** @type {Promise<void> | null} */
+let rodadaLembretes = null;
+
+/** @param {ReturnType<typeof loadEnv>} config */
+function enviarLembretesDoCrm(config) {
+  if (rodadaLembretes) {
+    return rodadaLembretes;
+  }
+
+  rodadaLembretes = (async () => {
+    try {
+      const relatorio = await processarLembretes({ config });
+
+      if (relatorio.enviados + relatorio.falhas + relatorio.ignorados > 0) {
+        console.info(
+          `[lembretes] ${relatorio.enviados} enviado(s), ${relatorio.falhas} falha(s), ${relatorio.ignorados} ignorado(s)`,
+        );
+      }
+
+      for (const falha of relatorio.erros) {
+        console.error(`[lembretes] falhou no tenant ${falha.tenantId}: ${falha.erro}`);
+      }
+    } catch (erro) {
+      console.error('[lembretes] rodada falhou:', /** @type {Error} */ (erro).message);
+    } finally {
+      rodadaLembretes = null;
+    }
+  })();
+
+  return rodadaLembretes;
+}
+
 async function purgarRegistrosDaPlataforma() {
   try {
     const [acessos, checagens, emails] = await Promise.all([
@@ -312,11 +347,16 @@ async function main() {
     FILA_EMAIL.INTERVALO_DO_JOB_MS,
   );
   const trials = setInterval(() => void avisarTrials(), AVISOS_DA_CONTA.INTERVALO_DO_JOB_MS);
+  const lembretes = setInterval(
+    () => void enviarLembretesDoCrm(config),
+    LEMBRETES.INTERVALO_DO_JOB_MS,
+  );
 
   void checarStatus();
   void purgarRegistrosDaPlataforma();
   void enviarEmailsDaPlataforma(config);
   void avisarTrials();
+  void enviarLembretesDoCrm(config);
 
   const encerrar = async () => {
     clearInterval(anonimizacoes);
@@ -324,6 +364,8 @@ async function main() {
     clearInterval(purgas);
     clearInterval(emails);
     clearInterval(trials);
+    clearInterval(lembretes);
+    await rodadaLembretes;
     await encerrarChecagens();
     await Promise.all([importacao.close(), manutencao.close(), cnpj.close()]);
     await disconnectDatabase();

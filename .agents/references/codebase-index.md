@@ -142,6 +142,7 @@
 - `src/modules/nucleo/crm/controllers/inatividade.controller.js` — CONTROLLER: Configurações → inatividade (M9), os dias até o lead esfriar por status. HTTP fino. Atrás da flag `crm.inatividade`. Leitura pr…
 - `src/modules/nucleo/crm/controllers/layout.controller.js` — CONTROLLER: layout do lead (M4).
 - `src/modules/nucleo/crm/controllers/leads.controller.js` — CONTROLLER: HTTP fino. NUNCA importa nada de `adapters/`. O papel do token vai pros services (`{ papel: role }`): com a flag `crm.permissoe…
+- `src/modules/nucleo/crm/controllers/lembretes.controller.js` — CONTROLLER: lembretes de tarefas do CRM por e-mail (M6.2) — configuração do e-mail para respostas, regras por tipo de tarefa (DONO/MASTER),…
 - `src/modules/nucleo/crm/controllers/lgpd.controller.js` — CONTROLLER: base legal LGPD (M15).
 - `src/modules/nucleo/crm/controllers/listas.controller.js` — CONTROLLER: Configurações → Listas (M3).
 - `src/modules/nucleo/crm/controllers/oportunidades.controller.js` — CONTROLLER: aba Oportunidades da ficha (M2.5, F6). HTTP fino. O papel do token vai pro service: campo oculto não sai, e campo "só ver" no p…
@@ -192,6 +193,8 @@
 - `src/modules/nucleo/crm/services/lead-filter.service.js` — SERVICE: traduz o filtro de POST /crm/leads/search em fragmentos SQL parametrizados (docs/produto/crm-busca-e-dados-em-massa.md).
 - `src/modules/nucleo/crm/services/leads-bulk.service.js` — SERVICE: edição em massa (M10, `PATCH /crm/leads/bulk`).
 - `src/modules/nucleo/crm/services/leads.service.js` — SERVICE: lógica de negócio pura. Nunca importa Fastify.
+- `src/modules/nucleo/crm/services/lembretes-texto.service.js` — Funções puras de formatação de data/hora, substituição de variáveis e renderização de texto/HTML dos lembretes por e-mail (M6.2). Todo text…
+- `src/modules/nucleo/crm/services/lembretes.service.js` — SERVICE: lembretes de tarefas do CRM por e-mail (M6.2) — configuração do e-mail para respostas, CRUD de regras por tipo de tarefa, históric…
 - `src/modules/nucleo/crm/services/lgpd.service.js` — SERVICE: base legal LGPD (M15).
 - `src/modules/nucleo/crm/services/listas-reconcile.service.js` — Reconciliação das listas (docs/produto/crm-pessoas-e-campos.md, M3): garante que o tenant tem as listas semeadas e que toda tag já usada nu…
 - `src/modules/nucleo/crm/services/listas.service.js` — SERVICE: listas configuráveis (docs/produto/crm-pessoas-e-campos.md, M3) — Status, Origem, Motivo de perda, Tipo de atividade e Tag.
@@ -248,6 +251,7 @@
 - `src/modules/nucleo/crm/adapters/crm-lead-ciclo.sql.js` — O dia (no fuso do tenant) de uma das datas do ciclo, pra comparar com `AAAA-MM-DD`. `won_at` é UTC sem fuso: vira instante e depois hora lo…
 - `src/modules/nucleo/crm/adapters/crm-lead-events.repository.js` — ADAPTER: `crm_lead_event` (M6) — append-only (trigger no banco).
 - `src/modules/nucleo/crm/adapters/crm-lead-read-model.js` — A pessoa aparece se tiver ao menos uma oportunidade visível, ou nenhuma (D4). Na lixeira, olha as que foram junto com ela.
+- `src/modules/nucleo/crm/adapters/crm-lembretes.repository.js` — ADAPTER: lembretes de tarefas do CRM (M6.2, migration 0115) — configuração do e-mail para respostas, regras por tipo de tarefa, trava/histó…
 - `src/modules/nucleo/crm/adapters/crm-lgpd.repository.js` — ADAPTER: base legal LGPD (M15, migration 0028) — a configuração do tenant e a anonimização do lead (pedido do titular).
 - `src/modules/nucleo/crm/adapters/crm-onboarding.repository.js` — ADAPTER: sinais do guia de configuração (M3 da sprint de negócio) que vêm do CRM.
 - `src/modules/nucleo/crm/adapters/crm-oportunidades.repository.js` — ADAPTER: oportunidades (`modulo_crm.crm_deal`, migration 0037).
@@ -286,6 +290,7 @@
 - `src/modules/nucleo/crm/schemas/leads-bulk.schema.js` — Valida a estrutura de entrada de leads bulk, na área de CRM, antes da execução dos casos de uso.
 - `src/modules/nucleo/crm/schemas/leads-search.schema.js` — Filtro de leads sem paginação — mesmo formato salvo em `crm_filter_views.filtros` e aceito por POST /crm/export.
 - `src/modules/nucleo/crm/schemas/leads.schema.js` — Na edição, `null` limpa o campo e omitir mantém o valor (ver `leads.repository.js#atualizarLead`) — por isso as Camadas 1/2 aceitam `null`…
+- `src/modules/nucleo/crm/schemas/lembretes.schema.js` — Schemas Zod das rotas de lembretes de tarefas do CRM (M6.2).
 - `src/modules/nucleo/crm/schemas/lgpd.schema.js` — Valida a estrutura de entrada de lgpd, na área de CRM, antes da execução dos casos de uso.
 - `src/modules/nucleo/crm/schemas/listas.schema.js` — Valida a estrutura de entrada de listas, na área de CRM, antes da execução dos casos de uso.
 - `src/modules/nucleo/crm/schemas/oportunidades.schema.js` — Valida a estrutura de entrada de oportunidades, na área de CRM, antes da execução dos casos de uso.
@@ -313,6 +318,7 @@
 - `src/modules/nucleo/crm/constants/historico.js` — `campo` das entradas do diff de personalizado (o `campoId` diz qual).
 - `src/modules/nucleo/crm/constants/inatividade.js` — View do sistema (não fica no banco): o filtro fixo "Esfriando".
 - `src/modules/nucleo/crm/constants/layout.js` — Layout de tenant que nunca configurou, por `systemKey` (o service troca pelo `id` do campo no tenant) ou referência fixa. Sem seções: tudo…
+- `src/modules/nucleo/crm/constants/lembretes.js` — Constantes dos lembretes de tarefas do CRM (M6.2 da sprint de negócio).
 - `src/modules/nucleo/crm/constants/lgpd.js` — GUC que o trigger do histórico respeita (migration 0028).
 - `src/modules/nucleo/crm/constants/listas.js` — Padrões sugeridos pela spec (docs/produto/crm-pessoas-e-campos.md) — só pra tenant sem nenhum lead quando a lista é semeada.
 - `src/modules/nucleo/crm/constants/oportunidades.js` — Regra de quem assume o atendimento criado pela venda.

@@ -3,8 +3,10 @@
 Plano: docs/negocio/plano-sprint-negocio.md (M6). Documento do dono: docs/Matiz — sprint de negócio marcos, escopo e pontos em aberto (1).md (Marco 6).
 
 O M6 está dividido em três partes:
-- **M6.1:** e-mails da plataforma. Este documento cobre esta parte.
+- **M6.1:** e-mails da plataforma.
 - **M6.2:** lembretes por e-mail.
+
+Este documento cobre as duas primeiras partes.
 - **M6.3:** lembretes por WhatsApp.
 
 ## M6.1: e-mails da plataforma
@@ -67,3 +69,100 @@ Todos vão para todos os DONOs ativos da conta.
 
 - Passar para `past_due` não manda e-mail.
 - O motivo que o MASTER escreve na troca de status não aparece no e-mail.
+
+## M6.2: lembretes de tarefa por e-mail
+
+### O que mudou
+
+O DONO configura regras por tipo de tarefa. Quando uma tarefa com data se aproxima, o contato da tarefa recebe um e-mail:
+- o e-mail sai do domínio da Matiz, com o **nome do tenant** no remetente e o **"e-mail para respostas"** do tenant como Reply-To;
+- todo lembrete traz um link de descadastro.
+
+O front precisa de quatro coisas:
+- a tela de configuração dos lembretes;
+- o opt-out de e-mail no formulário da pessoa;
+- o histórico de envios na tarefa;
+- a página pública de descadastro.
+
+### Configuração (só DONO)
+
+Todas as rotas abaixo exigem login. A leitura é livre para todos os papéis. A escrita é só para o DONO: o OPERADOR recebe **403**, e o suporte em impersonação recebe **403 `IMPERSONACAO_ACAO_BLOQUEADA`**.
+
+| Rota | Corpo e resposta |
+| --- | --- |
+| `GET /crm/configuracoes/lembretes` | → `{ emailResposta, regras: Regra[], opcoes: { canais, antecedencias, variaveis } }` |
+| `PUT /crm/configuracoes/lembretes` | `{ "emailResposta": "contato@empresa.com" }` ou `{ "emailResposta": null }` → `{ emailResposta }` |
+| `POST /crm/configuracoes/lembretes/regras` | `{ tipoAtividade, canal: "email", antecedenciaMinutos, assunto, texto, ativo? }` → **201** `Regra` |
+| `PUT /crm/configuracoes/lembretes/regras/:id` | Qualquer campo de `{ tipoAtividade, antecedenciaMinutos, assunto, texto, ativo }` → `Regra`. O canal não muda. |
+| `DELETE /crm/configuracoes/lembretes/regras/:id` | → `{ removido: true }`. O histórico dos envios continua. |
+
+`Regra` = `{ id, tipoAtividade, canal, antecedenciaMinutos, assunto, texto, ativo, criadoEm, atualizadoEm }`.
+
+- **`tipoAtividade`:** a `key` de um tipo de tarefa da lista `GET /crm/atividades/tipos`. Tipo inexistente ou desativado → 400.
+- **`antecedenciaMinutos`:** só `15`, `60`, `120`, `1440` ou `2880`. Use `opcoes.antecedencias`, que traz o rótulo ("15 minutos", "1 hora", "2 horas", "1 dia", "2 dias").
+- **`assunto`:** até 200 caracteres, sem quebra de linha.
+- **`texto`:** até 5000 caracteres.
+- **Variáveis:** `{nome}`, `{data}`, `{hora}` e `{empresa_tenant}` (em `opcoes.variaveis`). Mostre-as como botões que inserem o texto:
+  - `{nome}` é o primeiro nome do contato;
+  - `{data}` e `{hora}` vêm no fuso do tenant.
+- **Limite:** até **3 regras por tipo de tarefa**. A 4ª → **400**, no campo `tipoAtividade`.
+- **E-mail para respostas:**
+  - criar ou ativar uma regra sem ele configurado → **400**, no campo `ativo`. Mostre "Configure o e-mail para respostas antes de ativar".
+  - É possível apagá-lo (`null`) com regras ativas. Nesse caso os envios falham com o motivo `sem_email_resposta`, e o sino avisa. Na tela, deixe isso claro antes de salvar.
+
+### Opt-out de e-mail na pessoa
+
+- A pessoa ganhou o campo `optOutEmailEm` (data ou `null`), só leitura, em `GET /crm/leads/:id` e nas listas.
+- Para marcar ou desmarcar, envie `optOutEmail: true` ou `optOutEmail: false` em `POST /crm/leads` ou `PUT /crm/leads/:id`. O back grava a data.
+- É **separado** do opt-out de marketing (`optOutMarketing` e `optOutMarketingEm`), que continua igual. Mostre os dois como opções diferentes: "Não receber e-mails" e "Não receber marketing".
+- O campo segue as permissões de campo: se `optOutEmailEm` está restrito ao papel, enviar `optOutEmail` → 403.
+- Na mesclagem de pessoas, se qualquer uma das duas tinha opt-out (de e-mail ou de marketing), a que fica passa a ter, com a data mais antiga. Isso vale mesmo que o usuário escolha o lado sem opt-out, então não ofereça essa escolha para esses dois campos.
+
+### Histórico de envios da tarefa
+
+`GET /crm/leads/:id/atividades/:atividadeId/lembretes` → `Envio[]`, do mais novo para o mais antigo.
+
+- Exige a feature de atividades.
+- Responde 404 para quem não vê a pessoa (pipeline oculto ao OPERADOR).
+
+`Envio` = `{ id, regraId, canal, antecedenciaMinutos, agendadaPara, destinatario, estado, motivo, enviadoEm, criadoEm }`.
+
+- `regraId` vira `null` se a regra foi excluída.
+
+| `estado` | `motivo` | Texto sugerido |
+| --- | --- | --- |
+| `enviado` | — | "Lembrete enviado para {destinatario} em {enviadoEm}" |
+| `enviando` | — | "Enviando…" |
+| `ignorado` | `opt_out_email` | "Não enviado: o contato pediu para não receber e-mails" |
+| `ignorado` | `superada` | "Não enviado: há outro lembrete mais próximo da data" |
+| `falhou` | `sem_email` | "Não enviado: o contato não tem e-mail" |
+| `falhou` | `sem_email_resposta` | "Não enviado: configure o e-mail para respostas" |
+| `falhou` | `erro_smtp` | "Não foi possível entregar o e-mail" |
+
+### Quando o lembrete sai
+
+- O job roda a cada minuto e envia quando faltam `antecedenciaMinutos` ou menos para a data da tarefa.
+- A tarefa criada já dentro da antecedência envia na hora. Se a janela de mais de uma regra estiver aberta ao mesmo tempo, só a de menor antecedência envia; as outras aparecem como `superada`.
+- A tarefa remarcada lembra de novo na data nova.
+- Não envia:
+  - tarefa concluída, excluída ou com a data já passada;
+  - pessoa na lixeira ou anonimizada.
+- A pessoa arquivada recebe.
+
+### Sino
+
+- Na falha (inclusive `sem_email`), o autor da tarefa recebe uma notificação com `tipo: "crm.lembrete_falhou"`, título "Lembrete não enviado: {título da tarefa}" e `dados: { rota, leadId, atividadeId, envioId, motivo }`.
+- Se a tarefa não tem autor ativo, a notificação vai para os DONOs ativos.
+- O clique leva para `dados.rota` (`/crm/leads/{leadId}`). Abra a tarefa `dados.atividadeId`.
+- O opt-out não gera notificação.
+
+### Página pública de descadastro
+
+O link do e-mail leva ao front em `/lembretes/descadastro?token=…`.
+
+- A página lê o `token` e chama `POST /public/crm/lembretes/descadastro` com `{ "token": "…" }`, sem login.
+- A resposta é sempre **200 `{ descadastrado: true }`**, mesmo com token inválido.
+- Mostre "Pronto, você não vai mais receber lembretes por e-mail." A resposta não traz o nome da empresa.
+- O link não expira.
+- O descadastro só marca o opt-out de e-mail. O de marketing não muda.
+

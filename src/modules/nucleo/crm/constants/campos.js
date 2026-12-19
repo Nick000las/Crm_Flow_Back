@@ -92,6 +92,8 @@ export const CAMADA_2_CAMPOS = Object.freeze({
   baseLegalEm: 'legal_basis_at',
   origemRegistro: 'origem_registro',
   optOutMarketingEm: 'marketing_opt_out_at',
+  // M6.2: opt-out de e-mail por contato, separado do opt-out de marketing.
+  optOutEmailEm: 'email_opt_out_at',
 });
 
 /**
@@ -166,6 +168,7 @@ export const CAMADA_2_METADADOS = Object.freeze({
     somenteLeitura: true,
   },
   marketing_opt_out_at: { label: 'Opt-out de marketing', tipo: 'data', somenteLeitura: true },
+  email_opt_out_at: { label: 'Opt-out de e-mail', tipo: 'data', somenteLeitura: true },
 });
 
 /**

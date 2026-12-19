@@ -59,7 +59,8 @@ export function comDadosLgpdNaCriacao(
   origem,
   { basePadrao = null, agora = new Date() } = {},
 ) {
-  const { [CAMPOS_LGPD.OPT_OUT]: optOut, ...resto } = input;
+  const { [CAMPOS_LGPD.OPT_OUT]: optOut, [CAMPOS_LGPD.OPT_OUT_EMAIL]: optOutEmail, ...resto } =
+    input;
   const baseLegal = resto[CAMPOS_LGPD.BASE_LEGAL] ?? basePadrao ?? undefined;
 
   return {
@@ -68,6 +69,7 @@ export function comDadosLgpdNaCriacao(
     [CAMPOS_LGPD.BASE_LEGAL_EM]: baseLegal ? agora : undefined,
     [CAMPOS_LGPD.ORIGEM_REGISTRO]: origem,
     [CAMPOS_LGPD.OPT_OUT_EM]: optOut ? agora : undefined,
+    [CAMPOS_LGPD.OPT_OUT_EMAIL_EM]: optOutEmail ? agora : undefined,
   };
 }
 
