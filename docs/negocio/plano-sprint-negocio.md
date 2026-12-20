@@ -758,7 +758,27 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 
 ### M7: financeiro base
 
-**Decisões pendentes**
+**Decisões do dono (19/12/2026)**
+- **Onde fica:** módulo contratável `nucleo/financeiro` (schema `modulo_financeiro`). **Exige o CRM:** contratar o financeiro sem o CRM, ou tirar o CRM de um tenant com o financeiro, dá erro.
+- **Sub-marcos:** M7.1 núcleo; M7.2 conciliação OFX/CSV; M7.3 a Matiz como tenant; M7.4 regras de comissão (espera o S2-A18/M8). Cada um tem portão, testes, revisão e handoff próprios.
+- **Papel:** só o DONO. O OPERADOR não vê o financeiro.
+- **Categorias:** o tenant nasce com uma lista padrão e cria, renomeia e arquiva. Lista padrão:
+  - receitas: Venda de serviço, Venda de produto, Outras receitas;
+  - despesas: Aluguel, Salários, Comissões, Impostos, Fornecedores, Marketing, Software e sistemas, Tarifas bancárias, Outras despesas.
+- **Formas de pagamento:** lista fixa: pix, boleto, transferência, cartão de crédito, cartão de débito, dinheiro, outro.
+- **Contas:** o tenant cadastra contas (banco, caixa) com saldo inicial. A baixa indica a conta, e o fluxo filtra por conta. Há **transferência entre contas**, que não conta como receita nem despesa.
+- **Lançamentos:**
+  - parcelamento, recorrência, baixa parcial e estorno de baixa entram;
+  - parcelamento: a frequência é escolhida entre semanal, quinzenal, mensal e anual; a sobra de centavos vai na **primeira** parcela;
+  - recorrência: semanal, quinzenal, mensal ou anual (num mês mais curto, cai no último dia); termina numa data ou nunca; o sistema mantém as próximas 12 ocorrências, e um job cria as seguintes;
+  - numa série, editar ou excluir atinge "esta" ou "esta e as próximas", à escolha; ocorrência baixada nunca muda;
+  - exclusão só sem baixa, e vai para a lixeira por 30 dias (como no CRM), com restauração;
+  - com baixa (total ou parcial), só os dados descritivos podem ser editados (descrição, categoria, pessoa, observação); valor e vencimento exigem estornar antes;
+  - vínculo opcional com uma pessoa do CRM ou um texto livre de contraparte.
+- **Baixa:** valor, data (pode ser retroativa, nunca futura), conta, forma de pagamento, juros/multa, desconto (quita sem deixar saldo) e um comprovante opcional (um arquivo por baixa). Valor acima do saldo em aberto sem juros: erro.
+- **Fluxo de caixa:** realizado (baixas, pela data da baixa) mais previsto (em aberto, pelo vencimento), por dia, semana ou mês, no fuso do tenant, com saldo acumulado e filtro por conta.
+
+**Decisões pendentes (dos sub-marcos seguintes)**
 - **Onde fica:** módulo novo `nucleo/financeiro`, contratável e com toggle por tenant, ou core?
 - **Categorias:** fixas, criadas pelo tenant, ou um padrão por vertical?
 - **Formas de pagamento:** quais?
@@ -775,12 +795,73 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - **Regras de vertical:** dependem do M8 e da definição do S2-A18.
 
 **Aceite (núcleo):**
-- [ ] Contas a pagar e a receber em centavos inteiros.
-- [ ] Baixa idempotente.
-- [ ] Fluxo de caixa por período, respeitando o fuso do tenant.
-- [ ] A conciliação sugere pares, e o que sobra aparece como pendência.
-- [ ] Um tenant não vê os lançamentos de outro.
-- [ ] Um pagamento manual do M1 gera um lançamento no tenant da Matiz, se o dono decidir assim.
+- [x] Contas a pagar e a receber em centavos inteiros. Evidência: CHECKs `BIGINT` na 0120; `financeiro.db.test.js` "valor só em centavos inteiros e positivos" (10,5, −1, 0 e "100" dão 400).
+- [x] Baixa idempotente. Evidência: `financeiro.db.test.js` "parcial, idempotente…" (a mesma chave devolve a mesma baixa) e "a mesma chave com outro valor é 409".
+- [x] Fluxo de caixa por período, respeitando o fuso do tenant. Evidência: `financeiro.db.test.js` "fluxo: realizado + previsto por mês e por dia" e "sem data, a baixa cai no dia de hoje no fuso do tenant" (Pacific/Kiritimati).
+- [ ] A conciliação sugere pares, e o que sobra aparece como pendência. Fica para o **M7.2**.
+- [x] Um tenant não vê os lançamentos de outro. Evidência: `financeiro.db.test.js` "outro tenant não lê o lançamento (404)…" e "comprovante…" (404 para outro tenant); RLS com `USING` e `WITH CHECK` nas 6 tabelas.
+- [ ] Um pagamento manual do M1 gera um lançamento no tenant da Matiz, se o dono decidir assim. Fica para o **M7.3**.
+
+**M7.1 entregue em 19/12/2026: o núcleo**
+
+- **Migrations:**
+  - `0120_financeiro`: schema `modulo_financeiro` com `fin_categoria`, `fin_conta`, `fin_serie`, `fin_lancamento`, `fin_baixa` e `fin_transferencia`. Todas têm `tenant_id` com CASCADE, FKs compostas `(tenant_id, id)`, RLS com `USING` e `WITH CHECK`, e GRANT mínimo: só o lançamento tem DELETE, para a purga.
+  - `0121_financeiro_ultima_ordem`, da revisão: `fin_serie.ultima_ordem` e um índice de baixas por conta.
+- **Core:**
+  - `Module.requer`: o módulo declara de quem depende. `validarModuleKeys` dá 400 e `desligarModuleTenant` dá 409.
+  - `#core/armazenamento/multipart.js`: a leitura do arquivo saiu do upload do atendimento, que agora usa esse arquivo.
+  - `#core/tenant/fuso.js`: `fusoDoTenant`.
+- **Módulo `src/modules/nucleo/financeiro`:**
+  - rotas `/financeiro/*`, só para o DONO;
+  - a matemática pura fica em `services/calculo.js`;
+  - o job do `worker:crm`, de hora em hora, cuida das recorrências, da purga da lixeira e da pessoa mesclada.
+- **Critérios do M7.1, cada um com a evidência em `src/modules/nucleo/financeiro/controllers/financeiro.db.test.js` (25 testes) e `services/calculo.test.js` (13):**
+  - [x] Exige o CRM: contratar sem ele dá 400, e desligá-lo com o financeiro ativo dá 409. Evidência: "contratar o financeiro sem o CRM dá 400…", `src/core/registry/modules.test.js` e `management.test.js`.
+  - [x] Só o DONO: o OPERADOR recebe 403 nas rotas e na URL do comprovante. Evidência: "o OPERADOR não vê o financeiro (403)" e "comprovante…".
+  - [x] Categorias: as 12 padrão são semeadas uma vez (o reconcile repetido não duplica); criar, renomear e arquivar funcionam; nome repetido dá 409; categoria arquivada ou de tipo errado é recusada. Evidência: os 3 testes de "categorias".
+  - [x] Parcelamento: a sobra vai na primeira parcela, a frequência é escolhida, e o mês curto cai no último dia. Evidência: "parcelamento…" e `calculo.test.js`.
+  - [x] Recorrência: 12 à frente; o job completa e é idempotente; para no término e na série encerrada; a ocorrência excluída não volta depois da purga. Evidência: "recorrência…", "excluir 'esta e as próximas' da recorrência encerra a série" e "a ocorrência excluída da recorrência não volta depois da purga".
+  - [x] Baixa: parcial, juros, desconto que só quita, data retroativa sim e futura não, acima do saldo dá 400; estorno com motivo e autor; duas baixas simultâneas nunca passam do saldo. Evidência: "parcial, idempotente, acima do saldo…" e "duas baixas simultâneas…".
+  - [x] Edição: com baixa, só os dados descritivos mudam; a série aceita "esta" ou "esta e as próximas" e pula a baixada. Evidência: "com baixa, só os dados descritivos mudam" e "série: 'esta e as próximas'…".
+  - [x] Lixeira: só sem baixa; restaura; purga em 30 dias; a exclusão que corre com uma baixa nunca deixa baixa ativa na lixeira. Evidência: "lixeira…" e "exclusão correndo com baixa…".
+  - [x] Transferência: move entre contas, não é receita nem despesa, e estorna. Evidência: "transferência move entre contas…".
+  - [x] Comprovante: um por baixa, e o novo troca o anterior; tipo recusado dá 400; outro tenant recebe 404. Evidência: "comprovante…".
+  - [x] Pessoa do CRM: o título é devolvido; id inexistente dá 400; o job troca a pessoa mesclada pela principal. Evidência: "pessoa do CRM…" e "o job troca a pessoa mesclada…".
+- **Evidência vermelha:** `m7-1-red.txt` no scratchpad da sessão: 4 arquivos e 6 testes falhando antes da lógica. Os testes de corrida, de chave com outro valor, de pessoa mesclada, de purga com recorrência e de data fora da faixa foram escritos depois da revisão, junto com as correções.
+- **Revisão Sonnet, rodada 1:** nenhum item crítico, 1 alto, 5 médios e 8 baixos. Corrigidos:
+  - **Alto:** a baixa simultânea passava do saldo, porque a soma era lida antes da trava. Agora trava, e a soma vem num comando à parte.
+  - **Médios:**
+    - edição e exclusão correndo com uma baixa: o lançamento é travado antes da checagem;
+    - a purga só apaga lançamento sem baixa ativa;
+    - a purga trazia de volta uma ocorrência excluída: resolvido com `ultima_ordem`;
+    - a série era alterada mesmo quando nada mudava;
+    - a paginação não tinha desempate.
+  - **Baixos:**
+    - datas ficam entre 2000 e 2100;
+    - chave repetida com outro conteúdo dá 409;
+    - nome repetido numa corrida dá 409, não 500;
+    - comprovante órfão em caso de falha;
+    - o fuso inválido no job;
+    - o worker espera a rodada antes de encerrar.
+  - **Não corrigidos, para o dono:** os itens 3, 8 e 14 da revisão, nas perguntas abaixo.
+- **Revisão Sonnet, rodada 2 (a última):** confirmou as correções da rodada 1 e não achou nada crítico nem alto; RLS, GRANT, centavos e `requer` limpos. Corrigidos os 4 médios e os 5 baixos:
+  - **Médios:**
+    - o job de recorrência criava com uma foto velha da série (âncora movida ou série encerrada no meio da rodada). Agora trava a série e só insere se a âncora for a mesma e a ordem estiver antes do encerramento;
+    - deadlock possível entre a troca de pessoa ou a purga e a edição ou exclusão. Agora a ordem das travas é única: série antes de lançamento, cada uma em ordem de id. A edição e a exclusão em série leem as ocorrências já com a série travada;
+    - a baixa ou transferência reenviada sem `data` depois da meia-noite dava 409. Agora a data só pesa na chave repetida quando o pedido a trouxe;
+    - os testes de corrida eram fracos. Agora uma transação à parte trava o lançamento e grava a baixa enquanto a exclusão ou edição espera, e a resposta tem de ser 409.
+  - **Baixos:**
+    - desempate por `id` também nas transferências e nas baixas;
+    - a mesma chave gravada ao mesmo tempo em outro lançamento passa pela mesma conferência (409);
+    - a purga registra no relatório os comprovantes que o armazenamento não apagou;
+    - a edição confere a ocorrência pedida, e responde "está na lixeira" quando essa é a causa;
+    - `fusoOuPadrao` (`#core/tenant/fuso.js`) não cai mais no fuso do servidor, e o job usa o mesmo helper.
+  - **Evidência:** 29 testes no `financeiro.db.test.js`, entre eles "a baixa gravada enquanto a exclusão espera a trava…", "…enquanto a edição do valor espera a trava…", "o job não cria com a âncora velha…" e "transferência: a mesma chave com outro valor é 409…". Mais `src/core/tenant/fuso.test.js`. Os testes da rodada 2 foram escritos junto com as correções, sem evidência vermelha.
+- **Para o dono:**
+  1. **Sessão de suporte (impersonação):** hoje segue a regra do M4. No modo leitura, ela vê lançamentos, saldos e comprovantes; no modo ação, dá baixa, estorna e transfere. O financeiro entra na lista bloqueada, inteiro ou só a escrita?
+  2. **Recorrência com o primeiro vencimento no passado:** o sistema cria todas as ocorrências passadas, até 520 por rodada. Uma recorrência semanal de muitos anos atrás leva algumas horas para chegar às 12 futuras. Prefere limitar quão antigo pode ser o primeiro vencimento, ou criar só de hoje em diante?
+  3. **Fluxo de caixa:** um lançamento vencido antes do início do período não entra no saldo projetado (o atrasado aparece no período em que venceu). Manter, ou somar os atrasados no primeiro período?
+  4. **Categoria:** o lançamento pode ficar sem categoria (é opcional). Deve ser obrigatória?
 
 ### M8: tradutor de regras e assistente
 

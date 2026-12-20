@@ -3,8 +3,8 @@
  */
 import { apagarObjetosDoTenant } from '#core/armazenamento/armazenamento.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
-import { AppError } from '#core/errors/app-error.js';
-import { modulosRegistrados, validarModuleKeys } from '#core/registry/modules.js';
+import { AppError, erroDeConflito } from '#core/errors/app-error.js';
+import { dependentesDe, modulosRegistrados, validarModuleKeys } from '#core/registry/modules.js';
 import { avisarMudancaDeStatus } from '#core/tenant/avisos-da-conta.js';
 import { invalidarFeatures } from '#core/tenant/feature-flags.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
@@ -406,9 +406,29 @@ export class TenantManagement {
     return ligadas;
   }
 
-  /** Soft-disable — mantém a linha (histórico de billing), só marca `disabledAt`. */
+  /**
+   * Soft-disable — mantém a linha (histórico de billing), só marca `disabledAt`.
+   * 409 se outro módulo ativo exige este (`Module.requer`; ex.: o CRM com o
+   * financeiro ativo, M7.1).
+   */
   static async desligarModuleTenant(tenantId, moduleKey) {
     const prisma = getAdminClient();
+    const ativos = await prisma.tenantModule.findMany({
+      where: { tenantId, disabledAt: null },
+      select: { moduleKey: true },
+    });
+    const dependentes = dependentesDe(
+      moduleKey,
+      ativos.map((linha) => linha.moduleKey),
+    );
+
+    if (dependentes.length > 0) {
+      throw erroDeConflito(
+        'moduleKey',
+        `Desligue antes o(s) módulo(s) que exigem "${moduleKey}": ${dependentes.join(', ')}`,
+      );
+    }
+
     const resultado = await prisma.tenantModule.updateMany({
       where: { tenantId, moduleKey, disabledAt: null },
       data: { disabledAt: new Date() },

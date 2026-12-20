@@ -31,6 +31,9 @@
  *   papel MASTER ao escopo (`authenticateHook` + `requireRole(['MASTER'])`),
  *   sem `exigirModuloAtivo`: o MASTER age sobre a empresa que a rota nomeia, e
  *   o tenant do token não é o dela (MODULE_CONTRACT.md)
+ * @property {string[]} [requer]  as `key` dos módulos sem os quais este não
+ *   funciona (ex.: o financeiro exige o CRM, M7.1). Contratar sem eles, ou
+ *   desligá-los com este ativo, é recusado (`#core/registry/modules.js`)
  * @property {string[]} [featureFlags]  catálogo das flags do módulo, cada uma
  *   prefixada pela `key` (`crm.listas`) — o que o MASTER pode ligar por
  *   tenant (`#core/tenant/feature-flags.js`)
@@ -299,6 +302,16 @@ export function assertModule(candidato) {
         `Módulo "${mod.key}" inválido: a flag "${semPrefixo}" deve começar com "${mod.key}.".`,
       );
     }
+  }
+
+  if (
+    mod.requer !== undefined &&
+    (!Array.isArray(mod.requer) ||
+      mod.requer.some((chave) => typeof chave !== 'string' || !chave || chave === mod.key))
+  ) {
+    throw new Error(
+      `Módulo "${mod.key}" inválido: \`requer\` deve ser uma lista de chaves de outros módulos.`,
+    );
   }
 
   if (mod.registerPublicRoutes !== undefined && typeof mod.registerPublicRoutes !== 'function') {

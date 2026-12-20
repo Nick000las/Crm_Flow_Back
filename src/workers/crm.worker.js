@@ -53,6 +53,8 @@ import {
   notificarLeadsEsfriando,
 } from '#modules/nucleo/crm/services/inatividade.service.js';
 import { processarLembretes } from '#modules/nucleo/crm/services/lembretes.service.js';
+import { MANUTENCAO_FINANCEIRO } from '#modules/nucleo/financeiro/constants.js';
+import { executarManutencao } from '#modules/nucleo/financeiro/services/manutencao.service.js';
 
 /**
  * Entrypoint do worker do CRM — processo separado do HTTP
@@ -81,6 +83,10 @@ import { processarLembretes } from '#modules/nucleo/crm/services/lembretes.servi
  * uma linha por componente e minuto, então duas instâncias não duplicam); e
  * de hora em hora, a purga do log de acessos (6 meses) e das checagens
  * antigas.
+ *
+ * De hora em hora (e ao subir), o job do financeiro (M7.1): as próximas
+ * ocorrências das recorrências, a purga da lixeira (30 dias) e a troca da
+ * pessoa mesclada no CRM. Idempotente, então duas instâncias não duplicam.
  */
 
 const FAILURE_EXIT_CODE = 1;
@@ -108,6 +114,35 @@ const JOBS_DE_MANUTENCAO = Object.freeze({
       `limpeza de eventos: ${relatorio.apagados} apagado(s) em ${relatorio.tenants} tenant(s)`,
   },
 });
+
+/** A rodada do job do financeiro em curso (uma por vez); o encerramento espera por ela. */
+let rodadaFinanceiro = null;
+
+function manterFinanceiro() {
+  if (rodadaFinanceiro) {
+    return rodadaFinanceiro;
+  }
+
+  rodadaFinanceiro = (async () => {
+    try {
+      const relatorio = await executarManutencao();
+
+      console.info(
+        `[financeiro] ${relatorio.geradas} ocorrência(s) criada(s), ${relatorio.apagados} lançamento(s) purgado(s), ${relatorio.pessoas} vínculo(s) atualizado(s) em ${relatorio.tenants} tenant(s)`,
+      );
+
+      for (const falha of relatorio.falhas) {
+        console.error(`[financeiro] falhou no tenant ${falha.tenantId}: ${falha.erro}`);
+      }
+    } catch (erro) {
+      console.error('[financeiro] rodada falhou:', erro);
+    } finally {
+      rodadaFinanceiro = null;
+    }
+  })();
+
+  return rodadaFinanceiro;
+}
 
 /** Uma rodada das pendências de anonimização por vez neste processo. */
 let anonimizando = false;
@@ -351,12 +386,17 @@ async function main() {
     () => void enviarLembretesDoCrm(config),
     LEMBRETES.INTERVALO_DO_JOB_MS,
   );
+  const financeiro = setInterval(
+    () => void manterFinanceiro(),
+    MANUTENCAO_FINANCEIRO.INTERVALO_DO_JOB_MS,
+  );
 
   void checarStatus();
   void purgarRegistrosDaPlataforma();
   void enviarEmailsDaPlataforma(config);
   void avisarTrials();
   void enviarLembretesDoCrm(config);
+  void manterFinanceiro();
 
   const encerrar = async () => {
     clearInterval(anonimizacoes);
@@ -365,7 +405,9 @@ async function main() {
     clearInterval(emails);
     clearInterval(trials);
     clearInterval(lembretes);
+    clearInterval(financeiro);
     await rodadaLembretes;
+    await rodadaFinanceiro;
     await encerrarChecagens();
     await Promise.all([importacao.close(), manutencao.close(), cnpj.close()]);
     await disconnectDatabase();

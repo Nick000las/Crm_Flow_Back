@@ -25,7 +25,7 @@ const mockTx = {
 
 const mockPrisma = {
   tenant: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
-  tenantModule: { updateMany: vi.fn() },
+  tenantModule: { updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
   $transaction: vi.fn((callback) => callback(mockTx)),
 };
 
@@ -346,7 +346,21 @@ describe('TenantManagement.desligarModuleTenant', () => {
     });
   });
 
+  it('409 ao desligar o CRM com o financeiro ativo (M7.1), sem gravar nada', async () => {
+    mockPrisma.tenantModule.findMany.mockResolvedValue([
+      { moduleKey: 'crm' },
+      { moduleKey: 'financeiro' },
+    ]);
+
+    await expect(TenantManagement.desligarModuleTenant(tenantId, 'crm')).rejects.toMatchObject({
+      statusCode: HTTP_STATUS.CONFLICT,
+    });
+
+    expect(mockPrisma.tenantModule.updateMany).not.toHaveBeenCalled();
+  });
+
   it('marca disabledAt e devolve confirmação', async () => {
+    mockPrisma.tenantModule.findMany.mockResolvedValue([{ moduleKey: 'crm' }]);
     mockPrisma.tenantModule.updateMany.mockResolvedValue({ count: 1 });
 
     const resultado = await TenantManagement.desligarModuleTenant(tenantId, 'crm');

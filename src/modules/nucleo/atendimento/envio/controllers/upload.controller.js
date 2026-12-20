@@ -4,8 +4,8 @@
  */
 import multipart from '@fastify/multipart';
 
+import { lerArquivoDoMultipart } from '#core/armazenamento/multipart.js';
 import { requireRole } from '#core/auth/rbac.js';
-import { erroDeValidacao } from '#core/errors/app-error.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { TETO_DO_ARMAZENAMENTO_BYTES } from '#modules/nucleo/atendimento/canais/constants.js';
 import { ATENDIMENTO_FEATURES } from '#modules/nucleo/atendimento/constants.js';
@@ -17,41 +17,6 @@ import { conversaDoEnvioParamSchema } from '../schemas/envio.schema.js';
 import { subirArquivoDoAtendente } from '../services/upload.service.js';
 
 const MAX_CAMPOS = 5;
-const CODIGO_ARQUIVO_GRANDE = 'FST_REQ_FILE_TOO_LARGE';
-
-/**
- * Lê o único arquivo do multipart (campo `arquivo`); o tamanho passa de TETO + 1 = recusado.
- *
- * @param {import('fastify').FastifyRequest} req
- */
-async function lerArquivo(req) {
-  if (!req.isMultipart()) {
-    throw erroDeValidacao('arquivo', MENSAGENS_DO_UPLOAD.NAO_MULTIPART);
-  }
-
-  for await (const parte of req.parts()) {
-    if (parte.type !== 'file') {
-      continue;
-    }
-
-    if (parte.fieldname !== 'arquivo') {
-      await parte.toBuffer();
-      continue;
-    }
-
-    try {
-      return { buffer: await parte.toBuffer(), mime: parte.mimetype, nome: parte.filename };
-    } catch (erro) {
-      if (/** @type {{ code?: string }} */ (erro)?.code === CODIGO_ARQUIVO_GRANDE) {
-        throw erroDeValidacao('tamanho', MENSAGENS_DO_UPLOAD.TAMANHO_EXCEDIDO);
-      }
-
-      throw erro;
-    }
-  }
-
-  throw erroDeValidacao('arquivo', MENSAGENS_DO_UPLOAD.SEM_ARQUIVO);
-}
 
 /**
  * CONTROLLER: `POST /atendimento/conversas/:conversaId/arquivos` (multipart, campo `arquivo`).
@@ -73,7 +38,7 @@ export function registrarRotaDeUpload(app) {
     escopo.post('/atendimento/conversas/:conversaId/arquivos', opcoes, async (req, reply) => {
       const { tenantId, userId, role } = req.tenantContext;
       const { conversaId } = conversaDoEnvioParamSchema.parse(req.params);
-      const arquivo = await lerArquivo(req);
+      const arquivo = await lerArquivoDoMultipart(req, MENSAGENS_DO_UPLOAD);
 
       const resultado = await subirArquivoDoAtendente({
         tenantId,

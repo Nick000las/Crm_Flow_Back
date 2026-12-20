@@ -250,6 +250,8 @@ O marco entrega um núcleo financeiro genérico, igual para qualquer negócio, c
 
 **Pronto quando:** um tenant lança contas a pagar e a receber, dá baixa e vê o fluxo de caixa, uma regra de comissão configurada gera o lançamento certo, e a Matiz lança o próprio faturamento nesse módulo.
 
+- [x] Núcleo entregue (M7.1, 19/12/2026): um tenant lança contas a pagar e a receber (avulsas, parceladas ou recorrentes), dá baixa (parcial, com juros, com desconto, com comprovante, com estorno), transfere entre contas e vê o fluxo de caixa realizado e previsto no fuso dele. Só o DONO usa, e o módulo exige o CRM. Faltam a conciliação (M7.2), a Matiz como tenant (M7.3) e as regras de comissão (M7.4). Detalhes e evidência em `docs/negocio/plano-sprint-negocio.md` (M7).
+
 ## Marco 8 — Tradutor de regras e assistente de configuração
 
 O marco entrega a capacidade transversal que transforma uma descrição em linguagem natural numa regra estruturada, validada e versionada. O financeiro (repasse e comissão) é o primeiro uso; alertas, gatilhos e outros módulos passam a usá-la quando existirem. A base é um registro de tipos de regra, para que cada feature nova só se registre, sem mexer no tradutor.

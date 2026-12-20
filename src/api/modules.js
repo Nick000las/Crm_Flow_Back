@@ -5,6 +5,7 @@
 import { agendamentoModule } from '#modules/nucleo/agendamento/index.js';
 import { atendimentoModule } from '#modules/nucleo/atendimento/index.js';
 import { crmModule } from '#modules/nucleo/crm/index.js';
+import { financeiroModule } from '#modules/nucleo/financeiro/index.js';
 import { kanbanUniversalModule } from '#modules/nucleo/kanban-universal/index.js';
 import { pagamentoInChatModule } from '#modules/nucleo/pagamento-inchat/index.js';
 import { esteticaCapilarModule } from '#modules/verticais/estetica-capilar/index.js';
@@ -24,6 +25,8 @@ export const MODULES = [
   agendamentoModule,
   pagamentoInChatModule,
   atendimentoModule,
+  // Sprint de negócio — M7.1 (exige o CRM)
+  financeiroModule,
 
   // Verticais — Bloco 1.1
   esteticaCapilarModule,

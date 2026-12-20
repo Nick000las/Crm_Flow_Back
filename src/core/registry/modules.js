@@ -1,6 +1,6 @@
 /**
- * @file 400 com o campo `modulosContratados` se alguma chave não for de um módulo registrado —
- * usado na criação do tenant e na troca de módulos.
+ * @file Registro dos módulos em tempo de execução: APIs públicas, ganchos e a validação das
+ * chaves contratadas (inclusive as dependências entre módulos, `Module.requer`).
  */
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -119,7 +119,8 @@ export function fontesDeEventos() {
 
 /**
  * 400 com o campo `modulosContratados` se alguma chave não for de um
- * módulo registrado — usado na criação do tenant e na troca de módulos.
+ * módulo registrado, ou se um módulo vier sem os que ele exige
+ * (`Module.requer`) — usado na criação do tenant e na troca de módulos.
  *
  * @param {string[]} moduleKeys
  */
@@ -136,4 +137,36 @@ export function validarModuleKeys(moduleKeys) {
       });
     }
   }
+
+  const contratados = new Set(moduleKeys);
+
+  for (const moduleKey of contratados) {
+    const faltando = requisitosDe(moduleKey).find((chave) => !contratados.has(chave));
+
+    if (faltando) {
+      throw new AppError({
+        statusCode: HTTP_STATUS.BAD_REQUEST,
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: `O módulo "${moduleKey}" exige o módulo "${faltando}"`,
+        fields: { modulosContratados: [`"${moduleKey}" exige o módulo "${faltando}"`] },
+      });
+    }
+  }
+}
+
+/** @param {string} moduleKey */
+function requisitosDe(moduleKey) {
+  return modulosRegistrados().find((modulo) => modulo.key === moduleKey)?.requer ?? [];
+}
+
+/**
+ * Os módulos, entre os `ativos`, que exigem `moduleKey` (`Module.requer`):
+ * quem desliga um módulo pergunta antes, para não deixar outro sem base.
+ *
+ * @param {string} moduleKey
+ * @param {string[]} ativos
+ * @returns {string[]}
+ */
+export function dependentesDe(moduleKey, ativos) {
+  return ativos.filter((chave) => requisitosDe(chave).includes(moduleKey));
 }
