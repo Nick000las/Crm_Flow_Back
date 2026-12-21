@@ -8,6 +8,8 @@ import {
   estadoDasMensagens,
   listarTemplatesParaLembrete,
 } from './envio/services/lembrete-template.service.js';
+import { gerarRespostaIA } from './services/ia.service.js';
+import { podeUsarIA } from './services/uso-ia.service.js';
 
 /**
  * A API pública do atendimento: fica em `Module.apiPublica` e quem usa a
@@ -20,6 +22,10 @@ import {
  *   `estadoDasMensagens(tenantId, ids)`: o lembrete de tarefa por WhatsApp do CRM (M6.3), de
  *   sistema, sem `Ator`. O envio recusa com `AppError` e `details.motivo`.
  *
+ * - `gerarRespostaIA(pedido)` e `podeUsarIA(tenantId)`: a IA medida e limitada pelo teto do
+ *   tenant (C6), para o assistente de configuração do core (M8.2). O core acha quem a oferece
+ *   pelo nome da função.
+ *
  * @type {import('#core/types/module.js').ApiPublica}
  */
 export const apiPublicaDoAtendimento = Object.freeze({
@@ -27,4 +33,6 @@ export const apiPublicaDoAtendimento = Object.freeze({
   listarTemplatesParaLembrete,
   enviarTemplateDeLembrete,
   estadoDasMensagens,
+  gerarRespostaIA,
+  podeUsarIA: (tenantId) => podeUsarIA(tenantId, { avisar: false }),
 });

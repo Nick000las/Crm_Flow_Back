@@ -36,6 +36,7 @@ import { exigirVisibilidade } from './controllers/visibilidade.hook.js';
 import { apiPublicaDoCrm } from './public-api.js';
 import { aoLigarFeaturesDoCrm } from './services/assistente.service.js';
 import { fonteDeEventosDoCrm } from './services/eventos-fonte.service.js';
+import { alvoDosLembretes } from './services/lembretes-assistente.service.js';
 import { provedorDePessoa } from './services/pessoa-entidade.service.js';
 import { provedorComercial, provedorDeOportunidade } from './services/quadro-comercial.service.js';
 import { registrarConsumidorDoQuadro } from './services/quadro-eventos.service.js';
@@ -50,6 +51,8 @@ export const crmModule = {
   // Ligar `crm.forecast` liga os campos de que o forecast precisa (FC1);
   // ligar `crm.assistente` cria o usuário técnico do Assistente (C2).
   aoLigarFeatures: aoLigarFeaturesDoCrm,
+  // O que o assistente configura por texto (M8.2), dentro da tela de cada um.
+  alvosDoAssistente: [alvoDosLembretes],
   entidades: [provedorDePessoa, provedorDeOportunidade],
   quadros: [provedorComercial],
   // O outbox `crm_event`, lido pelos consumidores de `#core/eventos` (C1).

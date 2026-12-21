@@ -21,6 +21,8 @@ const COLUNAS_REGRA = Prisma.sql`
   ativo,
   template_id::text,
   variaveis_template,
+  origem,
+  texto_original,
   created_at,
   updated_at
 `;
@@ -31,6 +33,7 @@ const COLUNAS_REGRA = Prisma.sql`
  *   id: string, tipo_atividade: string, canal: string, antecedencia_minutos: number,
  *   assunto: string | null, texto: string | null, ativo: boolean,
  *   template_id: string | null, variaveis_template: Record<string, string>,
+ *   origem: string, texto_original: string | null,
  *   created_at: Date, updated_at: Date,
  * }} RegraLembreteLinha
  * @typedef {{
@@ -140,6 +143,7 @@ export function buscarRegraLembretePorId(tenantId, regraId) {
  *   tipoAtividade: string, canal: string, antecedenciaMinutos: number,
  *   assunto: string | null, texto: string | null, ativo: boolean,
  *   templateId: string | null, variaveisTemplate: Record<string, string>,
+ *   origem: string, textoOriginal: string | null,
  * }} dados
  * @returns {Promise<{ regra: RegraLembreteLinha | null, limiteAtingido: boolean }>}
  */
@@ -175,7 +179,9 @@ export function criarRegraLembrete(tenantId, dados) {
           texto,
           ativo,
           template_id,
-          variaveis_template
+          variaveis_template,
+          origem,
+          texto_original
         )
       VALUES
         (
@@ -187,7 +193,9 @@ export function criarRegraLembrete(tenantId, dados) {
           ${dados.texto},
           ${dados.ativo}::boolean,
           ${dados.templateId}::uuid,
-          ${JSON.stringify(dados.variaveisTemplate)}::jsonb
+          ${JSON.stringify(dados.variaveisTemplate)}::jsonb,
+          ${dados.origem},
+          ${dados.textoOriginal}
         )
       RETURNING
         ${COLUNAS_REGRA}
@@ -206,7 +214,7 @@ export function criarRegraLembrete(tenantId, dados) {
  * @param {{
  *   tipoAtividade?: string, antecedenciaMinutos?: number,
  *   assunto?: string, texto?: string, ativo?: boolean,
- *   templateId?: string, variaveisTemplate?: Record<string, string>,
+ *   templateId?: string, variaveisTemplate?: Record<string, string>, textoOriginal?: string,
  * }} dados
  * @returns {Promise<{ regra: RegraLembreteLinha | null, limiteAtingido: boolean }>}
  */
@@ -279,6 +287,10 @@ export function atualizarRegraLembrete(tenantId, regraId, dados) {
       atribuicoes.push(
         Prisma.sql`variaveis_template = ${JSON.stringify(dados.variaveisTemplate)}::jsonb`,
       );
+    }
+
+    if (dados.textoOriginal !== undefined) {
+      atribuicoes.push(Prisma.sql`texto_original = ${dados.textoOriginal}`);
     }
 
     atribuicoes.push(Prisma.sql`updated_at = now()`);

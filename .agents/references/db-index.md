@@ -33,7 +33,7 @@
 
 ## Tabelas Ativas por Schema (`prisma/migrations/`)
 
-### `public` (33)
+### `public` (36)
 
 - `public.aceites_legais` — origem: `0107_documentos_legais`
 - `public.anonimizacao_pendente` — origem: `0055_core_anonimizacao_pendente`
@@ -41,6 +41,7 @@
 - `public.armazenamento_uso` — origem: `0054_core_arquivos`
 - `public.arquivos` — origem: `0054_core_arquivos`
 - `public.assinaturas` — origem: `0001_init`
+- `public.assistente_demanda` — origem: `0127_assistente`
 - `public.audit_log` — origem: `0001_init`
 - `public.cobrancas` — origem: `0001_init`
 - `public.cobrancas_arquivadas` — origem: `0106_cobrancas_arquivadas`
@@ -57,6 +58,8 @@
 - `public.onboarding_tenant` — origem: `0108_onboarding_tenant`
 - `public.payment_webhook_events` — origem: `0001_init`
 - `public.quality_rating_history` — origem: `0001_init`
+- `public.regra_tenant` — origem: `0126_regras_tenant`
+- `public.regra_tenant_versao` — origem: `0126_regras_tenant`
 - `public.status_atualizacoes` — origem: `0112_status_plataforma`
 - `public.status_checagens` — origem: `0112_status_plataforma`
 - `public.status_incidentes` — origem: `0112_status_plataforma`

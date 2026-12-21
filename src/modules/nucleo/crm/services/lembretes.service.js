@@ -3,6 +3,7 @@
  * configuração do e-mail para respostas, CRUD de regras por tipo de tarefa, histórico de envios,
  * descadastro por link assinado e job periódico idempotente por `(regra, tarefa, data)`.
  */
+import { ORIGEM_DA_CONFIGURACAO } from '#core/assistente/constants.js';
 import { PROPOSITO_LINK } from '#core/email/constants.js';
 import { assinarLink, lerLink, linkDoFront, linksConfigurados } from '#core/email/links.js';
 import { enviarEmail, smtpConfigurado } from '#core/email/smtp.js';
@@ -78,6 +79,8 @@ function formatarRegra(linha) {
     ativo: linha.ativo,
     templateId: linha.template_id ?? null,
     variaveis: linha.variaveis_template ?? {},
+    origem: linha.origem,
+    textoOriginal: linha.texto_original,
     criadoEm: linha.created_at,
     atualizadoEm: linha.updated_at,
   };
@@ -197,24 +200,41 @@ export async function salvarEmailRespostaDeLembretes(tenantId, { emailResposta }
   return { emailResposta: salva.email_resposta };
 }
 
+export const erroDeLimiteDeLembretes = () =>
+  erroDeValidacao(
+    'tipoAtividade',
+    `Cada tipo de tarefa aceita no máximo ${LEMBRETES.MAX_REGRAS_POR_TIPO} regras de lembrete`,
+  );
+
+/**
+ * O que a regra nova depende da empresa (além do schema). O teto por tipo é do repositório.
+ *
+ * @param {string} tenantId
+ * @param {{ tipoAtividade: string, canal: string, ativo: boolean, templateId?: string,
+ *   variaveis?: Record<string, string> }} input
+ */
+export async function conferirLembreteNovo(tenantId, input) {
+  await validarTipoDeAtividade(tenantId, input.tipoAtividade);
+
+  if (input.canal === CANAIS_LEMBRETE.WHATSAPP) {
+    await validarTemplateDaRegra(tenantId, input.templateId ?? null, input.variaveis ?? {});
+  } else if (input.ativo) {
+    await exigirEmailRespostaConfigurado(tenantId);
+  }
+}
+
 /**
  * @param {string} tenantId
  * @param {{
  *   tipoAtividade: string, canal: string, antecedenciaMinutos: number, ativo: boolean,
  *   assunto?: string, texto?: string,
- *   templateId?: string, variaveis?: Record<string, string>,
+ *   templateId?: string, variaveis?: Record<string, string>, textoOriginal?: string,
  * }} input  e-mail: `assunto` e `texto`; WhatsApp: `templateId` e `variaveis`
  */
 export async function criarRegraDeLembrete(tenantId, input) {
   const whatsapp = input.canal === CANAIS_LEMBRETE.WHATSAPP;
 
-  await validarTipoDeAtividade(tenantId, input.tipoAtividade);
-
-  if (whatsapp) {
-    await validarTemplateDaRegra(tenantId, input.templateId ?? null, input.variaveis ?? {});
-  } else if (input.ativo) {
-    await exigirEmailRespostaConfigurado(tenantId);
-  }
+  await conferirLembreteNovo(tenantId, input);
 
   const { regra, limiteAtingido } = await criarRegraLembrete(tenantId, {
     tipoAtividade: input.tipoAtividade,
@@ -225,28 +245,34 @@ export async function criarRegraDeLembrete(tenantId, input) {
     texto: whatsapp ? null : (input.texto ?? null),
     templateId: whatsapp ? (input.templateId ?? null) : null,
     variaveisTemplate: whatsapp ? (input.variaveis ?? {}) : {},
+    // Só o assistente manda o texto: é ele que diz quem criou a regra.
+    origem: input.textoOriginal ? ORIGEM_DA_CONFIGURACAO.ASSISTENTE : ORIGEM_DA_CONFIGURACAO.DONO,
+    textoOriginal: input.textoOriginal ?? null,
   });
 
   if (limiteAtingido) {
-    throw erroDeValidacao(
-      'tipoAtividade',
-      `Cada tipo de tarefa aceita no máximo ${LEMBRETES.MAX_REGRAS_POR_TIPO} regras de lembrete`,
-    );
+    throw erroDeLimiteDeLembretes();
   }
 
   return formatarRegra(/** @type {RegraLembreteLinha} */ (regra));
 }
 
 /**
- * @param {string} tenantId
- * @param {string} regraId
- * @param {{
+ * @typedef {{
  *   tipoAtividade?: string, antecedenciaMinutos?: number,
  *   assunto?: string, texto?: string, ativo?: boolean,
- *   templateId?: string, variaveis?: Record<string, string>,
- * }} input
+ *   templateId?: string, variaveis?: Record<string, string>, textoOriginal?: string,
+ * }} AlteracaoDeLembrete
  */
-export async function atualizarRegraDeLembrete(tenantId, regraId, input) {
+
+/**
+ * O que a alteração depende da regra atual e da empresa (além do schema).
+ *
+ * @param {string} tenantId
+ * @param {string} regraId
+ * @param {AlteracaoDeLembrete} input
+ */
+export async function conferirAlteracaoDeLembrete(tenantId, regraId, input) {
   const atual = await buscarRegraLembretePorId(tenantId, regraId);
 
   if (!atual) {
@@ -254,7 +280,7 @@ export async function atualizarRegraDeLembrete(tenantId, regraId, input) {
   }
 
   const whatsapp = atual.canal === CANAIS_LEMBRETE.WHATSAPP;
-  const { variaveis, ...demais } = input;
+  const { variaveis } = input;
   const camposDoOutroCanal = whatsapp
     ? ['assunto', 'texto'].filter((campo) => input[campo] !== undefined)
     : ['templateId', 'variaveis'].filter((campo) => input[campo] !== undefined);
@@ -287,17 +313,24 @@ export async function atualizarRegraDeLembrete(tenantId, regraId, input) {
       variaveis ?? atual.variaveis_template ?? {},
     );
   }
+}
 
+/**
+ * @param {string} tenantId
+ * @param {string} regraId
+ * @param {AlteracaoDeLembrete} input
+ */
+export async function atualizarRegraDeLembrete(tenantId, regraId, input) {
+  await conferirAlteracaoDeLembrete(tenantId, regraId, input);
+
+  const { variaveis, ...demais } = input;
   const { regra, limiteAtingido } = await atualizarRegraLembrete(tenantId, regraId, {
     ...demais,
     ...(variaveis === undefined ? {} : { variaveisTemplate: variaveis }),
   });
 
   if (limiteAtingido) {
-    throw erroDeValidacao(
-      'tipoAtividade',
-      `Cada tipo de tarefa aceita no máximo ${LEMBRETES.MAX_REGRAS_POR_TIPO} regras de lembrete`,
-    );
+    throw erroDeLimiteDeLembretes();
   }
 
   if (!regra) {

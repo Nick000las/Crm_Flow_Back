@@ -287,6 +287,9 @@ O marco entrega a capacidade transversal que transforma uma descrição em lingu
 
 **Pronto quando:** um cliente descreve uma regra de repasse em português, recebe a regra com um exemplo numérico, confirma, o cálculo real sai igual ao exemplo e dá para restaurar a versão anterior.
 
+- [x] M8.1 entregue (21/12/2026): o registro de tipos de regra (cada módulo registra os seus, validado na partida) e a regra versionada do tenant (rascunho, prévia com exemplo numérico, ativação, versões imutáveis, restaurar, limites 100 e 50). Regra que mexe com dinheiro só ativa com a confirmação da prévia e vale dali em diante; restaurar uma de dinheiro vira rascunho. Só o DONO. Ainda sem tipo real (o repasse/comissão é o M7.4) e sem IA (M8.2); alertas e lembretes no M8.3. Detalhes em `docs/negocio/plano-sprint-negocio.md` (M8).
+- [x] M8.2 entregue no back (21/12/2026): o assistente dentro da tela de lembretes, sem página nova. O DONO descreve em português; o assistente pergunta o que falta, sugere assunto e texto, mostra a prévia (e o antes, ao alterar) e a tela salva pela rota de sempre. O que ele não configura vira demanda para o MASTER. Usa o teto de IA do atendimento. Falta provar com um modelo de IA real e o front.
+
 ## Marco 9 — Módulo SaaS: cobrança e assinaturas
 
 O marco entrega um módulo de cobrança e assinaturas que a Matiz usa 100% para cobrar os próprios clientes, dentro do tenant da Matiz, com API e eventos limpos para poder ser oferecido a outras empresas depois. Não há intenção de venda inicial. Os compradores possíveis são devs que montam o próprio SaaS e SaaS que já usam o CRM da Matiz. Por enquanto só o Asaas.

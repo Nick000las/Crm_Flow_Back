@@ -55,6 +55,45 @@ export const OPCOES_VALOR_DO_TEMPLATE_LEMBRETE = Object.freeze(
   Object.values(VALORES_DO_TEMPLATE_LEMBRETE),
 );
 
+/** Como o assistente (M8.2) lê o que o cliente escreveu, já sem acento e em minúsculas. */
+export const LEITURA_DE_CITACAO = Object.freeze({
+  MINUTOS_DA_UNIDADE: Object.freeze({ min: 1, h: MINUTOS_1H, dia: MINUTOS_1D }),
+  NUMEROS: Object.freeze({
+    meia: 0.5,
+    um: 1,
+    uma: 1,
+    dois: 2,
+    duas: 2,
+    quinze: 15,
+    trinta: 30,
+    sessenta: 60,
+    'vinte e quatro': 24,
+    'quarenta e oito': 48,
+  }),
+  /** O começo da palavra que precisa bater ("reunioes" e "reuniao"). */
+  PREFIXO_MIN: 4,
+  SUFIXO_SOLTO: 3,
+  PALAVRAS_VAZIAS: Object.freeze(
+    'a o e as os um uma de da do das dos em no na para por com'.split(' '),
+  ),
+  /** Aparecem em qualquer pedido: sozinhas não escolhem um template pelo nome. */
+  PALAVRAS_GENERICAS: Object.freeze(['lembrete', 'template', 'mensagem', 'aviso']),
+  ORDINAIS: Object.freeze({
+    primeiro: 1,
+    segundo: 2,
+    terceiro: 3,
+    quarto: 4,
+    quinto: 5,
+    sexto: 6,
+    setimo: 7,
+    oitavo: 8,
+    nono: 9,
+    decimo: 10,
+  }),
+  /** Texto com menos palavras que isto aparece por acaso no pedido: segue como sugestão. */
+  PALAVRAS_DO_TEXTO_DITADO: 2,
+});
+
 /** O lembrete do WhatsApp só confere a falha da mensagem por esta janela. */
 export const JANELA_DA_CONFERENCIA_MS = 60 * MS_POR_MINUTO;
 

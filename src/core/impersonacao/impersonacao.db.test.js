@@ -446,6 +446,14 @@ rodar('M4: impersonação no banco', { timeout: TIMEOUT_MS }, () => {
         { method: 'POST', url: '/crm/configuracoes/lembretes/regras', payload: {} },
         { method: 'PUT', url: `/crm/configuracoes/lembretes/regras/${randomUUID()}`, payload: {} },
         { method: 'DELETE', url: `/crm/configuracoes/lembretes/regras/${randomUUID()}` },
+        // M8.1: a regra do cliente (inclusive a de dinheiro) o suporte não muda.
+        { method: 'POST', url: '/regras', payload: {} },
+        { method: 'PUT', url: `/regras/${randomUUID()}/rascunho`, payload: {} },
+        { method: 'POST', url: `/regras/${randomUUID()}/ativar`, payload: {} },
+        { method: 'POST', url: `/regras/${randomUUID()}/restaurar`, payload: {} },
+        { method: 'DELETE', url: `/regras/${randomUUID()}` },
+        // M8.2: o assistente gasta o teto de IA do cliente.
+        { method: 'POST', url: '/assistente/propostas', payload: {} },
         { method: 'POST', url: `/impersonacoes/${id}/revogar` },
         { method: 'POST', url: `/impersonacoes/${id}/aprovar`, payload: {} },
         { method: 'POST', url: `/impersonacoes/${id}/recusar` },

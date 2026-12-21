@@ -3,6 +3,7 @@
  */
 import { z } from 'zod';
 
+import { LIMITES_DO_ASSISTENTE } from '#core/assistente/constants.js';
 import { TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
@@ -65,6 +66,14 @@ export const salvarConfigLembretesBodySchema = z.object({
 
 const ativo = z.boolean({ invalid_type_error: 'Informe sim ou não para ativo' });
 
+/** O pedido em português, quando a configuração veio do assistente (M8.2). */
+const textoOriginal = z
+  .string({ invalid_type_error: 'Texto original inválido' })
+  .trim()
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Texto original inválido')
+  .max(LIMITES_DO_ASSISTENTE.TEXTO, 'Texto original longo demais')
+  .optional();
+
 const templateId = z
   .string({
     required_error: 'Informe o template do WhatsApp',
@@ -103,6 +112,7 @@ export const criarRegraLembreteBodySchema = z.discriminatedUnion(
       assunto,
       texto,
       ativo: ativo.default(true),
+      textoOriginal,
     }),
     z.object({
       canal: z.literal(CANAIS_LEMBRETE.WHATSAPP),
@@ -111,6 +121,7 @@ export const criarRegraLembreteBodySchema = z.discriminatedUnion(
       templateId,
       variaveis: variaveisDoTemplate.default({}),
       ativo: ativo.default(true),
+      textoOriginal,
     }),
   ],
   { errorMap: () => ({ message: MENSAGEM_CANAL }) },
@@ -125,8 +136,9 @@ export const editarRegraLembreteBodySchema = z
     templateId: templateId.optional(),
     variaveis: variaveisDoTemplate.optional(),
     ativo: ativo.optional(),
+    textoOriginal,
   })
-  .refine((dados) => Object.keys(dados).length > 0, {
+  .refine((dados) => Object.keys(dados).some((campo) => campo !== 'textoOriginal'), {
     message: 'Informe ao menos um campo para atualizar',
   });
 

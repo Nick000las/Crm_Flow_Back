@@ -13,6 +13,7 @@ import { registerAdminArmazenamentoRoutes } from '#api/routes/admin-armazenament
 import { registerAdminDocumentosLegaisRoutes } from '#api/routes/admin-documentos-legais.routes.js';
 import { registerAdminTenantRoutes } from '#api/routes/admin-tenants.routes.js';
 import { registerAnonimizacoesRoutes } from '#api/routes/anonimizacoes.routes.js';
+import { registerAssistenteRoutes } from '#api/routes/assistente.routes.js';
 import { registerAuthRoutes } from '#api/routes/auth.routes.js';
 import { registerContaRoutes } from '#api/routes/conta.routes.js';
 import { registerHealthRoutes } from '#api/routes/health.routes.js';
@@ -20,6 +21,7 @@ import { registerImpersonacaoRoutes } from '#api/routes/impersonacao.routes.js';
 import { registerLegalRoutes } from '#api/routes/legal.routes.js';
 import { registerNotificacoesRoutes } from '#api/routes/notificacoes.routes.js';
 import { registerOnboardingRoutes } from '#api/routes/onboarding.routes.js';
+import { registerRegrasRoutes } from '#api/routes/regras.routes.js';
 import { registerAdminStatusRoutes, registerStatusPublicRoutes } from '#api/routes/status.routes.js';
 import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { registerJwt } from '#core/auth/plugin.js';
@@ -35,6 +37,7 @@ import { acaoDaRequisicao, registrarAcao } from '#core/impersonacao/impersonacao
 import { assertProvedoresValidos } from '#core/quadros/registro.js';
 import { registerRealtime } from '#core/realtime/socket-server.js';
 import { registrarModulos } from '#core/registry/modules.js';
+import { assertTiposDeRegraValidos } from '#core/regras/registro.js';
 import { registrarAvisosPorEmail } from '#core/status/avisos.js';
 import { exigirModuloAtivo } from '#core/tenant/module-access.js';
 import { assertModule } from '#core/types/module.js';
@@ -127,6 +130,7 @@ export async function buildApp(options = {}) {
 
   assertUniqueModuleKeys(modules);
   assertProvedoresValidos(modules);
+  assertTiposDeRegraValidos(modules);
   // O core (provisionamento, flags, reconcile) lê a lista daqui — não
   // pode importar `#api/modules.js`.
   registrarModulos(modules);
@@ -146,6 +150,8 @@ export async function buildApp(options = {}) {
   registerAdminDocumentosLegaisRoutes(app);
   registerLegalRoutes(app);
   registerOnboardingRoutes(app);
+  registerRegrasRoutes(app);
+  registerAssistenteRoutes(app);
   registerAnonimizacoesRoutes(app);
   registerImpersonacaoRoutes(app);
   registerAdminAcessosRoutes(app);

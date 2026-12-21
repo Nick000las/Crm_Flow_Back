@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { semCerca } from '#shared/text/sem-cerca.js';
+
 import {
   DECISOES_DO_BOT,
   LIMITES_DA_RODADA,
@@ -195,17 +197,6 @@ const respostaDoModeloSchema = z
     resposta: z.string().nullish(),
   })
   .passthrough();
-
-/**
- * Tira a cerca de código (```json ... ```) que alguns modelos põem em volta do JSON.
- *
- * @param {string} texto
- */
-export function semCerca(texto) {
-  const cercado = /^```(?:json)?\s*([\s\S]*?)\s*```$/iu.exec(texto.trim());
-
-  return cercado ? cercado[1] : texto.trim();
-}
 
 /**
  * Valida o que o modelo devolveu. Só passa um JSON com `decisao` conhecida e, para responder

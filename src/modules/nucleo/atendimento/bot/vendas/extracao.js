@@ -3,7 +3,8 @@
  * lê os campos extras do JSON do modelo e separa o que vai ao CRM do que fica para o
  * atendente. Funções puras: nada aqui grava.
  */
-import { semCerca } from '../decisao.js';
+import { semCerca } from '#shared/text/sem-cerca.js';
+
 import { LIMITES_DE_VENDAS, MOTIVOS_DA_PROPOSTA } from './constants.js';
 import { tagsPropostas } from './tags.js';
 

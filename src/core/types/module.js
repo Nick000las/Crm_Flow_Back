@@ -52,6 +52,11 @@
  *   chamado depois que o MASTER lança o pagamento manual de um cliente (M7.3; o
  *   financeiro lança no tenant da plataforma). Best-effort: erro é logado e o
  *   pagamento continua gravado; o módulo precisa ser idempotente
+ * @property {TipoDeRegra[]} [tiposDeRegra]  tipos de regra que o tenant configura por
+ *   `/regras` (M8.1, `#core/regras`): esquema, prévia e o que mexe com dinheiro. Cada `tipo` é
+ *   prefixado pela `key` do módulo (`financeiro.comissao`)
+ * @property {AlvoDoAssistente[]} [alvosDoAssistente]  configurações do módulo que o assistente
+ *   preenche a partir de um texto (M8.2, `#core/assistente`). Quem grava é a rota da tela
  * @property {ProvedorDeQuadro[]} [quadros]  quadros que o módulo publica no
  *   motor do Kanban (`#core/quadros/registro.js`)
  * @property {ProvedorDeEntidade[]} [entidades]  registros que outro módulo
@@ -193,6 +198,7 @@ const METODOS_DO_QUADRO = Object.freeze([
   'mover',
   'criar',
 ]);
+const METODOS_DO_ALVO = Object.freeze(['contexto', 'instrucoes', 'decisivos', 'conferir']);
 const METODOS_DA_ENTIDADE = Object.freeze(['descrever', 'rotaFicha', 'resolverVinculos']);
 const METODOS_DA_FONTE_DE_EVENTOS = Object.freeze([
   'tenantsComEventos',
@@ -235,6 +241,46 @@ function assertProvedores(chaveDoModulo, contrato, provedores, identificadores, 
     }
   }
 }
+
+/**
+ * Um tipo de regra do módulo (M8.1). `previa` é pura: o texto em português claro e um
+ * exemplo numérico de valores fictícios, calculado pelo mesmo código que roda de verdade.
+ * `sensivel` é a regra que mexe com dinheiro: só ativa com a confirmação da prévia.
+ *
+ * @typedef {object} TipoDeRegra
+ * @property {string} tipo  prefixado pela `key` do módulo
+ * @property {string} titulo
+ * @property {boolean} sensivel
+ * @property {{ safeParse: (valor: unknown) => { success: boolean, data?: any, error?: any } }} schema
+ *   esquema zod dos `dados`
+ * @property {unknown} exemplo  `dados` válidos, para a tela e para a conferência na partida
+ * @property {(dados: any) => { texto: string, exemplo: unknown }} previa
+ */
+
+/**
+ * Uma configuração que o assistente preenche a partir do texto do cliente (M8.2). O módulo diz o
+ * que ele sabe (`contexto`), como o explica ao modelo (`instrucoes`), o que tem de ter sido dito
+ * pelo cliente (`decisivos`: sem citação, vira pergunta) e confere a proposta com as validações
+ * da tela (`conferir`: `AppError` ou `ZodError` viram explicação ao cliente). Nada aqui grava.
+ *
+ * @typedef {{ acao: string, id?: string, dados: Record<string, any> }} PropostaDoAssistente
+ * @typedef {{ trecho: string, fala: string, falas: string[] }} Citacao  `trecho` citado, a mensagem
+ *   do cliente em que está e todas as dele (sem acento, em minúsculas)
+ * @typedef {{ campo: string, pergunta: string, confirma: (citacao: Citacao) => boolean }} CampoDecisivo
+ *   `confirma`: o que o cliente escreveu diz mesmo o valor da proposta?
+ * @typedef {object} AlvoDoAssistente
+ * @property {string} alvo  prefixado pela `key` do módulo
+ * @property {string} titulo
+ * @property {(tenantId: string) => Promise<any>} contexto
+ * @property {(contexto: any) => string} instrucoes
+ * @property {(proposta: PropostaDoAssistente, contexto: any) => CampoDecisivo[]} decisivos
+ * @property {(tenantId: string, proposta: PropostaDoAssistente, contexto: any,
+ *   textoDoCliente: string) => Promise<{
+ *     dados: Record<string, any>, sugeridos: string[],
+ *     previa: { texto: string, exemplo: unknown, antes: { texto: string, exemplo: unknown } | null },
+ *     salvar: { metodo: string, caminho: string },
+ *   }>} conferir  `salvar`: a rota da tela que grava `dados`
+ */
 
 /**
  * Papel de `usuarios.role` (espelha `ROLES` em `#shared/constants/index.js`).
@@ -365,6 +411,9 @@ export function assertModule(candidato) {
     );
   }
 
+  assertTiposDeRegra(mod.key, mod.tiposDeRegra);
+  assertAlvosDoAssistente(mod.key, mod.alvosDoAssistente);
+
   assertProvedores(
     mod.key,
     'quadros',
@@ -406,6 +455,78 @@ export function assertModule(candidato) {
   }
 
   return /** @type {Module} */ (mod);
+}
+
+/**
+ * Um tipo de regra malformado falha na partida, não na primeira regra do cliente: o exemplo
+ * do tipo tem de passar no esquema e na prévia dele.
+ *
+ * @param {string} chaveDoModulo
+ * @param {unknown} tipos
+ */
+function assertTiposDeRegra(chaveDoModulo, tipos) {
+  if (tipos === undefined) {
+    return;
+  }
+
+  const invalido = (/** @type {string} */ motivo) =>
+    new Error(`Módulo "${chaveDoModulo}" inválido: \`tiposDeRegra\` ${motivo}.`);
+
+  if (!Array.isArray(tipos)) {
+    throw invalido('deve ser um array');
+  }
+
+  for (const tipo of tipos) {
+    if (typeof tipo?.tipo !== 'string' || !tipo.tipo.startsWith(`${chaveDoModulo}.`)) {
+      throw invalido(`exige \`tipo\` prefixado por "${chaveDoModulo}."`);
+    }
+
+    if (typeof tipo.titulo !== 'string' || !tipo.titulo) {
+      throw invalido(`"${tipo.tipo}" exige \`titulo\` (string não vazia)`);
+    }
+
+    if (typeof tipo.sensivel !== 'boolean') {
+      throw invalido(`"${tipo.tipo}" exige \`sensivel\` booleano (mexe com dinheiro)`);
+    }
+
+    if (typeof tipo.schema?.safeParse !== 'function') {
+      throw invalido(`"${tipo.tipo}" exige \`schema\` (zod)`);
+    }
+
+    if (typeof tipo.previa !== 'function') {
+      throw invalido(`"${tipo.tipo}" exige a função \`previa(dados)\``);
+    }
+
+    const conferido = tipo.schema.safeParse(tipo.exemplo);
+
+    if (!conferido.success) {
+      throw invalido(`"${tipo.tipo}": o \`exemplo\` não passa no próprio schema`);
+    }
+
+    const previa = tipo.previa(conferido.data);
+
+    if (typeof previa?.texto !== 'string' || !previa.texto || previa.exemplo === undefined) {
+      throw invalido(`"${tipo.tipo}": \`previa\` deve devolver { texto, exemplo }`);
+    }
+  }
+}
+
+/**
+ * @param {string} chaveDoModulo
+ * @param {unknown} alvos
+ */
+function assertAlvosDoAssistente(chaveDoModulo, alvos) {
+  assertProvedores(chaveDoModulo, 'alvosDoAssistente', alvos, ['alvo', 'titulo'], METODOS_DO_ALVO);
+
+  const semPrefixo = /** @type {AlvoDoAssistente[]} */ (alvos ?? []).find(
+    ({ alvo }) => !alvo.startsWith(`${chaveDoModulo}.`),
+  );
+
+  if (semPrefixo) {
+    throw new Error(
+      `Módulo "${chaveDoModulo}" inválido: \`alvosDoAssistente\` exige \`alvo\` prefixado por "${chaveDoModulo}.".`,
+    );
+  }
 }
 
 /**

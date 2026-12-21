@@ -117,6 +117,23 @@ export function invalidarAcessoModulo(tenantId) {
 }
 
 /**
+ * 403 `MODULE_NOT_ENABLED` se o tenant não contratou o módulo.
+ *
+ * @param {string | undefined} tenantId
+ * @param {string} moduleKey
+ */
+export async function exigirModuloDoTenant(tenantId, moduleKey) {
+  if (!tenantId || !(await moduloAtivo(tenantId, moduleKey))) {
+    throw new AppError({
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: ERROR_CODES.MODULE_NOT_ENABLED,
+      message: 'Este módulo não está contratado para a sua conta',
+      details: { moduleKey },
+    });
+  }
+}
+
+/**
  * preHandler: exige `req.tenantContext` (registrar depois de
  * `authenticateHook`) e o módulo ativo pro tenant do token.
  *
@@ -124,16 +141,5 @@ export function invalidarAcessoModulo(tenantId) {
  */
 export function exigirModuloAtivo(moduleKey) {
   /** @param {import('fastify').FastifyRequest} req */
-  return async (req) => {
-    const tenantId = req.tenantContext?.tenantId;
-
-    if (!tenantId || !(await moduloAtivo(tenantId, moduleKey))) {
-      throw new AppError({
-        statusCode: HTTP_STATUS.FORBIDDEN,
-        code: ERROR_CODES.MODULE_NOT_ENABLED,
-        message: 'Este módulo não está contratado para a sua conta',
-        details: { moduleKey },
-      });
-    }
-  };
+  return (req) => exigirModuloDoTenant(req.tenantContext?.tenantId, moduleKey);
 }

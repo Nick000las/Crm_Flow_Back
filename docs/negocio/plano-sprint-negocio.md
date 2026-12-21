@@ -551,6 +551,8 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 
 ### M6: e-mail e lembretes
 
+**Situação (21/12): parcial.** O "Pronto quando" do documento do dono ainda não está cumprido: faltam a resposta por e-mail cair no lead e o endereço de entrada por tenant. Entram depois do M7.4 (ordem do dono).
+
 **Decisões do dono:** os e-mails da plataforma saem pelo e-mail da Matiz; os lembretes do tenant usam o caminho C (domínio da Matiz, com o nome do tenant e o Reply-To dele); o canal é escolhido por lembrete.
 
 **Decisões do dono (12/12)**
@@ -929,12 +931,72 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - **"Estorno acompanha":** não existe rota para editar ou apagar o pagamento do MASTER, então não há o que acompanhar hoje. Quando existir (ou no M9), o estorno da baixa do lançamento entra junto. Corrigir um pagamento errado hoje é ajustar no financeiro.
 - **Para o dono:** `cartao` do pagamento manual vira `cartao_credito` (o pagamento não separa crédito e débito) — confirme.
 
+#### M7.4: comissão e repasse
+
+**Decisões do dono (21/12)**
+- **Quem recebe:** usuário da plataforma ou profissional sem login (cadastro novo no financeiro).
+- **Vínculo:** quem lança a conta a receber escolhe a pessoa (uma ou mais). Sem pessoa, não há comissão.
+- **Quando:** cada baixa da conta a receber gera a comissão, como conta a pagar.
+- **Quanto:** percentual, valor fixo, abatimento de custo antes do cálculo e divisão entre pessoas.
+- **Pagamento em partes:** valor fixo e custo são proporcionais ao que foi pago; a soma no fim é igual à do pagamento único.
+- **Base:** juros não entram; desconto dado ao cliente reduz a base.
+- **Taxa de cartão:** opcional por regra, com uma taxa para crédito e outra para débito.
+- **Limites da regra:** pessoa, categoria da receita, especialidade (do profissional) e convênio (da conta).
+- **Regras sobrepostas:** vale a mais específica; duas igualmente específicas não ficam ativas juntas.
+- **Vencimento:** definido na regra (mesmo dia, N dias depois ou dia fixo do mês seguinte).
+- **Estorno da baixa:** cancela a comissão ainda não paga; se já foi paga, o caixa não muda e aparece uma pendência para o DONO.
+
 ### M8: tradutor de regras e assistente
 
-**Pré-requisito:** o dono define, ou aponta onde estão, S2-A18, S2-A02, S2-A16 e C15, e renomeia o "C13 registro de ferramentas", porque no repositório C13 já é o SEG-13. Sem isso o marco não tem escopo verificável.
+**Sub-marcos (decisão do dono, 21/12):** M8.1 base (registro de tipos e regra versionada, sem IA); M8.2 tradutor por IA (prévia, perguntas, demanda); M8.3 alertas e lembrete do tenant. Depois do M8.1 volta-se ao **M7.4** (comissão), que passa a ser o primeiro tipo real de regra.
 
-**Decisões pendentes**
-- Interface: chat, formulário ou os dois?
+**Siglas (esclarecidas pelo dono, 21/12):** S2-A18 = configuração versionada por tenant; S2-A02 = rotinas em linguagem natural do bot; S2-A16 = casos de teste do bot (motor próprio, não do tradutor); C15 = catálogo de gatilhos e ações do módulo `automacoes` (fora do M8.1); C13 = registro de ferramentas (a política de treino dos provedores é SEG-13). **Achado:** a descrição do dono diz que a S2-A18 já existe em `src/core/configuracao-tenant/` (migration 0106, rota `/configuracoes/:chave`); **nada disso existe nesta branch** (nem `atendimento/rotinas/` nem `automacoes`; a 0106 é `cobrancas_arquivadas`). O dono mandou **criar a camada mínima no core** (`regra_tenant` + `regra_tenant_versao`); se a S2-A18 de verdade aparecer em outra branch, a migração é pequena.
+
+**M8.1 entregue em 21/12/2026: o registro de tipos e a regra versionada**
+
+- **Decisões do dono (21/12):** só o DONO cria, edita, ativa, restaura e arquiva, em todas as regras (OPERADOR e MASTER 403; o suporte não escreve); regra que mexe com dinheiro só ativa com a confirmação da prévia e **vale dali em diante** (não recalcula o passado); restaurar uma regra de dinheiro vira **rascunho** e o DONO confirma de novo; limites **100 regras por tenant e 50 versões por regra**; o M8.1 entrega só o esqueleto, com tipos de fixture nos testes (o repasse/comissão é o primeiro tipo real, no M7.4).
+- **Desenho:**
+  - `Module.tiposDeRegra` (tipo prefixado pela key do módulo, `titulo`, `sensivel`, `schema` zod, `exemplo`, `previa(dados)`), conferido na partida (`assertModule`, `assertTiposDeRegraValidos`): o exemplo do tipo tem de passar no próprio schema e na prévia. O core consulta o registro (`#core/regras/registro.js`) sem nomear módulo.
+  - `0126_regras_tenant`: `regra_tenant` (rascunho, versão ativa, texto original, origem dono/assistente, arquivada) e `regra_tenant_versao` (imutável por trigger, `restaurada_de`, quem criou e quem confirmou), RLS, FK composto, sem DELETE.
+  - Serviço `#core/regras/regras.service.js`: ativar copia o rascunho para a próxima versão; sensível exige `previaHash` (sha256 de tipo+dados+texto da prévia, canonizado) igual ao do rascunho de agora; trava `FOR UPDATE` na regra e advisory lock por tenant na criação/renomeação. Leitura para os módulos: `regraAtiva(tenantId, id)` e `regrasAtivasDoTipo(tenantId, tipo)` (sempre a versão ativa).
+  - Rotas (`/regras`, `/regras/tipos`, `/regras/:id`, `.../rascunho`, `.../previa`, `.../ativar`, `.../versoes`, `.../restaurar`, DELETE = arquivar). Escrita bloqueada na impersonação.
+- **Critérios (evidência: `src/core/regras/regras.db.test.js`, 18 testes de banco, e `registro.test.js`, 12 unitários; vermelho em `m81-red.txt`):**
+  - [x] Tipo malformado (sem prefixo, sem prévia, exemplo inválido) falha na partida; tipo repetido também.
+  - [x] Só aparecem e só valem os tipos dos módulos contratados (403 `MODULE_NOT_ENABLED` sem o módulo).
+  - [x] Criar valida os dados contra o schema do tipo (400 com o campo em `fields`) e deixa só o rascunho; nada fica ativo.
+  - [x] Prévia devolve texto, exemplo numérico e hash.
+  - [x] Regra sem dinheiro ativa sem confirmação; a de dinheiro: sem hash 400, hash velho 409, hash certo ativa.
+  - [x] Editar depois de ativa só vale dali em diante; versões numeradas, texto original e autoria gravados; versão imutável.
+  - [x] Restaurar: sem dinheiro vira versão nova ativa (`restaurada_de`); com dinheiro só vira rascunho; versão inexistente 404.
+  - [x] Arquivar libera a vaga e preserva as versões; limites 100 e 50 dão 409.
+  - [x] Só o DONO (OPERADOR e MASTER 403 em toda rota); outro tenant recebe 404 (RLS); o suporte não escreve (`impersonacao.db.test.js`).
+  - [x] `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam.
+- **Revisão Sonnet (1 rodada), corrigidos:** (alto) o schema do tipo era reaplicado sobre dado já transformado (`transform`/`default` corromperia o valor de dinheiro): agora o dado validado é guardado e usado como está (teste com tipo que transforma); (alto) `dados` sem teto: limite de 32 KB e 8 níveis, também para saída não-JSON; (médios) restaurar com alteração pendente dá 409 (`REGRA_RASCUNHO_PENDENTE`) em vez de descartar o rascunho; `versao` gigante dava 500; testes de concorrência (ativação dupla, nome igual, última vaga), de transform e de dado hostil; (baixos) o hash da prévia agora cobre o exemplo e o id da regra.
+- **Não corrigido (registrado):** `criada_por` da versão é o de quem criou a regra, não de quem editou o rascunho; reenviar a ativação depois de um timeout dá 409 `REGRA_SEM_RASCUNHO`; o trigger de imutabilidade não cobre DELETE/TRUNCATE (só o dono do schema consegue); `regraAtiva` não confere o módulo (quem chama, o módulo dono, confere); criar e arquivar em loop não tem teto de armazenamento.
+- **Para o dono (não decidi):** na versão 50 de uma regra, ativar e restaurar dão 409 e não há como podar (só criar outra regra). Manter assim, ou permitir apagar a versão mais antiga que não seja a ativa?
+- **Derivado, para o dono confirmar:** restaurar uma regra que NÃO mexe com dinheiro ativa na hora (você só decidiu o caso de dinheiro).
+
+**M8.2 entregue em 21/12/2026: o assistente dentro das telas**
+- O assistente aparece **dentro das telas de configuração que já existem** (campo de texto ou painel lateral). Não há página nova de regras. O cliente descreve em português, o back devolve a proposta no formato que o formulário da tela já salva, com prévia; o cliente confirma, e a configuração aparece e se edita na mesma tela de sempre.
+- Primeiro tipo: o **lembrete de tarefa** (M6.2 e M6.3).
+- **Correção do desenho do M8.1:** o lembrete já tem tabela e rotas próprias (`/crm/configuracoes/lembretes/regras`). A proposta confirmada é salva ali, pelas mesmas validações, e **não** em `regra_tenant`, para não haver duas fontes. `regra_tenant` fica para regra sem lugar próprio, como a comissão (M7.4). Consequência: versão e restauração só existem para o que fica em `regra_tenant`.
+- **Limite do primeiro tipo:** o lembrete do M6 avisa o **contato** da tarefa, não o usuário. "Me avise antes da reunião" é alerta interno, do M8.3; o assistente tem de dizer isso em vez de criar um lembrete ao contato.
+- **Decisões do dono (21/12):** mesmo teto de IA do bot (sem atendimento com IA, a empresa fica sem o assistente por enquanto); cria **e altera** (apagar continua na tela); se o cliente não diz o que escrever, o assistente **sugere** assunto e texto, marcados como sugestão; ordem: M8.2, M7.4 e depois a parte de e-mail que ficou fora do M6.
+- **Desenho:**
+  - `Module.alvosDoAssistente` (contexto, instruções, campos decisivos e conferência), validado na partida. É separado de `tiposDeRegra`, para o lembrete não aparecer em `/regras`.
+  - `#core/assistente`: um turno sem estado (`POST /assistente/propostas`). A IA vem da API pública de quem a oferece, sem o core nomear o módulo, medida em `uso_ia` com `modulo = 'assistente'`.
+  - **Perguntar em vez de assumir é conferido por código:** o modelo cita o trecho do cliente que define cada campo decisivo, e o módulo confere se o trecho diz mesmo aquele valor (tempo, canal, tipo, template, ligar ou desligar, qual lembrete). Se não disser, o campo vira pergunta.
+  - O assistente **não grava**: devolve `dados` e a rota da tela, que valida tudo de novo.
+  - Migration `0127_assistente`: `assistente_demanda` (RLS, só SELECT e INSERT) e `origem` + `texto_original` em `crm_lembrete_regra`.
+- **Revisão Sonnet (1ª rodada), corrigidos:** (altos) a citação só provava que o trecho existia, não que sustentava o valor; a alteração podia cair no lembrete errado; (médios) texto reescrito sem pedido, prévia sem a mensagem de antes, variáveis do template perdidas na troca, sugestão sem marca, lembrete nascendo desligado, pergunta longa demais, `texto_original` cortando o fim, dados desnecessários no prompt e demanda repetida; (baixos) id em maiúsculas, caractere nulo e `textoOriginal` vindo do modelo.
+- **Revisão Sonnet (2ª rodada, a última), corrigidos:** (altos) "o de e-mail" prendia o cliente num laço, porque "E-mail", "WhatsApp" e "Tarefa" também são tipos de tarefa padrão; um número ou o tempo novo ainda podia apontar para o lembrete errado; nomes curtos ("RH", `lembrete_v2`) nunca eram reconhecidos; (médios) respostas como "o segundo", "ligação" lida como "ligar", e negação, duração e fração lidas como valor. Agora cada campo é conferido contra a mensagem inteira. As frases viraram testes em `lembretes-assistente.service.test.js`. Estas últimas correções não passaram por uma terceira revisão (limite de 2).
+- **Não corrigido (registrado):** ao alterar, basta uma citação do cliente para o modelo reescrever assunto ou texto (a prévia mostra o antes e o depois); a rota não tem limite de requisições próprio (chamadas simultâneas podem passar um pouco do teto, como já ocorre no bot); editar pelo formulário não limpa o `texto_original`; `origem` é deduzida do envio de `textoOriginal`.
+- **Para o dono:** `texto_original` e as demandas guardam o que o DONO escreveu, e a anonimização de um contato não passa por ali. Se ele citar o nome de um cliente no pedido, o nome fica. Definir um prazo de guarda?
+- **Evidência:** suíte completa com banco em 21/12/2026: 369 arquivos, 4678 testes passaram e 37 foram pulados. Um teste de eventos (`eventos-aceite.db.test.js`) falhou com os grupos em paralelo e passou 3 vezes sozinho.
+- **Não provado:** a qualidade com um modelo real. As variáveis `IA_*` não estão no ambiente local, e os testes usam respostas simuladas.
+
+**Decisões pendentes (M8.2 e M8.3)**
+- Interface: decidido em 21/12: dentro das telas existentes, sem página própria (ver acima).
 - O custo por regra entra no plano ou é medido e cobrado? A cobrança pelo C6 não existe hoje.
 - Quem confirma uma regra que mexe com dinheiro?
 - Uma regra alterada recalcula o passado?
@@ -954,8 +1016,8 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - [ ] A regra só é ativada depois da confirmação.
 - [ ] O cálculo real dá o mesmo resultado do exemplo.
 - [ ] É possível restaurar a versão anterior.
-- [ ] Quando falta um dado, o assistente pergunta em vez de assumir.
-- [ ] Um tipo não registrado vira uma demanda registrada.
+- [x] Quando falta um dado, o assistente pergunta em vez de assumir (M8.2, `assistente.db.test.js`).
+- [x] Um pedido que ele não configura vira uma demanda registrada (M8.2, `assistente.db.test.js`).
 
 ### M9: módulo SaaS de cobrança e assinaturas
 
