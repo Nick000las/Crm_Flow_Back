@@ -250,7 +250,7 @@ O marco entrega um núcleo financeiro genérico, igual para qualquer negócio, c
 
 **Pronto quando:** um tenant lança contas a pagar e a receber, dá baixa e vê o fluxo de caixa, uma regra de comissão configurada gera o lançamento certo, e a Matiz lança o próprio faturamento nesse módulo.
 
-- [x] Núcleo entregue (M7.1, 19/12/2026): um tenant lança contas a pagar e a receber (avulsas, parceladas ou recorrentes), dá baixa (parcial, com juros, com desconto, com comprovante, com estorno), transfere entre contas e vê o fluxo de caixa realizado e previsto no fuso dele. Só o DONO usa, e o módulo exige o CRM. Faltam a conciliação (M7.2), a Matiz como tenant (M7.3) e as regras de comissão (M7.4). Detalhes e evidência em `docs/negocio/plano-sprint-negocio.md` (M7).
+- [x] Núcleo entregue (M7.1, 19/12/2026): um tenant lança contas a pagar e a receber (avulsas, parceladas ou recorrentes), dá baixa (parcial, com juros, com desconto, com comprovante, com estorno), transfere entre contas e vê o fluxo de caixa realizado e previsto no fuso dele. Só o DONO usa, e o módulo exige o CRM. A conciliação (M7.2, 21/12/2026) importa o extrato em OFX ou CSV, sugere o par (valor exato, ±3 dias) e o usuário confirma. A Matiz como tenant (M7.3, 21/12/2026): o pagamento manual de um cliente vira, sozinho, um lançamento a receber quitado no financeiro do tenant interno. Falta a regra de comissão (M7.4). Detalhes e evidência em `docs/negocio/plano-sprint-negocio.md` (M7).
 
 ## Marco 8 — Tradutor de regras e assistente de configuração
 

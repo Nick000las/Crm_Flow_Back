@@ -169,11 +169,12 @@
 - `modulo_estetica_capilar.fotos_evolucao` — origem: `0001_init`
 - `modulo_estetica_capilar.pacientes` — origem: `0001_init`
 
-### `modulo_financeiro` (6)
+### `modulo_financeiro` (7)
 
 - `modulo_financeiro.fin_baixa` — origem: `0120_financeiro`
 - `modulo_financeiro.fin_categoria` — origem: `0120_financeiro`
 - `modulo_financeiro.fin_conta` — origem: `0120_financeiro`
+- `modulo_financeiro.fin_extrato_linha` — origem: `0124_financeiro_extrato`
 - `modulo_financeiro.fin_lancamento` — origem: `0120_financeiro`
 - `modulo_financeiro.fin_serie` — origem: `0120_financeiro`
 - `modulo_financeiro.fin_transferencia` — origem: `0120_financeiro`

@@ -4,6 +4,8 @@
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
 
+import { CHAVES_DO_OUTRO } from '../constants.js';
+
 const SQLSTATE_UNICIDADE = '23505';
 
 /**
@@ -11,7 +13,7 @@ const SQLSTATE_UNICIDADE = '23505';
  *
  * @param {unknown} erro
  */
-function violouUnicidade(erro) {
+export function violouUnicidade(erro) {
   const falha = /** @type {{ meta?: { code?: string }, message?: string }} */ (erro);
 
   return (
@@ -47,6 +49,8 @@ function categoria(linha) {
     tipo: linha.tipo,
     nome: linha.nome,
     padrao: linha.chave_padrao !== null,
+    // A categoria "Outro": o lançamento nela exige o texto livre, e ela não é arquivada.
+    exigeDetalhe: CHAVES_DO_OUTRO.includes(linha.chave_padrao),
     arquivada: linha.arquivada_em !== null,
   };
 }
@@ -106,16 +110,44 @@ export function buscarCategoria(tenantId, id) {
 }
 
 /**
- * Semeia as categorias padrão. Idempotente: a chave padrão (ou um nome que o tenant já usa)
- * barra a repetição.
+ * Semeia as categorias padrão. Idempotente: a chave padrão barra a repetição. Uma categoria que o
+ * tenant criou com o nome de uma padrão (no mesmo tipo) é adotada: ganha a chave, em vez de o
+ * nome repetido barrar a padrão para sempre (o "Outro" precisa existir).
  *
  * @param {string} tenantId
  * @param {readonly { chave: string, tipo: string, nome: string }[]} padrao
  * @returns {Promise<number>} quantas foram criadas agora
  */
 export function semearCategorias(tenantId, padrao) {
-  return getTenantClient(tenantId, (tx) =>
-    tx.$executeRaw`
+  const chaves = padrao.map((item) => item.chave);
+  const tipos = padrao.map((item) => item.tipo);
+  const nomes = padrao.map((item) => item.nome);
+
+  return getTenantClient(tenantId, async (tx) => {
+    await tx.$executeRaw`
+      UPDATE modulo_financeiro.fin_categoria c
+      SET
+        chave_padrao = t.chave,
+        updated_at = now()
+      FROM
+        unnest(${chaves}::TEXT[], ${tipos}::TEXT[], ${nomes}::TEXT[]) AS t (chave, tipo, nome)
+      WHERE
+        c.tenant_id = ${tenantId}::uuid
+        AND c.chave_padrao IS NULL
+        AND c.tipo = t.tipo
+        AND lower(btrim(c.nome)) = lower(btrim(t.nome))
+        AND NOT EXISTS (
+          SELECT
+            1
+          FROM
+            modulo_financeiro.fin_categoria ja
+          WHERE
+            ja.tenant_id = c.tenant_id
+            AND ja.chave_padrao = t.chave
+        )
+    `;
+
+    return tx.$executeRaw`
       INSERT INTO
         modulo_financeiro.fin_categoria (tenant_id, chave_padrao, tipo, nome)
       SELECT
@@ -124,10 +156,10 @@ export function semearCategorias(tenantId, padrao) {
         tipo,
         nome
       FROM
-        unnest(${padrao.map((item) => item.chave)}::TEXT[], ${padrao.map((item) => item.tipo)}::TEXT[], ${padrao.map((item) => item.nome)}::TEXT[]) AS t (chave, tipo, nome)
+        unnest(${chaves}::TEXT[], ${tipos}::TEXT[], ${nomes}::TEXT[]) AS t (chave, tipo, nome)
       ON CONFLICT DO NOTHING
-    `,
-  );
+    `;
+  });
 }
 
 /**

@@ -86,12 +86,21 @@ export async function authenticateHook(req, reply) {
   }
 }
 
+/** @type {Record<string, string>} */
+const MENSAGEM_DO_BLOQUEIO = Object.freeze({
+  [ERROR_CODES.IMPERSONACAO_SOMENTE_LEITURA]: 'Esta sessão de suporte é só de leitura',
+  [ERROR_CODES.IMPERSONACAO_MODULO_NEGADO]: 'Esta sessão de suporte não tem acesso a este módulo',
+});
+
 /**
  * @param {import('fastify').FastifyRequest} req
  * @param {{ id: string, modo: string, masterId: string }} sessao
  */
 async function aplicarSessaoDeSuporte(req, { id, modo, masterId }) {
-  const { expiraEm } = await conferirSessao({ id, tenantId: req.tenantContext.tenantId });
+  const { expiraEm, modulosSensiveis } = await conferirSessao({
+    id,
+    tenantId: req.tenantContext.tenantId,
+  });
 
   req.tenantContext.impersonacao = { id, modo, masterId, expiraEm };
 
@@ -99,16 +108,14 @@ async function aplicarSessaoDeSuporte(req, { id, modo, masterId }) {
     modo,
     metodo: req.method,
     config: req.routeOptions.config,
+    modulosSensiveis,
   });
 
   if (codigo) {
     throw new AppError({
       statusCode: HTTP_STATUS.FORBIDDEN,
       code: codigo,
-      message:
-        codigo === ERROR_CODES.IMPERSONACAO_SOMENTE_LEITURA
-          ? 'Esta sessão de suporte é só de leitura'
-          : 'O suporte não pode fazer esta ação',
+      message: MENSAGEM_DO_BLOQUEIO[codigo] ?? 'O suporte não pode fazer esta ação',
     });
   }
 }

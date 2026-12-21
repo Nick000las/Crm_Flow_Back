@@ -5,7 +5,7 @@
 import { erroDeValidacao } from '#core/errors/app-error.js';
 
 import { listarContas } from '../adapters/cadastros.repository.js';
-import { somarFluxo } from '../adapters/fluxo.repository.js';
+import { somarAtrasados, somarFluxo } from '../adapters/fluxo.repository.js';
 import { AGRUPAMENTOS_DO_FLUXO, LIMITES, MENSAGENS } from '../constants.js';
 import { hojeNoTenant } from './contexto.js';
 
@@ -77,7 +77,8 @@ const vazio = () => ({ entradas: 0, saidas: 0 });
  */
 export async function obterFluxo(ctx, filtro) {
   const { tenantId } = ctx;
-  const padrao = mesDe(await hojeNoTenant(tenantId));
+  const hoje = await hojeNoTenant(tenantId);
+  const padrao = mesDe(hoje);
   const de = filtro.de ?? padrao.de;
   // Só o início: vai até o fim do mês dele.
   const ate = filtro.ate ?? mesDe(de).ate;
@@ -140,5 +141,7 @@ export async function obterFluxo(ctx, filtro) {
     contaId,
     saldoInicialCentavos: somas.saldoAntesCentavos,
     periodos,
+    // Como o previsto, sem sentido com filtro de conta: lançamento em aberto não tem conta.
+    atrasados: contaId ? null : await somarAtrasados(tenantId, hoje),
   };
 }

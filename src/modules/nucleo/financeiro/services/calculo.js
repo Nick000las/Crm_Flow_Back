@@ -76,6 +76,18 @@ export function vencimentoDaOcorrencia({ frequencia, ancora, ancoraOrdem }, orde
 }
 
 /**
+ * O primeiro vencimento mais antigo que uma recorrência aceita: 1 mês antes de hoje, com o mês
+ * curto no último dia (decisão do dono, 20/12). Assim a série nasce com poucas ocorrências
+ * passadas e as 12 futuras de uma vez.
+ *
+ * @param {string} hoje
+ * @returns {string}
+ */
+export function primeiroVencimentoDaRecorrencia(hoje) {
+  return somarMeses(hoje, -1);
+}
+
+/**
  * As ocorrências que faltam criar numa série, a partir da última ordem já criada (mesmo as da
  * lixeira, que não voltam). A recorrência fica com `LIMITES.OCORRENCIAS_A_FRENTE` ocorrências de
  * hoje em diante; para no término (inclusive), na série encerrada e, no parcelamento, no total de

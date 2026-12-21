@@ -13,7 +13,8 @@ import { ESTADO_IMPERSONACAO } from './constants.js';
  * @typedef {{
  *   id: string, tenant_id: string, solicitante_usuario_id: string, solicitante_email: string,
  *   motivo: string, modo_pedido: string, duracao_pedida_minutos: number, estado: string,
- *   modo: string | null, duracao_minutos: number | null, respondido_por: string | null,
+ *   modo: string | null, duracao_minutos: number | null, modulos_sensiveis_pedidos: string[],
+ *   modulos_sensiveis: string[] | null, respondido_por: string | null,
  *   respondido_em: Date | null, expira_em: Date, encerrado_em: Date | null,
  *   encerrado_por: string | null, criado_em: Date,
  * }} LinhaImpersonacao
@@ -23,7 +24,7 @@ import { ESTADO_IMPERSONACAO } from './constants.js';
 const COLUNAS = Prisma.raw(`
   id::text, tenant_id::text, solicitante_usuario_id::text, solicitante_email, motivo,
   modo_pedido, duracao_pedida_minutos, estado, modo, duracao_minutos,
-  respondido_por::text, respondido_em, expira_em, encerrado_em, encerrado_por::text, criado_em
+  modulos_sensiveis_pedidos, modulos_sensiveis, respondido_por::text, respondido_em, expira_em, encerrado_em, encerrado_por::text, criado_em
 `);
 
 const PRIMEIRA = 0;
@@ -37,7 +38,7 @@ const LIMITE_LISTA = 50;
  * @param {string} tenantId
  * @param {{
  *   solicitanteId: string, solicitanteEmail: string, motivo: string, modo: string,
- *   duracaoMinutos: number, expiraEm: Date,
+ *   duracaoMinutos: number, modulosSensiveis: string[], expiraEm: Date,
  * }} pedido
  * @returns {Promise<LinhaImpersonacao | null>}
  */
@@ -74,6 +75,7 @@ export function inserirPedido(tenantId, pedido) {
           motivo,
           modo_pedido,
           duracao_pedida_minutos,
+          modulos_sensiveis_pedidos,
           expira_em
         )
       VALUES
@@ -84,6 +86,7 @@ export function inserirPedido(tenantId, pedido) {
           ${pedido.motivo},
           ${pedido.modo},
           ${pedido.duracaoMinutos},
+          ${pedido.modulosSensiveis}::TEXT[],
           ${pedido.expiraEm}
         )
       RETURNING
@@ -165,10 +168,17 @@ export function listarImpersonacoes(tenantId) {
  *
  * @param {string} tenantId
  * @param {string} id
- * @param {{ aprovar: boolean, modo: string | null, duracaoMinutos: number | null, donoId: string }} resposta
+ * @param {{
+ *   aprovar: boolean, modo: string | null, duracaoMinutos: number | null,
+ *   modulosSensiveis: string[] | null, donoId: string,
+ * }} resposta
  * @returns {Promise<LinhaImpersonacao | null>}
  */
-export function responderPedido(tenantId, id, { aprovar, modo, duracaoMinutos, donoId }) {
+export function responderPedido(
+  tenantId,
+  id,
+  { aprovar, modo, duracaoMinutos, modulosSensiveis, donoId },
+) {
   const estado = aprovar ? ESTADO_IMPERSONACAO.APROVADA : ESTADO_IMPERSONACAO.RECUSADA;
 
   return getTenantClient(
@@ -179,6 +189,7 @@ export function responderPedido(tenantId, id, { aprovar, modo, duracaoMinutos, d
         estado = ${estado},
         modo = ${modo},
         duracao_minutos = ${duracaoMinutos},
+        modulos_sensiveis = ${modulosSensiveis}::TEXT[],
         respondido_por = ${donoId}::uuid,
         respondido_em = now(),
         expira_em = CASE

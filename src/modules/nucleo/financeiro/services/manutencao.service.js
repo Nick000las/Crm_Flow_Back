@@ -14,6 +14,7 @@ import * as repositorio from '../adapters/lancamentos.repository.js';
 import { LIMITES, MODULO_FINANCEIRO } from '../constants.js';
 import { ocorrenciasAGerar } from './calculo.js';
 import { resolverPessoas } from './contexto.js';
+import { importarPagamentosDeClientes } from './plataforma.service.js';
 
 const DIA_MS = 86_400_000;
 
@@ -71,20 +72,28 @@ async function atualizarPessoas(tenantId) {
  * para os outros. `tenantIds` restringe a rodada (testes).
  *
  * @param {Date} [agora]
- * @param {{ tenantIds?: string[] }} [opcoes]
+ * @param {{ tenantIds?: string[], clientes?: string[] }} [opcoes] `clientes`: restringe os
+ *   pagamentos importados para a plataforma (testes)
  * @returns {Promise<{
- *   tenants: number, geradas: number, apagados: number, pessoas: number,
+ *   tenants: number, geradas: number, apagados: number, pessoas: number, pagamentos: number,
  *   falhas: { tenantId: string, erro: string }[],
  * }>}
  */
-export async function executarManutencao(agora = new Date(), { tenantIds } = {}) {
+export async function executarManutencao(agora = new Date(), { tenantIds, clientes } = {}) {
   const dentro = (/** @type {string} */ tenantId) => !tenantIds || tenantIds.includes(tenantId);
   const limiteDaLixeira = new Date(agora.getTime() - LIMITES.DIAS_NA_LIXEIRA * DIA_MS);
   const paraPurgar = (await listarTenantsDoModulo(MODULO_FINANCEIRO)).filter(dentro);
   const ativos = (await listarTenantsAtivosDoModulo(MODULO_FINANCEIRO)).filter((tenant) =>
     dentro(tenant.tenantId),
   );
-  const relatorio = { tenants: ativos.length, geradas: 0, apagados: 0, pessoas: 0, falhas: [] };
+  const relatorio = {
+    tenants: ativos.length,
+    geradas: 0,
+    apagados: 0,
+    pessoas: 0,
+    pagamentos: 0,
+    falhas: [],
+  };
 
   for (const tenantId of paraPurgar) {
     try {
@@ -113,6 +122,7 @@ export async function executarManutencao(agora = new Date(), { tenantIds } = {})
 
       relatorio.geradas += await completarRecorrencias(tenantId, diaCivilNoFuso(agora, fuso));
       relatorio.pessoas += await atualizarPessoas(tenantId);
+      relatorio.pagamentos += await importarPagamentosDeClientes(tenantId, { clientes });
     } catch (erro) {
       relatorio.falhas.push({ tenantId, erro: mensagemDoErro(erro) });
     }

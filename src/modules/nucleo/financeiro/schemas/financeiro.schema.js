@@ -123,7 +123,8 @@ const repeticaoSchema = z.discriminatedUnion('tipo', [
 /** Campos que todo lançamento aceita, na criação e na edição. */
 const camposDescritivos = {
   descricao: texto(LIMITES.DESCRICAO, 'a descrição'),
-  categoriaId: idSchema('a categoria').nullable().optional(),
+  categoriaId: idSchema('a categoria'),
+  categoriaDetalhe: textoOpcional(LIMITES.DETALHE_DA_CATEGORIA, 'O texto da categoria'),
   pessoaId: idSchema('a pessoa').nullable().optional(),
   contraparte: textoOpcional(LIMITES.CONTRAPARTE, 'Contraparte'),
   observacao: textoOpcional(LIMITES.OBSERVACAO, 'Observação'),
@@ -171,7 +172,8 @@ export const editarLancamentoBodySchema = z
   .object({
     escopo,
     descricao: camposDescritivos.descricao.optional(),
-    categoriaId: camposDescritivos.categoriaId,
+    categoriaId: camposDescritivos.categoriaId.optional(),
+    categoriaDetalhe: camposDescritivos.categoriaDetalhe,
     pessoaId: camposDescritivos.pessoaId,
     contraparte: camposDescritivos.contraparte,
     observacao: camposDescritivos.observacao,
@@ -244,3 +246,45 @@ export const fluxoQuerySchema = z.object({
     .default(AGRUPAMENTOS_DO_FLUXO.DIA),
   contaId: idSchema('a conta').optional(),
 });
+
+/** Extrato (M7.2): a conta vai na query, porque o corpo é o arquivo (multipart). */
+export const importarExtratoQuerySchema = z.object({ contaId: idSchema('a conta') });
+
+export const SITUACOES_DA_LINHA = Object.freeze(['pendente', 'conciliada', 'ignorada', 'todas']);
+
+export const listarLinhasQuerySchema = paginacaoSchema.extend({
+  contaId: idSchema('a conta').optional(),
+  situacao: z
+    .enum(SITUACOES_DA_LINHA, {
+      errorMap: () => ({ message: 'Situação inválida: pendente, conciliada, ignorada ou todas' }),
+    })
+    .default('pendente'),
+});
+
+/**
+ * Concilia com um lançamento (`lancamentoId` + `forma`: cria a baixa) ou com uma baixa que já
+ * existe (`baixaId`); um dos dois, nunca os dois.
+ */
+export const conciliarBodySchema = z
+  .object({
+    lancamentoId: idSchema('o lançamento').optional(),
+    baixaId: idSchema('a baixa').optional(),
+    forma: z
+      .enum(FORMAS_DE_PAGAMENTO, { errorMap: () => ({ message: 'Forma de pagamento inválida' }) })
+      .optional(),
+  })
+  .superRefine((corpo, ctx) => {
+    if (Boolean(corpo.lancamentoId) === Boolean(corpo.baixaId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lancamentoId'],
+        message: 'Informe o lançamento ou a baixa, só um dos dois',
+      });
+    } else if (corpo.lancamentoId && !corpo.forma) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['forma'],
+        message: 'Informe a forma de pagamento',
+      });
+    }
+  });

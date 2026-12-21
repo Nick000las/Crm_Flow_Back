@@ -5,8 +5,9 @@
  */
 import { cacheDel, lerComCache } from '#core/cache/cache.js';
 import { getAdminClient } from '#core/db/tenantClient.js';
-import { AppError, erroNaoEncontrado } from '#core/errors/app-error.js';
+import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { criarNotificacoes, donosAtivosDoTenant } from '#core/notificacoes/notificacoes.js';
+import { modulosSensiveisNaImpersonacao } from '#core/registry/modules.js';
 import { exigirAcessoDoUsuario, statusDoTenant } from '#core/tenant/status-acesso.js';
 import { garantirUsuarioSuporte } from '#core/tenant/usuario-bot.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
@@ -57,6 +58,8 @@ function formatar(linha, agora = new Date()) {
     duracaoPedidaMinutos: linha.duracao_pedida_minutos,
     modo: linha.modo,
     duracaoMinutos: linha.duracao_minutos,
+    modulosSensiveisPedidos: linha.modulos_sensiveis_pedidos,
+    modulosSensiveis: linha.modulos_sensiveis,
     solicitante: { usuarioId: linha.solicitante_usuario_id, email: linha.solicitante_email },
     respondidoPor: linha.respondido_por,
     respondidoEm: linha.respondido_em?.toISOString() ?? null,
@@ -103,11 +106,33 @@ async function exigirPeloId(id) {
 
 /**
  * O MASTER pede acesso. 409 se o tenant já tem um pedido pendente ou uma
- * sessão aprovada no prazo; os DONOs ativos são avisados no sino.
+ * sessão aprovada no prazo; os DONOs ativos são avisados no sino. Os módulos
+ * sensíveis (o financeiro) vêm à parte, só os que o contrato marca como tal.
  *
- * @param {{ tenantId: string, masterId: string, motivo: string, modo: string, duracaoMinutos: number }} pedido
+ * @param {{
+ *   tenantId: string, masterId: string, motivo: string, modo: string, duracaoMinutos: number,
+ *   modulosSensiveis?: string[],
+ * }} pedido
  */
-export async function solicitarImpersonacao({ tenantId, masterId, motivo, modo, duracaoMinutos }) {
+export async function solicitarImpersonacao({
+  tenantId,
+  masterId,
+  motivo,
+  modo,
+  duracaoMinutos,
+  modulosSensiveis = [],
+}) {
+  const sensiveis = modulosSensiveisNaImpersonacao();
+  const pedidos = [...new Set(modulosSensiveis)];
+  const invalido = pedidos.find((moduleKey) => !sensiveis.includes(moduleKey));
+
+  if (invalido) {
+    throw erroDeValidacao(
+      'modulosSensiveis',
+      `O módulo "${invalido}" não é pedido à parte (pedíveis: ${sensiveis.join(', ') || 'nenhum'})`,
+    );
+  }
+
   const master = await getAdminClient().usuario.findUnique({
     where: { id: masterId },
     select: { email: true },
@@ -127,6 +152,7 @@ export async function solicitarImpersonacao({ tenantId, masterId, motivo, modo, 
     motivo,
     modo,
     duracaoMinutos,
+    modulosSensiveis: pedidos,
     expiraEm: new Date(Date.now() + LIMITES_IMPERSONACAO.PEDIDO_VALIDADE_MS),
   });
 
@@ -147,7 +173,7 @@ export async function solicitarImpersonacao({ tenantId, masterId, motivo, modo, 
       tipo: AVISO.TIPO,
       titulo: AVISO.TITULO,
       corpo: motivo,
-      dados: { impersonacaoId: linha.id, modo, duracaoMinutos },
+      dados: { impersonacaoId: linha.id, modo, duracaoMinutos, modulosSensiveis: pedidos },
       chaveDedup: `${AVISO.TIPO}:${linha.id}`,
     })),
   );
@@ -166,16 +192,23 @@ export async function listarDoTenant(tenantId) {
  * O DONO aprova (o pedido ou menos) ou recusa. 409 se o pedido não está
  * mais pendente.
  *
- * @param {{ tenantId: string, id: string, donoId: string, aprovar: boolean, modo?: string, duracaoMinutos?: number }} resposta
+ * @param {{
+ *   tenantId: string, id: string, donoId: string, aprovar: boolean, modo?: string,
+ *   duracaoMinutos?: number, modulosSensiveis?: string[],
+ * }} resposta
  */
 export async function responderImpersonacao({ tenantId, id, donoId, aprovar, ...ajuste }) {
   const pedido = await exigirImpersonacao(tenantId, id);
   const aprovado = aprovar
     ? respostaDoDono(
-        { modoPedido: pedido.modo_pedido, duracaoPedidaMinutos: pedido.duracao_pedida_minutos },
+        {
+          modoPedido: pedido.modo_pedido,
+          duracaoPedidaMinutos: pedido.duracao_pedida_minutos,
+          modulosSensiveisPedidos: pedido.modulos_sensiveis_pedidos,
+        },
         ajuste,
       )
-    : { modo: null, duracaoMinutos: null };
+    : { modo: null, duracaoMinutos: null, modulosSensiveis: null };
   const linha = await responderPedido(tenantId, id, { aprovar, ...aprovado, donoId });
 
   if (!linha) {
@@ -306,10 +339,11 @@ const sessaoEncerrada = () =>
 /**
  * Conferida a cada requisição do token (`authenticateHook`): a sessão
  * continua aprovada, no prazo, no mesmo tenant, e o tenant não está
- * bloqueado. Cache curto; revogar e encerrar invalidam na hora.
+ * bloqueado. Cache curto; revogar e encerrar invalidam na hora. Devolve
+ * também os módulos sensíveis concedidos (nenhum, se o registro não os tem).
  *
  * @param {{ id: string, tenantId: string }} sessao
- * @returns {Promise<{ expiraEm: string }>}
+ * @returns {Promise<{ expiraEm: string, modulosSensiveis: string[] }>}
  */
 export async function conferirSessao({ id, tenantId }) {
   const registro = await lerComCache(
@@ -318,7 +352,13 @@ export async function conferirSessao({ id, tenantId }) {
     async () => {
       const linha = await buscarImpersonacao(tenantId, id);
 
-      return linha && { estado: linha.estado, expiraEm: linha.expira_em.toISOString() };
+      return (
+        linha && {
+          estado: linha.estado,
+          expiraEm: linha.expira_em.toISOString(),
+          modulosSensiveis: linha.modulos_sensiveis ?? [],
+        }
+      );
     },
   );
 
@@ -336,7 +376,8 @@ export async function conferirSessao({ id, tenantId }) {
     throw sessaoEncerrada();
   }
 
-  return { expiraEm: registro.expiraEm };
+  // Registro em cache de antes da mudança: sem módulo sensível (falha fechada).
+  return { expiraEm: registro.expiraEm, modulosSensiveis: registro.modulosSensiveis ?? [] };
 }
 
 /**

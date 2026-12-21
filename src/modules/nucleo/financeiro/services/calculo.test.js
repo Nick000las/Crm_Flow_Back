@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   dividirParcelas,
   ocorrenciasAGerar,
+  primeiroVencimentoDaRecorrencia,
   situacaoDoLancamento,
   vencimentoDaOcorrencia,
 } from './calculo.js';
@@ -12,6 +13,14 @@ import {
  * M7.1: a matemática do financeiro, sem banco. Centavos inteiros sempre; a
  * sobra da divisão vai na primeira parcela; mês curto cai no último dia.
  */
+
+describe('primeiroVencimentoDaRecorrencia (decisão de 20/12)', () => {
+  it('no máximo 1 mês antes de hoje; o mês curto cai no último dia', () => {
+    expect(primeiroVencimentoDaRecorrencia('2027-01-15')).toBe('2026-12-15');
+    expect(primeiroVencimentoDaRecorrencia('2027-03-31')).toBe('2027-02-28');
+    expect(primeiroVencimentoDaRecorrencia('2028-03-31')).toBe('2028-02-29');
+  });
+});
 
 describe('dividirParcelas', () => {
   it('a sobra de centavos fica na primeira parcela', () => {

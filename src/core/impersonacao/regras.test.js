@@ -9,6 +9,7 @@ import {
   MODO_IMPERSONACAO,
   ROTA_BLOQUEADA_NA_IMPERSONACAO,
   ROTA_DE_LEITURA,
+  rotaDeModuloSensivel,
 } from './constants.js';
 import { bloqueioNaSessao, estadoEfetivo, respostaDoDono, segundosDoToken } from './regras.js';
 
@@ -55,6 +56,8 @@ describe('respostaDoDono', () => {
     expect(respostaDoDono(pedidoAcao, {})).toEqual({
       modo: MODO_IMPERSONACAO.ACAO,
       duracaoMinutos: DURACAO_PEDIDA,
+      // Pedido sem módulo sensível: nada a conceder.
+      modulosSensiveis: [],
     });
   });
 
@@ -64,7 +67,11 @@ describe('respostaDoDono', () => {
         modo: MODO_IMPERSONACAO.LEITURA,
         duracaoMinutos: DURACAO_MENOR,
       }),
-    ).toEqual({ modo: MODO_IMPERSONACAO.LEITURA, duracaoMinutos: DURACAO_MENOR });
+    ).toEqual({
+      modo: MODO_IMPERSONACAO.LEITURA,
+      duracaoMinutos: DURACAO_MENOR,
+      modulosSensiveis: [],
+    });
   });
 
   it('o DONO não aumenta o modo (400)', () => {
@@ -108,6 +115,48 @@ describe('bloqueioNaSessao', () => {
     expect(
       bloqueioNaSessao({ modo, metodo: 'POST', config: ROTA_BLOQUEADA_NA_IMPERSONACAO }),
     ).toBe(ERROR_CODES.IMPERSONACAO_ACAO_BLOQUEADA);
+  });
+});
+
+describe('módulo sensível (decisão de 20/12)', () => {
+  const pedido = {
+    modoPedido: MODO_IMPERSONACAO.ACAO,
+    duracaoPedidaMinutos: DURACAO_PEDIDA,
+    modulosSensiveisPedidos: ['financeiro'],
+  };
+  const config = rotaDeModuloSensivel('financeiro');
+
+  it('sem resposta, o DONO concede o que foi pedido; pode negar', () => {
+    expect(respostaDoDono(pedido, {}).modulosSensiveis).toEqual(['financeiro']);
+    expect(respostaDoDono(pedido, { modulosSensiveis: [] }).modulosSensiveis).toEqual([]);
+  });
+
+  it('o DONO não concede o que não foi pedido (400)', () => {
+    expect(() =>
+      respostaDoDono({ ...pedido, modulosSensiveisPedidos: [] }, { modulosSensiveis: ['financeiro'] }),
+    ).toThrow(AppError);
+  });
+
+  it('sem a concessão, a rota do módulo é negada até no GET', () => {
+    expect(
+      bloqueioNaSessao({ modo: MODO_IMPERSONACAO.ACAO, metodo: 'GET', config, modulosSensiveis: [] }),
+    ).toBe(ERROR_CODES.IMPERSONACAO_MODULO_NEGADO);
+  });
+
+  it('com a concessão, só lê, mesmo no modo ação', () => {
+    const sessao = { modo: MODO_IMPERSONACAO.ACAO, config, modulosSensiveis: ['financeiro'] };
+
+    expect(bloqueioNaSessao({ ...sessao, metodo: 'GET' })).toBeNull();
+
+    expect(bloqueioNaSessao({ ...sessao, metodo: 'POST' })).toBe(
+      ERROR_CODES.IMPERSONACAO_SOMENTE_LEITURA,
+    );
+  });
+
+  it('rota comum segue o modo, sem depender da concessão', () => {
+    expect(
+      bloqueioNaSessao({ modo: MODO_IMPERSONACAO.ACAO, metodo: 'POST', modulosSensiveis: [] }),
+    ).toBeNull();
   });
 });
 

@@ -798,7 +798,7 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - [x] Contas a pagar e a receber em centavos inteiros. Evidência: CHECKs `BIGINT` na 0120; `financeiro.db.test.js` "valor só em centavos inteiros e positivos" (10,5, −1, 0 e "100" dão 400).
 - [x] Baixa idempotente. Evidência: `financeiro.db.test.js` "parcial, idempotente…" (a mesma chave devolve a mesma baixa) e "a mesma chave com outro valor é 409".
 - [x] Fluxo de caixa por período, respeitando o fuso do tenant. Evidência: `financeiro.db.test.js` "fluxo: realizado + previsto por mês e por dia" e "sem data, a baixa cai no dia de hoje no fuso do tenant" (Pacific/Kiritimati).
-- [ ] A conciliação sugere pares, e o que sobra aparece como pendência. Fica para o **M7.2**.
+- [x] A conciliação sugere pares, e o que sobra aparece como pendência. Entregue no **M7.2** (21/12), evidência abaixo.
 - [x] Um tenant não vê os lançamentos de outro. Evidência: `financeiro.db.test.js` "outro tenant não lê o lançamento (404)…" e "comprovante…" (404 para outro tenant); RLS com `USING` e `WITH CHECK` nas 6 tabelas.
 - [ ] Um pagamento manual do M1 gera um lançamento no tenant da Matiz, se o dono decidir assim. Fica para o **M7.3**.
 
@@ -862,6 +862,72 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
   2. **Recorrência com o primeiro vencimento no passado:** o sistema cria todas as ocorrências passadas, até 520 por rodada. Uma recorrência semanal de muitos anos atrás leva algumas horas para chegar às 12 futuras. Prefere limitar quão antigo pode ser o primeiro vencimento, ou criar só de hoje em diante?
   3. **Fluxo de caixa:** um lançamento vencido antes do início do período não entra no saldo projetado (o atrasado aparece no período em que venceu). Manter, ou somar os atrasados no primeiro período?
   4. **Categoria:** o lançamento pode ficar sem categoria (é opcional). Deve ser obrigatória?
+- **Respostas do dono (20/12/2026), entregues no M7.1b:**
+  1. **Suporte:** o pedido de impersonação ganha um campo separado, "acesso ao financeiro". O DONO aprova ou nega esse acesso à parte; ele pode aprovar a sessão e negar o financeiro. Sem o acesso, o financeiro é negado à sessão. Com ele, a sessão só lê, mesmo no modo ação.
+  2. **Recorrência:** o primeiro vencimento pode ser no máximo 1 mês antes de hoje, no fuso do tenant. O limite vale só para a recorrência; avulso e parcelado continuam retroativos.
+  3. **Atrasados:** o fluxo não os soma nos períodos. Ele ganha um resumo à parte, com o que está em atraso a receber e a pagar, e a aba de atrasados usa o filtro `status=atrasado`.
+  4. **Categoria:** passa a ser obrigatória. A lista continua editável pelo tenant. "Outras receitas" e "Outras despesas" viram as categorias "Outro": não podem ser arquivadas, e escolhê-las exige um texto livre.
+- **M7.1b, desenho:**
+  - **Migrations:**
+    - `0122_impersonacao_modulos_sensiveis`: `modulos_sensiveis_pedidos` e `modulos_sensiveis`, com uma CHECK que exige o concedido ⊆ o pedido;
+    - `0123_financeiro_categoria_obrigatoria`: adota um "Outro" criado à mão com o mesmo nome, semeia o que falta, cria `categoria_detalhe` e manda o que estava sem categoria para o "Outro", com o texto "Sem categoria". A `categoria_id` vira NOT NULL, e a FK perde o SET NULL.
+  - **Core genérico:** o módulo declara `Module.sensivelNaImpersonacao`, e o app marca toda rota dele com um hook `onRoute` no escopo do módulo. `bloqueioNaSessao` nega o módulo não concedido e só deixa ler o concedido. O core não conhece o financeiro pelo nome.
+  - **Financeiro:**
+    - `exigeDetalhe` na categoria;
+    - o texto livre é gravado linha a linha, só onde a categoria final é o "Outro";
+    - `primeiroVencimentoDaRecorrencia` (cálculo puro);
+    - `somarAtrasados` no fluxo.
+- **M7.1b, critérios** (evidência em `financeiro.db.test.js`, describe "decisões do dono de 20/12", e em `regras.test.js` e `calculo.test.js`; vermelho em `m71b-red.txt` no scratchpad: 5 falhando, 42 passando):
+  - [x] Sem a concessão, o suporte recebe `403 IMPERSONACAO_MODULO_NEGADO` em todo o financeiro, até no GET e no PUT multipart do comprovante. Com ela, lê, e a escrita dá `IMPERSONACAO_SOMENTE_LEITURA`, mesmo no modo ação. O DONO não concede o que não foi pedido (400), e um módulo que não é sensível dá 400.
+  - [x] Na recorrência, 1 dia antes do limite dá 400 e o limite exato passa; o parcelado de 400 dias atrás passa; reenviar o vencimento atual numa série antiga não conta como mover.
+  - [x] Os atrasados vêm à parte, com valor e quantidade a receber e a pagar; o que vence hoje não conta; com `contaId`, vem `null`.
+  - [x] Categoria obrigatória; o "Outro" exige o texto e recusa o texto nas outras; trocar de categoria apaga o texto; o "Outro" não arquiva (409); em "esta e as próximas", o texto só fica nas "Outro"; o reconcile adota um "Outro" criado à mão.
+- **Revisão Sonnet do M7.1b (1 rodada):** nada crítico nem alto. Corrigidos:
+  - **Médio:** a 0123 e o seed falhavam se o tenant tivesse criado "Outras receitas" à mão. Agora adotam a categoria existente.
+  - **Médio:** "esta e as próximas" levava o texto (e a categoria reenviada) para ocorrências de outra categoria. Agora o texto é gravado linha a linha e a categoria só vai quando muda. O teste novo pegou duas variações do erro, e as duas foram corrigidas.
+  - **Médio:** reenviar o vencimento atual numa recorrência antiga dava 400. Agora só vale quando a âncora muda.
+  - **Baixos:** reenviar uma categoria arquivada sem mudança não confere de novo; novos testes cobrem o PUT do comprovante, a borda de 1 mês e a adoção.
+- **Nota de operação:** a 0123 ganhou o passo de adoção depois de ter sido aplicada no Neon dev. Lá, o passo novo não rodou (e não faz falta, porque não havia esse caso). Em qualquer base nova, a migration roda inteira.
+
+**M7.2 entregue em 21/12/2026: a conciliação do extrato**
+
+- **Decisões do dono (21/12):** OFX e CSV entram; sugestão de par por **valor exato e data a ±3 dias**; o usuário confirma cada par.
+- **Desenho:**
+  - `0124_financeiro_extrato`: `fin_extrato_linha` (RLS com `USING` e `WITH CHECK`, GRANT sem DELETE, FK composta para a conta e para a baixa, índice único: uma baixa concilia com uma linha só; `UNIQUE (conta, id_externo)` evita duplicar na reimportação) e `UNIQUE (tenant_id, id)` em `fin_baixa`.
+  - `services/extrato.leitor.js`: leitor puro de OFX (SGML e XML) e CSV (colunas pelo nome, `;` `,` ou tab, datas dd/mm/aaaa ou aaaa-mm-dd). Valor em centavos com sinal; chave do movimento = FITID + data + valor (ou hash do conteúdo), com sufixo para iguais no arquivo.
+  - Rotas (só DONO): `POST /financeiro/extratos?contaId=` (multipart), `GET /financeiro/extratos/linhas` (com sugestões e resumo), `POST .../linhas/:id/(conciliar|desconciliar|ignorar|reabrir)`.
+  - Conciliar com lançamento cria a baixa (valor, data e conta da linha) com chave determinística `(linha, tentativas)`: repetir devolve a mesma baixa; refazer depois de estorno cria outra. Conciliar com baixa existente confere conta, valor (valor + juros), sentido e que não está estornada.
+  - Baixa estornada devolve a linha às pendentes.
+- **Critérios (evidência em `financeiro.db.test.js`, describe "M7.2", 11 testes, e `extrato.leitor.test.js`, 30 testes):**
+  - [x] Importa OFX e CSV; reimportar ou sobrepor períodos não duplica; erros de arquivo dão 400; OPERADOR 403.
+  - [x] A conciliação sugere pares: valor exato no saldo em aberto, ±3 dias (a borda de 3 entra, a de 4 não), mesma natureza, fora da lixeira; baixas sem linha também.
+  - [x] O que sobra aparece como pendência (`resumo` e situação `pendente`); ignorar e reabrir.
+  - [x] Conciliar cria a baixa na data e conta da linha; recusa natureza trocada, valor acima do saldo, lixeira; corrida de pedidos deixa uma baixa só.
+  - [x] Estornar a baixa devolve a linha; desconciliar não estorna.
+  - [x] Outro tenant recebe 404 e lista vazia (RLS).
+  - [x] Entrada hostil: valor de 200 mil dígitos, aspas abertas, byte NUL, nome de arquivo longo.
+- **Vermelho:** `m72-red-leitor.txt` (leitor ausente) e `m72-red-db.txt` (9 de 9 testes de banco falhando) no scratchpad.
+- **Revisão Sonnet (1 rodada):** corrigidos o **alto** (ReDoS quadrático em `valorEmCentavos`: texto de valor limitado a 40 caracteres e regex sem sobreposição) e os **médios** (baixa estornada no meio do pedido não liga mais; `NOME_DO_ARQUIVO` não existia e nome longo dava 500; aspas no meio do campo engoliam linhas; FITID repetido por bancos descartava movimento; baixa com juros agora casa por valor + juros). Baixos corrigidos: byte NUL, OFX com 3 casas decimais, falha no estorno automático não mascara o 409.
+- **Para o dono (não decidi):** (1) linha acima do saldo em aberto (ex.: pagamento com juros) não concilia por lançamento: o usuário dá a baixa pela tela do lançamento (com juros) e liga a baixa; (2) linha com data futura não concilia por lançamento (a baixa não pode ser futura); (3) a listagem calcula a situação sobre todas as linhas da conta: pode precisar de índice se a conta tiver centenas de milhares de linhas.
+
+**M7.3 entregue em 21/12/2026: a Matiz como tenant do próprio financeiro**
+
+- **Decisões do dono (21/12):** o tenant interno (`plataforma-interna`) usa o módulo, e será complementado depois pelo módulo de gestão para SaaS (M9), por ora só de uso interno. O pagamento manual do cliente vira um **a receber já quitado**; categoria **Venda de serviço**; conta **Recebimentos de clientes** (renomeável); **importar o histórico**; "estorno acompanha".
+- **Desenho:**
+  - Core genérico, sem nomear módulo: `Module.aoPagamentoRecebido(pagamento)` (`#core/tenant/pagamento-recebido.js`, best-effort como o reconcile), chamado por `registrarPagamentoManual` depois do commit; `idDoTenantDaPlataforma()` (`#core/tenant/plataforma.js`, `PLATFORM_TENANT_SUBDOMAIN` para ambientes e testes); `listarPagamentosRecebidos` (leitura admin das cobranças manuais pagas, com o nome do cliente).
+  - `0125_financeiro_origem_externa`: `fin_conta.chave` (a conta é achada pela chave, então pode ser renomeada) e `fin_lancamento.origem_externa` com `UNIQUE (tenant_id, origem_externa)`.
+  - Financeiro: `plataforma.repository.js`/`plataforma.service.js` lançam lançamento + baixa numa transação, idempotente (`cobranca:<id>`, chave da baixa por `md5`); adota conta de mesmo nome criada à mão; o job horário importa o histórico e o que o gancho perdeu (`pagamentos` no relatório).
+- **Critérios (evidência: describe "M7.3" em `financeiro.db.test.js`, 6 testes; vermelho em `m73-red.txt`):**
+  - [x] O pagamento manual vira lançamento a receber quitado (valor, vencimento, descrição e contraparte com o nome do cliente, categoria Venda de serviço, baixa na data e forma do pagamento, `cartao` → crédito).
+  - [x] A conta é criada uma vez, achada pela chave depois de renomeada, e adotada se já existia com o mesmo nome.
+  - [x] Importar o histórico e repetir não duplica; o job informa a quantidade.
+  - [x] Sem o financeiro no tenant da plataforma, ou com falha no gancho, o pagamento é registrado e nada quebra.
+  - [x] O cliente não enxerga o financeiro da plataforma (RLS).
+  - [x] O lançamento excluído não volta com a purga da lixeira; conta arquivada não recebe (falha visível no relatório do job).
+- **Revisão Sonnet (1 rodada), corrigidos:** (alto) a purga apagava o lançamento importado e o job o recriava: lançamento com `origem_externa` fica na lixeira; (médios) falha ao entregar o pagamento aos módulos não vira erro para o MASTER; gancho síncrono que lança não derruba os outros; conta arquivada não é adotada nem recebe; o log traz só o código do erro (sem nome de cliente); o job só processa o que ainda não virou lançamento; nome vazio e emoji na descrição. 
+- **Não corrigido (registrado):** (1) um pagamento que viola uma constraint derruba a transação do lote inteiro até alguém corrigir (aparece em `falhas` do job); (2) `PLATFORM_TENANT_SUBDOMAIN` apontado para um tenant de cliente importaria as cobranças de todos para ele (variável só de operação); (3) o job lê todas as cobranças manuais pagas a cada hora (uma consulta; ok enquanto forem poucas centenas).
+- **"Estorno acompanha":** não existe rota para editar ou apagar o pagamento do MASTER, então não há o que acompanhar hoje. Quando existir (ou no M9), o estorno da baixa do lançamento entra junto. Corrigir um pagamento errado hoje é ajustar no financeiro.
+- **Para o dono:** `cartao` do pagamento manual vira `cartao_credito` (o pagamento não separa crédito e débito) — confirme.
 
 ### M8: tradutor de regras e assistente
 

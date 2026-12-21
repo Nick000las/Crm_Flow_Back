@@ -30,6 +30,7 @@ import { loadEnv, parseCorsOrigins } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
 import { registerErrorHandlers } from '#core/errors/error-handler.js';
+import { rotaDeModuloSensivel } from '#core/impersonacao/constants.js';
 import { acaoDaRequisicao, registrarAcao } from '#core/impersonacao/impersonacao.js';
 import { assertProvedoresValidos } from '#core/quadros/registro.js';
 import { registerRealtime } from '#core/realtime/socket-server.js';
@@ -165,6 +166,15 @@ export async function buildApp(options = {}) {
         // lembrar disso (MASTER_DOCUMENT §1.1.2).
         moduleScope.addHook('preHandler', authenticateHook);
         moduleScope.addHook('preHandler', exigirModuloAtivo(module.key));
+
+        // Módulo sensível (o financeiro): toda rota dele leva a marca que a sessão de suporte
+        // confere (`#core/impersonacao`), sem o módulo lembrar de marcar cada uma.
+        if (module.sensivelNaImpersonacao) {
+          moduleScope.addHook('onRoute', (rota) => {
+            rota.config = { ...rota.config, ...rotaDeModuloSensivel(module.key) };
+          });
+        }
+
         await module.registerRoutes(moduleScope);
       },
       { name: `module-${module.key}` },

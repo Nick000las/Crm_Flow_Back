@@ -7,6 +7,8 @@ import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
 
+import { CHAVES_DO_OUTRO } from '../constants.js';
+
 /** @param {unknown} valor */
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
@@ -20,6 +22,7 @@ const SELECAO = Prisma.sql`
     to_char(l.vencimento, 'YYYY-MM-DD') AS vencimento,
     l.categoria_id,
     c.nome AS categoria_nome,
+    l.categoria_detalhe,
     l.pessoa_id,
     l.contraparte,
     l.observacao,
@@ -34,7 +37,7 @@ const SELECAO = Prisma.sql`
     COALESCE(b.ativas, 0) AS baixas_ativas
   FROM
     modulo_financeiro.fin_lancamento l
-    LEFT JOIN modulo_financeiro.fin_categoria c ON c.tenant_id = l.tenant_id
+    JOIN modulo_financeiro.fin_categoria c ON c.tenant_id = l.tenant_id
     AND c.id = l.categoria_id
     LEFT JOIN modulo_financeiro.fin_serie s ON s.tenant_id = l.tenant_id
     AND s.id = l.serie_id
@@ -59,7 +62,8 @@ function lancamento(linha) {
     descricao: linha.descricao,
     valorCentavos: numero(linha.valor_centavos),
     vencimento: linha.vencimento,
-    categoria: linha.categoria_id ? { id: linha.categoria_id, nome: linha.categoria_nome } : null,
+    categoria: { id: linha.categoria_id, nome: linha.categoria_nome },
+    categoriaDetalhe: linha.categoria_detalhe,
     pessoaId: linha.pessoa_id,
     contraparte: linha.contraparte,
     observacao: linha.observacao,
@@ -203,8 +207,8 @@ export function listarLancamentos(tenantId, filtro, hoje) {
 
 /**
  * @typedef {{
- *   descricao: string, categoriaId: string | null, pessoaId: string | null,
- *   contraparte: string | null, observacao: string | null,
+ *   descricao: string, categoriaId: string, categoriaDetalhe: string | null,
+ *   pessoaId: string | null, contraparte: string | null, observacao: string | null,
  * }} CamposDescritivos
  */
 
@@ -240,6 +244,7 @@ export function criarLancamentos(tenantId, { natureza, campos, criadoPor, serie,
             descricao,
             valor_centavos,
             categoria_id,
+            categoria_detalhe,
             pessoa_id,
             contraparte,
             observacao,
@@ -257,6 +262,7 @@ export function criarLancamentos(tenantId, { natureza, campos, criadoPor, serie,
             ${campos.descricao},
             ${serie.valorCentavos}::bigint,
             ${campos.categoriaId}::uuid,
+            ${campos.categoriaDetalhe},
             ${campos.pessoaId}::uuid,
             ${campos.contraparte},
             ${campos.observacao},
@@ -278,6 +284,7 @@ export function criarLancamentos(tenantId, { natureza, campos, criadoPor, serie,
           valor_centavos,
           vencimento,
           categoria_id,
+          categoria_detalhe,
           pessoa_id,
           contraparte,
           observacao,
@@ -292,6 +299,7 @@ export function criarLancamentos(tenantId, { natureza, campos, criadoPor, serie,
         t.valor,
         t.vencimento,
         ${campos.categoriaId}::uuid,
+        ${campos.categoriaDetalhe},
         ${campos.pessoaId}::uuid,
         ${campos.contraparte},
         ${campos.observacao},
@@ -423,12 +431,44 @@ const COLUNAS_EDITAVEIS = Object.freeze([
   ['valorCentavos', 'valor_centavos', 'bigint'],
 ]);
 
-/** @param {Record<string, unknown>} campos */
-function atribuicoes(campos) {
-  return COLUNAS_EDITAVEIS.filter(([chave]) => campos[chave] !== undefined).map(
+/**
+ * As atribuições do `UPDATE`. O texto livre da categoria vale linha a linha: só fica onde a
+ * categoria final (a nova, ou a que a linha já tem) é a "Outro". Em "esta e as próximas", uma
+ * ocorrência que a edição "esta" pôs em outra categoria não recebe o texto.
+ *
+ * @param {Record<string, unknown>} campos
+ * @param {import('@prisma/client').Prisma.Sql} tabela o alias ou o nome da tabela do `UPDATE`
+ */
+function atribuicoes(campos, tabela) {
+  const sets = COLUNAS_EDITAVEIS.filter(([chave]) => campos[chave] !== undefined).map(
     ([chave, coluna, tipo]) =>
       Prisma.sql`${Prisma.raw(coluna)} = CAST(${campos[chave]} AS ${Prisma.raw(tipo)})`,
   );
+
+  if (campos.categoriaDetalhe !== undefined) {
+    const categoriaFinal =
+      campos.categoriaId === undefined
+        ? Prisma.sql`${tabela}.categoria_id`
+        : Prisma.sql`${campos.categoriaId}::uuid`;
+
+    sets.push(Prisma.sql`
+      categoria_detalhe = CASE
+        WHEN EXISTS (
+          SELECT
+            1
+          FROM
+            modulo_financeiro.fin_categoria outro
+          WHERE
+            outro.tenant_id = ${tabela}.tenant_id
+            AND outro.id = ${categoriaFinal}
+            AND outro.chave_padrao = ANY (${CHAVES_DO_OUTRO}::TEXT[])
+        ) THEN CAST(${campos.categoriaDetalhe} AS text)
+        ELSE NULL
+      END
+    `);
+  }
+
+  return sets;
 }
 
 /**
@@ -461,7 +501,7 @@ export function editarLancamentos(tenantId, { campos, soSemBaixa, alvos, serie, 
           await ocorrenciasDaSerie(tx, tenantId, serie),
         )
       : /** @type {Alvos} */ (alvos);
-    const sets = atribuicoes(campos);
+    const sets = atribuicoes(campos, Prisma.raw('l'));
     const vencimentoPorId = vencimentos ?? new Map();
     const idsComVencimento = [...vencimentoPorId.keys()];
 
@@ -508,7 +548,7 @@ export function editarLancamentos(tenantId, { campos, soSemBaixa, alvos, serie, 
 
     // Nada mudou (ganhou baixa ou foi para a lixeira no meio do caminho): a série fica como está.
     if (serie && alteradas.length > 0) {
-      const setsDaSerie = atribuicoes(campos);
+      const setsDaSerie = atribuicoes(campos, Prisma.raw('fin_serie'));
 
       if (serie.ancora) {
         setsDaSerie.push(
@@ -691,6 +731,7 @@ export function gerarOcorrencias(tenantId, serieId, base, ocorrencias) {
           valor_centavos,
           vencimento,
           categoria_id,
+          categoria_detalhe,
           pessoa_id,
           contraparte,
           observacao,
@@ -705,6 +746,7 @@ export function gerarOcorrencias(tenantId, serieId, base, ocorrencias) {
         s.valor_centavos,
         t.vencimento,
         s.categoria_id,
+        s.categoria_detalhe,
         s.pessoa_id,
         s.contraparte,
         s.observacao,
@@ -774,6 +816,8 @@ export function purgarLixeira(tenantId, limite) {
       WHERE
         l.tenant_id = ${tenantId}::uuid
         AND l.excluido_em < ${limite}
+        -- O que veio de fora (pagamento de cliente) fica na lixeira: apagar de vez o faria voltar.
+        AND l.origem_externa IS NULL
         AND NOT EXISTS (
           SELECT
             1

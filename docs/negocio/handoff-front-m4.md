@@ -8,6 +8,23 @@ Plano: docs/negocio/plano-sprint-negocio.md (M4). Documento do dono: docs/Matiz 
 - **Log de acessos:** login, falha, MFA, refresh, logout e bloqueios ficam registrados com IP e dispositivo. **Só o MASTER** vê, pelo painel. O registro é guardado por 6 meses.
 - **Página de status:** pública e sem login. Mostra o estado de cada componente, os incidentes, as manutenções, um histórico de 90 dias e um feed Atom. A inscrição por e-mail já é aceita, mas **o aviso por e-mail só começa na M6**.
 
+## Atualização de 20/12: o financeiro é pedido à parte
+
+- O pedido do MASTER ganha `modulosSensiveis`. Hoje o único valor é `["financeiro"]`, e o padrão é `[]`:
+  - `POST /admin/tenants/:id/impersonacoes` `{ motivo, modo, duracaoMinutos, modulosSensiveis?: ["financeiro"] }`;
+  - um módulo que não é sensível dá 400 em `modulosSensiveis`.
+  - No painel, mostre o checkbox "Acesso ao financeiro (para investigar um erro financeiro)".
+- O DONO concede ou nega o financeiro à parte, ao aprovar:
+  - `POST /impersonacoes/:id/aprovar` `{ modulosSensiveis?: [] | ["financeiro"] }`;
+  - sem o campo, concede o que foi pedido;
+  - conceder um módulo que não foi pedido dá 400.
+  - Na tela de aprovação, quando `modulosSensiveisPedidos` tiver o financeiro, mostre um interruptor separado: "Permitir acesso ao financeiro (só leitura)". Ele já vem ligado, e o DONO pode desligar.
+- O objeto do pedido ganha `modulosSensiveisPedidos` (o que foi pedido) e `modulosSensiveis` (o concedido; `null` até a resposta).
+- Na sessão:
+  - **sem a concessão:** toda rota `/financeiro/*` dá `403 IMPERSONACAO_MODULO_NEGADO` ("Esta sessão de suporte não tem acesso a este módulo"), até no GET. Esconda o menu do financeiro na sessão de suporte sem a concessão;
+  - **com a concessão:** o financeiro só lê. Escrita dá `403 IMPERSONACAO_SOMENTE_LEITURA`, mesmo no modo `acao`. Na faixa do suporte, mostre "financeiro: só leitura".
+- Pedidos antigos ficam com `modulosSensiveisPedidos: []`, ou seja, sem financeiro.
+
 ## Formato de erro (o de sempre)
 
 ```json
@@ -16,7 +33,8 @@ Plano: docs/negocio/plano-sprint-negocio.md (M4). Documento do dono: docs/Matiz 
 
 | Código | Quando | O que a UI faz |
 | --- | --- | --- |
-| `IMPERSONACAO_SOMENTE_LEITURA` (403) | Sessão de suporte em modo `leitura` tentou uma escrita. | Na sessão de leitura, esconda ou desabilite os botões de escrita. Se o erro chegar mesmo assim, mostre "Acesso somente leitura". |
+| `IMPERSONACAO_MODULO_NEGADO` (403) | Sessão de suporte numa rota do financeiro sem a concessão do DONO (20/12). | Esconda o financeiro nessa sessão. Se chegar, mostre "O suporte não tem acesso ao financeiro". |
+| `IMPERSONACAO_SOMENTE_LEITURA` (403) | Sessão de suporte em modo `leitura` tentou uma escrita (ou qualquer sessão escrevendo no financeiro concedido). | Na sessão de leitura, esconda ou desabilite os botões de escrita. Se o erro chegar mesmo assim, mostre "Acesso somente leitura". |
 | `IMPERSONACAO_ACAO_BLOQUEADA` (403) | Sessão de suporte tentou uma ação da lista bloqueada (veja abaixo). | Mostre "O suporte não pode fazer esta ação". |
 | `IMPERSONACAO_ENCERRADA` (401) | A sessão de suporte expirou, foi revogada, cancelada ou encerrada. | Feche a aba ou a sessão de suporte e volte ao painel. **Não** tente o refresh, porque essa sessão não tem refresh. |
 | `IMPERSONACAO_EM_ANDAMENTO` (409) | O MASTER pediu acesso a um tenant que já tem um pedido pendente ou uma sessão aprovada vigente. | Mostre o pedido existente. |

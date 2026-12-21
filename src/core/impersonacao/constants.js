@@ -52,6 +52,15 @@ export const ROTA_DE_LEITURA = Object.freeze({ deLeitura: true });
  */
 export const ROTA_BLOQUEADA_NA_IMPERSONACAO = Object.freeze({ bloqueadaNaImpersonacao: true });
 
+/**
+ * `config` que o app põe em toda rota de um módulo sensível (`Module.sensivelNaImpersonacao`,
+ * decisão do dono de 20/12, hoje o financeiro): o pedido do suporte o traz à parte, o DONO
+ * concede ou nega, e a sessão só lê nele, mesmo no modo `acao`.
+ *
+ * @param {string} moduleKey
+ */
+export const rotaDeModuloSensivel = (moduleKey) => Object.freeze({ moduloSensivel: moduleKey });
+
 /** Usuário técnico do suporte (um por tenant, `#core/tenant/usuario-bot.js`). */
 export const USUARIO_SUPORTE = Object.freeze({
   NOME: 'Suporte Matiz',

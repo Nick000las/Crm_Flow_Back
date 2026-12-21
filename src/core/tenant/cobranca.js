@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
+import { notificarPagamentoRecebido } from '#core/tenant/pagamento-recebido.js';
 import { travarTenantOuFalhar } from '#core/tenant/tenant-existente.js';
 import { HTTP_STATUS, ORIGEM_COBRANCA } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
@@ -68,8 +69,8 @@ const COLUNAS_ADMIN = Prisma.sql`
  *   observacao?: string, ignorarDuplicados?: boolean, autorId: string }} pagamento
  * @returns {Promise<PagamentoAdmin>}
  */
-export function registrarPagamentoManual(tenantId, pagamento) {
-  return getAdminClient().$transaction(async (tx) => {
+export async function registrarPagamentoManual(tenantId, pagamento) {
+  const registrado = await getAdminClient().$transaction(async (tx) => {
     await travarTenantOuFalhar(tx, tenantId);
 
     if (!pagamento.ignorarDuplicados) {
@@ -107,6 +108,57 @@ export function registrarPagamentoManual(tenantId, pagamento) {
 
     return linha;
   });
+
+  // O pagamento já está gravado: avisar os módulos nunca o desfaz nem vira erro para quem lançou
+  // (o job dos módulos refaz o que faltar).
+  try {
+    const [recebido] = await listarPagamentosRecebidos({ id: registrado.id });
+
+    await notificarPagamentoRecebido(recebido);
+  } catch (erro) {
+    console.error(`[pagamento] ${registrado.id} não foi entregue aos módulos: ${erro?.code ?? erro?.name}`);
+  }
+
+  return registrado;
+}
+
+/**
+ * Os pagamentos manuais já pagos, com o nome do cliente: o que o financeiro da plataforma lança
+ * (M7.3). `id` pega um só; `clientes` restringe os tenants (testes).
+ *
+ * @param {{ id?: string, clientes?: string[] }} [filtro]
+ * @returns {Promise<import('#core/types/module.js').PagamentoRecebido[]>}
+ */
+export function listarPagamentosRecebidos({ id, clientes } = {}) {
+  return getAdminClient().$queryRaw`
+    SELECT
+      c.id::text,
+      c.tenant_id::text AS "tenantId",
+      t.nome AS "tenantNome",
+      c.valor_centavos::int AS "valorCentavos",
+      c.forma,
+      to_char(c.pago_em, 'YYYY-MM-DD') AS "pagoEm",
+      to_char(c.vencimento, 'YYYY-MM-DD') AS vencimento
+    FROM
+      public.cobrancas c
+      JOIN public.tenants t ON t.id = c.tenant_id
+    WHERE
+      c.status = ${STATUS_PAGA}
+      AND c.origem = ${ORIGEM_COBRANCA.MANUAL}
+      AND c.pago_em IS NOT NULL
+      AND (
+        ${id ?? null}::uuid IS NULL
+        OR c.id = ${id ?? null}::uuid
+      )
+      AND (
+        ${clientes ?? null}::UUID[] IS NULL
+        OR c.tenant_id = ANY (${clientes ?? null}::UUID[])
+      )
+    ORDER BY
+      c.pago_em,
+      c.created_at,
+      c.id
+  `;
 }
 
 /**

@@ -35,6 +35,10 @@ export async function criarCategoria(tenantId, dados) {
  * @param {{ nome?: string, arquivada?: boolean }} dados
  */
 export async function editarCategoria(tenantId, id, dados) {
+  if (dados.arquivada && (await repositorio.buscarCategoria(tenantId, id))?.exigeDetalhe) {
+    throw erroDeConflito('arquivada', MENSAGENS.OUTRO_NAO_ARQUIVA);
+  }
+
   const resultado = await repositorio.editarCategoria(tenantId, id, dados);
 
   if (!resultado) {
@@ -49,18 +53,15 @@ export async function editarCategoria(tenantId, id, dados) {
 }
 
 /**
- * A categoria pode entrar no lançamento: existe, não está arquivada e casa com a natureza.
- * `null` (sem categoria) e `undefined` (sem mudança) passam.
+ * A categoria pode entrar no lançamento: existe, não está arquivada e casa com a natureza. Na
+ * categoria "Outro", o texto livre é obrigatório; nas outras, não cabe. Devolve o texto a gravar.
  *
  * @param {string} tenantId
- * @param {string | null | undefined} categoriaId
+ * @param {{ categoriaId: string, detalhe: string | null | undefined }} escolha
  * @param {string} natureza
+ * @returns {Promise<string | null>}
  */
-export async function conferirCategoria(tenantId, categoriaId, natureza) {
-  if (!categoriaId) {
-    return;
-  }
-
+export async function conferirCategoria(tenantId, { categoriaId, detalhe }, natureza) {
   const categoria = await repositorio.buscarCategoria(tenantId, categoriaId);
 
   if (!categoria || categoria.arquivada) {
@@ -70,6 +71,16 @@ export async function conferirCategoria(tenantId, categoriaId, natureza) {
   if (categoria.tipo !== TIPO_DA_NATUREZA[natureza]) {
     throw erroDeValidacao('categoriaId', MENSAGENS.CATEGORIA_DA_NATUREZA);
   }
+
+  if (categoria.exigeDetalhe && !detalhe) {
+    throw erroDeValidacao('categoriaDetalhe', MENSAGENS.DETALHE_OBRIGATORIO);
+  }
+
+  if (!categoria.exigeDetalhe && detalhe) {
+    throw erroDeValidacao('categoriaDetalhe', MENSAGENS.DETALHE_SO_NO_OUTRO);
+  }
+
+  return detalhe ?? null;
 }
 
 /** @param {string} tenantId */

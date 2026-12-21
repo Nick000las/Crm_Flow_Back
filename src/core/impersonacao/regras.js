@@ -12,6 +12,7 @@ import {
   MODO_IMPERSONACAO,
   ROTA_BLOQUEADA_NA_IMPERSONACAO,
   ROTA_DE_LEITURA,
+  rotaDeModuloSensivel,
 } from './constants.js';
 
 const VIGENTES = Object.freeze([ESTADO_IMPERSONACAO.PENDENTE, ESTADO_IMPERSONACAO.APROVADA]);
@@ -19,6 +20,7 @@ const MS_POR_SEGUNDO = 1000;
 
 const CHAVE_LEITURA = Object.keys(ROTA_DE_LEITURA)[0];
 const CHAVE_BLOQUEADA = Object.keys(ROTA_BLOQUEADA_NA_IMPERSONACAO)[0];
+const CHAVE_MODULO_SENSIVEL = Object.keys(rotaDeModuloSensivel(''))[0];
 
 /**
  * O estado gravado, ou `expirada` quando o pedido pendente ou a sessão
@@ -35,14 +37,21 @@ export function estadoEfetivo({ estado, expiraEm }, agora) {
 
 /**
  * O que o DONO aprova: o pedido, ou menos. Modo `acao` só se foi pedido;
- * duração entre o mínimo e a pedida. Sem resposta, vale o pedido.
+ * duração entre o mínimo e a pedida; módulos sensíveis só entre os pedidos.
+ * Sem resposta, vale o pedido.
  *
- * @param {{ modoPedido: string, duracaoPedidaMinutos: number }} pedido
- * @param {{ modo?: string, duracaoMinutos?: number }} resposta
+ * @param {{ modoPedido: string, duracaoPedidaMinutos: number, modulosSensiveisPedidos?: string[] }} pedido
+ * @param {{ modo?: string, duracaoMinutos?: number, modulosSensiveis?: string[] }} resposta
  */
 export function respostaDoDono(pedido, resposta) {
   const modo = resposta.modo ?? pedido.modoPedido;
   const duracaoMinutos = resposta.duracaoMinutos ?? pedido.duracaoPedidaMinutos;
+  const pedidos = pedido.modulosSensiveisPedidos ?? [];
+  const modulosSensiveis = [...new Set(resposta.modulosSensiveis ?? pedidos)];
+
+  if (modulosSensiveis.some((moduleKey) => !pedidos.includes(moduleKey))) {
+    throw erroDeValidacao('modulosSensiveis', 'O DONO só concede os módulos que foram pedidos');
+  }
 
   if (modo === MODO_IMPERSONACAO.ACAO && pedido.modoPedido !== MODO_IMPERSONACAO.ACAO) {
     throw erroDeValidacao('modo', 'O modo aprovado não pode ser maior que o pedido');
@@ -58,26 +67,33 @@ export function respostaDoDono(pedido, resposta) {
     );
   }
 
-  return { modo, duracaoMinutos };
+  return { modo, duracaoMinutos, modulosSensiveis };
 }
 
 /**
  * Código do 403 que a sessão de impersonação recebe nesta rota, ou `null`
- * se pode seguir. A rota bloqueada vale nos dois modos.
+ * se pode seguir. A rota bloqueada vale nos dois modos. A rota de módulo
+ * sensível exige o módulo concedido e, concedido, só lê (decisão do dono,
+ * 20/12).
  *
- * @param {{ modo: string, metodo: string, config?: Record<string, unknown> }} pedido
+ * @param {{
+ *   modo: string, metodo: string, config?: Record<string, unknown>, modulosSensiveis?: string[],
+ * }} pedido
  * @returns {string | null}
  */
-export function bloqueioNaSessao({ modo, metodo, config = {} }) {
+export function bloqueioNaSessao({ modo, metodo, config = {}, modulosSensiveis = [] }) {
   if (config[CHAVE_BLOQUEADA]) {
     return ERROR_CODES.IMPERSONACAO_ACAO_BLOQUEADA;
   }
 
-  if (
-    modo === MODO_IMPERSONACAO.LEITURA &&
-    !METODOS_DE_LEITURA.includes(metodo) &&
-    !config[CHAVE_LEITURA]
-  ) {
+  const deLeitura = METODOS_DE_LEITURA.includes(metodo) || Boolean(config[CHAVE_LEITURA]);
+  const moduloSensivel = config[CHAVE_MODULO_SENSIVEL];
+
+  if (moduloSensivel && !modulosSensiveis.includes(/** @type {string} */ (moduloSensivel))) {
+    return ERROR_CODES.IMPERSONACAO_MODULO_NEGADO;
+  }
+
+  if ((moduloSensivel || modo === MODO_IMPERSONACAO.LEITURA) && !deLeitura) {
     return ERROR_CODES.IMPERSONACAO_SOMENTE_LEITURA;
   }
 

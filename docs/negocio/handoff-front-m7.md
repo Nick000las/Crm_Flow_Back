@@ -10,6 +10,21 @@ Plano: docs/negocio/plano-sprint-negocio.md (M7). Documento do dono: docs/Matiz 
 - **Dinheiro sempre em centavos inteiros:** todo campo de valor termina em `Centavos` (ex.: `valorCentavos: 12990` é R$ 129,90). Converta na tela, nos dois sentidos. Valor com vírgula ou como texto dá `400`.
 - **Datas de negócio** (vencimento, data da baixa, data da transferência) são `AAAA-MM-DD`, o dia civil no fuso do tenant. Instantes (`criadoEm`, `excluidoEm`, `estornadaEm`) são ISO com hora.
 
+## Atualização de 20/12 (M7.1b): decisões do dono
+
+- **A categoria passa a ser obrigatória.**
+  - `categoriaId` é obrigatório ao criar. Na edição, não aceita mais `null` (dá 400).
+  - Cada categoria da lista ganha `exigeDetalhe`. É `true` nas categorias "Outro" ("Outras receitas" e "Outras despesas"). Escolher uma delas exige o texto livre `categoriaDetalhe` (até 120 caracteres): sem o texto, dá 400 em `categoriaDetalhe`. Nas outras categorias, mandar o texto também dá 400.
+  - Mostre o campo de texto só quando a categoria escolhida tiver `exigeDetalhe: true`.
+  - Na edição, trocar para uma categoria comum apaga o texto. Voltar para "Outro" exige o texto de novo. Mandar só o `categoriaDetalhe` troca o texto da categoria "Outro" atual.
+  - Reenviar a mesma categoria sem texto não muda nada. Em "esta e as próximas", o texto novo só vai para as ocorrências que estão no "Outro"; as que estão noutra categoria ficam como estão.
+  - As categorias "Outro" não podem ser arquivadas (409). Esconda o botão de arquivar quando `exigeDetalhe: true`.
+  - O lançamento na resposta traz `categoria` (nunca `null`) e `categoriaDetalhe` (texto ou `null`). Mostre "Outras receitas: <texto>".
+  - Lançamentos antigos sem categoria foram para o "Outro" da natureza, com o texto "Sem categoria".
+- **Recorrência:** o primeiro vencimento pode ser no máximo 1 mês antes de hoje (no fuso do tenant). Antes disso, dá 400 em `vencimento`. O mesmo vale ao mover o vencimento de "esta e as próximas" numa recorrência. Avulso e parcelado continuam aceitando qualquer data passada. No formulário de recorrência, limite o seletor de data.
+- **Atrasados:** o `GET /financeiro/fluxo` ganha `atrasados: { receber: { centavos, quantidade }, pagar: { centavos, quantidade } }`. É o que está em atraso hoje, fora dos períodos do gráfico, e vem `null` com `contaId`. Mostre como um cartão de alerta ao lado do gráfico, com um link para a aba de atrasados. A aba usa `GET /financeiro/lancamentos?status=atrasado` (e `natureza=` para separar a receber e a pagar).
+- **Sessão de suporte:** o financeiro agora é pedido e concedido à parte. Sem a concessão, a sessão de suporte recebe `403 IMPERSONACAO_MODULO_NEGADO` em toda rota `/financeiro/*`. Com ela, só lê: escrita dá `403 IMPERSONACAO_SOMENTE_LEITURA`, mesmo no modo ação. Detalhes no handoff do M4 (seção de 20/12).
+
 ## Datas
 
 Toda data (vencimento, data da baixa, término da recorrência, período do fluxo) é `YYYY-MM-DD` e precisa estar entre **2000-01-01 e 2100-12-31**. Fora disso dá 400 com "Use uma data entre 2000 e 2100". As listas vêm ordenadas por vencimento e, no empate, por `id`, então a paginação é estável.
@@ -49,7 +64,7 @@ Os rótulos em português ficam com o front: "A receber", "A pagar", "Cartão de
 
 ## Categorias
 
-- `GET /financeiro/categorias?incluirArquivadas=true|false` → `[{ id, tipo, nome, padrao, arquivada }]`. Por padrão vêm só as ativas.
+- `GET /financeiro/categorias?incluirArquivadas=true|false` → `[{ id, tipo, nome, padrao, exigeDetalhe, arquivada }]`. Por padrão vêm só as ativas.
 - `POST /financeiro/categorias` `{ tipo, nome }` → 201. Nome repetido no mesmo tipo dá 409 (sem diferença de maiúsculas nem espaços).
 - `PATCH /financeiro/categorias/:id` `{ nome?, arquivada? }`. Arquivar tira a categoria das listas de escolha; os lançamentos antigos continuam com ela. Desarquivar é `arquivada: false`.
 - O tenant nasce com 12 categorias padrão (`padrao: true`), que também podem ser renomeadas e arquivadas.
@@ -70,7 +85,8 @@ Os rótulos em português ficam com o front: "A receber", "A pagar", "Cartão de
   "descricao": "Consulta",
   "valorCentavos": 30000,
   "vencimento": "2027-01-31",
-  "categoriaId": "uuid | null",
+  "categoriaId": "uuid (obrigatório)",
+  "categoriaDetalhe": "texto, só na categoria Outro (exigeDetalhe)",
   "pessoaId": "uuid | null",
   "contraparte": "texto livre | null",
   "observacao": "texto | null",
@@ -124,10 +140,10 @@ Volta o lançamento mais `baixas: [...]` (as ativas e as estornadas), como em "B
 ### Editar: `PATCH /financeiro/lancamentos/:id` → `{ atualizados, lancamento }`
 
 ```json
-{ "escopo": "esta | proximas", "descricao": "…", "categoriaId": null, "pessoaId": "…", "contraparte": "…", "observacao": "…", "valorCentavos": 5000, "vencimento": "2027-02-15" }
+{ "escopo": "esta | proximas", "descricao": "…", "categoriaId": "…", "categoriaDetalhe": "…", "pessoaId": "…", "contraparte": "…", "observacao": "…", "valorCentavos": 5000, "vencimento": "2027-02-15" }
 ```
 
-- Mande só o que mudou. `null` apaga a categoria, a pessoa, a contraparte ou a observação.
+- Mande só o que mudou. `null` apaga a pessoa, a contraparte ou a observação. A categoria não pode ficar vazia (veja a atualização de 20/12).
 - **Com baixa ativa**, só descrição, categoria, pessoa, contraparte e observação mudam. Mandar `valorCentavos` ou `vencimento` dá **409**: estorne as baixas antes.
 - **Série:** quando o lançamento tem `serie`, pergunte "Só esta" ou "Esta e as próximas" (`escopo`, padrão `esta`). Em "esta e as próximas", as ocorrências seguintes **sem baixa** mudam junto, e as que têm baixa ficam como estão. Se o vencimento mudar, as seguintes andam junto, no mesmo ritmo da frequência. Na recorrência, as próximas que o job criar já saem com a mudança. `atualizados` diz quantas ocorrências mudaram.
 
@@ -203,8 +219,100 @@ O motivo é obrigatório, até 500 caracteres. A baixa fica no histórico, marca
 - **Com `contaId`:** só aquela conta. As transferências de entrada e de saída aparecem, e `previsto` vem `null`, porque lançamento em aberto ainda não tem conta. Nesse caso esconda a linha de previsto.
 - Sugestão de tela: barras de entradas e saídas por período e duas linhas, uma para o saldo realizado e outra para o projetado.
 
+## M7.2: conciliação do extrato (21/12/2026)
+
+O DONO importa o extrato do banco (OFX ou CSV) de uma conta; cada movimento vira uma **linha pendente**, com sugestões de par. **Nada é conciliado sozinho:** o usuário confirma cada par. Só o DONO (OPERADOR recebe 403). Na sessão de suporte, vale a regra do financeiro: só leitura, e só com a concessão do DONO.
+
+### Importar
+
+`POST /financeiro/extratos?contaId=<uuid>`, `multipart/form-data` com o arquivo no campo `arquivo`. A conta vai **na query**, porque o corpo é o arquivo. A conta tem de estar ativa.
+
+- Resposta 201: `{ "formato": "ofx" | "csv", "importadas": 12, "jaImportadas": 3, "descartadas": 0 }`.
+- **Reenviar o mesmo arquivo, ou um período que se sobrepõe, não duplica:** o que já foi importado volta em `jaImportadas`. A chave é do movimento (o `FITID` do OFX, ou data + valor + descrição no CSV), por conta. Mostre "12 novas, 3 já importadas".
+- `descartadas`: movimentos de valor zero.
+- O formato é reconhecido pelo conteúdo. Até 5000 movimentos por arquivo.
+- **OFX:** SGML ou XML, data, valor com sinal, descrição (`NAME` e `MEMO`) e `FITID`.
+- **CSV:** o cabeçalho na primeira linha, com uma coluna de **data**, uma de **descrição** (aceita também histórico, memo, description) e uma de **valor** (amount), em qualquer ordem. Separador `;`, `,` ou tabulação; datas `dd/mm/aaaa` ou `aaaa-mm-dd`; valores como `1.234,56`, `-89,90` ou `1500.50`. **Valor negativo é saída.** Mostre esse layout na tela de importação.
+- Erros 400 (campo `arquivo`, ou `contaId`): arquivo vazio, sem movimentos, sem as colunas, linha com data ou valor ilegível (a mensagem diz a linha), mais de 5000 movimentos, conta inexistente ou arquivada. A mensagem já vem pronta para mostrar.
+
+### Listar as linhas
+
+`GET /financeiro/extratos/linhas?contaId=&situacao=pendente|conciliada|ignorada|todas&page=&perPage=` (`situacao` padrão: `pendente`; ordenado por data).
+
+```json
+{
+  "itens": [
+    {
+      "id": "…", "contaId": "…", "data": "2026-12-08", "descricao": "PIX RECEBIDO ACME",
+      "valorCentavos": 25000, "situacao": "pendente", "baixaId": null,
+      "arquivoNome": "extrato.ofx", "ignoradaEm": null, "criadoEm": "…",
+      "sugestoes": {
+        "lancamentos": [
+          { "id": "…", "descricao": "Serviço ACME", "natureza": "receber",
+            "vencimento": "2026-12-08", "saldoCentavos": 25000 }
+        ],
+        "baixas": [
+          { "id": "…", "lancamentoId": "…", "descricao": "Serviço ACME",
+            "data": "2026-12-08", "valorCentavos": 25000 }
+        ]
+      }
+    }
+  ],
+  "total": 1, "page": 1, "perPage": 50,
+  "resumo": { "pendentes": 1, "conciliadas": 0, "ignoradas": 0 }
+}
+```
+
+- **`valorCentavos` tem sinal:** positivo é entrada (concilia com lançamento a **receber**), negativo é saída (a **pagar**).
+- **`sugestoes`** vem só nas linhas pendentes, com até 3 de cada tipo, a mais próxima da data primeiro. A regra, decidida pelo dono: **valor exato** e data a **±3 dias**.
+  - `lancamentos`: lançamentos em aberto (fora da lixeira) da mesma natureza, cujo **saldo em aberto** é igual ao valor da linha, e o vencimento está a até 3 dias da data da linha. Escolher um cria a baixa.
+  - `baixas`: baixas que o usuário **já lançou à mão**, da mesma conta e do mesmo valor, com a data a até 3 dias, ainda sem linha. Escolher uma só liga, sem criar outra baixa.
+  - Sem sugestão, as duas listas vêm vazias: deixe o usuário buscar o lançamento na tela de lançamentos e escolher, ou ignorar a linha.
+- **`resumo`** conta as três situações da conta filtrada (ignora o filtro de `situacao`): use nas abas "Pendentes (n)", "Conciliadas", "Ignoradas".
+- `situacao`: `pendente`, `conciliada` ou `ignorada`. Uma baixa estornada **devolve a linha às pendentes** sozinha.
+
+### Conciliar
+
+`POST /financeiro/extratos/linhas/:id/conciliar`, com **um** destes corpos:
+
+```json
+{ "lancamentoId": "…", "forma": "pix" }
+{ "baixaId": "…" }
+```
+
+- **Com `lancamentoId`:** o sistema cria a baixa com o **valor, a data e a conta da linha** (sem juros nem desconto). `forma` é obrigatória (lista fixa de formas de pagamento): o extrato não diz a forma, então peça ao usuário (sugestão: pré-selecione a forma mais comum do tenant, mas deixe confirmar).
+- **Com `baixaId`:** liga a linha a uma baixa existente.
+- Resposta 200: `{ "linha": {…, "situacao": "conciliada", "baixaId": "…"}, "baixa": {…} }`. Repetir o mesmo pedido devolve a mesma baixa.
+- Erros: 404 (linha, lançamento ou baixa que não existe); 409 `linha já conciliada`, `linha ignorada` (reabra antes), `lançamento na lixeira`, `lançamento já quitado`, `baixa já conciliada com outra linha`, `a linha mudou enquanto era conciliada` (recarregue a lista); 400 `natureza` (entrada com lançamento a pagar, ou o contrário), valor da linha **acima do saldo em aberto** (o excedente é juros: nesse caso baixe pela tela do lançamento e depois ligue a baixa), baixa estornada, de outra conta ou de valor diferente, forma ausente, data da linha no futuro, pedido com os dois ids ou nenhum.
+
+### Desfazer, ignorar, reabrir
+
+Todos `POST /financeiro/extratos/linhas/:id/<ação>`, sem corpo, devolvem `{ "linha": {…} }`:
+
+| Ação | O que faz | 409 quando |
+| --- | --- | --- |
+| `desconciliar` | A linha volta às pendentes. **A baixa continua valendo:** para desfazê-la, estorne a baixa (e a linha já volta sozinha). Avise isso na confirmação. | a linha não está conciliada |
+| `ignorar` | Tira a linha das pendentes (tarifa que você já lançou de outro jeito, movimento que não é do negócio). | a linha já está conciliada ou ignorada |
+| `reabrir` | Devolve uma linha ignorada às pendentes. | a linha não está ignorada |
+
+### Sugestão de tela
+
+- Aba "Conciliação" em cada conta: botão "Importar extrato" (escolher o arquivo; mostrar o resumo do 201), abas por situação com o `resumo`, e a lista de pendentes.
+- Cada linha pendente mostra data, descrição e valor (verde entrada, vermelho saída) e as sugestões como botões "Conciliar com <descrição> (venc. dd/mm)". Ao escolher um lançamento, abra a escolha da forma de pagamento e confirme. Ações secundárias: "Ignorar" e "Escolher outro lançamento".
+- Depois de conciliar, atualize a linha e o `resumo`; recarregue a lista se vier "a linha mudou".
+
+## M7.3: o pagamento dos clientes cai no financeiro da Matiz (21/12/2026)
+
+**Quase nada muda na tela.** Quando o MASTER lança o pagamento manual de um cliente (`POST /admin/tenants/:id/pagamentos`, M1), o sistema lança sozinho, no tenant da plataforma (`plataforma-interna`), um lançamento **a receber já quitado**. A resposta da rota do MASTER **não muda**.
+
+- **Pré-requisito (operação, não é tela):** o tenant da plataforma precisa ter os módulos **CRM e Financeiro** contratados (o financeiro exige o CRM). Sem o financeiro, o pagamento é registrado normalmente e nada é lançado; basta contratar e o job (de hora em hora) importa tudo o que faltou, inclusive o histórico.
+- **O que o DONO da plataforma vê** no financeiro (as telas do M7.1, sem rota nova):
+  - o lançamento: natureza `receber`, descrição `Assinatura — <nome do cliente>`, `contraparte` com o nome do cliente, vencimento e valor do pagamento, categoria **Venda de serviço**, `status: quitado`;
+  - uma baixa do valor inteiro, na data do pagamento, na conta **Recebimentos de clientes**. A forma vem do pagamento (`cartao` vira `cartao_credito`, porque o pagamento manual não separa crédito de débito);
+  - a conta é criada sozinha na primeira vez. O DONO pode **renomeá-la**: o sistema a acha pela chave, não pelo nome. Se já existia uma conta com esse nome, ela é adotada.
+- **Pode editar?** Como qualquer lançamento com baixa: só os dados descritivos (categoria, observação…); valor e vencimento exigem estornar a baixa. Se o DONO excluir o lançamento, ele vai para a lixeira por 30 dias e **não volta sozinho**; depois da purga, o job o recria. Corrigir um pagamento errado hoje é fazer o ajuste no financeiro (não existe rota para editar ou apagar o pagamento do MASTER).
+- **Nada a mostrar de novo no painel do MASTER**, a não ser, se quiser, um aviso "lançado no financeiro" (a API não devolve esse estado).
+
 ## O que fica para os próximos sub-marcos
 
-- **M7.2:** a conciliação por extrato (OFX e CSV).
-- **M7.3:** a Matiz como tenant do próprio financeiro.
 - **M7.4:** as regras de comissão.

@@ -3,7 +3,7 @@
  * recorrente), listar, detalhar, editar ("esta" ou "esta e as próximas"), excluir para a lixeira e
  * restaurar.
  */
-import { erroDeConflito, erroNaoEncontrado } from '#core/errors/app-error.js';
+import { erroDeConflito, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 
 import * as repositorio from '../adapters/lancamentos.repository.js';
 import { listarBaixas } from '../adapters/movimentos.repository.js';
@@ -12,6 +12,7 @@ import { conferirCategoria } from './cadastros.service.js';
 import {
   dividirParcelas,
   ocorrenciasAGerar,
+  primeiroVencimentoDaRecorrencia,
   situacaoDoLancamento,
   vencimentoDaOcorrencia,
 } from './calculo.js';
@@ -120,24 +121,33 @@ function planejarOcorrencias({ valorCentavos, vencimento, repeticao }, hoje) {
  * @param {Contexto} ctx
  * @param {{
  *   natureza: string, descricao: string, valorCentavos: number, vencimento: string,
- *   categoriaId?: string | null, pessoaId?: string | null, contraparte?: string | null,
- *   observacao?: string | null, repeticao?: any,
+ *   categoriaId: string, categoriaDetalhe?: string | null, pessoaId?: string | null,
+ *   contraparte?: string | null, observacao?: string | null, repeticao?: any,
  * }} corpo
  */
 export async function criarLancamento(ctx, corpo) {
   const { tenantId } = ctx;
+  const categoriaDetalhe = await conferirCategoria(
+    tenantId,
+    { categoriaId: corpo.categoriaId, detalhe: corpo.categoriaDetalhe },
+    corpo.natureza,
+  );
+  const hoje = await hojeNoTenant(tenantId);
 
-  await conferirCategoria(tenantId, corpo.categoriaId, corpo.natureza);
+  if (corpo.repeticao?.tipo === TIPOS_DE_SERIE.RECORRENCIA) {
+    exigirInicioRecente(corpo.vencimento, hoje);
+  }
 
   const pessoaId = (await pessoaParaGravar(ctx, corpo.pessoaId)) ?? null;
-  const { serie, ocorrencias } = planejarOcorrencias(corpo, await hojeNoTenant(tenantId));
+  const { serie, ocorrencias } = planejarOcorrencias(corpo, hoje);
 
   const ids = await repositorio.criarLancamentos(tenantId, {
     natureza: corpo.natureza,
     criadoPor: ctx.userId,
     campos: {
       descricao: corpo.descricao,
-      categoriaId: corpo.categoriaId ?? null,
+      categoriaId: corpo.categoriaId,
+      categoriaDetalhe,
       pessoaId,
       contraparte: corpo.contraparte ?? null,
       observacao: corpo.observacao ?? null,
@@ -185,6 +195,49 @@ export async function detalharLancamento(ctx, id) {
 }
 
 /**
+ * A recorrência começa no máximo 1 mês antes de hoje (decisão do dono, 20/12): vale ao criar e ao
+ * mover a âncora ("esta e as próximas"), que é o novo início das que faltam criar.
+ *
+ * @param {string} vencimento
+ * @param {string} hoje
+ */
+function exigirInicioRecente(vencimento, hoje) {
+  if (vencimento < primeiroVencimentoDaRecorrencia(hoje)) {
+    throw erroDeValidacao('vencimento', MENSAGENS.RECORRENCIA_ANTIGA);
+  }
+}
+
+/**
+ * A categoria e o texto livre depois da edição. Sem mudar a categoria, o texto que vier troca o
+ * gravado; trocar de categoria sem mandar o texto o apaga (a categoria nova confere se precisa).
+ * Os dois `undefined`: a edição não mexe na categoria.
+ *
+ * @param {Contexto} ctx
+ * @param {LinhaDeLancamento} linha
+ * @param {{ categoriaId?: string, categoriaDetalhe?: string | null }} corpo
+ */
+async function categoriaDaEdicao(ctx, linha, { categoriaId, categoriaDetalhe }) {
+  const mesma = categoriaId === undefined || categoriaId === linha.categoria.id;
+
+  // A mesma categoria reenviada sem texto não muda nada: nem confere de novo uma categoria que
+  // foi arquivada depois, nem leva a categoria (ou o texto) para as próximas que têm outra.
+  if (mesma && categoriaDetalhe === undefined) {
+    return { categoriaId: undefined, categoriaDetalhe: undefined };
+  }
+
+  const escolha = {
+    categoriaId: categoriaId ?? linha.categoria.id,
+    detalhe: categoriaDetalhe,
+  };
+
+  return {
+    // Só o texto: a categoria de cada linha fica (o texto só vale nas "Outro", no repositório).
+    categoriaId: mesma ? undefined : escolha.categoriaId,
+    categoriaDetalhe: await conferirCategoria(ctx.tenantId, escolha, linha.natureza),
+  };
+}
+
+/**
  * @param {LinhaDeLancamento} linha
  */
 function exigirForaDaLixeira(linha) {
@@ -201,7 +254,8 @@ function exigirForaDaLixeira(linha) {
  * @param {Contexto} ctx
  * @param {string} id
  * @param {{
- *   escopo: string, descricao?: string, categoriaId?: string | null, pessoaId?: string | null,
+ *   escopo: string, descricao?: string, categoriaId?: string, categoriaDetalhe?: string | null,
+ *   pessoaId?: string | null,
  *   contraparte?: string | null, observacao?: string | null, valorCentavos?: number,
  *   vencimento?: string,
  * }} corpo
@@ -219,10 +273,23 @@ export async function editarLancamento(ctx, id, corpo) {
     throw erroDeConflito('id', MENSAGENS.COM_BAIXA_SO_DESCRITIVO);
   }
 
-  await conferirCategoria(tenantId, resto.categoriaId, linha.natureza);
-
-  const campos = { ...resto, pessoaId: await pessoaParaGravar(ctx, resto.pessoaId) };
   const emSerie = escopo === ESCOPOS.PROXIMAS && linha.serie;
+
+  // Só quando a âncora muda de fato: reenviar o vencimento atual não é mover a série.
+  if (
+    emSerie &&
+    linha.serie.tipo === TIPOS_DE_SERIE.RECORRENCIA &&
+    vencimento !== undefined &&
+    vencimento !== linha.vencimento
+  ) {
+    exigirInicioRecente(vencimento, await hojeNoTenant(tenantId));
+  }
+
+  const campos = {
+    ...resto,
+    ...(await categoriaDaEdicao(ctx, linha, resto)),
+    pessoaId: await pessoaParaGravar(ctx, resto.pessoaId),
+  };
   const ancora = {
     frequencia: linha.serie?.frequencia,
     ancora: vencimento,

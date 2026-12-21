@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { encerrarCache } from '#core/cache/cache.js';
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
+import { registrarModulos } from '#core/registry/modules.js';
 import {
   listarPagamentosAdmin,
   listarPagamentosDoTenant,
@@ -60,6 +61,9 @@ rodar('M1: status, histórico e pagamento manual no banco', { timeout: TIMEOUT_M
   }
 
   beforeAll(async () => {
+    // O pagamento manual avisa os módulos (M7.3); aqui não há nenhum.
+    registrarModulos([]);
+
     // O MASTER que assina as mudanças mora num tenant à parte (como o
     // `plataforma-interna`), que o teste também apaga.
     const plataforma = await criarTenant('plataforma');

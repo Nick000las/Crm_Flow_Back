@@ -204,3 +204,52 @@ export function somarFluxo(tenantId, { de, ate, agrupar, contaId }) {
     };
   });
 }
+
+/**
+ * O que está em atraso hoje (saldo em aberto, vencimento antes de `hoje`, fora da lixeira), a
+ * receber e a pagar. Fica fora dos períodos do fluxo (decisão do dono, 20/12): é o resumo da aba
+ * de atrasados.
+ *
+ * @param {string} tenantId
+ * @param {string} hoje
+ * @returns {Promise<Record<'receber' | 'pagar', { centavos: number, quantidade: number }>>}
+ */
+export function somarAtrasados(tenantId, hoje) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = await tx.$queryRaw`
+      SELECT
+        l.natureza,
+        sum(l.valor_centavos - COALESCE(b.abatido, 0)) AS centavos,
+        count(*) AS quantidade
+      FROM
+        modulo_financeiro.fin_lancamento l
+        LEFT JOIN LATERAL (
+          SELECT
+            sum(valor_centavos + desconto_centavos) AS abatido
+          FROM
+            modulo_financeiro.fin_baixa
+          WHERE
+            tenant_id = l.tenant_id
+            AND lancamento_id = l.id
+            AND estornada_em IS NULL
+        ) b ON TRUE
+      WHERE
+        l.tenant_id = ${tenantId}::uuid
+        AND l.excluido_em IS NULL
+        AND l.vencimento < ${hoje}::date
+        AND l.valor_centavos > COALESCE(b.abatido, 0)
+      GROUP BY
+        l.natureza
+    `;
+    const resumo = {
+      receber: { centavos: 0, quantidade: 0 },
+      pagar: { centavos: 0, quantidade: 0 },
+    };
+
+    for (const linha of linhas) {
+      resumo[linha.natureza] = { centavos: numero(linha.centavos), quantidade: numero(linha.quantidade) };
+    }
+
+    return resumo;
+  });
+}

@@ -34,6 +34,10 @@
  * @property {string[]} [requer]  as `key` dos módulos sem os quais este não
  *   funciona (ex.: o financeiro exige o CRM, M7.1). Contratar sem eles, ou
  *   desligá-los com este ativo, é recusado (`#core/registry/modules.js`)
+ * @property {boolean} [sensivelNaImpersonacao]  o suporte só entra no módulo
+ *   se o pedido de impersonação o trouxer à parte e o DONO o conceder; mesmo
+ *   concedido, só lê (decisão do dono, 20/12: o financeiro). O app marca toda
+ *   rota do módulo (`#core/impersonacao`, `rotaDeModuloSensivel`)
  * @property {string[]} [featureFlags]  catálogo das flags do módulo, cada uma
  *   prefixada pela `key` (`crm.listas`) — o que o MASTER pode ligar por
  *   tenant (`#core/tenant/feature-flags.js`)
@@ -44,6 +48,10 @@
  *   chamado depois que o MASTER liga flags do módulo num tenant, só com as que
  *   estavam desligadas (ex.: `crm.forecast` liga os campos de que precisa).
  *   Best-effort: erro é logado e a flag continua ligada
+ * @property {(pagamento: PagamentoRecebido) => Promise<unknown>} [aoPagamentoRecebido]
+ *   chamado depois que o MASTER lança o pagamento manual de um cliente (M7.3; o
+ *   financeiro lança no tenant da plataforma). Best-effort: erro é logado e o
+ *   pagamento continua gravado; o módulo precisa ser idempotente
  * @property {ProvedorDeQuadro[]} [quadros]  quadros que o módulo publica no
  *   motor do Kanban (`#core/quadros/registro.js`)
  * @property {ProvedorDeEntidade[]} [entidades]  registros que outro módulo
@@ -59,6 +67,19 @@
  * @property {AnonimizarTitular} [anonimizarTitular]  apaga o dado pessoal da
  *   pessoa anonimizada no CRM que o módulo guarda (C4, `#core/anonimizacao`).
  *   Chamado por job, uma vez por pessoa; precisa ser idempotente
+ */
+
+/**
+ * O pagamento manual de um cliente, como o core o entrega ao módulo (M7.3).
+ *
+ * @typedef {object} PagamentoRecebido
+ * @property {string} id  da cobrança
+ * @property {string} tenantId  o cliente que pagou
+ * @property {string} tenantNome
+ * @property {number} valorCentavos
+ * @property {string} forma  `FORMA_PAGAMENTO` (`#shared/constants`)
+ * @property {string} pagoEm  `AAAA-MM-DD`
+ * @property {string} vencimento  `AAAA-MM-DD`
  */
 
 /**
@@ -314,6 +335,10 @@ export function assertModule(candidato) {
     );
   }
 
+  if (mod.sensivelNaImpersonacao !== undefined && typeof mod.sensivelNaImpersonacao !== 'boolean') {
+    throw new Error(`Módulo "${mod.key}" inválido: \`sensivelNaImpersonacao\` deve ser booleano.`);
+  }
+
   if (mod.registerPublicRoutes !== undefined && typeof mod.registerPublicRoutes !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`registerPublicRoutes(app)\` deve ser função.`);
   }
@@ -328,6 +353,10 @@ export function assertModule(candidato) {
 
   if (mod.reconciliar !== undefined && typeof mod.reconciliar !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`reconciliar(tenantId)\` deve ser função.`);
+  }
+
+  if (mod.aoPagamentoRecebido !== undefined && typeof mod.aoPagamentoRecebido !== 'function') {
+    throw new Error(`Módulo "${mod.key}" inválido: \`aoPagamentoRecebido(pagamento)\` deve ser função.`);
   }
 
   if (mod.aoLigarFeatures !== undefined && typeof mod.aoLigarFeatures !== 'function') {

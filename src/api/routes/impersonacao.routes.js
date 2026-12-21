@@ -44,6 +44,12 @@ const modoSchema = z.enum(
   /** @type {[string, ...string[]]} */ (Object.values(MODO_IMPERSONACAO)),
 );
 
+const MAX_MODULOS_SENSIVEIS = 10;
+
+const modulosSensiveisSchema = z
+  .array(z.string().trim().min(1, 'Informe a chave do módulo'))
+  .max(MAX_MODULOS_SENSIVEIS, 'Módulos demais');
+
 const pedidoBodySchema = z.object({
   motivo: z
     .string()
@@ -58,11 +64,17 @@ const pedidoBodySchema = z.object({
     ),
   modo: modoSchema,
   duracaoMinutos: duracaoSchema,
+  // À parte (decisão do dono, 20/12): os módulos sensíveis que o suporte quer ver, ex. o financeiro.
+  modulosSensiveis: modulosSensiveisSchema.default([]),
 });
 
 // Sem campo: aprova o que foi pedido. O DONO só reduz (regras.js).
 const aprovacaoBodySchema = z
-  .object({ modo: modoSchema.optional(), duracaoMinutos: duracaoSchema.optional() })
+  .object({
+    modo: modoSchema.optional(),
+    duracaoMinutos: duracaoSchema.optional(),
+    modulosSensiveis: modulosSensiveisSchema.optional(),
+  })
   .strict();
 
 const paginaQuerySchema = z.object({

@@ -70,7 +70,15 @@ export const LIMITES = Object.freeze({
   NOME: 80,
   DESCRICAO: 200,
   CONTRAPARTE: 120,
+  /** O texto livre da categoria "Outro" (decisão do dono, 20/12). */
+  DETALHE_DA_CATEGORIA: 120,
   OBSERVACAO: 1000,
+  /** Movimentos de um extrato importado de uma vez (M7.2). */
+  MAX_LINHAS_DO_EXTRATO: 5000,
+  /** Datas do extrato a menos de 3 dias do vencimento viram sugestão de par (decisão do dono, 20/12). */
+  TOLERANCIA_DO_PAR_EM_DIAS: 3,
+  MAX_SUGESTOES: 3,
+  NOME_DO_ARQUIVO: 255,
   MOTIVO: 500,
 });
 
@@ -84,6 +92,12 @@ export const MIMES_DO_COMPROVANTE = Object.freeze([
 
 /** Job do financeiro no `worker:crm`: recorrências, lixeira e vínculos com pessoas mescladas. */
 export const MANUTENCAO_FINANCEIRO = Object.freeze({ INTERVALO_DO_JOB_MS: 3_600_000 });
+
+/**
+ * As categorias "Outro" (decisão do dono, 20/12): não são arquivadas, e o lançamento nelas leva o
+ * texto livre `categoriaDetalhe`.
+ */
+export const CHAVES_DO_OUTRO = Object.freeze(['outras_receitas', 'outras_despesas']);
 
 /** Lista padrão semeada pelo reconcile (decisão do dono, 19/12). */
 export const CATEGORIAS_PADRAO = Object.freeze([
@@ -112,6 +126,10 @@ export const MENSAGENS = Object.freeze({
   CONTA_REPETIDA: 'Já existe uma conta com este nome',
   CATEGORIA_INVALIDA: 'Categoria não encontrada ou arquivada',
   CATEGORIA_DA_NATUREZA: 'A categoria não é do tipo deste lançamento (receita ↔ a receber)',
+  DETALHE_OBRIGATORIO: 'Descreva a categoria "Outro" no texto livre',
+  DETALHE_SO_NO_OUTRO: 'O texto livre é só para a categoria "Outro"',
+  OUTRO_NAO_ARQUIVA: 'A categoria "Outro" não pode ser arquivada',
+  RECORRENCIA_ANTIGA: 'Na recorrência, o primeiro vencimento pode ser no máximo 1 mês antes de hoje',
   CONTA_INVALIDA: 'Conta não encontrada ou arquivada',
   PESSOA_INVALIDA: 'Pessoa não encontrada no CRM',
   COM_BAIXA_SO_DESCRITIVO:
@@ -140,4 +158,43 @@ export const MENSAGENS_DO_UPLOAD = Object.freeze({
   NAO_MULTIPART: 'Envie o comprovante como multipart/form-data (campo "arquivo")',
   SEM_ARQUIVO: 'Envie o comprovante no campo "arquivo"',
   TAMANHO_EXCEDIDO: 'O comprovante passa do tamanho máximo',
+});
+
+/** Conciliação do extrato (M7.2). */
+export const MENSAGENS_DO_EXTRATO = Object.freeze({
+  VAZIO: 'O arquivo está vazio',
+  SEM_MOVIMENTOS: 'Nenhum movimento encontrado no arquivo',
+  MUITAS_LINHAS: 'O extrato passa de 5000 movimentos: envie por períodos menores',
+  ASPAS_ABERTAS: 'O CSV tem aspas abertas sem fechar: confira o arquivo',
+  MOVIMENTO_INVALIDO: 'Data ou valor ilegível no extrato',
+  CSV_SEM_COLUNAS:
+    'O CSV precisa de uma coluna de data, uma de descrição (ou histórico) e uma de valor, na primeira linha',
+  NAO_MULTIPART: 'Envie o extrato como multipart/form-data (campo "arquivo")',
+  SEM_ARQUIVO: 'Envie o extrato no campo "arquivo"',
+  TAMANHO_EXCEDIDO: 'O extrato passa do tamanho máximo',
+  LINHA_NAO_ENCONTRADA: 'Linha do extrato não encontrada',
+  LINHA_CONCILIADA: 'Esta linha já está conciliada',
+  LINHA_IGNORADA: 'Esta linha está ignorada: reabra antes de conciliar',
+  LINHA_NAO_CONCILIADA: 'Esta linha não está conciliada',
+  LINHA_NAO_PENDENTE: 'Só uma linha pendente pode ser ignorada',
+  LINHA_NAO_IGNORADA: 'Esta linha não está ignorada',
+  NATUREZA_DA_LINHA: 'Entrada concilia com lançamento a receber, e saída com a pagar',
+  VALOR_DA_BAIXA: 'O valor da baixa tem de ser igual ao da linha do extrato',
+  CONTA_DA_BAIXA: 'A baixa é de outra conta',
+  BAIXA_ESTORNADA: 'Esta baixa foi estornada',
+  BAIXA_JA_CONCILIADA: 'Esta baixa já está conciliada com outra linha',
+  LINHA_MUDOU: 'A linha mudou enquanto era conciliada: recarregue e tente de novo',
+});
+
+/**
+ * O financeiro da plataforma (M7.3): onde o pagamento de um cliente é lançado (decisão do dono,
+ * 21/12). A conta é achada pela `chave`, então o DONO pode renomeá-la.
+ */
+export const CONTA_DA_PLATAFORMA = Object.freeze({
+  chave: 'recebimentos_clientes',
+  nome: 'Recebimentos de clientes',
+  categoriaChave: 'venda_servico',
+  descricao: 'Assinatura',
+  semNome: '(sem nome)',
+  origem: 'cobranca',
 });

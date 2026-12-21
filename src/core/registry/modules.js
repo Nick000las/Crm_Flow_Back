@@ -39,6 +39,18 @@ export function modulosRegistrados() {
 }
 
 /**
+ * As `key` dos módulos que o pedido de impersonação traz à parte
+ * (`Module.sensivelNaImpersonacao`, `#core/impersonacao`).
+ *
+ * @returns {string[]}
+ */
+export function modulosSensiveisNaImpersonacao() {
+  return modulosRegistrados()
+    .filter((modulo) => modulo.sensivelNaImpersonacao)
+    .map((modulo) => modulo.key);
+}
+
+/**
  * Fonte de eventos (`Module.fonteDeEventos`) do módulo dono, pela `key`. O
  * core lê os eventos por ela, sem conhecer as tabelas do módulo.
  *
