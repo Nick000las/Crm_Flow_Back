@@ -464,21 +464,23 @@ export async function descartarPendentesDaPessoa(tenantId, { pessoaId, respondeu
 }
 
 /**
- * Reativações (menos a própria execução) desde `desde`: da pessoa (o intervalo mínimo) ou do
- * gatilho (o teto por dia). Pulada e descartada não contam.
+ * Pessoas reativadas desde `desde`: a própria (o intervalo mínimo) ou as do gatilho (o teto por
+ * dia; duas ações na mesma pessoa contam uma). Pulada e descartada não contam, nem as ações do
+ * mesmo disparo (`excetoDisparo`: a tarefa não segura o template do mesmo gatilho e evento).
  *
  * @param {string} tenantId
- * @param {{ pessoaId?: string, gatilhoId?: string, desde: Date, excetoId?: string | null }} consulta
+ * @param {{ pessoaId?: string, gatilhoId?: string, desde: Date,
+ *   excetoDisparo?: { eventoId: string, gatilhoId: string } | null }} consulta
  * @returns {Promise<number>}
  */
 export async function contarReativacoes(tenantId, consulta) {
-  const { pessoaId = null, gatilhoId = null, desde, excetoId = null } = consulta;
+  const { pessoaId = null, gatilhoId = null, desde, excetoDisparo = null } = consulta;
   const linhas = /** @type {{ total: number }[]} */ (
     await getTenantClient(
       tenantId,
       (tx) => tx.$queryRaw`
         SELECT
-          count(*)::INT AS total
+          count(DISTINCT pessoa_id)::INT AS total
         FROM
           modulo_automacoes.execucoes
         WHERE
@@ -492,9 +494,9 @@ export async function contarReativacoes(tenantId, consulta) {
             ${gatilhoId}::uuid IS NULL
             OR gatilho_id = ${gatilhoId}::uuid
           )
-          AND (
-            ${excetoId}::uuid IS NULL
-            OR id <> ${excetoId}::uuid
+          AND NOT (
+            evento_id IS NOT DISTINCT FROM ${excetoDisparo?.eventoId ?? null}::text
+            AND gatilho_id IS NOT DISTINCT FROM ${excetoDisparo?.gatilhoId ?? null}::uuid
           )
           AND COALESCE(executar_em, created_at) >= ${desde}::timestamptz
           AND estado NOT IN ('pulada', 'descartada')

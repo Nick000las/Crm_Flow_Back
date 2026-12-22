@@ -110,6 +110,16 @@ export const MOTIVOS = Object.freeze({
 });
 
 /**
+ * Motivos do atendimento que valem para qualquer pessoa e passam com o tempo: a reativação para a
+ * rodada em vez de gastar a vez do resto da base (S3-D03).
+ */
+export const IMPEDIMENTOS_DO_TEMPLATE = Object.freeze([
+  'numero_pausado',
+  'template_nao_aprovado',
+  'modulo_desligado',
+]);
+
+/**
  * Travas de segurança no CÓDIGO (seção 9 do plano): o dono não desliga. O limite diário de
  * mensagens é configuração, mas nunca passa do teto.
  */

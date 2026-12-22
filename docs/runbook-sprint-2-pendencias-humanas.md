@@ -81,3 +81,9 @@ Fonte: `src/modules/atendimento/inbox/gravacao-constants.js` (`MIMES_DE_GRAVACAO
 - [ ] **Template da lista de espera na Meta:** nome `vaga_na_lista_de_espera`, categoria Utilidade, idioma `pt_BR`, sem botões. Variáveis nesta ordem: `nome`, `servico`, `data`, `hora`. Corpo: "Olá, {{1}}! Abriu um horário de {{2}} em {{3}} às {{4}}, como você pediu na nossa lista de espera. Se quiser, responda esta mensagem para agendar. O horário só fica reservado depois da nossa confirmação." Depois de aprovado, informar o nome em Agenda, Lista de espera, Avisos.
 - [ ] **Liberar o bot:** a ação "Pôr na lista de espera" em Autonomia (o padrão é pedir aprovação).
 - [ ] **Saber:** quem nunca conversou pelo WhatsApp não recebe confirmação, lembrete nem aviso de vaga. O texto de privacidade da página ainda fala em confirmação e lembrete pelo WhatsApp e vale revisar.
+
+## Sprint 3: qualidade do número
+
+- [ ] **Assinar o webhook de qualidade:** no app da Meta, WhatsApp, Configuração, Webhooks, assinar o campo `phone_number_quality_update` (vale para cada WABA inscrita no app). Sem isso, a mudança só é percebida pela varredura do worker.
+- [ ] **Conferir o worker:** ele precisa estar no ar com a chave que decifra o token dos canais (`WHATSAPP_GRAPH_URL` só se não for a Graph padrão); é ele que relê a qualidade e retoma os envios.
+- [ ] **Saber:** se a Meta não informar nota (`NA`), um número pausado continua pausado. O dono pode retomar em Atendimento, Canais.

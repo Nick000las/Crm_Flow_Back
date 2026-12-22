@@ -92,6 +92,46 @@ export function pessoaComContatoBloqueado(tenantId, pessoaId) {
 }
 
 /**
+ * O que impede o envio automático deste template para qualquer pessoa (atendimento desligado,
+ * template não aprovado ou número pausado), ou o template que pode sair.
+ *
+ * @param {string} tenantId
+ * @param {string} templateId
+ */
+async function prontidaoDoTemplate(tenantId, templateId) {
+  if (!(await envioLigado(tenantId))) {
+    return { motivo: MOTIVOS_DO_ENVIO_AUTOMATICO.MODULO_DESLIGADO, template: null };
+  }
+
+  const template = (await listarTemplatesParaAutomacao(tenantId)).find(
+    (item) => item.id === templateId,
+  );
+
+  if (!template) {
+    return { motivo: MOTIVOS_DO_ENVIO_AUTOMATICO.TEMPLATE_NAO_APROVADO, template: null };
+  }
+
+  const pausado = await envioAutomaticoPausado(tenantId, {
+    canalId: template.canalId,
+    tipo: TIPOS_DE_ENVIO_AUTOMATICO.AUTOMACAO,
+  });
+
+  return { motivo: pausado ? MOTIVOS_DO_ENVIO_AUTOMATICO.NUMERO_PAUSADO : null, template };
+}
+
+/**
+ * S3-D03: a automação consulta antes de reservar uma execução, para um impedimento passageiro não
+ * gastar a vez de ninguém.
+ *
+ * @param {string} tenantId
+ * @param {string} templateId
+ * @returns {Promise<string | null>}  o motivo, ou `null` se pode sair
+ */
+export async function impedimentoDoTemplateAutomatico(tenantId, templateId) {
+  return (await prontidaoDoTemplate(tenantId, templateId)).motivo;
+}
+
+/**
  * Manda um template aprovado para a pessoa, pela conversa dela no canal do template. Recusa de
  * regra do preparo (marketing para opt-out, variável sem valor, canal...) sobe como `AppError`
  * (4xx, com `details.motivo`); o resto do que impede o envio volta como `{ enviado: false, motivo }`.
@@ -114,25 +154,10 @@ export async function enviarTemplateAutomatico(ator, { pessoaId, templateId }, o
     ...extra,
   });
 
-  if (!(await envioLigado(tenantId))) {
-    return naoSaiu(MOTIVOS_DO_ENVIO_AUTOMATICO.MODULO_DESLIGADO);
-  }
+  const { motivo, template } = await prontidaoDoTemplate(tenantId, templateId);
 
-  const template = (await listarTemplatesParaAutomacao(tenantId)).find(
-    (item) => item.id === templateId,
-  );
-
-  if (!template) {
-    return naoSaiu(MOTIVOS_DO_ENVIO_AUTOMATICO.TEMPLATE_NAO_APROVADO);
-  }
-
-  const pausado = await envioAutomaticoPausado(tenantId, {
-    canalId: template.canalId,
-    tipo: TIPOS_DE_ENVIO_AUTOMATICO.AUTOMACAO,
-  });
-
-  if (pausado) {
-    return naoSaiu(MOTIVOS_DO_ENVIO_AUTOMATICO.NUMERO_PAUSADO);
+  if (motivo || !template) {
+    return naoSaiu(motivo);
   }
 
   const conversa = await buscarConversaDaPessoaNoCanal(tenantId, {

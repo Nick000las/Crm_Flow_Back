@@ -111,6 +111,10 @@ Os dois valores são uma coluna cada da etapa (`crm_option.stale_days` e `defaul
 - Criar etapa (`POST .../status`) continua aceitando `staleDays` e `probabilidadePadrao` com as mesmas regras.
 - Não houve migração de dados: as colunas já eram únicas.
 
+### Texto público da etapa (S3-D05, CRM-09)
+
+Cada etapa de funil pode ter um texto público de até 500 caracteres, que o bot usa quando o cliente pergunta o status do pedido ou serviço (ver [Atendimento](atendimento.md)). O texto nasce vazio: sem texto, o bot não informa status e passa a conversa para a equipe. Só etapas têm texto. Grava-se por `PUT /crm/configuracoes/pipelines/:id/status/:opcaoId` com `textoPublico` (vazio ou `null` apaga), e a listagem de funis devolve o texto de cada etapa. Duplicar o funil não copia o texto.
+
 ### Mover negócios para outra etapa
 
 No editor de funil, ao desativar uma etapa em uso, o dono pode esvaziá-la: "Mover negócios para…" leva todos os negócios **ativos** da etapa para outra etapa **ativa do mesmo funil**. Só DONO e MASTER.
@@ -159,6 +163,16 @@ O campo "Motivo da perda" nasce ligado em todo negócio, e a regra do sistema "m
 O pipeline de Pós-venda (tipo Atendimento) pode nascer sozinho de uma venda ganha. O dono liga a automação e escolhe: de qual pipeline de Vendas vem, em qual status aberto o card nasce e quem assume (o responsável da pessoa, um usuário fixo ou ninguém). Repetir o ganho não duplica o card. Se o status escolhido foi desativado, vale o primeiro aberto do pipeline. Reabrir a venda marca os atendimentos que nasceram dela com "origem reaberta".
 
 Um funil de Vendas só tem **um** Pós-venda ativo e ligado (S2-011): como cada venda ganha cria um card em cada funil que a tem como origem, dois ligados criariam dois cards. Ligar a automação ou reativar um Pós-venda com a mesma origem de outro já ligado dá 400 dizendo qual funil já cria o card e o que fazer (desligar o outro ou escolher outra origem). Um mesmo Pós-venda recebe de uma origem só: trocar a origem substitui a anterior. A conferência só roda quando a automação ou o `ativo` mudam, então configuração antiga não trava edições que não a tocam.
+
+### Régua D+0, D+3 e D+7 e gatilho por data do cliente (S3-D01 a S3-D03)
+
+- **Régua:** um atalho da tela de Automações cria três gatilhos "ganho" (D+0, D+3 e D+7), todos desligados. O motor não tem tipo novo: cada passo é um gatilho por tempo comum.
+- **Resposta do cliente cancela:** qualquer mensagem do cliente descarta os passos pendentes (agendados ou aguardando aprovação) criados antes dela, inclusive os do pós-venda (`descartada: cliente_respondeu`). Na hora de sair ou de ser aprovado, o passo confere de novo e é pulado se o cliente respondeu (`pulada: cliente_respondeu`). Gatilho de entrada na etapa não é passo de régua e não entra.
+- **Horário de atendimento:** envio por tempo que vence fora do horário volta a agendado para a próxima abertura; nada é descartado por horário. Sem horário cadastrado, sai a qualquer hora.
+- **Gatilho por data (`data_do_campo`):** dispara por uma data do cliente (próximo follow-up, data de conversão ou campo personalizado do tipo data), `antes` ou `depois`, com espera de 0 a 365 dias. A varredura começa às 9 h no fuso da empresa e compara a data de calendário, sem repetição anual. Cada pessoa sai uma vez por campo e data. Se a data mudar antes do envio, o passo é pulado (`data_mudou`). Um dia em que o worker ficou parado perde as datas daquele dia.
+- Gatilhos novos nascem **desligados**.
+
+Contrato em `docs/bot/contratos.md` (C15 v3).
 
 ### Oportunidade criada pelo Assistente
 

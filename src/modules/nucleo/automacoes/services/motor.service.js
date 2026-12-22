@@ -241,7 +241,7 @@ async function travaDaMensagem(tenantId, linha, { limite, agora }) {
     const recentes = await contarReativacoes(tenantId, {
       pessoaId: linha.pessoaId,
       desde: new Date(agora.getTime() - dias * TEMPO.MS_POR_DIA),
-      excetoId: linha.id,
+      excetoDisparo: { eventoId: linha.eventoId, gatilhoId: linha.gatilhoId },
     });
 
     if (recentes > 0) {

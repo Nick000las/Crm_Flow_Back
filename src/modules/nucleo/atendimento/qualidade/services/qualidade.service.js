@@ -30,6 +30,7 @@ import {
   NIVEIS_DE_PAUSA,
   NOTIFICACAO_DA_QUALIDADE,
   ORIGENS_DA_QUALIDADE,
+  QUALIDADES,
   TAXA_DE_ERRO,
 } from '../constants.js';
 import {
@@ -145,8 +146,11 @@ export function proximoEstado(atual, { agora, graph, evento, erros }) {
   const posterior = (/** @type {Date} */ quando, /** @type {Date | null} */ ultimo) =>
     !ultimo || quando.getTime() > ultimo.getTime();
 
-  if (graph?.qualidade && posterior(agora, atual.qualidadeEm)) {
-    novo.qualidade = graph.qualidade;
+  // `UNKNOWN` (sem rating ou `NA`) é ausência de sinal: não libera um número pausado.
+  const daGraph = graph?.qualidade !== QUALIDADES.DESCONHECIDA ? graph?.qualidade : null;
+
+  if (daGraph && posterior(agora, atual.qualidadeEm)) {
+    novo.qualidade = daGraph;
     novo.qualidadeEm = agora;
     novo.qualidadeOrigem = ORIGENS_DA_QUALIDADE.GRAPH;
   } else if (evento?.qualidadeDoEvento && posterior(evento.eventoEm, atual.qualidadeEm)) {

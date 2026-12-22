@@ -258,6 +258,33 @@ describe('webhook phone_number_quality_update', () => {
   });
 });
 
+describe('Graph sem sinal (sem rating ou NA)', () => {
+  const vermelho = () =>
+    linhaPadrao({
+      qualidade: 'RED',
+      qualidadeEm: new Date(AGORA.getTime() - UM_DIA_MS),
+      nivel: 'total',
+    });
+
+  it.each([undefined, 'NA'])('rating %s mantém o número vermelho pausado', async (rating) => {
+    linhas.set(CANAL_A, vermelho());
+    graph.buscarQualidadeNaGraph.mockResolvedValue({ qualityRating: rating });
+
+    await tratarEventoDeQualidade(evento({}), { agora: AGORA });
+
+    expect(linhas.get(CANAL_A)).toMatchObject({ qualidade: 'RED', nivel: 'total' });
+    expect(sino.criarNotificacoes).not.toHaveBeenCalled();
+  });
+
+  it('com NA na Graph, o FLAGGED do webhook ainda derruba', async () => {
+    graph.buscarQualidadeNaGraph.mockResolvedValue({ qualityRating: 'NA' });
+
+    await tratarEventoDeQualidade(evento({ event: 'FLAGGED' }), { agora: AGORA });
+
+    expect(linhas.get(CANAL_A)).toMatchObject({ qualidade: 'RED', nivel: 'total' });
+  });
+});
+
 describe('taxa de erro dos envios', () => {
   it('recusa da Meta com erros altos pausa as automações (parcial)', async () => {
     repo.contarSaidasDoCanal.mockResolvedValue({ envios: ENVIOS, recusas: RECUSAS, bloqueios: 0 });

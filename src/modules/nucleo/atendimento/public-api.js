@@ -6,6 +6,7 @@
  */
 import {
   enviarTemplateAutomatico,
+  impedimentoDoTemplateAutomatico,
   listarTemplatesParaAutomacao,
   pessoaComContatoBloqueado,
 } from './envio/services/envio-automatico.service.js';
@@ -22,6 +23,8 @@ import { situacaoDaListaDeEsperaParaOLink } from './lista-de-espera/services/con
 export const apiPublicaDoAtendimento = Object.freeze({
   listarTemplatesParaAutomacao,
   enviarTemplateAutomatico: (ator, pedido) => enviarTemplateAutomatico(ator, pedido),
+  // S3-D03: a reativação confere o que impede o envio antes de reservar.
+  impedimentoDoTemplateAutomatico,
   // S2-H03: o bloqueio do contato (S2-G08) segura as ações de automação, criar tarefa inclusive.
   pessoaComContatoBloqueado,
   // S2-F03 (C15 v2): o silêncio do cliente, para o follow-up.

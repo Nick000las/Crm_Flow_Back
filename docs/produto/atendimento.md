@@ -185,6 +185,10 @@ Worker `atendimento-envio` em `src/workers/atendimento.worker.js`; o job é `env
 - **Log:** tenant, mensagem e código. Nunca destinatário nem texto.
 - **Log:** tenant, mensagem e código. Nunca destinatário, texto ou legenda.
 
+### Qualidade do número e pausa dos envios (S3-D04, PRO-14)
+
+O sistema acompanha a qualidade que a Meta dá ao número. Com **amarelo** (ou muitas recusas nas últimas 24 h), as automações param; com **vermelho**, param também lembretes, confirmações e avisos da lista de espera que precisariam de template. A equipe e o bot continuam respondendo. O dono recebe aviso no sino e pode retomar os envios em Canais. Os envios voltam sozinhos quando a Meta informa que a qualidade melhorou; se a Meta não informa nota nenhuma, a pausa continua como estava. Contrato em `docs/bot/contratos.md` (S3-D04).
+
 ### Tempo real: avisos ao inbox (S1-A09, C12)
 
 Contrato C12 (`docs/bot/contratos.md`). `avisarConversa` (`inbox/tempo-real.publico.js`, a única porta da pasta) publica no Redis um aviso só com ids e código; o inbox relê pela API. Quem chama é o `avisarSemFalhar` (`services/avisar-conversa.service.js`), que engole qualquer falha: o aviso nunca desfaz a gravação nem atrasa o envio. Chamado **depois** da gravação, nunca dentro da transação.
@@ -408,6 +412,10 @@ Em **Atendimento → Configurações → Etapas do funil** (só o DONO altera; o
 - **Rotina preferida:** até uma rotina ativa por etapa. Enquanto o negócio do cliente está nessa etapa e não há rotina em andamento na conversa, o bot recebe a rotina como sugestão; ele ainda decide se ela se encaixa. Rotina desativada ou apagada depois deixa de valer e a tela avisa.
 
 A configuração tem versão, autor e data (camada de configuração por empresa). Etapa apagada ou desativada no CRM deixa de valer. Limites da v0: conversa aberta depois da entrada na etapa não nasce parada; dois negócios abertos com rotinas diferentes não geram sugestão. Contrato em `docs/bot/contratos.md` (C15 v0).
+
+### Status do pedido pelo bot (S3-D05, CRM-09)
+
+A ferramenta `consultar_status_do_pedido` é só leitura, sem entrada, e nasce desligada como toda ferramenta: o dono libera na autonomia. O bot só informa o status quando o negócio aberto da pessoa tem texto público na etapa ([Oportunidades e pipelines](crm-oportunidades-e-pipelines.md)). Se não há negócio, não há texto, ou há vários negócios com textos diferentes, o texto do modelo não sai: vai um aviso fixo e a conversa passa para a equipe (`sem_informacao`). Vale também em "Pede minha aprovação". O texto da empresa vai ao modelo como dado, sem quebra de linha nem `<` `>`.
 
 ### Rotinas do bot em linguagem natural (S2-A02, RESP-05)
 

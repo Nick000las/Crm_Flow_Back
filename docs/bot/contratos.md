@@ -2041,12 +2041,12 @@ O v0 é o embrião do C15. No F01 (automações), a regra passa ao módulo de au
 Nascem **desligados** (`ativo` omitido = `false`). `etapa` é opcional (`''` = quem tem negócio aberto ou ganho no funil; preenchida = quem tem negócio nela). `espera` sempre em `dias`.
 
 - `data_do_campo`: `campo` (`proximo_followup`, `data_conversao` ou id de campo personalizado do tipo data), `direcao` (`antes` ou `depois`), `espera` de 0 a 365 dias. Varredura a partir das 9 h no fuso do tenant; data de calendário (`AAAA-MM-DD`), sem repetição anual. Idempotência: `evento_id = dt:<pessoa>:<campo>:<AAAAMMDD>` por gatilho. Data mudada antes de sair: `pulada: data_mudou`. Um dia inteiro de worker parado perde as datas daquele dia.
-- `sem_interacao`: `espera` de 7 a 730 dias, `intervaloMinimoDias` de 7 a 365 (padrão 30). Pessoa que já escreveu pelo WhatsApp, sem mensagem em nenhuma conversa e sem atividade no CRM há N dias. Idempotência: `evento_id = re:<última mensagem>`. No máximo 50 por gatilho em 24 h. Outra reativação dentro do intervalo: não cria (ou `pulada: intervalo_de_reativacao`).
+- `sem_interacao`: `espera` de 7 a 730 dias, `intervaloMinimoDias` de 7 a 365 (padrão 30). Pessoa que já escreveu pelo WhatsApp, sem mensagem em nenhuma conversa e sem atividade no CRM há N dias. Idempotência: `evento_id = re:<última mensagem>`. No máximo 50 pessoas por gatilho em 24 h (duas ações na mesma pessoa contam uma). Outra reativação dentro do intervalo: não cria (ou `pulada: intervalo_de_reativacao`); as ações do mesmo disparo não contam. Sem DONO responsável, ou com algum template do gatilho impedido (número pausado, template não aprovado, atendimento desligado), a rodada não reserva ninguém e tenta na próxima; se o impedimento surge no meio, ela para ali.
 
 ### API pública
 
 - CRM: `listarCamposDeData`, `listarPessoasPorData`, `dataDoCampoDaPessoa`, `filtrarPessoasSemInteracao`.
-- Atendimento: `ultimasMensagensDoCliente`, `proximaAberturaDoAtendimento`, `listarPessoasSemInteracao`.
+- Atendimento: `ultimasMensagensDoCliente`, `proximaAberturaDoAtendimento`, `listarPessoasSemInteracao`, `impedimentoDoTemplateAutomatico`.
 - `GET /automacoes/gatilhos` devolve também `opcoes.camposDeData` e `opcoes.travas.reativacoesPorDia`.
 
 ## Testes do bot: casos com resposta esperada e publicação (S2-A16, TST-02, TST-03)
@@ -3120,3 +3120,21 @@ fora do catálogo são barrados pela trava.
 - Escrita: `PUT /crm/configuracoes/pipelines/:id/status/:opcaoId` com `textoPublico` (vazio ou `null` apaga); a listagem de funis devolve o campo por etapa. Duplicar o funil não copia o texto.
 - C3: `statusPublicoDaPessoa(tenantId, { pessoaId, telefone })` → `{ situacao, texto }`, com `situacao` em `informado | sem_negocio | sem_texto | varios_negocios`. O telefone tem de ser o da pessoa. `informado` só quando todos os negócios abertos têm o mesmo texto.
 - C13: `consultar_status_do_pedido` (leitura, sem entrada). Se o modelo a pede e a rodada não obtém `informado` (inclusive em "Pede minha aprovação"), o texto do modelo não sai: aviso fixo e transbordo por `sem_informacao`.
+
+## C3 e copiloto: consulta à base no inbox (S3-D06, COP-04)
+
+> **Implementado e testado.** Sem migration. O custo entra em `uso_ia` com `modulo = 'atendimento.consulta_base'`.
+
+- Rota: `POST /atendimento/conversas/:conversaId/copiloto/consulta` com `{ pergunta }` (6 a 300 caracteres), em `copiloto/controllers/copiloto.controller.js`. Regra em `copiloto/services/consulta.service.js` (`consultarBase`). Quem pede: DONO e OPERADOR que veem a conversa.
+- Busca: a mesma do bot (`buscarConhecimento`, só o tenant e documento e trecho vigentes). Sem trecho que responda: `base_nao_cobre`. A resposta do modelo é descartada se não cita trecho enviado ou traz número que o trecho não tem.
+- Nada é enviado nem gravado na conversa. Limites: 10 consultas por minuto por atendente e 500 por dia por empresa, além do teto mensal de IA.
+
+## Qualidade do número e pausa dos envios automáticos (S3-D04, PRO-14)
+
+> Migration `0213`. Código em `atendimento/qualidade/`.
+
+- **Webhook:** campo `phone_number_quality_update`, assinado no app da Meta. Traz só a WABA e o número de exibição; a qualidade vem da Graph (`GET /{phone_number_id}?fields=quality_rating`, no máximo uma vez por minuto por canal). O `event` antigo `FLAGGED` vale como vermelho quando a Graph não dá sinal; nada no webhook libera. Uma varredura do worker relê os canais ativos, e é ela que retoma quando a qualidade volta.
+- **Sem sinal não muda nada:** resposta sem `quality_rating`, `NA` ou outro valor (`UNKNOWN`), e Graph fora do ar, mantêm a qualidade e a pausa anteriores.
+- **Níveis:** vermelho → `total`; amarelo ou erros altos nas últimas 24 h → `parcial`; senão `nenhuma`.
+- **O que para:** `parcial` segura as automações; `total` segura também lembretes, confirmações e aviso da lista de espera fora da janela de 24 h. Envio manual e respostas do bot não passam pela trava. Motivo gravado: `numero_pausado`.
+- **Rotas** (flag `atendimento.canal_whatsapp`): `GET /atendimento/canais/qualidade` e `POST /atendimento/canais/:id/qualidade/verificar` (DONO, MASTER); `POST /atendimento/canais/:id/qualidade/retomar` (só DONO, libera até o nível atual; 409 sem pausa). O sino avisa o DONO quando a pausa muda.

@@ -31,11 +31,13 @@ import {
 import {
   DEPENDENCIAS,
   ESTADOS_DA_EXECUCAO as E,
+  IMPEDIMENTOS_DO_TEMPLATE,
   MODULO_AUTOMACOES,
   MOTIVOS,
   PREFIXO_DO_LOG,
   QUANDO,
   TEMPO,
+  TIPOS_DE_ACAO,
   VARREDURA,
 } from '../constants.js';
 import {
@@ -250,7 +252,8 @@ export async function cancelarPassosDeQuemRespondeu(tenantId) {
 
 /**
  * Uma pessoa num gatilho por data ou de reativação: reserva cada ação (a trava de idempotência),
- * decide e grava. Devolve se criou linha e se alguma não foi pulada.
+ * decide e grava. Devolve se criou linha, se alguma não foi pulada e se o template esbarrou num
+ * impedimento que vale para todos.
  *
  * @param {string} tenantId
  * @param {{ gatilho: import('./regras.js').Gatilho, acoes: { indice: number, acao: import('./regras.js').Acao }[] }} alvo
@@ -260,6 +263,7 @@ export async function cancelarPassosDeQuemRespondeu(tenantId) {
 async function dispararParaPessoa(tenantId, { gatilho, acoes }, pessoa, rodada) {
   let criou = false;
   let valeu = false;
+  let impedida = false;
 
   for (const { indice, acao } of acoes) {
     const linha = await reservarExecucao(tenantId, {
@@ -287,9 +291,10 @@ async function dispararParaPessoa(tenantId, { gatilho, acoes }, pessoa, rodada) 
     await gravarDesfecho(tenantId, linha, desfecho);
     criou = true;
     valeu ||= desfecho.estado !== E.PULADA;
+    impedida ||= IMPEDIMENTOS_DO_TEMPLATE.includes(desfecho.motivo ?? '');
   }
 
-  return { criou, valeu };
+  return { criou, valeu, impedida };
 }
 
 /** Os gatilhos ligados de um tipo e o contexto da rodada, ou `null`. */
@@ -363,12 +368,37 @@ export async function dispararPorData(tenantId, opcoes = {}) {
 }
 
 /**
+ * Algum template do gatilho não pode sair agora (número pausado, não aprovado)? Então a rodada
+ * não reserva nada: a chave `re:<última mensagem>` só vale uma vez por silêncio.
+ */
+async function templateImpedido(tenantId, { acoes }) {
+  for (const { acao } of acoes) {
+    if (
+      acao.tipo === TIPOS_DE_ACAO.ENVIAR_TEMPLATE &&
+      (await api(DEPENDENCIAS.ATENDIMENTO).impedimentoDoTemplateAutomatico(
+        tenantId,
+        acao.templateId,
+      ))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
  * Um gatilho de reativação: percorre quem está em silêncio (do mais recente para o mais antigo)
  * até o teto do dia.
  */
 async function reativarGatilho(tenantId, alvo, rodada) {
   const { gatilho } = alvo;
   const { agora } = rodada;
+
+  if (await templateImpedido(tenantId, alvo)) {
+    return 0;
+  }
+
   const ate = new Date(agora.getTime() - esperaEmMs(gatilho));
   let saldo =
     VARREDURA.REATIVACOES_POR_DIA -
@@ -413,7 +443,7 @@ async function reativarGatilho(tenantId, alvo, rodada) {
         continue;
       }
 
-      const { criou, valeu } = await dispararParaPessoa(
+      const { criou, valeu, impedida } = await dispararParaPessoa(
         tenantId,
         alvo,
         {
@@ -430,6 +460,11 @@ async function reativarGatilho(tenantId, alvo, rodada) {
 
       pessoas += criou ? 1 : 0;
       saldo -= valeu ? 1 : 0;
+
+      // O número pausou (ou o template caiu) no meio da rodada: o resto fica para depois.
+      if (impedida) {
+        return pessoas;
+      }
     }
 
     if (pagina.length < VARREDURA.PESSOAS_POR_PAGINA) {
@@ -454,7 +489,12 @@ export async function reativarSemInteracao(tenantId, opcoes = {}) {
   const preparo = await prepararRodada(tenantId, QUANDO.SEM_INTERACAO, agora);
   let pessoas = 0;
 
-  for (const alvo of preparo?.alvos ?? []) {
+  // Sem DONO que responda, tudo sairia pulado e gastaria a vez de cada pessoa.
+  if (!preparo?.rodada.ator) {
+    return pessoas;
+  }
+
+  for (const alvo of preparo.alvos) {
     pessoas += await reativarGatilho(tenantId, alvo, preparo.rodada);
   }
 
