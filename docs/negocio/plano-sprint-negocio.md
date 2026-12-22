@@ -1132,8 +1132,11 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - **Desenho:**
   - `Module.tiposDeAlerta`, conferido na partida: título, tempo (unidade, mínimo, máximo, padrão), prioridade, destinatários permitidos, `disponivel(tenantId)` e `ocorrencias(...)`. Quem sabe o que está em aberto e quem pode ver é o módulo; o core (`#core/alertas`) não nomeia nenhum.
   - Migration `0133_alertas`: `alerta` (configuração), `alerta_ocorrencia` (quem já foi avisado de quê; não guarda texto nem nome), `alerta_resumo` (o dia do último resumo da empresa) e `alerta_preferencia` (quem desligou o seu), com RLS, FK e GRANT.
-  - Uma rodada por minuto no `worker:crm`. A ocorrência nova e o sino entram na mesma transação, então job repetido ou dois workers não duplicam. Várias novidades do mesmo alerta, na mesma rodada, viram **um** aviso ("12 tarefas atrasadas"): ligar o padrão numa empresa antiga não pode encher o sino.
-  - E-mails pela fila da plataforma (`emails_plataforma`).
+  - Uma rodada por minuto no `worker:crm`. A ocorrência nova, o sino e o e-mail entram na mesma transação (cliente admin, com `tenant_id` explícito), então job repetido ou dois workers não duplicam. Várias novidades do mesmo alerta, na mesma rodada, viram **um** aviso ("12 tarefas atrasadas"): ligar o padrão numa empresa antiga não pode encher o sino.
+  - A ocorrência termina quando some de uma leitura que deu certo; se voltar, avisa de novo.
+  - Os canais só são gravados quando o DONO os escolhe; sem isso, seguem a prioridade.
+  - Leads esfriando e financeiro são conferidos de hora em hora; o resto, a cada minuto.
+  - E-mails pela fila da plataforma (`emails_plataforma`). Sino e e-mail trazem só contagem e link, sem nome de contato: a fila guarda 30 dias, e a anonimização não passa por ela.
   - O aviso diário de "esfriando" (M9 do CRM) e o sino do DONO no canal com erro passam a ser destes alertas; o código antigo sai. O MASTER continua avisado do canal como hoje.
   - Alvo do assistente do próprio core (`core.alertas`).
 - **Critérios de aceite do M8.3**
@@ -1149,6 +1152,11 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
   - [ ] Empresa suspensa ou cancelada não recebe nada.
   - [ ] O assistente propõe criar e alterar, pergunta o que não foi dito, mostra a prévia, e pedido fora dos tipos vira demanda.
   - [ ] `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam.
+
+**Decisões ainda em aberto (M8)**
+- A tela "o que o assistente configura hoje" entra?
+- Qual modelo e provedor de IA usar em produção?
+- O custo de IA por regra: hoje entra no teto do bot (decisão de 21/12). Cobrar à parte fica para o M9?
 
 **Desenho**
 - O registro de tipos de regra segue o padrão de `src/core/registry/modules.js`: congelado e validado na partida.
