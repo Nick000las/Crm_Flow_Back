@@ -1377,6 +1377,28 @@ rodar('M7.1: financeiro no banco', { timeout: TIMEOUT_MS }, () => {
 
       await responderImpersonacao({ tenantId: tenant, id: semPedido.id, donoId: donoNovo.userId, aprovar: true });
 
+      // As regras de comissão são do financeiro, mesmo servidas pela rota do core.
+      const regra = await ok(
+        await chamar(donoNovo, 'POST', '/regras', {
+          tipo: 'financeiro.comissao',
+          nome: 'Comissão',
+          dados: { calculo: { tipo: 'percentual', percentual: 10 }, vencimento: { tipo: 'mesmo_dia' } },
+        }),
+        HTTP_STATUS.CREATED,
+      );
+      const lerRegras = async (headers, caminho = '') =>
+        app.inject({ method: 'GET', url: `/regras${caminho}`, headers });
+      const semFinanceiro = await sessao(semPedido.id);
+
+      expect((await lerRegras(semFinanceiro)).json().data).toEqual([]);
+      expect((await lerRegras(semFinanceiro, '/tipos')).json().data).toEqual([]);
+
+      for (const caminho of ['', '/previa', '/versoes']) {
+        const lida = await lerRegras(semFinanceiro, `/${regra.id}${caminho}`);
+
+        expect(lida.json().error?.code).toBe(ERROR_CODES.IMPERSONACAO_MODULO_NEGADO);
+      }
+
       const negado = await app.inject({
         method: 'GET',
         url: '/financeiro/categorias',
@@ -1427,6 +1449,8 @@ rodar('M7.1: financeiro no banco', { timeout: TIMEOUT_MS }, () => {
       await responderImpersonacao({ tenantId: tenant, id: concedido.id, donoId: donoNovo.userId, aprovar: true });
 
       const headers = await sessao(concedido.id);
+
+      expect((await lerRegras(headers, `/${regra.id}/previa`)).statusCode).toBe(HTTP_STATUS.OK);
 
       expect(
         (await app.inject({ method: 'GET', url: '/financeiro/categorias', headers })).statusCode,
@@ -1605,13 +1629,22 @@ rodar('M7.1: financeiro no banco', { timeout: TIMEOUT_MS }, () => {
 
       await importar(dono, conta.id, csv('08/12/2026;RECEBIDO ACME;250,00', '09/12/2026;PAGO LUZ;-80,00'));
 
-      const receber = await novoLancamento(dono, { valorCentavos: 25_000, vencimento: '2026-12-08' });
+      const pessoa = await ok(
+        await chamar(dono, 'POST', '/financeiro/profissionais', { nome: 'Sem regra' }),
+        HTTP_STATUS.CREATED,
+      );
+      const receber = await novoLancamento(dono, {
+        valorCentavos: 25_000,
+        vencimento: '2026-12-08',
+        comissao: { profissionais: [{ id: pessoa.id }] },
+      });
       const pagar = await novoLancamento(dono, { natureza: 'pagar', valorCentavos: 8000, vencimento: '2026-12-10' });
       const entrada = await linhaDe(dono, conta.id, 'RECEBIDO ACME');
 
       const feita = await ok(await conciliar(dono, entrada.id, { lancamentoId: receber.id, forma: 'pix' }));
 
       expect(feita.linha).toMatchObject({ id: entrada.id, situacao: 'conciliada' });
+      expect(feita.baixa).toMatchObject({ comissoes: [], semRegra: [{ id: pessoa.id, nome: 'Sem regra' }] });
 
       const [baixa] = await baixasAtivasDe(dono, receber.id);
 

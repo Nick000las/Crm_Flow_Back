@@ -7,7 +7,7 @@ import { erroDeConflito, erroDeValidacao, erroNaoEncontrado } from '#core/errors
 
 import * as repositorio from '../adapters/lancamentos.repository.js';
 import { listarBaixas } from '../adapters/movimentos.repository.js';
-import { ESCOPOS, MENSAGENS, TIPOS_DE_SERIE } from '../constants.js';
+import { ESCOPOS, MENSAGENS, MENSAGENS_DA_COMISSAO, TIPOS_DE_SERIE } from '../constants.js';
 import { conferirCategoria } from './cadastros.service.js';
 import {
   dividirParcelas,
@@ -16,6 +16,7 @@ import {
   situacaoDoLancamento,
   vencimentoDaOcorrencia,
 } from './calculo.js';
+import { comissoesDe, conferirComissao } from './comissao.service.js';
 import { descreverPessoas, hojeNoTenant, pessoaParaGravar } from './contexto.js';
 import { baixaParaApi } from './movimentos.service.js';
 
@@ -74,16 +75,26 @@ async function buscarOuFalhar(tenantId, id) {
   return linha;
 }
 
+/** @param {import('./comissao.service.js').ComissaoDaConta | null | undefined} comissao */
+const paraGravar = (comissao) => comissao && JSON.stringify(comissao);
+
 /**
  * As ocorrências a criar: uma (avulso); as parcelas, com a sobra na primeira; ou as 12 próximas
- * da recorrência (as anteriores a hoje, se o primeiro vencimento for passado, também).
+ * da recorrência (as anteriores a hoje, se o primeiro vencimento for passado, também). O custo da
+ * comissão é da venda: divide-se entre as parcelas, e na recorrência cada ocorrência é uma venda.
  *
- * @param {{ valorCentavos: number, vencimento: string, repeticao?: any }} corpo
+ * @param {{ valorCentavos: number, vencimento: string, repeticao?: any,
+ *   comissao?: import('./comissao.service.js').ComissaoDaConta | null }} corpo
  * @param {string} hoje
  */
-function planejarOcorrencias({ valorCentavos, vencimento, repeticao }, hoje) {
+function planejarOcorrencias({ valorCentavos, vencimento, repeticao, comissao = null }, hoje) {
+  const inteira = paraGravar(comissao);
+
   if (!repeticao) {
-    return { serie: null, ocorrencias: [{ ordem: null, vencimento, valorCentavos }] };
+    return {
+      serie: null,
+      ocorrencias: [{ ordem: null, vencimento, valorCentavos, comissao: inteira }],
+    };
   }
 
   const serie = {
@@ -93,10 +104,12 @@ function planejarOcorrencias({ valorCentavos, vencimento, repeticao }, hoje) {
     ancoraOrdem: 1,
     totalParcelas: repeticao.tipo === TIPOS_DE_SERIE.PARCELAMENTO ? repeticao.parcelas : null,
     termino: repeticao.termino ?? null,
+    comissao: inteira,
   };
 
   if (repeticao.tipo === TIPOS_DE_SERIE.PARCELAMENTO) {
     const valores = dividirParcelas(valorCentavos, repeticao.parcelas);
+    const custos = dividirParcelas(comissao?.custoCentavos ?? 0, repeticao.parcelas);
 
     return {
       serie: { ...serie, valorCentavos: valores[valores.length - 1] },
@@ -104,6 +117,7 @@ function planejarOcorrencias({ valorCentavos, vencimento, repeticao }, hoje) {
         ordem: indice + 1,
         vencimento: vencimentoDaOcorrencia(serie, indice + 1),
         valorCentavos: valor,
+        comissao: paraGravar(comissao && { ...comissao, custoCentavos: custos[indice] }),
       })),
     };
   }
@@ -113,6 +127,7 @@ function planejarOcorrencias({ valorCentavos, vencimento, repeticao }, hoje) {
     ocorrencias: ocorrenciasAGerar(serie, { ultimaOrdem: 0, futuras: 0, hoje }).map((item) => ({
       ...item,
       valorCentavos,
+      comissao: inteira,
     })),
   };
 }
@@ -123,6 +138,7 @@ function planejarOcorrencias({ valorCentavos, vencimento, repeticao }, hoje) {
  *   natureza: string, descricao: string, valorCentavos: number, vencimento: string,
  *   categoriaId: string, categoriaDetalhe?: string | null, pessoaId?: string | null,
  *   contraparte?: string | null, observacao?: string | null, repeticao?: any,
+ *   comissao?: import('./comissao.service.js').ComissaoDaConta | null,
  * }} corpo
  */
 export async function criarLancamento(ctx, corpo) {
@@ -132,6 +148,9 @@ export async function criarLancamento(ctx, corpo) {
     { categoriaId: corpo.categoriaId, detalhe: corpo.categoriaDetalhe },
     corpo.natureza,
   );
+
+  await conferirComissao(tenantId, corpo.comissao, corpo.natureza);
+
   const hoje = await hojeNoTenant(tenantId);
 
   if (corpo.repeticao?.tipo === TIPOS_DE_SERIE.RECORRENCIA) {
@@ -176,21 +195,23 @@ export async function listarLancamentos(ctx, filtro) {
 }
 
 /**
- * O lançamento com as baixas (ativas e estornadas).
+ * O lançamento com as baixas (ativas e estornadas) e as comissões que elas geraram.
  *
  * @param {Contexto} ctx
  * @param {string} id
  */
 export async function detalharLancamento(ctx, id) {
   const linha = await buscarOuFalhar(ctx.tenantId, id);
-  const [[lancamento], baixas] = await Promise.all([
+  const [[lancamento], baixas, comissoes] = await Promise.all([
     formatarVarios(ctx, [linha]),
     listarBaixas(ctx.tenantId, { lancamentoId: id }),
+    comissoesDe(ctx.tenantId, { origemId: id }),
   ]);
 
   return {
     ...lancamento,
     baixas: baixas.map(baixaParaApi),
+    comissoes,
   };
 }
 
@@ -248,7 +269,8 @@ function exigirForaDaLixeira(linha) {
 
 /**
  * Edita a ocorrência, ou ela e as próximas da série (as que têm baixa ficam como estão). Com
- * baixa, só os dados descritivos mudam: valor e vencimento pedem o estorno antes (409). Mudar o
+ * baixa, só os dados descritivos mudam: valor, vencimento e comissão pedem o estorno antes (409).
+ * Na série, o custo da comissão enviado é o de cada ocorrência, como o valor. Mudar o
  * vencimento de "esta e as próximas" move a âncora da série: as seguintes andam junto.
  *
  * @param {Contexto} ctx
@@ -257,7 +279,7 @@ function exigirForaDaLixeira(linha) {
  *   escopo: string, descricao?: string, categoriaId?: string, categoriaDetalhe?: string | null,
  *   pessoaId?: string | null,
  *   contraparte?: string | null, observacao?: string | null, valorCentavos?: number,
- *   vencimento?: string,
+ *   vencimento?: string, comissao?: import('./comissao.service.js').ComissaoDaConta | null,
  * }} corpo
  */
 export async function editarLancamento(ctx, id, corpo) {
@@ -267,9 +289,11 @@ export async function editarLancamento(ctx, id, corpo) {
   exigirForaDaLixeira(linha);
 
   const { escopo, vencimento, ...resto } = corpo;
-  const mudaValorOuVencimento = resto.valorCentavos !== undefined || vencimento !== undefined;
+  const exigeSemBaixa = [resto.valorCentavos, vencimento, resto.comissao].some(
+    (valor) => valor !== undefined,
+  );
 
-  if (mudaValorOuVencimento && linha.baixasAtivas > 0) {
+  if (exigeSemBaixa && linha.baixasAtivas > 0) {
     throw erroDeConflito('id', MENSAGENS.COM_BAIXA_SO_DESCRITIVO);
   }
 
@@ -289,6 +313,9 @@ export async function editarLancamento(ctx, id, corpo) {
     ...resto,
     ...(await categoriaDaEdicao(ctx, linha, resto)),
     pessoaId: await pessoaParaGravar(ctx, resto.pessoaId),
+    comissao: paraGravar(
+      await conferirComissao(tenantId, resto.comissao, linha.natureza, linha.comissao),
+    ),
   };
   const ancora = {
     frequencia: linha.serie?.frequencia,
@@ -317,7 +344,7 @@ export async function editarLancamento(ctx, id, corpo) {
 
   const atualizados = await repositorio.editarLancamentos(tenantId, {
     campos,
-    soSemBaixa: mudaValorOuVencimento,
+    soSemBaixa: exigeSemBaixa,
     ...(emSerie
       ? {
           serie: {
@@ -393,7 +420,13 @@ export async function excluirLancamento(ctx, id, escopo) {
  * @param {string} id
  */
 export async function restaurarLancamento(ctx, id) {
-  if (!(await repositorio.restaurarLancamento(ctx.tenantId, id))) {
+  const restaurado = await repositorio.restaurarLancamento(ctx.tenantId, id);
+
+  if (restaurado === 'comissao_cancelada') {
+    throw erroDeConflito('id', MENSAGENS_DA_COMISSAO.CANCELADA_NAO_VOLTA);
+  }
+
+  if (!restaurado) {
     throw erroNaoEncontrado(MENSAGENS.LANCAMENTO_NAO_ENCONTRADO);
   }
 

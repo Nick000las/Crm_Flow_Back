@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { getTenantClient } from '#core/db/tenantClient.js';
 
 import { CHAVES_DO_OUTRO } from '../constants.js';
+import { comissaoCancelada } from './comissao.repository.js';
 
 /** @param {unknown} valor */
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
@@ -26,6 +27,35 @@ const SELECAO = Prisma.sql`
     l.pessoa_id,
     l.contraparte,
     l.observacao,
+    CASE
+      WHEN l.comissao IS NOT NULL THEN jsonb_build_object(
+        'custoCentavos',
+        l.comissao -> 'custoCentavos',
+        'convenio',
+        (
+          SELECT
+            jsonb_build_object('id', k.id, 'nome', k.nome)
+          FROM
+            modulo_financeiro.fin_classificacao k
+          WHERE
+            k.tenant_id = l.tenant_id
+            AND k.id = (l.comissao ->> 'convenioId')::uuid
+        ),
+        'profissionais',
+        (
+          SELECT
+            jsonb_agg(
+              jsonb_build_object('id', p.id, 'nome', p.nome, 'parte', m.item -> 'parte')
+              ORDER BY
+                m.posicao
+            )
+          FROM
+            jsonb_array_elements(l.comissao -> 'profissionais') WITH ORDINALITY AS m (item, posicao)
+            JOIN modulo_financeiro.fin_profissional p ON p.tenant_id = l.tenant_id
+            AND p.id = (m.item ->> 'id')::uuid
+        )
+      )
+    END AS comissao,
     l.serie_id,
     l.ordem,
     s.tipo AS serie_tipo,
@@ -67,6 +97,8 @@ function lancamento(linha) {
     pessoaId: linha.pessoa_id,
     contraparte: linha.contraparte,
     observacao: linha.observacao,
+    // Quem recebe pela conta (M7.4), com o custo e o convênio; `null`: não gera comissão.
+    comissao: linha.comissao,
     serie: linha.serie_id
       ? {
           id: linha.serie_id,
@@ -220,9 +252,10 @@ export function listarLancamentos(tenantId, filtro, hoje) {
  *   natureza: string, campos: CamposDescritivos, criadoPor: string,
  *   serie: null | {
  *     tipo: string, frequencia: string, ancora: string, totalParcelas: number | null,
- *     termino: string | null, valorCentavos: number,
+ *     termino: string | null, valorCentavos: number, comissao: string | null,
  *   },
- *   ocorrencias: { ordem: number | null, vencimento: string, valorCentavos: number }[],
+ *   ocorrencias: { ordem: number | null, vencimento: string, valorCentavos: number,
+ *     comissao: string | null }[],
  * }} dados
  * @returns {Promise<string[]>} ids criados, na ordem
  */
@@ -248,6 +281,7 @@ export function criarLancamentos(tenantId, { natureza, campos, criadoPor, serie,
             pessoa_id,
             contraparte,
             observacao,
+            comissao,
             criado_por
           )
         VALUES
@@ -266,6 +300,7 @@ export function criarLancamentos(tenantId, { natureza, campos, criadoPor, serie,
             ${campos.pessoaId}::uuid,
             ${campos.contraparte},
             ${campos.observacao},
+            ${serie.comissao}::jsonb,
             ${criadoPor}::uuid
           )
         RETURNING
@@ -288,6 +323,7 @@ export function criarLancamentos(tenantId, { natureza, campos, criadoPor, serie,
           pessoa_id,
           contraparte,
           observacao,
+          comissao,
           serie_id,
           ordem,
           criado_por
@@ -303,11 +339,12 @@ export function criarLancamentos(tenantId, { natureza, campos, criadoPor, serie,
         ${campos.pessoaId}::uuid,
         ${campos.contraparte},
         ${campos.observacao},
+        t.comissao::jsonb,
         ${serieId}::uuid,
         t.ordem,
         ${criadoPor}::uuid
       FROM
-        unnest(${ocorrencias.map((item) => item.ordem)}::INT[], ${ocorrencias.map((item) => item.vencimento)}::date[], ${ocorrencias.map((item) => item.valorCentavos)}::BIGINT[]) WITH ORDINALITY AS t (ordem, vencimento, valor, posicao)
+        unnest(${ocorrencias.map((item) => item.ordem)}::INT[], ${ocorrencias.map((item) => item.vencimento)}::date[], ${ocorrencias.map((item) => item.valorCentavos)}::BIGINT[], ${ocorrencias.map((item) => item.comissao)}::TEXT[]) WITH ORDINALITY AS t (ordem, vencimento, valor, comissao, posicao)
       ORDER BY
         t.posicao
       RETURNING
@@ -429,6 +466,7 @@ const COLUNAS_EDITAVEIS = Object.freeze([
   ['contraparte', 'contraparte', 'text'],
   ['observacao', 'observacao', 'text'],
   ['valorCentavos', 'valor_centavos', 'bigint'],
+  ['comissao', 'comissao', 'jsonb'],
 ]);
 
 /**
@@ -642,6 +680,22 @@ export function excluirLancamentos(tenantId, { id, usuarioId, serie }) {
  */
 export function restaurarLancamento(tenantId, id) {
   return getTenantClient(tenantId, async (tx) => {
+    // Trava antes de olhar a comissão: o estorno que a cancela trava a mesma linha.
+    await tx.$queryRaw`
+      SELECT
+        1
+      FROM
+        modulo_financeiro.fin_lancamento
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND id = ${id}::uuid
+      FOR UPDATE
+    `;
+
+    if (await comissaoCancelada(tx, tenantId, id)) {
+      return 'comissao_cancelada';
+    }
+
     const restaurados = await tx.$executeRaw`
       UPDATE modulo_financeiro.fin_lancamento
       SET
@@ -735,6 +789,7 @@ export function gerarOcorrencias(tenantId, serieId, base, ocorrencias) {
           pessoa_id,
           contraparte,
           observacao,
+          comissao,
           serie_id,
           ordem,
           criado_por
@@ -750,6 +805,7 @@ export function gerarOcorrencias(tenantId, serieId, base, ocorrencias) {
         s.pessoa_id,
         s.contraparte,
         s.observacao,
+        s.comissao,
         s.id,
         t.ordem,
         s.criado_por

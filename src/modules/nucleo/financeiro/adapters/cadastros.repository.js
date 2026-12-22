@@ -27,7 +27,7 @@ export function violouUnicidade(erro) {
  * @param {T} comoConflito
  * @returns {Promise<T>}
  */
-async function conflitoSeRepetido(gravar, comoConflito) {
+export async function conflitoSeRepetido(gravar, comoConflito) {
   try {
     return await gravar();
   } catch (erro) {

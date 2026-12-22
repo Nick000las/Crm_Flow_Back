@@ -18,6 +18,17 @@ import {
   TIPOS_DE_CATEGORIA,
   TIPOS_DE_SERIE,
 } from '../constants.js';
+import {
+  booleanoDaQuery,
+  centavos,
+  idSchema,
+  naoNegativo,
+  positivo,
+  temAlgumCampo,
+  texto,
+  textoOpcional,
+} from './campos.schema.js';
+import { comissaoDaContaSchema } from './comissao.schema.js';
 
 const MIN_PARCELAS = 2;
 
@@ -29,51 +40,10 @@ const diaIsoSchema = diaIsoBase.refine(
   (dia) => dia >= LIMITES.PRIMEIRO_DIA && dia <= LIMITES.ULTIMO_DIA,
   { message: 'Use uma data entre 2000 e 2100' },
 );
-const CENTAVOS_INTEIROS = 'Informe o valor em centavos inteiros';
-
-/** @param {string} campo */
-const idSchema = (campo) =>
-  z.string({ required_error: `Informe ${campo}` }).uuid(`${campo} inválido`);
-
-const centavos = (minimo) =>
-  z
-    .number({ required_error: CENTAVOS_INTEIROS, invalid_type_error: CENTAVOS_INTEIROS })
-    .int(CENTAVOS_INTEIROS)
-    .min(minimo, minimo > 0 ? 'O valor tem de ser maior que zero' : 'O valor não pode ser negativo')
-    .max(LIMITES.MAX_CENTAVOS, 'Valor acima do máximo');
-
-const positivo = centavos(1);
-const naoNegativo = centavos(0);
-
-/** @param {number} maximo @param {string} rotulo */
-const texto = (maximo, rotulo) =>
-  z
-    .string({ required_error: `Informe ${rotulo}`, invalid_type_error: `Informe ${rotulo}` })
-    .trim()
-    .min(1, `Informe ${rotulo}`)
-    .max(maximo, `${rotulo} com no máximo ${maximo} caracteres`);
-
-/** Texto opcional: vazio ou `null` apaga. */
-const textoOpcional = (maximo, rotulo) =>
-  z
-    .string()
-    .trim()
-    .max(maximo, `${rotulo} com no máximo ${maximo} caracteres`)
-    .transform((valor) => valor || null)
-    .nullable()
-    .optional();
-
-const booleanoDaQuery = z
-  .enum(['true', 'false'])
-  .transform((valor) => valor === 'true')
-  .optional();
 
 const frequencia = z.enum(Object.values(FREQUENCIAS), {
   errorMap: () => ({ message: 'Frequência inválida' }),
 });
-
-/** @param {Record<string, unknown>} corpo */
-const temAlgumCampo = (corpo) => Object.values(corpo).some((valor) => valor !== undefined);
 
 export const idParamSchema = z.object({ id: idSchema('o id') });
 
@@ -128,6 +98,7 @@ const camposDescritivos = {
   pessoaId: idSchema('a pessoa').nullable().optional(),
   contraparte: textoOpcional(LIMITES.CONTRAPARTE, 'Contraparte'),
   observacao: textoOpcional(LIMITES.OBSERVACAO, 'Observação'),
+  comissao: comissaoDaContaSchema.nullable().optional(),
 };
 
 export const criarLancamentoBodySchema = z
@@ -177,6 +148,7 @@ export const editarLancamentoBodySchema = z
     pessoaId: camposDescritivos.pessoaId,
     contraparte: camposDescritivos.contraparte,
     observacao: camposDescritivos.observacao,
+    comissao: camposDescritivos.comissao,
     valorCentavos: positivo.optional(),
     vencimento: diaIsoSchema.optional(),
   })

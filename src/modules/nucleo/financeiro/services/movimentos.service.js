@@ -20,6 +20,7 @@ import { ERROR_CODES } from '#shared/http/error-codes.js';
 import * as repositorio from '../adapters/movimentos.repository.js';
 import { MENSAGENS, MIMES_DO_COMPROVANTE, MODULO_FINANCEIRO } from '../constants.js';
 import { conferirContasAtivas } from './cadastros.service.js';
+import { comissoesDe, gerarComissoes } from './comissao.service.js';
 import { hojeNoTenant } from './contexto.js';
 
 /**
@@ -95,7 +96,8 @@ function mesmaBaixa(existente, lancamentoId, corpo) {
  * Dá baixa no lançamento. O valor abate o saldo; juros/multa é o a mais (não abate); desconto
  * abate sem mover dinheiro e só vale quitando: valor + desconto = saldo em aberto. Valor acima do
  * saldo é 400 (o excedente vai em juros). A mesma `chave` repetida devolve a baixa que existe
- * (`criada: false`), sem gravar outra.
+ * (`criada: false`), sem gravar outra. A baixa nova gera as comissões da conta (M7.4);
+ * `semRegra` são as pessoas marcadas que nenhuma regra ativa alcança.
  *
  * @param {Contexto} ctx
  * @param {string} lancamentoId
@@ -108,7 +110,7 @@ export async function registrarBaixa(ctx, lancamentoId, corpo) {
   const { tenantId } = ctx;
   const data = await dataDoMovimento(tenantId, corpo.data);
 
-  const { baixa, criada } = await repositorio.registrarBaixa(
+  const { baixa, criada, resultado } = await repositorio.registrarBaixa(
     tenantId,
     { lancamentoId, chave: corpo.chave, contaId: corpo.contaId },
     ({ lancamento, conta, repetida }) => {
@@ -156,13 +158,22 @@ export async function registrarBaixa(ctx, lancamentoId, corpo) {
         criadoPor: ctx.userId,
       };
     },
+    (tx, nova) => gerarComissoes(tx, tenantId, nova),
   );
 
-  return { baixa: baixaParaApi(baixa), criada };
+  return {
+    baixa: {
+      ...baixaParaApi(baixa),
+      comissoes: await comissoesDe(tenantId, { baixaId: baixa.id }),
+      semRegra: resultado ?? [],
+    },
+    criada,
+  };
 }
 
 /**
  * Estorno com motivo e autor. A baixa fica no histórico; o saldo do lançamento e da conta volta.
+ * A comissão gerada é cancelada ou, se já teve pagamento, fica pendente para o DONO.
  *
  * @param {Contexto} ctx
  * @param {string} id

@@ -2,7 +2,8 @@
  * @file Regras puras da impersonação (M4): estado efetivo pelo relógio, o que o DONO pode
  * aprovar e o que a sessão deixa fazer em cada rota. Sem I/O.
  */
-import { erroDeValidacao } from '#core/errors/app-error.js';
+import { AppError, erroDeValidacao } from '#core/errors/app-error.js';
+import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import {
@@ -99,6 +100,17 @@ export function bloqueioNaSessao({ modo, metodo, config = {}, modulosSensiveis =
 
   return null;
 }
+
+/**
+ * O 403 da sessão de suporte que não recebeu um módulo sensível, para a rota do core que serve
+ * dados de vários módulos e por isso não leva a marca `rotaDeModuloSensivel`.
+ */
+export const erroDeModuloNegado = () =>
+  new AppError({
+    statusCode: HTTP_STATUS.FORBIDDEN,
+    code: ERROR_CODES.IMPERSONACAO_MODULO_NEGADO,
+    message: 'Esta sessão de suporte não tem acesso a este módulo',
+  });
 
 /**
  * Validade do token da sessão, em segundos: a de um access token, nunca além

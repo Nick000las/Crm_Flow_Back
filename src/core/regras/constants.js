@@ -14,7 +14,7 @@ export const LIMITES_DE_REGRAS = Object.freeze({
   TEXTO_ORIGINAL: 2000,
 });
 
-/** Quem escreveu o rascunho (`regra_tenant.origem`); o assistente entra no M8.2. */
+/** Quem escreveu o rascunho (`regra_tenant.origem`): com o texto do cliente, o assistente. */
 export const ORIGEM_DA_REGRA = Object.freeze({
   DONO: 'dono',
   ASSISTENTE: 'assistente',
@@ -32,6 +32,7 @@ export const MENSAGENS_DE_REGRAS = Object.freeze({
   SEM_RASCUNHO: 'A regra não tem alteração pendente para ativar',
   CONFIRMACAO_OBRIGATORIA:
     'Esta regra mexe com dinheiro: confirme a prévia (previaHash) para ativá-la',
+  CONFLITO: 'Já existe uma regra ativa com os mesmos limites',
   PREVIA_DESATUALIZADA: 'A regra mudou depois da prévia: veja a prévia de novo e confirme',
   LIMITE_DE_REGRAS: `O limite é de ${LIMITES_DE_REGRAS.REGRAS_POR_TENANT} regras por empresa`,
   LIMITE_DE_VERSOES: `O limite é de ${LIMITES_DE_REGRAS.VERSOES_POR_REGRA} versões por regra`,

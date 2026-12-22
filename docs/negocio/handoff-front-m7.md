@@ -313,6 +313,113 @@ Todos `POST /financeiro/extratos/linhas/:id/<ação>`, sem corpo, devolvem `{ "l
 - **Pode editar?** Como qualquer lançamento com baixa: só os dados descritivos (categoria, observação…); valor e vencimento exigem estornar a baixa. Se o DONO excluir o lançamento, ele vai para a lixeira por 30 dias e **não volta sozinho**; depois da purga, o job o recria. Corrigir um pagamento errado hoje é fazer o ajuste no financeiro (não existe rota para editar ou apagar o pagamento do MASTER).
 - **Nada a mostrar de novo no painel do MASTER**, a não ser, se quiser, um aviso "lançado no financeiro" (a API não devolve esse estado).
 
-## O que fica para os próximos sub-marcos
+## M7.4: comissão e repasse (21/12/2026)
 
-- **M7.4:** as regras de comissão.
+**Em uma frase:** a conta a receber diz quem recebe comissão; quando o cliente paga, o sistema cria sozinho uma conta a pagar para cada pessoa, pela regra que o DONO confirmou.
+
+**Onde fica:** dentro do Financeiro, numa aba **Comissões** (regras, comissões geradas e cadastros). Não crie uma página geral de regras. Só o DONO usa: para OPERADOR, tudo aqui responde 403.
+
+### Cadastros
+
+| Rota | Corpo ou filtro | Resposta |
+| --- | --- | --- |
+| `GET /financeiro/profissionais` | `?incluirArquivados=true` | `[{ id, nome, usuarioId, especialidade: { id, nome } \| null, arquivado }]` |
+| `POST /financeiro/profissionais` | `{ nome, usuarioId?, especialidadeId? }` | 201 |
+| `PATCH /financeiro/profissionais/:id` | os mesmos campos, mais `arquivado`; `null` apaga o vínculo | 200 |
+| `GET /financeiro/classificacoes` | `?tipo=especialidade\|convenio&incluirArquivadas=true` | `[{ id, tipo, nome, arquivada }]` |
+| `POST /financeiro/classificacoes` | `{ tipo, nome }` | 201 |
+| `PATCH /financeiro/classificacoes/:id` | `{ nome?, arquivada? }` | 200 |
+
+- "Profissional" é qualquer pessoa que recebe comissão: com login (`usuarioId`) ou sem (dentista, parceiro). Um usuário só pode estar em um profissional.
+- Nome ou usuário repetido: 409. Nada é apagado, só arquivado.
+
+### Marcar quem recebe, na conta a receber
+
+`POST` e `PATCH /financeiro/lancamentos` aceitam `comissao` (só com `natureza: "receber"`; em conta a pagar é 400):
+
+```json
+{
+  "comissao": {
+    "profissionais": [{ "id": "…", "parte": 60 }, { "id": "…", "parte": 40 }],
+    "custoCentavos": 20000,
+    "convenioId": null
+  }
+}
+```
+
+- Com uma pessoa, `parte` é opcional (vale 100). Com mais de uma, é obrigatória em todas e tem de somar 100 (até 2 casas). Até 20 pessoas.
+- `custoCentavos` é o custo a abater (laboratório, material). Só conta se a regra pedir.
+- **Parcelado:** ao criar, informe o custo da **venda inteira**; o sistema divide entre as parcelas. **Ao editar** uma parcela (ou "esta e as próximas"), o custo é o **de cada parcela**, como o valor.
+- `comissao: null` no `PATCH` tira a comissão; não mandar o campo não muda nada. O `PATCH` troca o objeto inteiro.
+- Com baixa ativa, mudar a comissão é 409, como já é com valor e vencimento.
+- Na resposta do lançamento: `comissao: { profissionais: [{ id, nome, parte }], custoCentavos, convenio: { id, nome } | null } | null`.
+
+### Quando o cliente paga
+
+`POST /financeiro/lancamentos/:id/baixas` devolve a mais:
+
+- `comissoes`: as comissões geradas (formato abaixo);
+- `semRegra: [{ id, nome }]`: pessoas marcadas que nenhuma regra ativa alcança. **Mostre um aviso** ("Bia não tem regra de comissão: nada foi gerado para ela"). Criar a regra depois não gera a comissão desta baixa. Quando a mesma `chave` é repetida, `semRegra` vem vazio: mostre o aviso da primeira resposta.
+
+Na conciliação (`POST …/linhas/:id/conciliar` com `lancamentoId`), os mesmos dois campos vêm em `baixa`. Mostre o mesmo aviso.
+
+A comissão é uma **conta a pagar comum**, na categoria Comissões, com o nome da pessoa em `contraparte`: aparece na lista e no fluxo de caixa, e é paga com baixa normal. `GET /financeiro/lancamentos/:id` da conta a receber traz `comissoes`.
+
+### Comissões geradas
+
+`GET /financeiro/comissoes?estado=&profissionalId=&page=&perPage=` → `{ itens, total, page, perPage }`. Cada item:
+
+```json
+{
+  "id": "…", "estado": "gerada", "valorCentavos": 24000,
+  "profissional": { "id": "…", "nome": "Ana" },
+  "regra": { "id": "…", "nome": "Comissão — Ana", "versao": 2 },
+  "baixaId": "…", "origem": { "lancamentoId": "…", "descricao": "Consulta" },
+  "lancamentoId": "…", "vencimento": "2027-01-05",
+  "observacao": null, "resolvidaEm": null, "criadaEm": "…"
+}
+```
+
+`lancamentoId` é a conta a pagar. `baixaId`, `origem`, `lancamentoId` e `vencimento` podem vir nulos depois que a lixeira apaga a conta de vez.
+
+| `estado` | O que quer dizer | Na tela |
+| --- | --- | --- |
+| `gerada` | Conta a pagar criada (paga ou não: veja o lançamento) | normal |
+| `cancelada` | O pagamento do cliente foi estornado antes de a comissão ser paga; a conta a pagar foi para a lixeira e não pode ser restaurada (409) | riscada |
+| `pendente` | O pagamento do cliente foi estornado, mas a comissão já tinha pagamento (mesmo em parte). O caixa não mudou | **destaque**, com contador na aba (`?estado=pendente&perPage=1` → `total`) |
+| `resolvida` | O DONO disse que já acertou por fora | normal, com a observação |
+
+Para sair de `pendente`: estornar o pagamento da própria comissão (ela vira `cancelada` sozinha), ou `POST /financeiro/comissoes/:id/resolver` com `{ observacao? }`. Resolver uma que não está pendente é 409. Resolver só tira o alerta: se a comissão foi paga em parte, o saldo da conta a pagar **continua em aberto**. Mostre isso na confirmação, com um link para a conta. Se depois o pagamento da comissão for estornado, ela vira `cancelada`.
+
+### As regras
+
+Usam as rotas `/regras` (referência em `handoff-front-m8.md`), sempre com `tipo: "financeiro.comissao"`. Lista: `GET /regras?tipo=financeiro.comissao`. Na sessão de suporte, sem a concessão do financeiro, elas não aparecem na lista nem em `/regras/tipos`, e abrir uma pelo id dá `403 IMPERSONACAO_MODULO_NEGADO`. Os `dados`:
+
+```json
+{
+  "limites": { "profissionalId": "…", "especialidadeId": null, "convenioId": null, "categoriaId": null },
+  "calculo": { "tipo": "percentual", "percentual": 40, "abaterCusto": true, "taxaCartao": { "credito": 3, "debito": 1.5 } },
+  "vencimento": { "tipo": "dia_do_mes_seguinte", "dia": 5 }
+}
+```
+
+- `calculo`: o de cima, com `abaterCusto` e `taxaCartao` opcionais, ou `{ "tipo": "fixo", "valorCentavos": 5000 }` (por venda).
+- `vencimento`: `{ "tipo": "mesmo_dia" }`, `{ "tipo": "dias_depois", "dias": 1 a 365 }` ou `{ "tipo": "dia_do_mes_seguinte", "dia": 1 a 31 }` (mês curto: último dia).
+- `limites` vazio vale para todos. Se mais de uma regra serve, vale uma só, nesta ordem: **pessoa, especialidade, convênio, categoria, geral**. Explique isso na tela.
+- **Ativar:** `GET /regras/:id/previa` → mostre `texto` e `exemplo` → o DONO confirma → `POST /regras/:id/ativar` com o `previaHash`. Sem isso a regra não vale.
+- `exemplo`: `{ valorCentavos, custoCentavos, forma, baseCentavos, comissaoCentavos }`.
+- Já existe regra ativa com os mesmos limites: 409 `REGRA_CONFLITO` (a mensagem traz o nome da outra). Id de cadastro que não existe ou está arquivado: 400 em `dados.limites.<campo>`.
+- Mudar ou arquivar a regra só vale para as próximas baixas.
+
+### Pelo assistente
+
+Na aba Comissões, use o mesmo componente do M8.2 com `alvo: "financeiro.comissao"`. Diferença para os lembretes: salvar **não** ativa.
+
+1. `POST /assistente/propostas` até vir `situacao: "proposta"`.
+2. Mostre a prévia; o nome vem em `sugeridos`, então deixe editar.
+3. Ao salvar: `salvar.metodo salvar.caminho` com `{ ...dados, textoOriginal }`. Isso grava um **rascunho**.
+4. Siga para `GET /regras/:id/previa` e a confirmação, como acima. Ofereça "Salvar e ativar" fazendo os três passos, desde que a prévia mostrada na confirmação seja a de `/previa`.
+
+## O que fica para depois
+
+- Comissão gerada na venda ganha, por meta ou por faixa: não existe; o assistente registra o pedido como demanda.

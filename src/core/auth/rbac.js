@@ -5,7 +5,7 @@
 import { AppError } from '#core/errors/app-error.js';
 import { MODO_IMPERSONACAO } from '#core/impersonacao/constants.js';
 import { conferirSessao } from '#core/impersonacao/impersonacao.js';
-import { bloqueioNaSessao } from '#core/impersonacao/regras.js';
+import { bloqueioNaSessao, erroDeModuloNegado } from '#core/impersonacao/regras.js';
 import { exigirAceitesLegais, ROTA_SEM_ACEITE_LEGAL } from '#core/legal/portao-legal.js';
 import { CHAVE_JANELA_DE_EXPORTACAO } from '#core/tenant/status-acesso.js';
 import { ROLES_VALIDOS } from '#core/types/module.js';
@@ -89,7 +89,6 @@ export async function authenticateHook(req, reply) {
 /** @type {Record<string, string>} */
 const MENSAGEM_DO_BLOQUEIO = Object.freeze({
   [ERROR_CODES.IMPERSONACAO_SOMENTE_LEITURA]: 'Esta sessão de suporte é só de leitura',
-  [ERROR_CODES.IMPERSONACAO_MODULO_NEGADO]: 'Esta sessão de suporte não tem acesso a este módulo',
 });
 
 /**
@@ -102,7 +101,7 @@ async function aplicarSessaoDeSuporte(req, { id, modo, masterId }) {
     tenantId: req.tenantContext.tenantId,
   });
 
-  req.tenantContext.impersonacao = { id, modo, masterId, expiraEm };
+  req.tenantContext.impersonacao = { id, modo, masterId, expiraEm, modulosSensiveis };
 
   const codigo = bloqueioNaSessao({
     modo,
@@ -110,6 +109,10 @@ async function aplicarSessaoDeSuporte(req, { id, modo, masterId }) {
     config: req.routeOptions.config,
     modulosSensiveis,
   });
+
+  if (codigo === ERROR_CODES.IMPERSONACAO_MODULO_NEGADO) {
+    throw erroDeModuloNegado();
+  }
 
   if (codigo) {
     throw new AppError({

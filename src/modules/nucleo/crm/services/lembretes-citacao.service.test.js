@@ -1,7 +1,9 @@
 /* eslint-disable no-magic-numbers -- valores de exemplo dos casos de teste */
 import { describe, expect, it } from 'vitest';
 
-import { ativoDito, canalDito, minutosDitos, opcoesDitas } from './lembretes-citacao.service.js';
+import { opcoesDitas } from '#core/assistente/citacao.js';
+
+import { ativoDito, canalDito, minutosDitos } from './lembretes-citacao.service.js';
 
 describe('o que o trecho do cliente diz', () => {
   it('lê o tempo em número, por extenso e em expressões comuns', () => {

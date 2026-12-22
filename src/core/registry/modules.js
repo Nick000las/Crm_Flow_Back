@@ -51,6 +51,18 @@ export function modulosSensiveisNaImpersonacao() {
 }
 
 /**
+ * Os módulos sensíveis que o DONO não concedeu a esta sessão de suporte. Vazio fora dela.
+ *
+ * @param {import('#core/types/module.js').TenantContext} ctx
+ * @returns {string[]}
+ */
+export function modulosNegadosNaSessao({ impersonacao }) {
+  return impersonacao
+    ? modulosSensiveisNaImpersonacao().filter((key) => !impersonacao.modulosSensiveis?.includes(key))
+    : [];
+}
+
+/**
  * Fonte de eventos (`Module.fonteDeEventos`) do módulo dono, pela `key`. O
  * core lê os eventos por ela, sem conhecer as tabelas do módulo.
  *

@@ -70,26 +70,6 @@ export const LEITURA_DE_CITACAO = Object.freeze({
     'vinte e quatro': 24,
     'quarenta e oito': 48,
   }),
-  /** O começo da palavra que precisa bater ("reunioes" e "reuniao"). */
-  PREFIXO_MIN: 4,
-  SUFIXO_SOLTO: 3,
-  PALAVRAS_VAZIAS: Object.freeze(
-    'a o e as os um uma de da do das dos em no na para por com'.split(' '),
-  ),
-  /** Aparecem em qualquer pedido: sozinhas não escolhem um template pelo nome. */
-  PALAVRAS_GENERICAS: Object.freeze(['lembrete', 'template', 'mensagem', 'aviso']),
-  ORDINAIS: Object.freeze({
-    primeiro: 1,
-    segundo: 2,
-    terceiro: 3,
-    quarto: 4,
-    quinto: 5,
-    sexto: 6,
-    setimo: 7,
-    oitavo: 8,
-    nono: 9,
-    decimo: 10,
-  }),
   /** Texto com menos palavras que isto aparece por acaso no pedido: segue como sugestão. */
   PALAVRAS_DO_TEXTO_DITADO: 2,
 });

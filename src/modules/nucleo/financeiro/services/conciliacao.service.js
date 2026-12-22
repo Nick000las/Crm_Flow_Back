@@ -136,13 +136,14 @@ export async function listarLinhas(ctx, filtro) {
  * @param {Contexto} ctx
  * @param {import('../adapters/extrato.repository.js').LinhaDoExtrato} linha
  * @param {string} baixaId
+ * @param {{ comissoes?: object[], semRegra?: object[] }} [gerado] o que a baixa nova gerou (M7.4)
  */
-async function resultadoDaConciliacao(ctx, linha, baixaId) {
+async function resultadoDaConciliacao(ctx, linha, baixaId, { comissoes, semRegra } = {}) {
   const [baixa] = await listarBaixas(ctx.tenantId, { id: baixaId });
 
   return {
     linha: linhaParaApi(await lerLinha(ctx.tenantId, linha.id)),
-    baixa: baixaParaApi(baixa),
+    baixa: { ...baixaParaApi(baixa), ...(comissoes && { comissoes, semRegra }) },
   };
 }
 
@@ -196,7 +197,7 @@ async function conciliarComLancamento(ctx, linha, corpo) {
     }
   }
 
-  return resultadoDaConciliacao(ctx, linha, baixa.id);
+  return resultadoDaConciliacao(ctx, linha, baixa.id, baixa);
 }
 
 /**

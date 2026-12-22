@@ -250,7 +250,8 @@ O marco entrega um núcleo financeiro genérico, igual para qualquer negócio, c
 
 **Pronto quando:** um tenant lança contas a pagar e a receber, dá baixa e vê o fluxo de caixa, uma regra de comissão configurada gera o lançamento certo, e a Matiz lança o próprio faturamento nesse módulo.
 
-- [x] Núcleo entregue (M7.1, 19/12/2026): um tenant lança contas a pagar e a receber (avulsas, parceladas ou recorrentes), dá baixa (parcial, com juros, com desconto, com comprovante, com estorno), transfere entre contas e vê o fluxo de caixa realizado e previsto no fuso dele. Só o DONO usa, e o módulo exige o CRM. A conciliação (M7.2, 21/12/2026) importa o extrato em OFX ou CSV, sugere o par (valor exato, ±3 dias) e o usuário confirma. A Matiz como tenant (M7.3, 21/12/2026): o pagamento manual de um cliente vira, sozinho, um lançamento a receber quitado no financeiro do tenant interno. Falta a regra de comissão (M7.4). Detalhes e evidência em `docs/negocio/plano-sprint-negocio.md` (M7).
+- [x] Núcleo entregue (M7.1, 19/12/2026): um tenant lança contas a pagar e a receber (avulsas, parceladas ou recorrentes), dá baixa (parcial, com juros, com desconto, com comprovante, com estorno), transfere entre contas e vê o fluxo de caixa realizado e previsto no fuso dele. Só o DONO usa, e o módulo exige o CRM. A conciliação (M7.2, 21/12/2026) importa o extrato em OFX ou CSV, sugere o par (valor exato, ±3 dias) e o usuário confirma. A Matiz como tenant (M7.3, 21/12/2026): o pagamento manual de um cliente vira, sozinho, um lançamento a receber quitado no financeiro do tenant interno. Detalhes e evidência em `docs/negocio/plano-sprint-negocio.md` (M7).
+- [x] Comissão entregue no back (M7.4, 21/12/2026): o DONO cria a regra (percentual ou valor fixo, com custo e taxa do cartão opcionais, por pessoa, especialidade, convênio ou categoria), marca na conta quem recebe, e cada pagamento do cliente gera a conta a pagar da comissão. Estorno cancela a não paga e avisa quando já foi paga. Falta o front.
 
 ## Marco 8 — Tradutor de regras e assistente de configuração
 
@@ -289,6 +290,7 @@ O marco entrega a capacidade transversal que transforma uma descrição em lingu
 
 - [x] M8.1 entregue (21/12/2026): o registro de tipos de regra (cada módulo registra os seus, validado na partida) e a regra versionada do tenant (rascunho, prévia com exemplo numérico, ativação, versões imutáveis, restaurar, limites 100 e 50). Regra que mexe com dinheiro só ativa com a confirmação da prévia e vale dali em diante; restaurar uma de dinheiro vira rascunho. Só o DONO. Ainda sem tipo real (o repasse/comissão é o M7.4) e sem IA (M8.2); alertas e lembretes no M8.3. Detalhes em `docs/negocio/plano-sprint-negocio.md` (M8).
 - [x] M8.2 entregue no back (21/12/2026): o assistente dentro da tela de lembretes, sem página nova. O DONO descreve em português; o assistente pergunta o que falta, sugere assunto e texto, mostra a prévia (e o antes, ao alterar) e a tela salva pela rota de sempre. O que ele não configura vira demanda para o MASTER. Usa o teto de IA do atendimento. Falta provar com um modelo de IA real e o front.
+- [x] A regra de repasse em português (M7.4, 21/12/2026): o cliente descreve a comissão, vê a prévia com exemplo numérico, confirma, o cálculo real sai igual ao exemplo e dá para restaurar a versão anterior. Provado com respostas de IA simuladas. Alertas e lembretes do tenant seguem para o M8.3.
 
 ## Marco 9 — Módulo SaaS: cobrança e assinaturas
 
@@ -400,10 +402,10 @@ Estas são as perguntas que travam os marcos; marque as que forem respondidas.
 
 **Marco 8 — Tradutor de regras**
 
-- [ ] Interface do assistente: chat, formulário ou os dois.
+- [x] Interface do assistente: chat, formulário ou os dois. — Decidido (21/12): dentro das telas que já existem, sem página nova.
 - [ ] Custo por regra criada: incluído no plano ou medido.
-- [ ] Quem confirma regra que mexe com dinheiro.
-- [ ] Regra nova vale só dali em diante ou recalcula o passado.
+- [x] Quem confirma regra que mexe com dinheiro. — Decidido (21/12): só o DONO, vendo a prévia.
+- [x] Regra nova vale só dali em diante ou recalcula o passado. — Decidido (21/12): só dali em diante.
 
 **Marco 9 — Módulo SaaS**
 

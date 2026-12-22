@@ -99,6 +99,57 @@ export const MANUTENCAO_FINANCEIRO = Object.freeze({ INTERVALO_DO_JOB_MS: 3_600_
  */
 export const CHAVES_DO_OUTRO = Object.freeze(['outras_receitas', 'outras_despesas']);
 
+/** Comissão e repasse (M7.4). */
+export const COMISSAO = Object.freeze({
+  TIPO_DE_REGRA: `${MODULO_FINANCEIRO}.comissao`,
+  CATEGORIA_CHAVE: 'comissoes',
+  MAX_PROFISSIONAIS_POR_CONTA: 20,
+  MAX_DIAS_DO_VENCIMENTO: 365,
+  /** Percentuais com até 2 casas: a conta usa centésimos de ponto inteiros. */
+  CENTESIMOS: 100,
+  PARTE_INTEIRA: 100,
+  EXEMPLO: { VALOR_CENTAVOS: 100_000, CUSTO_CENTAVOS: 20_000, PERCENTUAL: 10 },
+});
+
+export const TIPOS_DE_CLASSIFICACAO = Object.freeze({
+  ESPECIALIDADE: 'especialidade',
+  CONVENIO: 'convenio',
+});
+
+export const TIPOS_DE_CALCULO = Object.freeze({ PERCENTUAL: 'percentual', FIXO: 'fixo' });
+
+export const VENCIMENTOS_DA_COMISSAO = Object.freeze({
+  MESMO_DIA: 'mesmo_dia',
+  DIAS_DEPOIS: 'dias_depois',
+  DIA_DO_MES_SEGUINTE: 'dia_do_mes_seguinte',
+});
+
+/** `pendente`: o pagamento de origem foi estornado depois de a comissão ser paga. */
+export const ESTADOS_DA_COMISSAO = Object.freeze({
+  GERADA: 'gerada',
+  CANCELADA: 'cancelada',
+  PENDENTE: 'pendente',
+  RESOLVIDA: 'resolvida',
+});
+
+export const MENSAGENS_DA_COMISSAO = Object.freeze({
+  PROFISSIONAL_NAO_ENCONTRADO: 'Profissional não encontrado',
+  PROFISSIONAL_REPETIDO: 'Já existe um profissional com este nome ou ligado a este usuário',
+  PROFISSIONAL_INVALIDO: 'Profissional não encontrado ou arquivado',
+  USUARIO_INVALIDO: 'Usuário não encontrado',
+  CLASSIFICACAO_NAO_ENCONTRADA: 'Especialidade ou convênio não encontrado',
+  CLASSIFICACAO_REPETIDA: 'Já existe um cadastro com este nome',
+  ESPECIALIDADE_INVALIDA: 'Especialidade não encontrada ou arquivada',
+  CONVENIO_INVALIDO: 'Convênio não encontrado ou arquivado',
+  CATEGORIA_INVALIDA: 'Categoria de receita não encontrada ou arquivada',
+  SO_A_RECEBER: 'Só a conta a receber gera comissão',
+  PESSOA_REPETIDA: 'A mesma pessoa aparece mais de uma vez',
+  PARTES: 'As partes têm de somar 100%',
+  COMISSAO_NAO_ENCONTRADA: 'Comissão não encontrada',
+  NAO_PENDENTE: 'Esta comissão não está pendente',
+  CANCELADA_NAO_VOLTA: 'Esta comissão foi cancelada: o pagamento que a gerou foi estornado',
+});
+
 /** Lista padrão semeada pelo reconcile (decisão do dono, 19/12). */
 export const CATEGORIAS_PADRAO = Object.freeze([
   { chave: 'venda_servico', tipo: TIPOS_DE_CATEGORIA.RECEITA, nome: 'Venda de serviço' },
@@ -133,7 +184,7 @@ export const MENSAGENS = Object.freeze({
   CONTA_INVALIDA: 'Conta não encontrada ou arquivada',
   PESSOA_INVALIDA: 'Pessoa não encontrada no CRM',
   COM_BAIXA_SO_DESCRITIVO:
-    'Este lançamento tem baixa: estorne as baixas antes de mudar valor ou vencimento',
+    'Este lançamento tem baixa: estorne as baixas antes de mudar valor, vencimento ou comissão',
   COM_BAIXA_NAO_EXCLUI: 'Este lançamento tem baixa: estorne as baixas antes de excluir',
   NA_LIXEIRA: 'Este lançamento está na lixeira',
   QUITADO: 'Este lançamento já está quitado',

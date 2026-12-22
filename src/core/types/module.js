@@ -254,7 +254,13 @@ function assertProvedores(chaveDoModulo, contrato, provedores, identificadores, 
  * @property {{ safeParse: (valor: unknown) => { success: boolean, data?: any, error?: any } }} schema
  *   esquema zod dos `dados`
  * @property {unknown} exemplo  `dados` válidos, para a tela e para a conferência na partida
- * @property {(dados: any) => { texto: string, exemplo: unknown }} previa
+ * @property {(dados: any, contexto?: any) => { texto: string, exemplo: unknown }} previa  sem
+ *   `contexto` só na conferência da partida
+ * @property {(tx: import('@prisma/client').Prisma.TransactionClient, tenantId: string,
+ *   dados: any) => Promise<any>} [contexto]  confere o que os `dados` referenciam no tenant
+ *   (`AppError` se não existe) e devolve o que a prévia precisa, como nomes
+ * @property {(dados: any, outra: any) => boolean} [conflita]  duas regras do tipo que não podem
+ *   ficar ativas juntas (409 ao ativar a segunda)
  */
 
 /**
@@ -300,7 +306,8 @@ function assertProvedores(chaveDoModulo, contrato, provedores, identificadores, 
  * @property {string} tenantId
  * @property {string} userId
  * @property {Exclude<Role, 'BOT' | 'SUPORTE'>} role
- * @property {{ id: string, modo: string, masterId: string, expiraEm?: string }} [impersonacao]
+ * @property {{ id: string, modo: string, masterId: string, expiraEm?: string,
+ *   modulosSensiveis?: string[] }} [impersonacao]
  * @property {{ ate: string }} [janelaExportacao]  tenant cancelado há menos de 30 dias (M5):
  *   só o DONO, e só nas rotas `ROTA_DA_JANELA_DE_EXPORTACAO` (`#core/tenant/status-acesso.js`)
  */
@@ -495,6 +502,12 @@ function assertTiposDeRegra(chaveDoModulo, tipos) {
 
     if (typeof tipo.previa !== 'function') {
       throw invalido(`"${tipo.tipo}" exige a função \`previa(dados)\``);
+    }
+
+    for (const gancho of ['contexto', 'conflita']) {
+      if (tipo[gancho] !== undefined && typeof tipo[gancho] !== 'function') {
+        throw invalido(`"${tipo.tipo}": \`${gancho}\` deve ser função`);
+      }
     }
 
     const conferido = tipo.schema.safeParse(tipo.exemplo);

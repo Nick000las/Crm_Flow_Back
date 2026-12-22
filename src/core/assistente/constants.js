@@ -15,6 +15,32 @@ export const LIMITES_DO_ASSISTENTE = Object.freeze({
   TENTATIVAS: 2,
 });
 
+/** Como ler o nome ou o número de uma opção no que o cliente escreveu (`citacao.js`). */
+export const LEITURA_DE_OPCOES = Object.freeze({
+  /** O começo da palavra que precisa bater ("reunioes" e "reuniao"). */
+  PREFIXO_MIN: 4,
+  SUFIXO_SOLTO: 3,
+  PALAVRAS_VAZIAS: Object.freeze(
+    'a o e as os um uma de da do das dos em no na para por com'.split(' '),
+  ),
+  /** Aparecem em qualquer pedido: sozinhas não escolhem um template pelo nome. */
+  PALAVRAS_GENERICAS: Object.freeze(['lembrete', 'template', 'mensagem', 'aviso']),
+  /** Vêm antes do nome da pessoa e não a identificam. */
+  TITULOS: Object.freeze('dr dra doutor doutora sr sra senhor senhora prof profa'.split(' ')),
+  ORDINAIS: Object.freeze({
+    primeiro: 1,
+    segundo: 2,
+    terceiro: 3,
+    quarto: 4,
+    quinto: 5,
+    sexto: 6,
+    setimo: 7,
+    oitavo: 8,
+    nono: 9,
+    decimo: 10,
+  }),
+});
+
 export const AUTOR = Object.freeze({ CLIENTE: 'cliente', ASSISTENTE: 'assistente' });
 
 export const SITUACAO = Object.freeze({

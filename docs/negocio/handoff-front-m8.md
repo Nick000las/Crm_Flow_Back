@@ -104,9 +104,9 @@ Plano: docs/negocio/plano-sprint-negocio.md (M8). Documento do dono: docs/Matiz 
 
 ## O que é
 
-Uma camada genérica de **regras configuráveis por empresa**, com rascunho, prévia, versões e restauração. Cada módulo registra os seus **tipos** de regra (o repasse e a comissão do financeiro serão o primeiro, no M7.4). Hoje ainda não há tipo real: `GET /regras/tipos` devolve uma lista vazia até um módulo registrar o seu.
+Uma camada genérica de **regras configuráveis por empresa**, com rascunho, prévia, versões e restauração. Cada módulo registra os seus **tipos** de regra (o primeiro é a comissão do financeiro, `financeiro.comissao`; ver M7.4 em `handoff-front-m7.md`). `GET /regras/tipos` traz só os tipos dos módulos contratados.
 
-- **Só o DONO** usa. OPERADOR e MASTER recebem `403 FORBIDDEN` em todas as rotas. A sessão de suporte (impersonação) pode ler, mas não escreve (`403`).
+- **Só o DONO** usa. OPERADOR e MASTER recebem `403 FORBIDDEN` em todas as rotas. A sessão de suporte (impersonação) pode ler, mas não escreve (`403`). Regra de módulo sensível (o financeiro) ela só lê se o DONO concedeu o módulo; senão, some das listas e dá `403 IMPERSONACAO_MODULO_NEGADO` pelo id.
 - Cada tipo pertence a um módulo; sem o módulo contratado, criar regra do tipo dá `403 MODULE_NOT_ENABLED`.
 
 ## Ciclo da regra

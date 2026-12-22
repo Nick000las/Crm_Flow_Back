@@ -1,21 +1,14 @@
 /**
- * @file O que o cliente escreveu diz sobre um lembrete (M8.2): tempo, canal, ligar ou desligar,
- * nomes e o número de uma opção. Funções puras sobre texto já normalizado
+ * @file O que o cliente escreveu diz sobre um lembrete (M8.2): tempo, canal, ligar ou desligar
+ * e o tipo de tarefa. Funções puras sobre texto já normalizado
  * (`#core/assistente/conversa.js`). Na dúvida devolvem "não disse", e o assistente pergunta.
  */
+import { opcoesDitas, palavras } from '#core/assistente/citacao.js';
 import { normalizar } from '#core/assistente/conversa.js';
 
 import { CANAIS_LEMBRETE, LEITURA_DE_CITACAO } from '../constants.js';
 
-const {
-  MINUTOS_DA_UNIDADE,
-  NUMEROS,
-  ORDINAIS,
-  PALAVRAS_VAZIAS,
-  PALAVRAS_GENERICAS,
-  PREFIXO_MIN,
-  SUFIXO_SOLTO,
-} = LEITURA_DE_CITACAO;
+const { MINUTOS_DA_UNIDADE, NUMEROS } = LEITURA_DE_CITACAO;
 
 const PADRAO_TEMPO = new RegExp(
   `(?<![\\p{L}\\p{N}])(\\d+|${Object.keys(NUMEROS).join('|')})\\s*(min|h|dia)(?:uto|r|ora)?s?(?![\\p{L}\\p{N}])`,
@@ -106,73 +99,6 @@ export function ativoDito(texto) {
   }
 
   return PADRAO_LIGAR.test(texto) ? true : null;
-}
-
-/**
- * O número da opção, quando a mensagem é só a resposta a uma lista numerada ("2)", "o segundo").
- *
- * @param {string} fala
- * @returns {number | null}
- */
-export function numeroDaOpcao(fala) {
-  const [, numero] =
-    /^(?:quero |e |pode ser )?(?:[oa] )?(?:numero |opcao |lembrete )?(\d{1,2}|\p{L}+)$/u.exec(
-      fala.replace(/[^\p{L}\p{N}\s]|[ºª]/gu, '').trim(),
-    ) ?? [];
-
-  return ORDINAIS[numero?.replace(/a$/u, 'o')] ?? (Number(numero) || null);
-}
-
-/** @param {string} texto */
-const palavras = (texto) =>
-  normalizar(texto)
-    .replace(/\be-?\s?mail/gu, 'email')
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((palavra) => palavra && !PALAVRAS_VAZIAS.includes(palavra));
-
-/** "reunioes" vale por "reuniao" (compara o começo); palavra curta ("rh", "v2") só inteira. */
-const mesmaPalavra = (/** @type {string} */ dita, /** @type {string} */ doNome) =>
-  doNome.length < PREFIXO_MIN
-    ? dita === doNome
-    : dita.startsWith(doNome.slice(0, Math.max(PREFIXO_MIN, doNome.length - SUFIXO_SOLTO)));
-
-/**
- * As opções cujo nome aparece no trecho. "Reunião online" dita por inteiro vence "Reunião", e
- * "Reunião" vence a "Reunião online" dita pela metade. Palavra genérica ("lembrete") sozinha não
- * escolhe nada, a não ser que o trecho seja o nome inteiro.
- *
- * @template T
- * @param {string} trecho
- * @param {T[]} opcoes
- * @param {(opcao: T) => string} nomeDe
- * @returns {T[]}
- */
-export function opcoesDitas(trecho, opcoes, nomeDe) {
-  const doTrecho = palavras(trecho);
-  const achadas = opcoes
-    .map((opcao) => {
-      const doNome = palavras(nomeDe(opcao));
-      const ditas = doNome.filter((nome) => doTrecho.some((dita) => mesmaPalavra(dita, nome)));
-      const vale =
-        ditas.some((palavra) => !PALAVRAS_GENERICAS.includes(palavra)) ||
-        (ditas.length > 0 && doTrecho.join(' ') === doNome.join(' '));
-
-      return { opcao, ditas, inteira: ditas.length === doNome.length, vale };
-    })
-    .filter(({ vale }) => vale);
-
-  return achadas
-    .filter(
-      (achada) =>
-        !achadas.some(
-          (outra) =>
-            outra !== achada &&
-            outra.inteira &&
-            achada.ditas.every((palavra) => outra.ditas.includes(palavra)) &&
-            (!achada.inteira || outra.ditas.length > achada.ditas.length),
-        ),
-    )
-    .map(({ opcao }) => opcao);
 }
 
 /**

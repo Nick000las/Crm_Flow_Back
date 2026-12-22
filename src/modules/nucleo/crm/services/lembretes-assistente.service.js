@@ -3,6 +3,7 @@
  * sabe da empresa, o que precisa ter sido dito pelo cliente e a prévia. Confere com as mesmas
  * validações da rota da tela, que é quem grava depois da confirmação.
  */
+import { numeroDaOpcao, opcoesDitas } from '#core/assistente/citacao.js';
 import { ACAO } from '#core/assistente/constants.js';
 import { normalizar } from '#core/assistente/conversa.js';
 import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
@@ -31,8 +32,6 @@ import {
   ativoDito,
   canalDito,
   minutosDitos,
-  numeroDaOpcao,
-  opcoesDitas,
   tiposDitos,
 } from './lembretes-citacao.service.js';
 import { renderizarTextoLembrete } from './lembretes-texto.service.js';

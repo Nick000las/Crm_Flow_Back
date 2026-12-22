@@ -942,9 +942,51 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - **Base:** juros não entram; desconto dado ao cliente reduz a base.
 - **Taxa de cartão:** opcional por regra, com uma taxa para crédito e outra para débito.
 - **Limites da regra:** pessoa, categoria da receita, especialidade (do profissional) e convênio (da conta).
-- **Regras sobrepostas:** vale a mais específica; duas igualmente específicas não ficam ativas juntas.
+- **Regras sobrepostas:** vale a mais específica, por ordem fixa: pessoa > especialidade > convênio > categoria. Só não ficam ativas juntas duas regras com exatamente os mesmos limites.
+- **Divisão:** ao marcar mais de uma pessoa, informa-se a parte de cada uma, somando 100%; a comissão de cada uma é a da regra dela vezes a parte. Conta de R$ 1.000, regra de 40%, partes 60/40: R$ 240 e R$ 160.
+- **Parcelado:** valor fixo e custo são da venda inteira, divididos entre as parcelas. Na recorrência, cada ocorrência conta como uma venda.
+- **Desconto que quita:** abate o custo inteiro e paga o fixo inteiro. R$ 1.000 quitados por R$ 900, custo de R$ 200, 40%: base de R$ 700, comissão de R$ 280.
 - **Vencimento:** definido na regra (mesmo dia, N dias depois ou dia fixo do mês seguinte).
 - **Estorno da baixa:** cancela a comissão ainda não paga; se já foi paga, o caixa não muda e aparece uma pendência para o DONO.
+
+**Desenho**
+- **Conta a receber:** uma coluna `comissao` (JSONB) no lançamento e no modelo da série: pessoas e partes, custo e convênio. As parcelas, a recorrência e a edição a carregam pelos caminhos que já existiam.
+- **Cadastros:** `fin_profissional` (com ou sem usuário, com especialidade) e `fin_classificacao` (especialidade e convênio). Só se arquivam.
+- **Regra:** tipo `financeiro.comissao` no registro do M8.1, sensível. O core ganhou dois ganchos opcionais por tipo: `contexto` (confere os ids e dá os nomes à prévia) e `conflita` (409 `REGRA_CONFLITO` ao ativar), com a trava do tenant.
+- **Cálculo:** inteiro exato (BigInt), arredondado uma vez no acumulado. A baixa gera o devido com ela menos o devido sem ela, e por isso pagamentos em partes somam o mesmo que um só. A prévia usa a mesma função.
+- **Geração:** na transação da baixa (tela e conciliação), com `fin_comissao` ligando baixa, regra e versão, números usados e a conta a pagar. O pagamento de clientes da Matiz (M7.3) grava a baixa por outro caminho e não gera comissão, porque essas contas não têm pessoa marcada.
+- **Assistente:** alvo `financeiro.comissao`. Todo campo de dinheiro tem de ter sido dito; nome, custo ou taxa citado que ficou fora da regra impede a proposta. Os leitores de nomes foram do CRM para `#core/assistente/citacao.js`.
+
+**Escolhas minhas, para o dono conferir**
+- Comissão paga **em parte** conta como paga no estorno: vira pendência.
+- Pessoa marcada sem regra: a baixa passa, nada é gerado e a tela recebe `semRegra` para avisar.
+- Com baixa ativa, quem recebe, custo e convênio não mudam (como valor e vencimento).
+- A especialidade que vale é a do profissional no momento da baixa.
+- Profissional arquivado que já estava marcado numa conta continua gerando comissão nela.
+- Comissão `resolvida` cujo pagamento é estornado depois vira `cancelada`.
+- Suporte sem a concessão do financeiro não lê as regras de comissão, nem pela rota do core.
+
+**Critérios (evidência: `comissao.db.test.js`, 26 testes no banco; `comissao.calculo.test.js` e `comissao-assistente.service.test.js`)**
+- [x] A baixa gera a conta a pagar certa: percentual, fixo, custo, taxa, divisão, vencimento.
+- [x] Pagamento em partes soma o mesmo que o pagamento único, inclusive com baixas ao mesmo tempo.
+- [x] Parcelado e recorrência seguem as decisões; juros não entram; desconto reduz a base.
+- [x] Prioridade pessoa > especialidade > convênio > categoria; limites iguais não ficam ativos juntos, nem ativando ao mesmo tempo.
+- [x] A prévia e a baixa real dão o mesmo valor; restaurar uma versão exige confirmar de novo e volta a calcular como antes.
+- [x] Mudar a regra só vale dali em diante; a mesma chave repetida gera uma comissão só.
+- [x] Estorno cancela a não paga, deixa pendência na paga, e nunca deixa uma paga como cancelada.
+- [x] OPERADOR recebe 403; outra empresa não vê; suporte só com a concessão (`financeiro.db.test.js`).
+- [x] Pelo assistente: descreve em português, ele pergunta o que falta, confirma, e a baixa real bate com o exemplo.
+- **Vermelho:** `m74-red0.txt` (23 testes de banco sem rota) no scratchpad; depois, 11 testes para os achados da 1ª revisão e 8 para os da 2ª, todos vistos falhando antes da correção.
+- **Revisão Sonnet (1ª rodada), corrigidos:** (altos) suporte sem concessão lia as regras; "Paulo" valia por "Paula" e "15 dias" pela "Carla Dias"; "todo dia 5" valia por "para todos"; (médios e baixos) categoria e taxa citadas sumiam, pergunta do custo sem saída, estorno depois de resolver, corrida ao restaurar da lixeira, ordem das chaves do JSONB, convênio aceito como pessoa, `semRegra` perdido na conciliação.
+- **Revisão Sonnet (2ª rodada, a última), corrigidos:** (altos) alteração sem saída quando o modelo repetia um valor que não mudou; "todos os atendimentos" apagava a conferência do nome já dito; (médios) nomes com o mesmo começo, pessoa trocada que sumia na alteração, "40% mais R$ 50" salvo só como 40%, custo ou taxa com valor fixo, alcance da negação, "dias úteis", "deste mês" e "aumenta 5%", "João e Pedro" lido como "João Pedro". Estas correções não passaram por uma terceira revisão (limite de 2).
+- **Evidência:** suíte completa com banco em 21/12/2026: 4777 testes passaram e 37 foram pulados. CRM e atendimento rodaram antes das correções da 2ª revisão; delas, só a leitura de nomes toca o CRM, e os testes de lembrete rodaram de novo. Um teste de eventos (`eventos.db.test.js`) falhou com os grupos em paralelo e passou 3 vezes sozinho e na nova rodada.
+- **Não corrigido (registrado):** arredondamento de um centavo por parcela e por pessoa; `semRegra` vem vazio quando a mesma chave é repetida.
+- **Não provado:** a qualidade com um modelo de IA real (sem `IA_*` no ambiente local).
+
+**Para o dono decidir**
+1. Cliente paga parte sem desconto, a comissão é paga, e depois quita com desconto grande: a comissão já paga pode ficar maior que a devida. Hoje nada avisa.
+2. Resolver a pendência de uma comissão paga em parte deixa o saldo da conta a pagar em aberto. Fechar junto ou manter?
+3. Um pedido de comissão que o assistente não configura vira demanda, e o MASTER lê o texto (com nome e percentual) sem a concessão do financeiro. Manter?
 
 ### M8: tradutor de regras e assistente
 
@@ -1012,10 +1054,10 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - O versionamento segue o padrão `crm_form_version` e ganha a ação de restaurar.
 
 **Aceite (do documento do dono)**
-- [ ] A regra de repasse descrita em português vira uma prévia com exemplo numérico.
-- [ ] A regra só é ativada depois da confirmação.
-- [ ] O cálculo real dá o mesmo resultado do exemplo.
-- [ ] É possível restaurar a versão anterior.
+- [x] A regra de repasse descrita em português vira uma prévia com exemplo numérico (M7.4, `comissao.db.test.js`, "assistente"; com respostas de IA simuladas).
+- [x] A regra só é ativada depois da confirmação (M8.1, `regras.db.test.js`; M7.4).
+- [x] O cálculo real dá o mesmo resultado do exemplo (M7.4, `comissao.db.test.js`).
+- [x] É possível restaurar a versão anterior (M8.1; com a comissão, M7.4).
 - [x] Quando falta um dado, o assistente pergunta em vez de assumir (M8.2, `assistente.db.test.js`).
 - [x] Um pedido que ele não configura vira uma demanda registrada (M8.2, `assistente.db.test.js`).
 

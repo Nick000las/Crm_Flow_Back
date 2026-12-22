@@ -6,6 +6,8 @@ import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
 
+import { acertarComissoes } from './comissao.repository.js';
+
 /** @param {unknown} valor */
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
@@ -70,7 +72,8 @@ async function baixaPelaChave(tx, tenantId, chave) {
 /**
  * Registra a baixa com o lançamento travado (`FOR UPDATE`), para que duas baixas simultâneas
  * nunca passem do saldo. `decidir` (o service) recebe o estado e devolve os dados a gravar, ou
- * lança o erro; se a chave já foi usada, devolve a baixa que existe sem gravar nada.
+ * lança o erro; se a chave já foi usada, devolve a baixa que existe sem gravar nada. `aoCriar`
+ * roda na mesma transação, só para a baixa nova.
  *
  * @param {string} tenantId
  * @param {{ lancamentoId: string, chave: string, contaId: string }} pedido
@@ -78,9 +81,12 @@ async function baixaPelaChave(tx, tenantId, chave) {
  *   forma: string, valorCentavos: number, jurosCentavos: number, descontoCentavos: number,
  *   data: string, criadoPor: string,
  * } | { repetida: LinhaDeBaixa }} decidir
- * @returns {Promise<{ baixa: LinhaDeBaixa, criada: boolean }>}
+ * @param {(tx: import('@prisma/client').Prisma.TransactionClient, baixa: LinhaDeBaixa) =>
+ *   Promise<T>} aoCriar
+ * @template T
+ * @returns {Promise<{ baixa: LinhaDeBaixa, criada: boolean, resultado?: T }>}
  */
-export function registrarBaixa(tenantId, { lancamentoId, chave, contaId }, decidir) {
+export function registrarBaixa(tenantId, { lancamentoId, chave, contaId }, decidir, aoCriar) {
   return getTenantClient(tenantId, async (tx) => {
     // Trava primeiro e soma depois, em comandos separados: a soma enxerga a baixa que outra
     // transação gravou enquanto esta esperava a trava (a mesma consulta veria a foto antiga).
@@ -186,7 +192,9 @@ export function registrarBaixa(tenantId, { lancamentoId, chave, contaId }, decid
         AND id = ${linha.id}::uuid
     `;
 
-    return { baixa: baixa(criada), criada: true };
+    const nova = baixa(criada);
+
+    return { baixa: nova, criada: true, resultado: await aoCriar(tx, nova) };
   });
 }
 
@@ -223,7 +231,8 @@ export function listarBaixas(tenantId, { lancamentoId, id }) {
 }
 
 /**
- * Estorna a baixa ainda ativa.
+ * Estorna a baixa ainda ativa e acerta as comissões ligadas a ela. O lançamento é travado antes,
+ * como na baixa: as duas nunca correm juntas.
  *
  * @param {string} tenantId
  * @param {string} id
@@ -232,6 +241,20 @@ export function listarBaixas(tenantId, { lancamentoId, id }) {
  */
 export function estornarBaixa(tenantId, id, { usuarioId, motivo }) {
   return getTenantClient(tenantId, async (tx) => {
+    await tx.$queryRaw`
+      SELECT
+        l.id
+      FROM
+        modulo_financeiro.fin_lancamento l
+        JOIN modulo_financeiro.fin_baixa b ON b.tenant_id = l.tenant_id
+        AND b.lancamento_id = l.id
+      WHERE
+        b.tenant_id = ${tenantId}::uuid
+        AND b.id = ${id}::uuid
+      FOR UPDATE OF
+        l
+    `;
+
     const [linha] = await tx.$queryRaw`
       UPDATE modulo_financeiro.fin_baixa
       SET
@@ -243,10 +266,12 @@ export function estornarBaixa(tenantId, id, { usuarioId, motivo }) {
         AND id = ${id}::uuid
         AND estornada_em IS NULL
       RETURNING
-        id
+        lancamento_id
     `;
 
     if (linha) {
+      await acertarComissoes(tx, tenantId, { baixaId: id, lancamentoId: linha.lancamento_id });
+
       return 'estornada';
     }
 

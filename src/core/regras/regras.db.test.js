@@ -425,7 +425,8 @@ rodar('M8.1: regras versionadas no banco', { timeout: TIMEOUT_MS }, () => {
 
     expect(versao).toMatchObject({
       textoOriginal: 'dê 15% ao profissional',
-      origem: 'dono',
+      // Texto do cliente junto: quem escreveu foi o assistente (M8.2).
+      origem: 'assistente',
       criadaPor: t.dono.userId,
       confirmadaPor: t.dono.userId,
     });

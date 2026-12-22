@@ -30,10 +30,10 @@ export function dividirParcelas(totalCentavos, quantidade) {
 }
 
 /** @param {string} dia `AAAA-MM-DD` */
-const emUtc = (dia) => new Date(`${dia}T00:00:00Z`);
+export const emUtc = (dia) => new Date(`${dia}T00:00:00Z`);
 
 /** @param {Date} data */
-const paraDia = (data) => data.toISOString().slice(0, TAMANHO_DO_DIA_ISO);
+export const paraDia = (data) => data.toISOString().slice(0, TAMANHO_DO_DIA_ISO);
 
 /**
  * Soma meses a um dia; se o mês de chegada for mais curto, cai no último dia dele.
