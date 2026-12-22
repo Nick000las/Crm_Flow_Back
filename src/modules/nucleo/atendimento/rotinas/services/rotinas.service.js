@@ -89,7 +89,7 @@ const LIMITES_NA_RESPOSTA = Object.freeze({
  * @param {string} mensagem
  * @param {string} [campo]
  */
-function conflito(codigo, mensagem, campo) {
+export function conflito(codigo, mensagem, campo) {
   return new AppError({
     statusCode: HTTP_STATUS.CONFLICT,
     code: ERROR_CODES.RESOURCE_CONFLICT,
@@ -99,7 +99,8 @@ function conflito(codigo, mensagem, campo) {
   });
 }
 
-const naoEncontrada = () => erroNaoEncontrado('Rotina não encontrada. Ela pode ter sido apagada');
+export const naoEncontrada = () =>
+  erroNaoEncontrado('Rotina não encontrada. Ela pode ter sido apagada');
 
 /** @param {unknown} valor */
 function listaDeFerramentas(valor) {
@@ -165,7 +166,7 @@ export function conferirFerramentas(ferramentas) {
  * @param {ConteudoDaRotina} conteudo
  * @returns {ConteudoDaRotina}
  */
-function conteudoParaGravar(conteudo) {
+export function conteudoParaGravar(conteudo) {
   return {
     titulo: conteudo.titulo,
     quandoUsar: conteudo.quandoUsar,

@@ -72,6 +72,8 @@ export const ACOES_DA_VERSAO = Object.freeze({
   EDITADA: 'editada',
   ATIVADA: 'ativada',
   DESATIVADA: 'desativada',
+  /** O rascunho virou a versão em vigor (S3-E04, migration 0215). */
+  PUBLICADA: 'publicada',
 });
 
 /** `rotinas_uso.situacao`: a rotina na rodada (entrada do S2-A03, saída do AJ07). */
@@ -188,6 +190,10 @@ export const CONFLITOS_DA_ROTINA = Object.freeze({
   TITULO_REPETIDO: 'titulo_repetido',
   LIMITE_DE_ROTINAS: 'limite_de_rotinas',
   LIMITE_DE_ATIVAS: 'limite_de_ativas',
+  /** O rascunho foi salvo ou descartado em outro lugar (S3-E04). */
+  RASCUNHO_DESATUALIZADO: 'RASCUNHO_DESATUALIZADO',
+  /** Falta preencher algo do fluxo para publicar (S3-E04). */
+  FLUXO_INCOMPLETO: 'FLUXO_INCOMPLETO',
   VERSAO_DESATUALIZADA: 'versao_desatualizada',
 });
 

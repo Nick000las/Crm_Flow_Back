@@ -1,0 +1,240 @@
+{
+  "esquema": 1,
+  "nos": [
+    {
+      "id": "inicio",
+      "tipo": "trigger",
+      "posicao": {
+        "x": 0,
+        "y": 0
+      },
+      "dados": {
+        "quandoUsar": "quando o cliente pedir orçamento ou quiser marcar uma avaliação"
+      }
+    },
+    {
+      "id": "cidade",
+      "tipo": "question",
+      "posicao": {
+        "x": 0,
+        "y": 180
+      },
+      "dados": {
+        "texto": "Em qual cidade você está?",
+        "campo": "cidade",
+        "resposta": {
+          "tipo": "livre",
+          "rotuloDoBotao": null,
+          "opcoes": []
+        }
+      }
+    },
+    {
+      "id": "assunto",
+      "tipo": "question",
+      "posicao": {
+        "x": 0,
+        "y": 360
+      },
+      "dados": {
+        "texto": "O que você precisa hoje?",
+        "campo": null,
+        "resposta": {
+          "tipo": "botoes",
+          "rotuloDoBotao": null,
+          "opcoes": [
+            {
+              "id": "orcamento",
+              "titulo": "Orçamento",
+              "descricao": null
+            },
+            {
+              "id": "avaliacao",
+              "titulo": "Marcar avaliação",
+              "descricao": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "etiqueta",
+      "tipo": "crm_action",
+      "posicao": {
+        "x": -320,
+        "y": 540
+      },
+      "dados": {
+        "ferramenta": "etiquetar",
+        "autonomia": "autonomo",
+        "instrucao": "Marque a conversa como pedido de orçamento",
+        "parametros": {
+          "etiquetaId": "22222222-2222-4222-8222-222222222222"
+        }
+      }
+    },
+    {
+      "id": "horarios",
+      "tipo": "schedule_action",
+      "posicao": {
+        "x": 0,
+        "y": 540
+      },
+      "dados": {
+        "ferramenta": "consultar_disponibilidade",
+        "autonomia": "sombra",
+        "instrucao": "Ofereça até três horários",
+        "parametros": {
+          "servicoId": "44444444-4444-4444-8444-444444444444"
+        }
+      }
+    },
+    {
+      "id": "duvidas",
+      "tipo": "ai_handoff_block",
+      "posicao": {
+        "x": 320,
+        "y": 540
+      },
+      "dados": {
+        "objetivo": "Entenda o que o cliente precisa e responda só com o que está na base de conhecimento.",
+        "ferramentas": [
+          {
+            "nome": "etiquetar",
+            "autonomia": "sombra"
+          }
+        ]
+      }
+    },
+    {
+      "id": "interesse",
+      "tipo": "condition",
+      "posicao": {
+        "x": 0,
+        "y": 720
+      },
+      "dados": {
+        "texto": "Veja se o cliente quer continuar",
+        "ramos": [
+          {
+            "id": "quer",
+            "quando": "o cliente quiser seguir com o atendimento"
+          }
+        ]
+      }
+    },
+    {
+      "id": "negocio",
+      "tipo": "crm_action",
+      "posicao": {
+        "x": -160,
+        "y": 900
+      },
+      "dados": {
+        "ferramenta": "mover_etapa",
+        "autonomia": "sombra",
+        "instrucao": "",
+        "parametros": {
+          "pipelineId": "11111111-1111-4111-8111-111111111111",
+          "etapa": "proposta"
+        }
+      }
+    },
+    {
+      "id": "equipe",
+      "tipo": "human_handoff",
+      "posicao": {
+        "x": -160,
+        "y": 1080
+      },
+      "dados": {
+        "instrucao": "Diga que alguém continua o atendimento em seguida",
+        "filaId": null
+      }
+    },
+    {
+      "id": "despedida",
+      "tipo": "ai_handoff_block",
+      "posicao": {
+        "x": 160,
+        "y": 900
+      },
+      "dados": {
+        "objetivo": "Agradeça e diga que a empresa está à disposição.",
+        "ferramentas": []
+      }
+    }
+  ],
+  "arestas": [
+    {
+      "id": "ligacao-1",
+      "de": "inicio",
+      "saida": "padrao",
+      "para": "cidade"
+    },
+    {
+      "id": "ligacao-2",
+      "de": "cidade",
+      "saida": "padrao",
+      "para": "assunto"
+    },
+    {
+      "id": "ligacao-3",
+      "de": "assunto",
+      "saida": "orcamento",
+      "para": "etiqueta"
+    },
+    {
+      "id": "ligacao-4",
+      "de": "assunto",
+      "saida": "avaliacao",
+      "para": "horarios"
+    },
+    {
+      "id": "ligacao-5",
+      "de": "assunto",
+      "saida": "padrao",
+      "para": "duvidas"
+    },
+    {
+      "id": "ligacao-6",
+      "de": "etiqueta",
+      "saida": "padrao",
+      "para": "interesse"
+    },
+    {
+      "id": "ligacao-7",
+      "de": "horarios",
+      "saida": "padrao",
+      "para": "interesse"
+    },
+    {
+      "id": "ligacao-8",
+      "de": "duvidas",
+      "saida": "padrao",
+      "para": "assunto"
+    },
+    {
+      "id": "ligacao-9",
+      "de": "interesse",
+      "saida": "quer",
+      "para": "negocio"
+    },
+    {
+      "id": "ligacao-10",
+      "de": "interesse",
+      "saida": "senao",
+      "para": "despedida"
+    },
+    {
+      "id": "ligacao-11",
+      "de": "negocio",
+      "saida": "padrao",
+      "para": "equipe"
+    }
+  ],
+  "fim": {
+    "quandoTermina": "quando o cliente for passado para a equipe ou se despedir",
+    "aoTerminar": "voltar_ao_fluxo"
+  }
+}

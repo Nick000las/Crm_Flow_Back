@@ -72,8 +72,8 @@ function validarMensagens(mensagens) {
  *
  * @param {{
  *   tenantId: string, conversaId?: string | null, mensagens: MensagemDaIA[], maxTokens?: number,
- *   modulo?: string,
- * }} pedido
+ *   modulo?: string, timeoutMs?: number,
+ * }} pedido  `timeoutMs` só para resposta longa (S3-E02); sem ele, `IA_PROVEDOR.TIMEOUT_MS`
  * @param {{ config?: ConfigDaIA }} [opcoes]  `config` injeta `IA_*` (testes); o padrão é o ambiente
  * @returns {Promise<SemIA | RespostaGerada>}
  */
@@ -84,6 +84,7 @@ export async function gerarRespostaIA(pedido, { config } = {}) {
     mensagens,
     maxTokens,
     modulo = USO_IA.MODULO_PADRAO,
+    timeoutMs,
   } = pedido ?? {};
 
   if (!uuidSchema.safeParse(tenantId).success) {
@@ -116,7 +117,7 @@ export async function gerarRespostaIA(pedido, { config } = {}) {
   let resposta;
 
   try {
-    resposta = await chamarIA({ baseUrl, apiKey, modelo, mensagens, maxTokens });
+    resposta = await chamarIA({ baseUrl, apiKey, modelo, mensagens, maxTokens, timeoutMs });
   } catch (erro) {
     const { codigo } = /** @type {{ codigo?: string }} */ (erro ?? {});
 

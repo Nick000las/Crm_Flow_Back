@@ -6,6 +6,7 @@
 import { definirGanchoDePausarOBot } from '#modules/nucleo/atendimento/ferramentas/api-do-crm.js';
 
 import { registrarRotasDosGatilhos } from './controllers/gatilhos.controller.js';
+import { registrarRotasDoRascunhoDosGatilhos } from './controllers/rascunho-dos-gatilhos.controller.js';
 import { definirGanchoDaRotinaPreferida } from './gancho-da-rotina.js';
 import { pararOBotPelaAprovacao, rotinaPreferidaDaConversa } from './services/gatilhos.service.js';
 
@@ -23,4 +24,5 @@ export function ligarGanchoDasEtapas() {
 export function registrarGatilhosDeEtapa(app) {
   ligarGanchoDasEtapas();
   registrarRotasDosGatilhos(app);
+  registrarRotasDoRascunhoDosGatilhos(app);
 }

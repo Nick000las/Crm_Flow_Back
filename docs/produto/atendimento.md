@@ -966,3 +966,12 @@ O dono marca arquivos (cardápio, tabela, catálogo, fotos) que a equipe e o bot
 ### Orçamento pelo bot (S2-D04, VEN-05)
 
 Duas ações novas na tela de Autonomia, desligadas por padrão e só com o orçamento do CRM contratado: "Montar orçamento" (itens do catálogo por id, preço e total do sistema, desconto acima do teto só com o dono) e "Enviar orçamento ao cliente" (PDF pela fila e pela janela de 24 h, sempre com aprovação). O bot passa a ver o orçamento atual da conversa (número, situação, itens e totais): ele é fonte da trava de afirmações e da precedência e fica na auditoria da rodada (id, número e total). Na conversa, o PDF enviado pelo bot ganha o rótulo "Orçamento nº X enviado". Nada disso muda a etapa nem cala o bot. Detalhe em [crm-orcamentos.md](crm-orcamentos.md) e no contrato (`docs/bot/contratos.md`).
+
+## Fluxo visual da rotina, rascunho e publicação (S3-E01, S3-E04, CFG-08, TST-03)
+
+> Migration `0215`. Contrato C18 em `docs/bot/contratos.md`. Só o DONO, com a flag `atendimento.ia`.
+
+- **O que faz:** o dono monta ou converte a rotina em um fluxo de blocos, guarda como rascunho e só quando publica o bot passa a segui-lo. Os gatilhos de etapa também têm rascunho e publicação.
+- **Antes de publicar:** o fluxo precisa estar completo e a conferência da configuração roda como se o rascunho já valesse (bloqueio impede; aviso pede confirmação). Depois de publicar, a tela pede para rodar os testes do bot.
+- **Limites:** um rascunho por rotina e um dos gatilhos por empresa. Se a versão em vigor mudar por fora, o rascunho não publica: descarte e refaça. Editar a rotina só no texto apaga o fluxo publicado.
+- **Código:** `atendimento/rotinas/fluxo/`, `rotinas/services/rascunhos.service.js`, `gatilhos-de-etapa/services/rascunho-dos-gatilhos.service.js`. Testes: `rotinas/controllers/fluxo.routes.test.js`, `rotinas/services/rascunhos.service.test.js` e `rotinas/rascunhos.db.test.js` (`CRM_DB_TESTS=1`).

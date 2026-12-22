@@ -10,7 +10,8 @@ export {
   ORIGENS_DO_ROTEAMENTO,
 } from './constants.js';
 // S3-C06: o cadastro do canal confere se a fila é do tenant.
-export { buscarFila } from './adapters/roteamento.repository.js';
+// S3-E01: o catálogo do fluxo da rotina lista as filas do tenant (`listarFilasParaFiltro`).
+export { buscarFila, listarFilasParaFiltro } from './adapters/roteamento.repository.js';
 export { decidirDestino, disponivelAgora, limiteEfetivo, temVaga } from './regras.js';
 export { avisoDeLimite, situacaoDosAtendentes } from './services/equipes.service.js';
 export {

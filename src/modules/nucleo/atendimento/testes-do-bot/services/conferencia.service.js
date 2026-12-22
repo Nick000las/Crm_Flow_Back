@@ -130,9 +130,10 @@ function etapasDosGatilhos(itens, funis) {
  * O retrato da configuração REAL do tenant (sempre pela RLS dele).
  *
  * @param {string} tenantId
+ * @param {{ etapas?: object[] }} [candidato]  `etapas`: os gatilhos a conferir no lugar dos gravados
  * @returns {Promise<import('../conferencia/regras-base.js').Retrato>}
  */
-export async function lerRetratoDaConfiguracao(tenantId) {
+export async function lerRetratoDaConfiguracao(tenantId, { etapas } = {}) {
   const catalogo = listarFerramentas();
   const [autonomias, rotinas, gatilhos, politicas, observacao, teto, contratado, funis] =
     await Promise.all([
@@ -182,7 +183,7 @@ export async function lerRetratoDaConfiguracao(tenantId) {
       ativa: rotina.ativa,
       ferramentas: rotina.ferramentas ?? [],
     })),
-    etapas: etapasDosGatilhos(itensDoValor(gatilhos), funis),
+    etapas: etapasDosGatilhos(itensDoValor(etapas ? { etapas } : gatilhos), funis),
     politicas: politicas ?? null,
     observacao: observacao?.ligado === true,
     tetoDeDescontoDefinido: tetoDefinido(teto),
@@ -199,6 +200,40 @@ export async function lerRetratoDaConfiguracao(tenantId) {
  */
 export async function conferirTenant(tenantId) {
   return conferirConfiguracao(await lerRetratoDaConfiguracao(tenantId));
+}
+
+/**
+ * A conferência como ficaria se o rascunho fosse publicado (S3-E04): a rotina candidata no lugar da
+ * salva (mesmo id; continua ativa ou desativada como está) ou os gatilhos candidatos no lugar dos
+ * gravados. Não grava nada.
+ *
+ * @param {string} tenantId
+ * @param {{
+ *   rotina?: { id: string, titulo: string, quandoUsar: string, passos: string,
+ *     quandoTermina: string | null, aoTerminar: string,
+ *     ferramentas: { nome: string, autonomia: string }[] },
+ *   etapas?: object[],
+ * }} candidato
+ */
+export async function conferirCandidato(tenantId, { rotina, etapas }) {
+  const retrato = await lerRetratoDaConfiguracao(tenantId, { etapas });
+  const rotinas = rotina
+    ? retrato.rotinas.map((salva) =>
+        salva.id === rotina.id
+          ? {
+              ...salva,
+              titulo: rotina.titulo,
+              quandoUsar: rotina.quandoUsar,
+              passos: rotina.passos,
+              quandoTermina: rotina.quandoTermina,
+              aoTerminar: rotina.aoTerminar,
+              ferramentas: rotina.ferramentas,
+            }
+          : salva,
+      )
+    : retrato.rotinas;
+
+  return conferirConfiguracao({ ...retrato, rotinas });
 }
 
 /**

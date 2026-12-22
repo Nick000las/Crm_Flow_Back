@@ -129,7 +129,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (74)
+### `modulo_atendimento` (76)
 
 - `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
 - `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
@@ -172,6 +172,7 @@
 - `modulo_atendimento.ferramentas_config_historico` — origem: `0127_atendimento_autonomia_e_observacao`
 - `modulo_atendimento.fila_membros` — origem: `0210_atendimento_equipes_e_roteamento`
 - `modulo_atendimento.filas` — origem: `0210_atendimento_equipes_e_roteamento`
+- `modulo_atendimento.gatilhos_rascunhos` — origem: `0215_atendimento_fluxos_e_rascunhos`
 - `modulo_atendimento.horario_atendimento` — origem: `0099_atendimento_horario`
 - `modulo_atendimento.importacoes_url_conhecimento` — origem: `0162_atendimento_importacao_de_pagina_por_url`
 - `modulo_atendimento.lacunas_de_conhecimento` — origem: `0178_atendimento_lacunas_de_conhecimento`
@@ -196,6 +197,7 @@
 - `modulo_atendimento.rodadas_bot` — origem: `0077_atendimento_rodadas_bot`
 - `modulo_atendimento.roteamento_config` — origem: `0210_atendimento_equipes_e_roteamento`
 - `modulo_atendimento.rotinas` — origem: `0119_atendimento_rotinas`
+- `modulo_atendimento.rotinas_rascunhos` — origem: `0215_atendimento_fluxos_e_rascunhos`
 - `modulo_atendimento.rotinas_uso` — origem: `0119_atendimento_rotinas`
 - `modulo_atendimento.rotinas_versoes` — origem: `0119_atendimento_rotinas`
 - `modulo_atendimento.sla_config` — origem: `0211_atendimento_sla`

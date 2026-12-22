@@ -40,7 +40,10 @@ import { acharChaveDeConfiguracao } from './registro.js';
  *   versao: number, versaoEsquema: number,
  *   atualizadoEm: string | null, atualizadoPor: string | null,
  * }} Configuracao
- * @typedef {{ versaoAtual?: number }} OpcoesDeGravacao
+ * @typedef {{
+ *   versaoAtual?: number,
+ *   aoGravar?: (tx: import('./configuracao-tenant.repository.js').Transacao) => Promise<unknown>,
+ * }} OpcoesDeGravacao  `aoGravar` roda na mesma transação, depois da versão nova; lançar desfaz tudo
  */
 
 const SEM_VERSAO = 0;
@@ -204,6 +207,7 @@ export async function salvarConfiguracao(tenantId, chave, valor, ator, opcoes = 
     origem: ORIGENS_DA_VERSAO.EDICAO,
     restauradaDe: null,
     versaoAtual: opcoes.versaoAtual,
+    aoGravar: opcoes.aoGravar,
   });
 }
 
@@ -238,6 +242,7 @@ export async function restaurarVersao(tenantId, chave, versao, ator, opcoes = {}
  * @param {{
  *   tenantId: string, definicao: ChaveDeConfiguracao, valor: unknown, ator: Ator,
  *   origem: string, restauradaDe: number | null, versaoAtual?: number,
+ *   aoGravar?: OpcoesDeGravacao['aoGravar'],
  * }} gravacao
  * @returns {Promise<Configuracao>}
  */
@@ -260,7 +265,7 @@ async function gravarNovaVersao(gravacao) {
         ? gravacao.valor
         : await valorDaVersaoRestaurada(tx, { tenantId, definicao, versao: restauradaDe });
 
-    return gravarVersao(tx, {
+    const gravada = await gravarVersao(tx, {
       tenantId,
       chave,
       versao: versaoEmVigor + 1,
@@ -270,6 +275,10 @@ async function gravarNovaVersao(gravacao) {
       origem,
       restauradaDe,
     });
+
+    await gravacao.aoGravar?.(tx);
+
+    return gravada;
   });
 
   await cacheDel(chaveDoCache(tenantId, chave));

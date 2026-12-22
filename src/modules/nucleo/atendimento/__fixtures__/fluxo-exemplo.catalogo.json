@@ -1,0 +1,81 @@
+{
+  "ferramentas": [
+    {
+      "nome": "etiquetar",
+      "titulo": "Pôr etiqueta na conversa",
+      "tipoDeNo": "crm_action",
+      "autonomiaMaxima": "autonomo",
+      "autonomiaDoTenant": "autonomo"
+    },
+    {
+      "nome": "mover_etapa",
+      "titulo": "Mover o negócio de etapa",
+      "tipoDeNo": "crm_action",
+      "autonomiaMaxima": "autonomo",
+      "autonomiaDoTenant": "sombra"
+    },
+    {
+      "nome": "transferir_para_equipe",
+      "titulo": "transferir_para_equipe",
+      "tipoDeNo": "crm_action",
+      "autonomiaMaxima": "autonomo",
+      "autonomiaDoTenant": "autonomo"
+    },
+    {
+      "nome": "atribuir_responsavel",
+      "titulo": "Escolher o responsável",
+      "tipoDeNo": "crm_action",
+      "autonomiaMaxima": "sombra",
+      "autonomiaDoTenant": "desligado"
+    },
+    {
+      "nome": "consultar_disponibilidade",
+      "titulo": "Consultar horários livres",
+      "tipoDeNo": "schedule_action",
+      "autonomiaMaxima": "autonomo",
+      "autonomiaDoTenant": "autonomo"
+    }
+  ],
+  "funis": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "nome": "Vendas",
+      "etapas": [
+        {
+          "chave": "novo",
+          "nome": "Novo"
+        },
+        {
+          "chave": "proposta",
+          "nome": "Proposta"
+        }
+      ]
+    }
+  ],
+  "campos": [
+    {
+      "chave": "cidade",
+      "rotulo": "Cidade",
+      "tipo": "text"
+    }
+  ],
+  "etiquetas": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "nome": "Orçamento"
+    }
+  ],
+  "filas": [
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "nome": "Comercial"
+    }
+  ],
+  "servicos": [
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "nome": "Avaliação"
+    }
+  ],
+  "limites": {}
+}

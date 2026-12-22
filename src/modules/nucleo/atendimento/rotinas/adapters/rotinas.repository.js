@@ -15,14 +15,15 @@ import { getTenantClient } from '#core/db/tenantClient.js';
  * @typedef {{
  *   id: string, titulo: string, quandoUsar: string, passos: string,
  *   quandoTermina: string | null, aoTerminar: string,
- *   ferramentas: { nome: string, autonomia: string }[], interativas?: unknown, ativa: boolean,
+ *   ferramentas: { nome: string, autonomia: string }[], interativas?: unknown, grafo?: object | null,
+ *   ativa: boolean,
  *   versao: number, criadaEm: Date, atualizadaEm: Date, atualizadoPorId: string | null,
  *   atualizadoPorNome: string | null,
  * }} LinhaDaRotina
  * @typedef {{
  *   titulo: string, quandoUsar: string, passos: string, quandoTermina: string | null,
  *   aoTerminar: string, ferramentas: { nome: string, autonomia: string }[],
- *   interativas?: object[] | null,
+ *   interativas?: object[] | null, grafo?: object | null,
  * }} ConteudoDaRotina
  */
 
@@ -63,6 +64,7 @@ function selecionarRotinas(tx, tenantId, id) {
       r.ao_terminar AS "aoTerminar",
       r.ferramentas,
       r.interativas,
+      r.grafo,
       r.ativa,
       r.versao,
       r.created_at AS "criadaEm",
@@ -261,7 +263,8 @@ export async function inserirRotina(tx, tenantId, dados) {
 
 /**
  * Troca o conteúdo se a versão ainda é a esperada (trava otimista) e sobe a versão. `false`:
- * a rotina não existe no tenant ou alguém salvou antes.
+ * a rotina não existe no tenant ou alguém salvou antes. Sem `grafo`, o fluxo guardado é apagado:
+ * o texto passou a ser a fonte (S3-E04).
  *
  * @param {Transacao} tx
  * @param {string} tenantId
@@ -279,6 +282,7 @@ export async function atualizarRotina(tx, tenantId, id, dados) {
       ao_terminar = ${dados.aoTerminar},
       ferramentas = ${JSON.stringify(dados.ferramentas)}::JSONB,
       interativas = COALESCE(${dados.interativas ? JSON.stringify(dados.interativas) : null}::JSONB, interativas),
+      grafo = ${dados.grafo ? JSON.stringify(dados.grafo) : null}::JSONB,
       atualizado_por = ${dados.usuarioId}::UUID,
       versao = versao + 1
     WHERE
@@ -352,6 +356,7 @@ export function registrarVersao(tx, tenantId, { rotinaId, acao, usuarioId }) {
         ao_terminar,
         ferramentas,
         interativas,
+        grafo,
         ativa,
         usuario_id
       )
@@ -367,6 +372,7 @@ export function registrarVersao(tx, tenantId, { rotinaId, acao, usuarioId }) {
       ao_terminar,
       ferramentas,
       interativas,
+      grafo,
       ativa,
       ${usuarioId}::UUID
     FROM

@@ -14,6 +14,7 @@ import {
   removerServico as removerServicoRepository,
   substituirRecursosDoServico,
 } from '../adapters/agenda-servicos.repository.js';
+import { LIMITES_DA_ESCOLHA } from '../constants/escolha.js';
 import {
   erroNomeDeServicoEmUso,
   erroRecursosInvalidos,
@@ -100,6 +101,23 @@ export async function listarServicos(tenantId, { pagina, porPagina, ...filtro })
   return montarPagina(linhas, { pagina, porPagina }, (linha) =>
     formatarServico(linha, vinculos.get(linha.id)),
   );
+}
+
+/**
+ * C14 `listarServicosParaRotina` (S3-E01): os serviços ativos do tenant, por nome, só id e nome,
+ * para o dono escolher no fluxo da rotina. Quem chama confere o módulo.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<{ id: string, nome: string }[]>}
+ */
+export async function listarServicosParaRotina(tenantId) {
+  const linhas = await listarServicosRepository(tenantId, {
+    ativo: true,
+    limite: LIMITES_DA_ESCOLHA.SERVICOS_LIDOS,
+    deslocamento: 0,
+  });
+
+  return linhas.map(({ id, nome }) => ({ id, nome }));
 }
 
 /**

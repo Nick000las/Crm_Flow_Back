@@ -127,13 +127,14 @@ export async function obterGatilhosDeEtapa(tenantId) {
 }
 
 /**
- * PUT: troca a lista inteira. Confere o formato, a etapa (ativa, do funil ativo) e a rotina
- * (ativa e deste tenant) antes de gravar uma versão nova (S2-A18: autor, data, histórico).
+ * Confere o formato, a etapa (ativa, do funil ativo) e a rotina (ativa e deste tenant) da lista
+ * inteira e devolve como se grava. 400 com os campos (índices do corpo).
  *
- * @param {AtorDoDono} ator
- * @param {{ etapas: unknown, versaoAtual?: number }} corpo
+ * @param {string} tenantId
+ * @param {unknown} etapas
+ * @returns {Promise<Gatilho[]>}
  */
-export async function salvarGatilhosDeEtapa(ator, { etapas, versaoAtual }) {
+export async function conferirEtapasDosGatilhos(tenantId, etapas) {
   const lido = gatilhosSchema.safeParse({ etapas });
 
   if (!lido.success) {
@@ -153,16 +154,29 @@ export async function salvarGatilhosDeEtapa(ator, { etapas, versaoAtual }) {
       rotinaId: item.rotinaId ?? null,
     }))
   );
-  const erros = errosDosGatilhos(comoVeio, await existentesDoTenant(ator.tenantId));
+  const erros = errosDosGatilhos(comoVeio, await existentesDoTenant(tenantId));
 
   if (Object.keys(erros).length > 0) {
     throw erroDosCampos(erros);
   }
 
+  return /** @type {Gatilho[]} */ (lido.data.etapas);
+}
+
+/**
+ * PUT: troca a lista inteira, conferida antes de gravar uma versão nova (S2-A18: autor, data,
+ * histórico).
+ *
+ * @param {AtorDoDono} ator
+ * @param {{ etapas: unknown, versaoAtual?: number }} corpo
+ */
+export async function salvarGatilhosDeEtapa(ator, { etapas, versaoAtual }) {
+  const conferidas = await conferirEtapasDosGatilhos(ator.tenantId, etapas);
+
   await salvarConfiguracao(
     ator.tenantId,
     CHAVE_DOS_GATILHOS_DE_ETAPA,
-    { etapas: lido.data.etapas },
+    { etapas: conferidas },
     ator,
     versaoAtual === undefined ? {} : { versaoAtual },
   );

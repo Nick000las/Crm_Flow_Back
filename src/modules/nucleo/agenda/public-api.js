@@ -32,6 +32,7 @@ import {
   reservarHorario,
 } from './services/reservas.service.js';
 import { reservasAtivasDaPessoa } from './services/reservas-da-pessoa.service.js';
+import { listarServicosParaRotina } from './services/servicos.service.js';
 
 /**
  * A API pública da agenda (C14): a única porta da agenda para outro módulo (o atendimento, as
@@ -71,4 +72,6 @@ export const apiPublicaDaAgenda = Object.freeze({
   registrarAvisoDaListaDeEspera,
   concluirEsperaPelaReserva,
   expirarListaDeEspera,
+  // S3-E01: os serviços ativos (id e nome) para o fluxo visual da rotina do bot.
+  listarServicosParaRotina,
 });

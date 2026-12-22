@@ -3138,3 +3138,46 @@ fora do catálogo são barrados pela trava.
 - **Níveis:** vermelho → `total`; amarelo ou erros altos nas últimas 24 h → `parcial`; senão `nenhuma`.
 - **O que para:** `parcial` segura as automações; `total` segura também lembretes, confirmações e aviso da lista de espera fora da janela de 24 h. Envio manual e respostas do bot não passam pela trava. Motivo gravado: `numero_pausado`.
 - **Rotas** (flag `atendimento.canal_whatsapp`): `GET /atendimento/canais/qualidade` e `POST /atendimento/canais/:id/qualidade/verificar` (DONO, MASTER); `POST /atendimento/canais/:id/qualidade/retomar` (só DONO, libera até o nível atual; 409 sem pausa). O sino avisa o DONO quando a pausa muda.
+
+## C18 — Fluxo da rotina, rascunho e publicação (S3-E01, S3-E02, S3-E04, CFG-08, TST-03)
+
+> Migration `0215` (aditiva). Dono: Atendimento (`atendimento/rotinas` e `atendimento/gatilhos-de-etapa`). Consumidor: o canvas no front. O bot continua lendo só o texto da rotina; o fluxo é a forma de editar.
+
+Todas as rotas ficam em `/atendimento/configuracao`, são só do **DONO** (OPERADOR e MASTER: 403), pedem a flag `atendimento.ia` e respondem com `sendSuccess`.
+
+| Rota                                 | Corpo                                                                         | Resposta                                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `GET /rotinas/catalogo-do-fluxo`     |                                                                               | ferramentas (com os `parametros` que cada uma usa), funis, campos, etiquetas, filas, serviços e limites |
+| `POST /rotinas/fluxo/previa`         | `{ grafo }`                                                                   | `{ valido, erros, pendencias, avisos, conteudo \| null }` (não grava)                                   |
+| `POST /rotinas/:id/converter`        | `{ modo: 'ia' \| 'simples' }`                                                 | `{ grafo, origem, motivo, avisos, custoCentavos }` (não grava)                                          |
+| `GET /rotinas/:id/rascunho`          |                                                                               | `{ rotina, publicado: { grafo \| null }, rascunho \| null }`                                            |
+| `PUT /rotinas/:id/rascunho`          | `{ grafo, revisao, versaoLida? }` **ou** `{ conteudo, revisao, versaoLida? }` | `Rascunho`                                                                                              |
+| `DELETE /rotinas/:id/rascunho`       |                                                                               | `{ removido: true }`                                                                                    |
+| `POST /rotinas/:id/publicar`         | `{ revisao, confirmarAvisos? }`                                               | `{ rotina, conferencia, precisaRodarTestes: true }`                                                     |
+| `GET /gatilhos-de-etapa/rascunho`    |                                                                               | `{ rascunho: { etapas, versaoBase, revisao, desatualizado, atualizadoEm } \| null }`                    |
+| `PUT /gatilhos-de-etapa/rascunho`    | `{ etapas, revisao, versaoLida? }`                                            | o mesmo do GET                                                                                          |
+| `DELETE /gatilhos-de-etapa/rascunho` |                                                                               | `{ removido: true }`                                                                                    |
+| `POST /gatilhos-de-etapa/publicar`   | `{ revisao, confirmarAvisos? }`                                               | `{ gatilhos, conferencia, precisaRodarTestes: true }`                                                   |
+
+```
+Rascunho = { grafo | null, conteudo, versaoBase, revisao, desatualizado,
+             pendencias, avisos, atualizadoEm, atualizadoPor: { id, nome } | null }
+```
+
+Regras:
+
+- **`revisao`** é a trava do rascunho: `0` cria; depois, a revisão lida. **`versaoBase`** é a versão em vigor quando o rascunho nasceu e não muda ao salvar de novo: se a rotina ou os gatilhos mudarem por fora, `desatualizado: true` e publicar dá 409 (descartar e refazer).
+- **`versaoLida`** (opcional) é a versão em vigor que a tela mostrou. Ao criar o rascunho, se já não for a atual: 409 `versao_desatualizada`, sem gravar.
+- Publicar os gatilhos grava a versão nova e apaga o rascunho na mesma transação.
+- `conteudo` é o corpo do `POST /rotinas`. Com `grafo`, o servidor deriva o `conteudo` e mantém o título. Com `conteudo`, o rascunho fica sem fluxo.
+- Rascunho com fluxo pode ter pendências; com erro, não salva. Na leitura, `pendencias` também traz o erro do que sumiu do catálogo depois de salvo.
+- `converter` usa o texto do rascunho, se houver; senão, o da rotina em vigor.
+- O rascunho dos gatilhos é conferido ao salvar como no `PUT` direto (400 com `fields`).
+- **Publicar** revalida o fluxo contra o catálogo, roda a conferência (S2-AJ10) na configuração como ficaria e, com a trava das rotinas, confere de novo revisão e versão. Grava texto e fluxo, registra a versão `publicada`, apaga o rascunho e não muda `ativa`. `conferencia` é o resumo `{ bloqueios, avisos, confirmouAvisos, regras }`.
+- `PUT /rotinas/:id` (só texto) apaga o fluxo guardado.
+- Salvar ou descartar rascunho não muda o bot nem invalida execução de testes.
+
+| Erro | `error.details`                                                                                                                                                                                                           |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `{ codigo: 'FLUXO_INVALIDO', erros: [{ codigo, mensagem, noId, arestaId, campo }] }`                                                                                                                                      |
+| 409  | `codigo`: `RASCUNHO_DESATUALIZADO` (revisão), `versao_desatualizada` (mudou desde a base), `FLUXO_INCOMPLETO` (+ `pendencias`), `titulo_repetido`, `CONFERENCIA_BLOQUEIA`, `AVISOS_NAO_CONFIRMADOS` (+ `inconsistencias`) |

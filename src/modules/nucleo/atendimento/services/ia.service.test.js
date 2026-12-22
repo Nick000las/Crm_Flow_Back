@@ -116,6 +116,17 @@ describe('gerarRespostaIA', () => {
     );
   });
 
+  it('repassa o tempo limite de quem pede uma resposta longa (S3-E02)', async () => {
+    const timeoutMs = 75_000;
+
+    await gerarRespostaIA(
+      { tenantId: TENANT, mensagens: MENSAGENS, timeoutMs },
+      { config: CONFIG },
+    );
+
+    expect(chamarIA).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs }));
+  });
+
   it.each(['ia_desligada', 'teto_nao_definido', 'teto_mensal'])(
     'barrado por %s: devolve semIA sem chamar o provedor nem registrar',
     async (motivo) => {
