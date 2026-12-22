@@ -101,18 +101,18 @@ function comissaoAcumulada(calculo, conta, parte, pagamentos) {
 
 /**
  * A comissão que uma baixa nova gera: a devida com ela menos a devida só com as anteriores, para
- * os pagamentos em partes somarem o mesmo que um só. Nunca negativa.
+ * os pagamentos em partes somarem o mesmo que um só. Negativa quando o desconto que quita abate
+ * custo e derruba a base: é o que as anteriores geraram a mais.
  *
  * @param {{ regra: Pick<RegraDeComissao, 'calculo'>, conta: ContaDaComissao, parte: number,
  *   anteriores: Pagamento[], nova: Pagamento }} entrada
  * @returns {number} centavos
  */
 export function comissaoDaBaixa({ regra: { calculo }, conta, parte, anteriores, nova }) {
-  const diferenca =
+  return Number(
     comissaoAcumulada(calculo, conta, parte, [...anteriores, nova]) -
-    comissaoAcumulada(calculo, conta, parte, anteriores);
-
-  return Math.max(Number(diferenca), 0);
+      comissaoAcumulada(calculo, conta, parte, anteriores),
+  );
 }
 
 /**

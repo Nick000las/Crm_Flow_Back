@@ -18,6 +18,7 @@ import {
   REFERENCIAS_FIXAS,
   TIPOS_CAMPO,
   TIPOS_CICLO_DE_VIDA,
+  TIPOS_DE_EMAIL,
   TIPOS_EVENTO_LEAD,
 } from '../constants.js';
 import { obterSchemaDoPapel } from './permissoes.service.js';
@@ -214,6 +215,10 @@ export function categoriasDoEvento({ tipo, diff, detalhes }) {
 
   if (TIPOS_CICLO_DE_VIDA.includes(tipo)) {
     categorias.push(CATEGORIAS_EVENTO.CICLO);
+  }
+
+  if (TIPOS_DE_EMAIL.includes(tipo)) {
+    categorias.push(CATEGORIAS_EVENTO.EMAILS);
   }
 
   return categorias;

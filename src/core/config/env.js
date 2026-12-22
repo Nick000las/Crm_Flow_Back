@@ -218,6 +218,11 @@ const envSchema = z
     // bytes em base64. Sem ela, a inscrição na página de status responde 503
     // e nenhum aviso com descadastro é enfileirado.
     EMAIL_TOKEN_KEY: chaveOpcional('EMAIL_TOKEN_KEY'),
+    // M6.4: e-mail do lead, recebido pelo Resend num domínio só para isso.
+    // Sem os três, o recurso fica indisponível e o webhook responde 503.
+    RESEND_API_KEY: textoOpcional(),
+    RESEND_WEBHOOK_SECRET: textoOpcional(),
+    EMAIL_DOMINIO_ENTRADA: textoOpcional(),
     // Fila de importação do CRM (BullMQ). Opcional no bootstrap: sem ela o
     // servidor sobe normal e só POST /crm/import/:jobId/confirm responde 503.
     // Rate limit do worker na consulta de CNPJ (CRM, M11b): no máximo

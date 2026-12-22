@@ -48,4 +48,6 @@ export const CRM_FEATURES = Object.freeze({
   ASSISTENTE: 'crm.assistente',
   /** O catálogo de produtos e serviços (CAT-01): o que o Assistente pode citar com preço. */
   CATALOGO: 'crm.catalogo',
+  /** O e-mail do lead (M6.4): recebido no endereço da empresa e enviado pela plataforma. */
+  EMAIL: 'crm.email',
 });

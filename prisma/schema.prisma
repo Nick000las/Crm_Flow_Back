@@ -28,6 +28,8 @@ model Tenant {
   statusAlteradoEm      DateTime? @map("status_alterado_em") @db.Timestamptz(6)
   // M6 (migration 0114): fim do trial (criação + 14 dias); o MASTER muda.
   trialAte              DateTime? @default(dbgenerated("(now() + '14 days'::interval)")) @map("trial_ate") @db.Timestamptz(6)
+  // M6.4 (migration 0130): e-mails escritos à mão por dia; o MASTER muda.
+  limiteEmailsDia       Int       @default(200) @map("limite_emails_dia")
   createdAt             DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt             DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
 

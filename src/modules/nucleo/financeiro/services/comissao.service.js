@@ -155,7 +155,8 @@ export async function conferirComissao(tenantId, comissao, natureza, atual) {
 
 /**
  * O que a baixa nova gera, na mesma transação dela: uma conta a pagar por pessoa marcada, pela
- * regra ativa de agora. Valor zero não gera conta. Devolve quem ficou sem regra, para a tela
+ * regra ativa de agora. Valor zero não gera conta; negativo (o desconto que quitou derrubou a
+ * base) vira pendência do que já foi gerado a mais. Devolve quem ficou sem regra, para a tela
  * avisar.
  *
  * @param {import('@prisma/client').Prisma.TransactionClient} tx
@@ -194,21 +195,89 @@ export async function gerarComissoes(tx, tenantId, baixa) {
 
     const valorCentavos = comissaoDaBaixa({ regra: regra.dados, conta, parte, anteriores, nova });
 
+    const comissao = {
+      baixaId: baixa.id,
+      profissional: { id, nome },
+      regraVersaoId: regra.versaoId,
+      calculo: { conta, parte, anteriores, nova },
+    };
+
     if (valorCentavos > 0) {
       await repositorio.inserirComissao(tx, tenantId, {
-        baixaId: baixa.id,
-        profissional: { id, nome },
-        regraVersaoId: regra.versaoId,
+        ...comissao,
         valorCentavos,
         vencimento: vencimentoDaComissao(regra.dados.vencimento, baixa.data),
         descricao: origem.descricao,
-        calculo: { conta, parte, anteriores, nova },
         criadoPor: baixa.criadoPor,
       });
+    }
+
+    const excedente = await excedenteDe(tx, tenantId, valorCentavos, {
+      lancamentoId: baixa.lancamentoId,
+      profissionalId: id,
+      baixaId: baixa.id,
+    });
+
+    if (excedente > 0) {
+      await repositorio.inserirExcedente(tx, tenantId, { ...comissao, valorCentavos: excedente });
     }
   }
 
   return semRegra;
+}
+
+/**
+ * Quanto a baixa deixou de excedente: o que a comissão caiu, até o que a pessoa ainda tem gerado
+ * nesta conta (sem regra na época, por exemplo, não há o que devolver).
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {number} valorCentavos o que a baixa gera (`comissaoDaBaixa`)
+ * @param {{ lancamentoId: string, profissionalId: string, baixaId: string }} de
+ */
+async function excedenteDe(tx, tenantId, valorCentavos, de) {
+  return valorCentavos < 0
+    ? Math.min(-valorCentavos, await repositorio.comissaoGerada(tx, tenantId, de))
+    : 0;
+}
+
+/**
+ * Depois do estorno, na mesma transação: acerta as comissões da baixa estornada e refaz os
+ * excedentes pendentes da conta com as baixas que sobraram (zero cancela).
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {{ baixaId: string, lancamentoId: string }} estorno
+ */
+export async function acertarComissoes(tx, tenantId, estorno) {
+  await repositorio.acertarComissoes(tx, tenantId, estorno);
+
+  const { lancamentoId } = estorno;
+
+  for (const pendente of await repositorio.excedentesPendentes(tx, tenantId, lancamentoId)) {
+    const { id, baixaId, profissionalId, estornada, regra, calculo } = pendente;
+    let excedente = 0;
+
+    if (!estornada) {
+      const { anteriores } = await repositorio.contaDaComissao(tx, tenantId, {
+        lancamentoId,
+        id: baixaId,
+      });
+
+      excedente = await excedenteDe(
+        tx,
+        tenantId,
+        comissaoDaBaixa({ ...calculo, regra, anteriores }),
+        {
+          lancamentoId,
+          profissionalId,
+          baixaId,
+        },
+      );
+    }
+
+    await repositorio.ajustarExcedente(tx, tenantId, id, excedente);
+  }
 }
 
 /** @param {string} tenantId @param {{ id?: string, baixaId?: string, origemId?: string }} de */
@@ -227,7 +296,8 @@ export async function listarComissoes(tenantId, filtro) {
 }
 
 /**
- * O DONO já acertou por fora a comissão paga cuja origem foi estornada.
+ * O DONO já acertou por fora a pendência: a comissão paga cuja origem foi estornada, ou o
+ * excedente. A conta a pagar não muda.
  *
  * @param {Contexto} ctx
  * @param {string} id

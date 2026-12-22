@@ -10,6 +10,7 @@ import {
   CAMPO_RESPONSAVEL_NO_DIFF,
   CATEGORIAS_EVENTO,
   TIPOS_CICLO_DE_VIDA,
+  TIPOS_DE_EMAIL,
   TIPOS_EVENTO_LEAD,
   TIPOS_SO_DIFF,
 } from '../constants.js';
@@ -58,6 +59,7 @@ const PREDICADO_DA_CATEGORIA = Object.freeze({
   [CATEGORIAS_EVENTO.MESCLAGEM]: Prisma.sql`e.tipo = ${TIPOS_EVENTO_LEAD.MESCLADO}`,
   [CATEGORIAS_EVENTO.ENRIQUECIMENTO]: Prisma.sql`e.tipo = ${TIPOS_EVENTO_LEAD.ENRIQUECIDO}`,
   [CATEGORIAS_EVENTO.CICLO]: Prisma.sql`e.tipo = ANY(${[...TIPOS_CICLO_DE_VIDA]}::text[])`,
+  [CATEGORIAS_EVENTO.EMAILS]: Prisma.sql`e.tipo = ANY(${[...TIPOS_DE_EMAIL]}::text[])`,
 });
 
 /**

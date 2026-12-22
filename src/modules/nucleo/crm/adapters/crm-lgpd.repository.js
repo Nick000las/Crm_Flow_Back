@@ -8,6 +8,7 @@ import { registrarPendencias } from '#core/anonimizacao/anonimizacao.js';
 import { getTenantClient } from '#core/db/tenantClient.js';
 
 import { ANONIMIZACAO, EVENTOS_PESSOA, TIPOS_EVENTO_LEAD } from '../constants.js';
+import { anonimizarEmailsDasPessoas } from './crm-emails.repository.js';
 import { anonimizarFormulariosDasPessoas } from './crm-form-ciclo.repository.js';
 import { inserirEvento } from './crm-lead-events.repository.js';
 import { publicarEventoDaPessoa } from './crm-outbox.repository.js';
@@ -157,6 +158,9 @@ export function anonimizarLead(tenantId, leadId, { autorId, mantidos }) {
       SELECT
         set_config(${GUC}, 'on', TRUE)
     `;
+
+    // M6.4: antes de o lead perder o e-mail, que acha os da triagem.
+    await anonimizarEmailsDasPessoas(tx, tenantId, ids);
 
     await tx.$executeRaw`
       UPDATE modulo_crm.leads

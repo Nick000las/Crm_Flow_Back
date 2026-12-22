@@ -13,6 +13,7 @@ import {
   EVENTOS_PESSOA,
   TIPOS_EVENTO_LEAD,
 } from '../constants.js';
+import { moverEmailsNaMesclagem } from './crm-emails.repository.js';
 import {
   moverFormulariosNaMesclagem,
   revogarLinksAtivosDasPessoas,
@@ -754,6 +755,8 @@ export function mesclarLeads(
         tenant_id = ${tenantId}::uuid
         AND lead_id = ${secundarioId}::uuid
     `;
+
+    await moverEmailsNaMesclagem(tx, tenantId, { principalId, secundarioId });
 
     await tx.$executeRaw`
       UPDATE modulo_crm.crm_lead_event

@@ -167,7 +167,8 @@ function validarEntrada({ tenantId, modulo, tamanho, retencaoDias }) {
  *   tenantId: string, modulo: string, mime: string, tamanho?: number, nome?: string,
  *   stream?: AsyncIterable<Uint8Array | string>, buffer?: Uint8Array, retencaoDias?: number,
  * }} entrada
- * @returns {Promise<{ arquivoId: string, estado: string }>}
+ * @returns {Promise<{ arquivoId: string, estado: string, motivo: string | null }>}  `motivo`: por
+ *   que ficou indisponível
  */
 export async function guardarArquivo(entrada) {
   const { tenantId, modulo, mime, tamanho, nome, stream, buffer, retencaoDias } = entrada ?? {};
@@ -247,7 +248,7 @@ export async function guardarArquivo(entrada) {
     await alertarSemLancar(usadoAgora);
   }
 
-  return { arquivoId, estado: estadoFinal };
+  return { arquivoId, estado: estadoFinal, motivo };
 }
 
 /**

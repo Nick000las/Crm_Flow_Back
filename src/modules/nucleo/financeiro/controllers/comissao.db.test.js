@@ -26,7 +26,7 @@ import { reconciliarTenant } from '../services/reconcile.service.js';
  * pela regra versionada do tenant (`/regras`, tipo `financeiro.comissao`).
  *
  * GRAVA no banco de `DATABASE_URL`: tenants SMOKE, apagados no fim. Só roda com `CRM_DB_TESTS=1`.
- * Exige a migration 0128.
+ * Exige as migrations 0128 e 0129.
  */
 
 const rodar =
@@ -739,6 +739,130 @@ rodar('M7.4: comissão no banco', { timeout: TIMEOUT_MS }, () => {
       // Até confirmar, vale a versão anterior.
       expect(mudada).toMatchObject({ versaoAtiva: 1, rascunho: { calculo: { percentual: 50 } } });
       vi.unstubAllEnvs();
+    });
+  });
+
+  describe('excedente: o desconto que quita deixa a comissão anterior maior que a devida', () => {
+    const DESCONTO = { valorCentavos: 10_000, descontoCentavos: 40_000 };
+
+    /** R$ 1.000 com custo de R$ 400, regra de 40%: R$ 500 pagos geram R$ 120. */
+    async function comCusto(partes = [50_000]) {
+      const t = await cenario();
+
+      await regraAtiva(t, percentual(40, { abaterCusto: true }));
+
+      const [conta] = await lancar(t, {
+        comissao: { profissionais: [{ id: t.ana }], custoCentavos: 40_000 },
+      });
+      const baixas = [];
+
+      for (const valorCentavos of partes) {
+        baixas.push(await baixar(t, conta.id, { valorCentavos }));
+      }
+
+      return { t, conta, baixas };
+    }
+
+    it.each([
+      ['paga', 12_000],
+      ['paga em parte', 5000],
+      ['não paga', 0],
+    ])('comissão %s: vira pendência só da diferença e a conta a pagar não muda', async (_nome, pago) => {
+      const { t, conta } = await comCusto();
+      const [pagar] = await aPagar(t);
+
+      if (pago > 0) {
+        await baixar(t, pagar.id, { valorCentavos: pago });
+      }
+
+      const quitacao = await baixar(t, conta.id, DESCONTO);
+
+      expect(quitacao.comissoes).toMatchObject([
+        { estado: 'pendente', excedente: true, valorCentavos: 4000, lancamentoId: null, vencimento: null },
+      ]);
+
+      expect(valores(await aPagar(t))).toEqual([12_000]);
+
+      const [pendente, ...outras] = await comissoes(t, '?estado=pendente');
+
+      expect(outras).toEqual([]);
+      expect(pendente.origem).toMatchObject({ lancamentoId: conta.id });
+      expect(await comissoes(t, '?estado=gerada')).toMatchObject([{ excedente: false, valorCentavos: 12_000 }]);
+
+      const resolvida = await pedir(t.dono, 'POST', `/financeiro/comissoes/${pendente.id}/resolver`, {}, OK);
+
+      expect(resolvida).toMatchObject({ estado: 'resolvida', excedente: true });
+      expect(valores(await aPagar(t))).toEqual([12_000]);
+    });
+
+    it('cada pessoa tem o seu excedente', async () => {
+      const t = await cenario();
+      const bia = (await pedir(t.dono, 'POST', '/financeiro/profissionais', { nome: 'Bia' })).id;
+
+      await regraAtiva(t, percentual(40, { abaterCusto: true }));
+
+      const [conta] = await lancar(t, {
+        comissao: {
+          profissionais: [{ id: t.ana, parte: 60 }, { id: bia, parte: 40 }],
+          custoCentavos: 40_000,
+        },
+      });
+
+      await baixar(t, conta.id, { valorCentavos: 50_000 });
+
+      const { comissoes: geradas } = await baixar(t, conta.id, DESCONTO);
+
+      expect(valores(geradas)).toEqual([1600, 2400]);
+      expect(geradas.every((item) => item.excedente && item.estado === 'pendente')).toBe(true);
+    });
+
+    it('sem comissão anterior não há o que devolver: nenhuma pendência', async () => {
+      const t = await cenario();
+      const [conta] = await lancar(t, {
+        comissao: { profissionais: [{ id: t.ana }], custoCentavos: 40_000 },
+      });
+
+      await baixar(t, conta.id, { valorCentavos: 50_000 });
+      await regraAtiva(t, percentual(40, { abaterCusto: true }));
+      await baixar(t, conta.id, DESCONTO);
+
+      expect(await comissoes(t)).toEqual([]);
+    });
+
+    it('estornar a baixa com desconto cancela o excedente; pagar o resto inteiro soma o certo', async () => {
+      const { t, conta } = await comCusto();
+      const quitacao = await baixar(t, conta.id, DESCONTO);
+
+      await estornar(t, quitacao.id);
+      expect(await comissoes(t, '?estado=pendente')).toEqual([]);
+      expect(await comissoes(t, '?estado=cancelada')).toMatchObject([{ excedente: true }]);
+
+      await baixar(t, conta.id, { valorCentavos: 50_000 });
+      expect(valores(await aPagar(t))).toEqual([12_000, 12_000]);
+    });
+
+    it('estornar a origem de uma comissão já paga deixa uma pendência só, a do estorno', async () => {
+      const { t, conta, baixas } = await comCusto();
+      const [pagar] = await aPagar(t);
+
+      await baixar(t, pagar.id, { valorCentavos: 12_000 });
+      await baixar(t, conta.id, DESCONTO);
+      await estornar(t, baixas[0].id);
+
+      expect(await comissoes(t, '?estado=pendente')).toMatchObject([
+        { excedente: false, valorCentavos: 12_000 },
+      ]);
+    });
+
+    it('estornar uma das baixas anteriores refaz o valor do excedente', async () => {
+      const { t, conta, baixas } = await comCusto([10_000, 40_000]);
+
+      await baixar(t, conta.id, DESCONTO);
+      expect(valores(await comissoes(t, '?estado=pendente'))).toEqual([4000]);
+
+      // Sobra a de R$ 100, que gerou R$ 24; com o desconto, nada é devido.
+      await estornar(t, baixas[1].id);
+      expect(valores(await comissoes(t, '?estado=pendente'))).toEqual([2400]);
     });
   });
 

@@ -59,16 +59,18 @@ async function leadDisponivel(tx, tenantId, leadId) {
 }
 
 /**
+ * Leva a última interação da pessoa até `em`, nunca para trás.
+ *
  * @param {Prisma.TransactionClient} tx
  * @param {string} tenantId
  * @param {string} leadId
- * @param {Date} concluidaEm
+ * @param {Date} em
  */
-function registrarInteracao(tx, tenantId, leadId, concluidaEm) {
+export function registrarInteracao(tx, tenantId, leadId, em) {
   return tx.$executeRaw`
     UPDATE modulo_crm.leads
     SET
-      ultima_interacao_em = GREATEST(COALESCE(ultima_interacao_em, ${concluidaEm}), ${concluidaEm})
+      ultima_interacao_em = GREATEST(COALESCE(ultima_interacao_em, ${em}), ${em})
     WHERE
       id = ${leadId}::uuid
       AND tenant_id = ${tenantId}::uuid

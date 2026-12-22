@@ -57,7 +57,10 @@ export function registrarRotasLembretes(app) {
     const { tenantId } = req.tenantContext;
     const body = salvarConfigLembretesBodySchema.parse(req.body);
 
-    return sendSuccess(reply, await salvarEmailRespostaDeLembretes(tenantId, body));
+    return sendSuccess(
+      reply,
+      await salvarEmailRespostaDeLembretes(tenantId, body, app.config?.EMAIL_DOMINIO_ENTRADA),
+    );
   });
 
   app.post('/crm/configuracoes/lembretes/regras', apenasGestao, async (req, reply) => {

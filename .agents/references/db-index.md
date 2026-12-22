@@ -33,7 +33,7 @@
 
 ## Tabelas Ativas por Schema (`prisma/migrations/`)
 
-### `public` (36)
+### `public` (37)
 
 - `public.aceites_legais` — origem: `0107_documentos_legais`
 - `public.anonimizacao_pendente` — origem: `0055_core_anonimizacao_pendente`
@@ -47,6 +47,7 @@
 - `public.cobrancas_arquivadas` — origem: `0106_cobrancas_arquivadas`
 - `public.codigos_verificacao` — origem: `0002_invited_user_activation`
 - `public.documentos_legais` — origem: `0107_documentos_legais`
+- `public.emails_entrada` — origem: `0130_crm_email`
 - `public.emails_plataforma` — origem: `0114_email_plataforma`
 - `public.evento_consumidor` — origem: `0050_core_eventos_cursor`
 - `public.evento_cursor` — origem: `0050_core_eventos_cursor`
@@ -72,7 +73,7 @@
 - `public.wallet_ledger` — origem: `0001_init`
 - `public.wallets` — origem: `0001_init`
 
-### `modulo_crm` (41)
+### `modulo_crm` (44)
 
 - `modulo_crm.catalogo_item` — origem: `0090_crm_catalogo`
 - `modulo_crm.crm_acao_permissao` — origem: `0052_crm_ator_bot`
@@ -84,6 +85,9 @@
 - `modulo_crm.crm_destino_oportunidade` — origem: `0094_crm_destino_oportunidade`
 - `modulo_crm.crm_distribuicao_config` — origem: `0026_crm_distribuicao`
 - `modulo_crm.crm_duplicate_rule` — origem: `0020_crm_duplicidade`
+- `modulo_crm.crm_email` — origem: `0130_crm_email`
+- `modulo_crm.crm_email_anexo` — origem: `0130_crm_email`
+- `modulo_crm.crm_email_endereco` — origem: `0130_crm_email`
 - `modulo_crm.crm_event` — origem: `0037_crm_oportunidades`
 - `modulo_crm.crm_exportacao_permissao` — origem: `0113_crm_exportacao`
 - `modulo_crm.crm_field` — origem: `0012_crm_field`

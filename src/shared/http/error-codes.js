@@ -51,6 +51,8 @@ export const ERROR_CODES = Object.freeze({
   EXPORTACAO_NAO_PERMITIDA: 'EXPORTACAO_NAO_PERMITIDA',
   FEATURE_NOT_ENABLED: 'FEATURE_NOT_ENABLED',
   EMAIL_UNAVAILABLE: 'EMAIL_UNAVAILABLE',
+  // M6.4: 429 com o limite diário de e-mails escritos pela empresa esgotado.
+  EMAIL_LIMITE_DIARIO: 'EMAIL_LIMITE_DIARIO',
   QUEUE_UNAVAILABLE: 'QUEUE_UNAVAILABLE',
   // FM2: sem FORMS_TOKEN_KEY no ambiente, link de formulário não é gerado.
   FORMS_UNAVAILABLE: 'FORMS_UNAVAILABLE',

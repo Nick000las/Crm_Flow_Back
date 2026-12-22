@@ -6,8 +6,6 @@ import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
 
-import { acertarComissoes } from './comissao.repository.js';
-
 /** @param {unknown} valor */
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
@@ -231,15 +229,17 @@ export function listarBaixas(tenantId, { lancamentoId, id }) {
 }
 
 /**
- * Estorna a baixa ainda ativa e acerta as comissões ligadas a ela. O lançamento é travado antes,
- * como na baixa: as duas nunca correm juntas.
+ * Estorna a baixa ainda ativa e, na mesma transação, chama `acertar` (as comissões ligadas a ela).
+ * O lançamento é travado antes, como na baixa: as duas nunca correm juntas.
  *
  * @param {string} tenantId
  * @param {string} id
  * @param {{ usuarioId: string, motivo: string }} estorno
+ * @param {(tx: import('@prisma/client').Prisma.TransactionClient,
+ *   estorno: { baixaId: string, lancamentoId: string }) => Promise<void>} acertar
  * @returns {Promise<'estornada' | 'ja_estornada' | null>}
  */
-export function estornarBaixa(tenantId, id, { usuarioId, motivo }) {
+export function estornarBaixa(tenantId, id, { usuarioId, motivo }, acertar) {
   return getTenantClient(tenantId, async (tx) => {
     await tx.$queryRaw`
       SELECT
@@ -270,7 +270,7 @@ export function estornarBaixa(tenantId, id, { usuarioId, motivo }) {
     `;
 
     if (linha) {
-      await acertarComissoes(tx, tenantId, { baixaId: id, lancamentoId: linha.lancamento_id });
+      await acertar(tx, { baixaId: id, lancamentoId: linha.lancamento_id });
 
       return 'estornada';
     }

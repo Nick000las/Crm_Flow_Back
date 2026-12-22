@@ -120,6 +120,14 @@ describe('comissaoDaBaixa', () => {
       [0],
     ],
     [
+      'desconto que quita e derruba a base: a segunda baixa devolve parte da comissão da primeira',
+      percentual(40, { abaterCusto: true }),
+      conta({ custoCentavos: 40_000 }),
+      [baixa(50_000), baixa(10_000, { descontoCentavos: 40_000 })],
+      100,
+      [12_000, -4000],
+    ],
+    [
       'só desconto não gera comissão percentual',
       percentual(40),
       conta(),

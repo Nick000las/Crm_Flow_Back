@@ -441,6 +441,24 @@ export async function inserirComissao(tx, tenantId, comissao) {
     );
   }
 
+  await gravarComissao(tx, tenantId, comissao, {
+    lancamentoId: lancamento.id,
+    estado: ESTADOS_DA_COMISSAO.GERADA,
+  });
+}
+
+/**
+ * @typedef {{ baixaId: string, profissional: { id: string }, regraVersaoId: string,
+ *   valorCentavos: number, calculo: object }} DadosDaComissao
+ */
+
+/**
+ * @param {Tx} tx
+ * @param {string} tenantId
+ * @param {DadosDaComissao} comissao
+ * @param {{ lancamentoId?: string, estado: string, excedente?: boolean }} como
+ */
+async function gravarComissao(tx, tenantId, comissao, { lancamentoId, estado, excedente = false }) {
   await tx.$executeRaw`
     INSERT INTO
       modulo_financeiro.fin_comissao (
@@ -450,18 +468,131 @@ export async function inserirComissao(tx, tenantId, comissao) {
         profissional_id,
         regra_versao_id,
         valor_centavos,
-        calculo
+        calculo,
+        estado,
+        excedente
       )
     VALUES
       (
         ${tenantId}::uuid,
         ${comissao.baixaId}::uuid,
-        ${lancamento.id}::uuid,
+        ${lancamentoId ?? null}::uuid,
         ${comissao.profissional.id}::uuid,
         ${comissao.regraVersaoId}::uuid,
         ${comissao.valorCentavos}::bigint,
-        ${JSON.stringify(comissao.calculo)}::jsonb
+        ${JSON.stringify(comissao.calculo)}::jsonb,
+        ${estado},
+        ${excedente}
       )
+  `;
+}
+
+/**
+ * A pendência do que as baixas anteriores geraram a mais. Sem conta a pagar: a da comissão
+ * original não muda.
+ *
+ * @param {Tx} tx
+ * @param {string} tenantId
+ * @param {DadosDaComissao} comissao
+ */
+export const inserirExcedente = (tx, tenantId, comissao) =>
+  gravarComissao(tx, tenantId, comissao, { estado: ESTADOS_DA_COMISSAO.PENDENTE, excedente: true });
+
+/**
+ * Quanto a pessoa tem de comissão gerada nesta conta, menos os excedentes de outras baixas ativas.
+ *
+ * @param {Tx} tx
+ * @param {string} tenantId
+ * @param {{ lancamentoId: string, profissionalId: string, baixaId: string }} de `lancamentoId`: a
+ *   conta a receber
+ */
+export async function comissaoGerada(tx, tenantId, { lancamentoId, profissionalId, baixaId }) {
+  const [{ total }] = await tx.$queryRaw`
+    SELECT
+      COALESCE(
+        sum(
+          CASE
+            WHEN c.excedente THEN - c.valor_centavos
+            ELSE c.valor_centavos
+          END
+        ),
+        0
+      ) AS total
+    FROM
+      modulo_financeiro.fin_comissao c
+      JOIN modulo_financeiro.fin_baixa b ON b.tenant_id = c.tenant_id
+      AND b.id = c.baixa_id
+    WHERE
+      c.tenant_id = ${tenantId}::uuid
+      AND b.lancamento_id = ${lancamentoId}::uuid
+      AND b.id <> ${baixaId}::uuid
+      AND b.estornada_em IS NULL
+      AND c.profissional_id = ${profissionalId}::uuid
+      AND c.estado <> ${ESTADOS_DA_COMISSAO.CANCELADA}
+  `;
+
+  return Math.max(Number(total), 0);
+}
+
+/**
+ * Os excedentes ainda pendentes de uma conta a receber, com a versão da regra que os calculou.
+ *
+ * @param {Tx} tx
+ * @param {string} tenantId
+ * @param {string} lancamentoId
+ */
+export async function excedentesPendentes(tx, tenantId, lancamentoId) {
+  const linhas = await tx.$queryRaw`
+    SELECT
+      c.id,
+      c.baixa_id,
+      c.profissional_id,
+      c.calculo,
+      v.dados AS regra,
+      b.estornada_em
+    FROM
+      modulo_financeiro.fin_comissao c
+      JOIN modulo_financeiro.fin_baixa b ON b.tenant_id = c.tenant_id
+      AND b.id = c.baixa_id
+      JOIN public.regra_tenant_versao v ON v.tenant_id = c.tenant_id
+      AND v.id = c.regra_versao_id
+    WHERE
+      c.tenant_id = ${tenantId}::uuid
+      AND b.lancamento_id = ${lancamentoId}::uuid
+      AND c.excedente
+      AND c.estado = ${ESTADOS_DA_COMISSAO.PENDENTE}
+  `;
+
+  return linhas.map((linha) => ({
+    id: linha.id,
+    baixaId: linha.baixa_id,
+    profissionalId: linha.profissional_id,
+    calculo: linha.calculo,
+    regra: linha.regra,
+    estornada: linha.estornada_em !== null,
+  }));
+}
+
+/**
+ * @param {Tx} tx
+ * @param {string} tenantId
+ * @param {string} id
+ * @param {number} valorCentavos zero cancela (o valor antigo fica no histórico)
+ */
+export async function ajustarExcedente(tx, tenantId, id, valorCentavos) {
+  await tx.$executeRaw`
+    UPDATE modulo_financeiro.fin_comissao
+    SET
+      valor_centavos = COALESCE(NULLIF(${valorCentavos}::bigint, 0), valor_centavos),
+      estado = CASE
+        WHEN ${valorCentavos}::bigint = 0 THEN ${ESTADOS_DA_COMISSAO.CANCELADA}
+        ELSE estado
+      END,
+      updated_at = now()
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND id = ${id}::uuid
+      AND estado = ${ESTADOS_DA_COMISSAO.PENDENTE}
   `;
 }
 
@@ -594,6 +725,7 @@ export function listarComissoes(
       SELECT
         c.id,
         c.estado,
+        c.excedente,
         c.valor_centavos,
         c.baixa_id,
         c.lancamento_id,
@@ -659,6 +791,7 @@ export function listarComissoes(
       itens: linhas.map((linha) => ({
         id: linha.id,
         estado: linha.estado,
+        excedente: linha.excedente,
         valorCentavos: Number(linha.valor_centavos),
         profissional: { id: linha.profissional_id, nome: linha.profissional_nome },
         regra: { id: linha.regra_id, nome: linha.regra_nome, versao: linha.regra_versao },
@@ -666,7 +799,7 @@ export function listarComissoes(
         origem: linha.origem_id
           ? { lancamentoId: linha.origem_id, descricao: linha.origem_descricao }
           : null,
-        // A conta a pagar; `null` depois que a lixeira a apaga de vez.
+        // A conta a pagar; `null` no excedente e depois que a lixeira a apaga de vez.
         lancamentoId: linha.lancamento_id,
         vencimento: linha.vencimento,
         observacao: linha.observacao,

@@ -263,6 +263,29 @@ export class TenantManagement {
   }
 
   /**
+   * Limite diário de e-mails escritos pela empresa (M6.4), com motivo no histórico.
+   *
+   * @param {string} tenantId
+   * @param {{ limite: number, motivo: string, autorId: string }} troca
+   */
+  static async atualizarLimiteDeEmails(tenantId, { limite, motivo, autorId }) {
+    return getAdminClient().$transaction(async (tx) => {
+      const atual = await travarTenantOuFalhar(tx, tenantId);
+
+      await registrarAlteracao(tx, {
+        tenantId,
+        campo: 'limite_emails_dia',
+        de: String(atual.limiteEmailsDia),
+        para: String(limite),
+        motivo,
+        autorId,
+      });
+
+      return tx.tenant.update({ where: { id: tenantId }, data: { limiteEmailsDia: limite } });
+    });
+  }
+
+  /**
    * Histórico de status, da origem da cobrança e do fim do trial, do mais novo ao mais antigo.
    * Não exige o tenant: o histórico de um tenant excluído continua legível.
    *

@@ -14,6 +14,7 @@
  * - `constants/planilha.js`: importação e exportação;
  * - `constants/arquivo.js`: arquivo, lixeira e a purga agendada;
  * - `constants/historico.js`: atividades e eventos do lead;
+ * - `constants/emails.js`: e-mail do lead, recebido e enviado (M6.4);
  * - `constants/duplicidade.js`: regras de duplicidade e mesclagem;
  * - `constants/regras.js`: obrigatoriedade por status e condicional;
  * - `constants/inatividade.js`: lead esfriando e o resumo diário;
@@ -40,6 +41,7 @@ export * from './constants/cnpj.js';
 export * from './constants/destino-oportunidade.js';
 export * from './constants/distribuicao.js';
 export * from './constants/duplicidade.js';
+export * from './constants/emails.js';
 export * from './constants/forecast.js';
 export * from './constants/formularios.js';
 export * from './constants/historico.js';

@@ -27,6 +27,9 @@ export const TIPOS_EVENTO_LEAD = Object.freeze({
   OPORTUNIDADE_RESTAURADA: 'oportunidade_restaurada',
   // FM4: a pessoa respondeu um formulário (autor nulo; ids em `detalhes`).
   FORMULARIO_RESPONDIDO: 'formulario_respondido',
+  // M6.4: só o `emailId` em `detalhes`; o conteúdo sai pela rota dos e-mails, com permissão.
+  EMAIL_RECEBIDO: 'email_recebido',
+  EMAIL_ENVIADO: 'email_enviado',
 });
 
 /**
@@ -39,6 +42,7 @@ export const CATEGORIAS_EVENTO = Object.freeze({
   MESCLAGEM: 'mesclagem',
   ENRIQUECIMENTO: 'enriquecimento',
   CICLO: 'ciclo',
+  EMAILS: 'emails',
 });
 
 export const OPCOES_CATEGORIA_EVENTO = Object.freeze([
@@ -47,6 +51,7 @@ export const OPCOES_CATEGORIA_EVENTO = Object.freeze([
   Object.freeze({ key: CATEGORIAS_EVENTO.MESCLAGEM, label: 'Mesclagens' }),
   Object.freeze({ key: CATEGORIAS_EVENTO.ENRIQUECIMENTO, label: 'Enriquecimentos' }),
   Object.freeze({ key: CATEGORIAS_EVENTO.CICLO, label: 'Ciclo de vida' }),
+  Object.freeze({ key: CATEGORIAS_EVENTO.EMAILS, label: 'E-mails' }),
 ]);
 
 export const LISTA_CATEGORIAS_EVENTO = Object.freeze(
@@ -66,6 +71,12 @@ export const TIPOS_CICLO_DE_VIDA = Object.freeze([
   TIPOS_EVENTO_LEAD.OPORTUNIDADE_DESARQUIVADA,
   TIPOS_EVENTO_LEAD.OPORTUNIDADE_EXCLUIDA,
   TIPOS_EVENTO_LEAD.OPORTUNIDADE_RESTAURADA,
+]);
+
+/** Tipos da categoria "E-mails". */
+export const TIPOS_DE_EMAIL = Object.freeze([
+  TIPOS_EVENTO_LEAD.EMAIL_RECEBIDO,
+  TIPOS_EVENTO_LEAD.EMAIL_ENVIADO,
 ]);
 
 /**

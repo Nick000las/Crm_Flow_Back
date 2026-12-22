@@ -2,12 +2,11 @@
 
 Plano: docs/negocio/plano-sprint-negocio.md (M6). Documento do dono: docs/Matiz — sprint de negócio marcos, escopo e pontos em aberto (1).md (Marco 6).
 
-O M6 está dividido em três partes:
+O M6 está dividido em quatro partes:
 - **M6.1:** e-mails da plataforma.
 - **M6.2:** lembretes por e-mail.
-
-Este documento cobre as duas primeiras partes.
 - **M6.3:** lembretes por WhatsApp.
+- **M6.4:** e-mail do lead, recebido e enviado.
 
 ## M6.1: e-mails da plataforma
 
@@ -226,3 +225,143 @@ Os mesmos avisos do M6.2: autor da tarefa, ou DONOs sem autor. As falhas novas a
 ### Opt-outs
 
 O WhatsApp só respeita o opt-out de **marketing**. O de e-mail não bloqueia o WhatsApp, e o de marketing não bloqueia o e-mail. Deixe isso claro nos textos dos dois campos da pessoa.
+
+---
+
+## M6.4: e-mail do lead (receber e enviar)
+
+### O que mudou
+
+Cada empresa ganha um endereço de e-mail na plataforma. O que o cliente escreve para esse endereço, ou responde a um e-mail ou lembrete da plataforma, cai no lead. A equipe também escreve ao lead pela tela, só texto.
+
+O front precisa de:
+- a área de e-mails no lead: lista, anexos e a janela de escrever e responder;
+- a triagem, só para o DONO: e-mails que não foram ligados a um lead;
+- o endereço da empresa, nas configurações;
+- no painel do MASTER, o limite diário de e-mails por empresa;
+- os dois avisos novos no sino e a categoria "E-mails" no histórico do lead.
+
+Tudo depende da flag `crm.email` (sem ela, 403 `FEATURE_NOT_ENABLED`): esconda a área.
+
+### Configuração
+
+`GET /crm/configuracoes/email` (DONO, OPERADOR e MASTER):
+
+```json
+{ "endereco": "clinica-sao-joao@respostas.exemplo.com", "recebimentoDisponivel": true,
+  "envioDisponivel": true, "limiteDiario": 200, "enviadosHoje": 12 }
+```
+
+- `recebimentoDisponivel: false`: o servidor não está configurado; `endereco` vem `null`. Mostre "E-mail indisponível no momento".
+- `envioDisponivel: false`: esconda ou desabilite o botão de escrever.
+
+`PUT /crm/configuracoes/email` (só DONO), com `{ "endereco": "sorriso" }`: só a parte antes do @. Devolve o mesmo objeto do GET.
+- De 3 a 30 letras sem acento, números ou hífen, sem começar ou terminar com hífen. Fora disso, ou nome reservado (`suporte`, `contato`, `financeiro`…), é 400 em `endereco`.
+- 409 em `endereco`: já é de outra empresa, ou a empresa já usou 10 endereços.
+- O endereço antigo **continua recebendo**. Diga isso na tela. Voltar a um antigo é permitido.
+
+`PUT /crm/configuracoes/lembretes`: o "e-mail para respostas" não pode ser do domínio da plataforma (400 em `emailResposta`).
+
+### E-mails do lead
+
+`GET /crm/leads/:id/emails?pagina=1&tamanho=20` (máximo 100), do mais novo ao mais antigo:
+
+```json
+{ "itens": [ … ], "total": 3, "pagina": 1, "tamanho": 20,
+  "destinatario": "joao@cliente.com", "optOutEmail": false }
+```
+
+- `destinatario`: o e-mail do lead, para onde a tela escreve. `null`: desabilite o envio.
+- `optOutEmail: true`: o contato saiu dos lembretes. O envio ainda é permitido; mostre um aviso antes.
+
+Cada item:
+
+| Campo | O que é |
+| --- | --- |
+| `id`, `criadoEm` | |
+| `direcao` | `entrada` (do cliente) ou `saida` (da empresa) |
+| `estado` | `recebido`, `enviando`, `enviado` ou `falhou` |
+| `motivo` | na falha: `erro_smtp` ("Não foi possível enviar") ou `interrompido` ("O envio foi interrompido e pode ter saído; confira antes de reenviar") |
+| `remetente`, `remetenteNome`, `destinatario`, `assunto` | podem ser `null` (pessoa anonimizada, e-mail sem assunto) |
+| `resposta` | o texto sem o e-mail citado embaixo: mostre este |
+| `texto` | o texto inteiro, para um "ver tudo" |
+| `outroRemetente` | veio de um endereço diferente do cadastrado no lead: mostre o endereço |
+| `automatica` | resposta de férias ou de robô: mostre discreto |
+| `autor` | `{ id, nome }` de quem enviou, ou `null` |
+| `emRespostaA` | o `id` do e-mail respondido, ou `null` |
+| `anexos` | `{ id, nome, mime, tamanho, disponivel, motivo }` |
+
+- O conteúdo é sempre **texto puro**: renderize como texto, nunca como HTML.
+- `enviado` quer dizer que o provedor aceitou. Endereço inexistente que volta depois não muda o estado.
+- A cópia que a equipe manda do próprio e-mail, com o endereço da empresa em cópia, aparece como `saida`.
+
+403 `FORBIDDEN`: o papel não vê o campo e-mail do lead. 404: o lead não existe ou a pessoa não o vê.
+
+### Escrever e responder
+
+`POST /crm/leads/:id/emails` (DONO e OPERADOR):
+
+```json
+{ "chave": "uuid", "assunto": "Sua consulta", "texto": "…", "emRespostaA": "uuid, opcional" }
+```
+
+- **`chave`:** gere um UUID ao abrir a janela e mantenha o mesmo se tentar de novo por queda de rede: a mesma chave não envia duas vezes. Para reenviar um e-mail que falhou, gere outra.
+- Assunto até 200 caracteres, sem quebra de linha; texto até 20.000.
+- Ao responder, mande `emRespostaA` e sugira o assunto "Re: …".
+- **201** com o item (200 se a chave já tinha sido usada). **Leia o `estado`:** falha do envio também é 201, com `falhou`.
+
+| Erro | Quando |
+| --- | --- |
+| 400 em `id` | lead sem e-mail |
+| 400 em `emRespostaA` | o e-mail respondido não é deste lead |
+| 429 `EMAIL_LIMITE_DIARIO` | acabou o limite do dia da empresa |
+| 503 `EMAIL_UNAVAILABLE` | servidor sem e-mail configurado |
+| 403 `TENANT_SUSPENSO` ou `TENANT_CANCELADO` | empresa bloqueada |
+| 403 `IMPERSONACAO_ACAO_BLOQUEADA` | sessão de suporte (vale também para a triagem inteira e a troca do endereço: esconda) |
+
+### Anexos
+
+`GET /crm/emails/anexos/:anexoId` devolve `{ url, expiraEm }`, um link que vale poucos minutos: peça na hora do clique e não guarde.
+
+Com `disponivel: false`, mostre o nome e o motivo:
+
+| `motivo` | Texto sugerido |
+| --- | --- |
+| `null` | no lead: "Baixando…"; na triagem: "Disponível depois de ligar a um lead" |
+| `tipo_nao_aceito`, `assinatura_nao_bate`, `sem_conteudo` | "Tipo de arquivo não aceito" |
+| `acima_do_teto` | "Maior que 16 MB" |
+| `limite_de_anexos` | "O e-mail passou de 10 anexos" |
+| `falha_ao_baixar` | "Não foi possível baixar" |
+| `falha_ao_listar` (sem `nome`) | "Pode haver anexos que não conseguimos ler" |
+| `cota_estourada`, `sem_provedor` | "Sem espaço para guardar" |
+
+Tipos aceitos: PDF, JPEG, PNG, WebP, e áudio e vídeo comuns. Word e Excel ainda não.
+
+### Triagem (só DONO)
+
+- `GET /crm/emails/triagem?pagina&tamanho`: `{ itens, total, pagina, tamanho }`, com os mesmos itens. O `motivo` diz por que está ali:
+  - `remetente_desconhecido`: "Não é de nenhum lead";
+  - `mais_de_um_lead`: "Mais de um lead tem este e-mail";
+  - `nao_autenticado`: "Não deu para confirmar o remetente". Destaque: pode ser golpe.
+- `POST /crm/emails/triagem/:id/vincular` com `{ "leadId" }`: passa ao lead e devolve o item. 404 se o e-mail já saiu da triagem ou o lead não está ativo.
+- `DELETE /crm/emails/triagem/:id`: descarta, sem volta. Peça confirmação.
+- Os anexos só são baixados depois de ligar o e-mail a um lead, para um desconhecido não encher o armazenamento. Leva alguns segundos: leia a lista do lead de novo.
+- O que ninguém resolver é apagado em **30 dias**. Avise na tela.
+- Não há botão de criar lead a partir do e-mail: crie o lead e depois ligue.
+
+### Sino e histórico
+
+| `tipo` | Para quem | `dados.rota` |
+| --- | --- | --- |
+| `crm.email_recebido` | o responsável e quem escreveu o e-mail respondido, se ativos e com acesso ao e-mail do lead; senão, os DONOs | `/crm/leads/<id>` |
+| `crm.email_triagem` | os DONOs, no máximo um por dia | `/crm/emails/triagem` |
+
+O histórico do lead ganhou os tipos `email_recebido` e `email_enviado`, com `detalhes.emailId`, e a categoria de filtro `emails`. O assunto não vem no histórico nem no sino, porque nem todo papel vê e-mail.
+
+### Painel do MASTER
+
+`PUT /admin/tenants/:id/limite-emails` com `{ "limite": 500, "motivo": "…" }`: de 0 (bloqueia) a 100.000, com motivo de 10 a 500 caracteres. Entra em `GET /admin/tenants/:id/alteracoes` com `campo: "limite_emails_dia"`. O tenant agora traz `limiteEmailsDia`.
+
+### O que o usuário precisa saber (texto de ajuda)
+
+- O DONO recebe uma cópia de cada resposta no "e-mail para respostas". Se ele responder **por essa cópia**, a mensagem vai direto ao cliente e **não** fica no lead. Para registrar, responda pela plataforma ou ponha o endereço da empresa em cópia.

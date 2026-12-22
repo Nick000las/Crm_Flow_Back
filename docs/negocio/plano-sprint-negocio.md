@@ -551,7 +551,7 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 
 ### M6: e-mail e lembretes
 
-**Situação (21/12): parcial.** O "Pronto quando" do documento do dono ainda não está cumprido: faltam a resposta por e-mail cair no lead e o endereço de entrada por tenant. Entram depois do M7.4 (ordem do dono).
+**Situação (22/12): back completo, com o M6.4.** O "Pronto quando" do documento do dono ainda depende de contratar e configurar o Resend no `matiz.site`, testar com e-mails reais e do front.
 
 **Decisões do dono:** os e-mails da plataforma saem pelo e-mail da Matiz; os lembretes do tenant usam o caminho C (domínio da Matiz, com o nome do tenant e o Reply-To dele); o canal é escolhido por lembrete.
 
@@ -573,6 +573,75 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - **Página de status:** confirmação dupla (só quem confirmou recebe; todo aviso traz o descadastro). Disparam e-mail: incidente aberto, cada atualização e resolvido; manutenção agendada e iniciada. A mudança automática de componente não dispara.
 - **Destino dos e-mails de trial e de status da conta:** todos os DONOs ativos.
 - **Reply-To:** um "e-mail para respostas" que o DONO cadastra. Sem ele, a regra por e-mail não é ativada (400), e o envio falha com motivo claro.
+
+**M6.4: e-mail do lead, recebido e enviado pela plataforma (decisões do dono, 21/12)**
+- **Provedor:** Resend (envio por SMTP, como hoje; recebimento por webhook assinado). Os dados ficam nos EUA: entra na lista de subprocessadores do M2.
+- **Domínio:** `matiz.site`, com o recebimento num subdomínio próprio.
+- **Endereço da empresa:** gerado a partir do nome; o DONO pode trocar.
+- **Cópia:** a resposta cai no lead e o "e-mail para respostas" do DONO continua recebendo uma cópia.
+- **Remetente que não é lead:** vai para uma lista de triagem; não cria lead sozinho.
+- **Onde aparece:** no histórico do lead, com aviso no sino. A caixa de entrada do atendimento fica para depois.
+- **Anexos:** guardados junto do lead, com limite de tamanho e de tipos.
+- **Envio pela plataforma:** entra agora, só texto (anexo no envio depois). O DONO e os OPERADORES enviam, cada operador só para os leads que já vê.
+- **Limite:** 200 e-mails por dia por empresa, só os escritos à mão (lembrete não conta); o MASTER muda pelo painel.
+- **Descadastro:** quem saiu dos lembretes ainda recebe e-mail escrito à mão; a tela avisa.
+- **Última interação:** e-mail recebido do lead e enviado a ele contam.
+- **Triagem:** só o DONO vê e resolve; o que ninguém resolver é apagado em 30 dias, com os anexos.
+
+**Critérios de aceite do M6.4**
+- [x] Webhook: assinatura inválida, vencida ou ausente é 401 e nada é gravado; sem segredo, 503; o mesmo evento repetido grava uma vez. Evidência: `emails.db.test.js` (webhook: 401, 503, repetido e processado ao mesmo tempo) e `recebimento.test.js`.
+- [x] A resposta a um e-mail da plataforma ou a um lembrete cai no lead certo, mesmo vinda de outro endereço. Evidência: `emails.db.test.js` (resposta a e-mail de outro endereço; resposta a lembrete, também depois da mesclagem).
+- [x] E-mail novo de um lead conhecido cai nele; de desconhecido, de e-mail repetido em dois leads, de lead na lixeira ou com DMARC reprovado vai para a triagem. Evidência: `emails.db.test.js` (para qual lead: os cinco casos, e a resposta a lead na lixeira).
+- [x] Cópia (Cc/Cco) enviada pela equipe ao cliente é anexada ao lead como enviada. Evidência: `emails.db.test.js` (Cc da equipe entra como `saida`; forjada, não; Cco recebe pelo envelope).
+- [x] O DONO recebe a cópia no "e-mail para respostas", sem laço de repetição; quem cuida do lead recebe o aviso no sino. Evidência: `emails.db.test.js` (cópia e sino; a cópia que voltou é ignorada; domínio da plataforma recusado; OPERADOR sem o campo → o aviso vai ao DONO).
+- [x] Anexo aceito é guardado e abre por link temporário; o recusado aparece com o motivo e não derruba o e-mail. Evidência: `emails.db.test.js` (anexos: link, tipo, tamanho, sem espaço, lista fora do ar, sumiu do provedor, ligado durante o processamento).
+- [x] Endereço gerado do nome, trocável; o antigo continua recebendo e nunca passa para outra empresa. Evidência: `emails.db.test.js` (endereço: troca, antigo e empresa excluída → 409) e migration 0132.
+- [x] Triagem: só o DONO; ligar a um lead, descartar e apagar em 30 dias. Evidência: `emails.db.test.js` (triagem).
+- [x] Envio: sai com o nome da empresa e a resposta volta ao lead; a mesma chave envia uma vez; a falha fica registrada. Evidência: `emails.db.test.js` (envio: remetente, conversa, chave simultânea, falha do SMTP e envio preso).
+- [x] Limite diário respeitado mesmo com envios ao mesmo tempo, no fuso da empresa; o MASTER o altera com motivo e histórico. Evidência: `emails.db.test.js` (envios simultâneos e troca pelo MASTER) e `emails-regras.test.js` (início do dia no fuso).
+- [x] Recebido e enviado atualizam a última interação e entram no histórico do lead. Evidência: `emails.db.test.js` (remetente conhecido e envio) e `crm.routes.test.js` (categoria `emails`).
+- [x] OPERADOR não acessa e-mail de lead que não vê; papel sem o campo e-mail não acessa; BOT e suporte não enviam; outra empresa não vê nada. Evidência: `emails.db.test.js` (OPERADOR fora do pipeline 404; sem o campo, BOT, MASTER e outra empresa). Suporte: `ROTA_BLOQUEADA_NA_IMPERSONACAO` nas rotas de escrita (`emails.controller.js`) e teste "o suporte lê o lead, mas não escreve…".
+- [x] Mesclar leva os e-mails; anonimizar apaga conteúdo e arquivos; a purga da lixeira não deixa arquivo solto. Evidência: `emails.db.test.js` (mesclagem, anonimização inclusive na triagem e entre tentativas, purga).
+- [x] Empresa suspensa: o e-mail é gravado, e nada é enviado. Evidência: `emails.db.test.js` (empresa suspensa).
+
+**Fechamento do M6.4 (22/12/2026)**
+- **Testes primeiro:** o vermelho inicial falhou pela falta dos módulos. Os testes das correções das duas revisões também falharam antes: 9 na rodada 1 e 3 na rodada 2.
+- **Verde:** e-mail do lead, 43 testes no banco e 36 de unidade; CRM 1514 (antes do teste do suporte), core 764 (2 deles ao repetir, abaixo), financeiro 204, API e demais módulos 246, atendimento 2137. Cobertura de RLS e FK e isolamento entre tenants passam. Migrations 0130 e 0132 aplicadas.
+  - Duas falhas na rodada completa, em arquivos fora do M6.4, passaram ao repetir: `fila.db.test.js` (relógio do banco adiantado em relação ao local) e `eventos.db.test.js` (provável transação concorrente de outra suíte).
+- **Revisão Sonnet, rodada 1** (nada crítico). Corrigido:
+  - anexo de e-mail na triagem só é baixado depois de ligado a um lead; falta de espaço é definitiva;
+  - o descartado ou anonimizado entre tentativas não volta;
+  - o endereço de empresa excluída continua reservado;
+  - o aviso e a cópia saem mesmo sem a lista de anexos ou sem `FRONTEND_URL`;
+  - o sino vai só a quem pode ler o e-mail; o log leva só o código do erro;
+  - a resposta a lead na lixeira vai para a triagem.
+  - Lint: limpo nos arquivos do M6.4. `pnpm check` ainda não passa por problemas anteriores: 61 erros de formato de SQL no `kanban-universal`, 1 falha no `test:lint` (`SKILL.md` com CRLF) e arquivos antigos fora do Prettier.
+- **Revisão Sonnet, rodada 2** (nada crítico nem alto). Corrigido:
+  - ligar um e-mail enquanto o worker ainda o processa não perde mais os anexos;
+  - o anexo que sumiu do provedor ganha o motivo;
+  - a cópia não anuncia anexo quando a lista não veio;
+  - o log do resultado do envio leva só o código; cada aviso da fila é reservado com a hora atual, não a do começo da rodada.
+- **Não corrigido, com justificativa:**
+  - se o download falhar depois de ligar um e-mail da triagem, o responsável pode receber "Novo e-mail": é verdade para ele, e é raro;
+  - o e-mail de pessoa anonimizada continua na lista do lead, vazio, até a purga;
+  - um arquivo pode ficar solto se o processo cair entre guardar e registrar.
+- **Não verificado:** nada foi testado com o Resend real. Falta conferir o formato do aviso, o resultado do DMARC e o link dos anexos com a conta criada.
+- **Limites conhecidos:**
+  - `enviado` quer dizer aceito pelo provedor: o e-mail que volta depois não muda o estado;
+  - um lead conhecido ainda pode encher o armazenamento da plataforma com anexos;
+  - o anexo da triagem fica só no Resend até o e-mail ser ligado. A retenção de lá é de 30 dias (Free, Pro e Scale), igual ao prazo da triagem; a documentação não cita os anexos recebidos de forma explícita. Ligado no fim do prazo, o anexo pode dar `falha_ao_baixar`.
+- **Condição para ligar a flag:** no Resend, enviados e recebidos contam na mesma cota. O plano Free (100 por dia, da conta inteira) não serve: uma empresa ativa, ou spam recebido, bloquearia também os códigos de login. O Pro (US$ 20 por mês, 50 mil por mês) não tem teto diário.
+- **Confirmado pelo dono (22/12):**
+  - a exportação do CRM não inclui os e-mails;
+  - o anexo da triagem só é baixado depois de ligar o e-mail a um lead;
+  - com a flag `crm.email` desligada, o que chega é descartado;
+  - o endereço de empresa excluída fica reservado para sempre;
+  - a resposta a um lead na lixeira vai para a triagem;
+  - papel sem o campo e-mail do lead não lê nem escreve e-mails (403);
+  - e-mail com DMARC reprovado vai para a triagem, mesmo de lead conhecido;
+  - a triagem avisa o DONO no máximo uma vez por dia;
+  - resposta automática entra no lead sem sino, cópia nem última interação;
+  - cada empresa pode ter até 10 endereços, contando os antigos, e há nomes reservados.
 
 **Perguntas que estavam pendentes (respondidas acima)**
 - O lembrete pode usar os dois canais ao mesmo tempo, ou só um?
@@ -983,10 +1052,18 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - **Não corrigido (registrado):** arredondamento de um centavo por parcela e por pessoa; `semRegra` vem vazio quando a mesma chave é repetida.
 - **Não provado:** a qualidade com um modelo de IA real (sem `IA_*` no ambiente local).
 
-**Para o dono decidir**
-1. Cliente paga parte sem desconto, a comissão é paga, e depois quita com desconto grande: a comissão já paga pode ficar maior que a devida. Hoje nada avisa.
-2. Resolver a pendência de uma comissão paga em parte deixa o saldo da conta a pagar em aberto. Fechar junto ou manter?
-3. Um pedido de comissão que o assistente não configura vira demanda, e o MASTER lê o texto (com nome e percentual) sem a concessão do financeiro. Manter?
+**Decisões do dono depois da entrega (21/12)**
+1. **Desconto que quita e deixa a comissão anterior maior que a devida:** vira pendência para o DONO, com a comissão paga ou não. A conta a pagar não muda sozinha.
+2. **Resolver a pendência de uma comissão paga em parte:** o saldo da conta a pagar continua em aberto (como já era).
+3. **Pedido de comissão que o assistente não configura:** o MASTER pode ler o texto, com nome e percentual (como já era).
+
+**Excedente da comissão (decisão 1), entregue em 21/12/2026**
+- **Desenho:** migration `0129_financeiro_comissao_excedente` (coluna `excedente` em `fin_comissao`). A baixa com desconto grava uma linha `pendente` com a diferença, sem conta a pagar, limitada ao que a pessoa tem gerado naquela conta. A conta usa a regra ativa no momento da baixa.
+- [x] Comissão paga, paga em parte ou não paga: pendência só da diferença, e a conta a pagar não muda.
+- [x] Com mais de uma pessoa, cada uma tem o seu excedente; quem não tinha comissão gerada não tem pendência.
+- [x] Estornar a baixa com desconto cancela o excedente; estornar outra baixa da conta refaz o valor; nunca ficam duas pendências pela mesma comissão.
+- **Evidência:** 8 testes vistos falhando antes (`m74-exc-red.txt`); depois, os 204 testes do financeiro passando com banco (`m74-exc-green.txt`). Não passou por revisor: as 2 rodadas do marco já tinham sido usadas.
+- **Limite:** excedente já `resolvida` continua assim se a baixa com desconto for estornada depois (o acerto por fora aconteceu), e nada avisa.
 
 ### M8: tradutor de regras e assistente
 
@@ -1037,15 +1114,41 @@ Handoff: `docs/negocio/handoff-front-m3.md`.
 - **Evidência:** suíte completa com banco em 21/12/2026: 369 arquivos, 4678 testes passaram e 37 foram pulados. Um teste de eventos (`eventos-aceite.db.test.js`) falhou com os grupos em paralelo e passou 3 vezes sozinho.
 - **Não provado:** a qualidade com um modelo real. As variáveis `IA_*` não estão no ambiente local, e os testes usam respostas simuladas.
 
-**Decisões pendentes (M8.2 e M8.3)**
-- Interface: decidido em 21/12: dentro das telas existentes, sem página própria (ver acima).
-- O custo por regra entra no plano ou é medido e cobrado? A cobrança pelo C6 não existe hoje.
-- Quem confirma uma regra que mexe com dinheiro?
-- Uma regra alterada recalcula o passado?
-- A tela "o que o assistente configura hoje" entra?
-- Quais são as prioridades padrão dos alertas e quais alertas vêm ligados em cada vertical?
-- O C6 passa para o core, ou continua no atendimento com o tradutor chamando-o pela API pública?
-- Qual modelo e provedor usar? O provider atual não usa saída estruturada.
+**M8.3: alertas internos para a equipe (portão fechado em 22/12/2026)**
+
+- **Decisões do dono (22/12):**
+  - **Tipos:** cliente esperando resposta, lead esfriando, tarefa atrasada, conta a receber vencida, conta vencendo, canal desconectado e, desligado por padrão, "antes da tarefa". Os outros avisos do sino ficam como estão.
+  - **Padrão único** para todas as empresas, já ligado. Por vertical, quando elas existirem.
+  - **Prioridades:** urgente (canal desconectado), normal (esperando, esfriando, tarefa atrasada, conta vencida, antes da tarefa), informativo (conta vencendo).
+  - **Saída por prioridade:** urgente = sino e e-mail na hora; normal = sino e resumo; informativo = só resumo.
+  - **Resumo:** um e-mail por pessoa às 8h da empresa, só se houver algo; cada um desliga o seu.
+  - **WhatsApp para a equipe:** fora.
+  - **Quem recebe:** o responsável; sem ele, o DONO. Financeiro, só o DONO. Ninguém recebe sobre o que não pode ver.
+  - **Tempos iniciais:** esperando há 30 min de horário de atendimento; conta vencendo em 3 dias.
+  - **Repetição:** uma vez por ocorrência; enquanto aberta, segue no resumo.
+  - **Configuração:** só o DONO, até 20 alertas por empresa.
+  - **Assistente:** cria e altera alertas destes tipos (tempo, prioridade, canal, destinatário); o resto vira demanda.
+  - **Onboarding guiado:** M8.4.
+- **Desenho:**
+  - `Module.tiposDeAlerta`, conferido na partida: título, tempo (unidade, mínimo, máximo, padrão), prioridade, destinatários permitidos, `disponivel(tenantId)` e `ocorrencias(...)`. Quem sabe o que está em aberto e quem pode ver é o módulo; o core (`#core/alertas`) não nomeia nenhum.
+  - Migration `0133_alertas`: `alerta` (configuração), `alerta_ocorrencia` (quem já foi avisado de quê; não guarda texto nem nome), `alerta_resumo` (o dia do último resumo da empresa) e `alerta_preferencia` (quem desligou o seu), com RLS, FK e GRANT.
+  - Uma rodada por minuto no `worker:crm`. A ocorrência nova e o sino entram na mesma transação, então job repetido ou dois workers não duplicam. Várias novidades do mesmo alerta, na mesma rodada, viram **um** aviso ("12 tarefas atrasadas"): ligar o padrão numa empresa antiga não pode encher o sino.
+  - E-mails pela fila da plataforma (`emails_plataforma`).
+  - O aviso diário de "esfriando" (M9 do CRM) e o sino do DONO no canal com erro passam a ser destes alertas; o código antigo sai. O MASTER continua avisado do canal como hoje.
+  - Alvo do assistente do próprio core (`core.alertas`).
+- **Critérios de aceite do M8.3**
+  - [ ] Tipo de alerta malformado ou repetido falha na partida; só aparecem os tipos dos módulos contratados e com a flag ligada.
+  - [ ] Toda empresa tem os 7 alertas padrão, com as prioridades, canais e tempos decididos; o padrão pode ser desligado e alterado, não apagado.
+  - [ ] Só o DONO configura (OPERADOR e MASTER 403; o suporte não escreve, e não vê os do financeiro sem concessão); o 21º alerta é 409, mesmo com pedidos simultâneos; outra empresa recebe 404.
+  - [ ] Cliente esperando: só o tempo dentro do horário de atendimento conta; resposta da equipe ou do bot encerra; texto automático e envio que falhou, não.
+  - [ ] Lead esfriando, tarefa atrasada, antes da tarefa, conta vencida e conta vencendo aparecem no momento certo, no fuso da empresa, e somem quando resolvidos.
+  - [ ] Vai ao responsável; sem ele, inativo ou sem acesso ao registro, ao DONO; financeiro só ao DONO.
+  - [ ] Uma vez por ocorrência, com job repetido e com dois ao mesmo tempo; várias na mesma rodada viram um aviso.
+  - [ ] Urgente manda sino e e-mail na hora; normal, sino e resumo; informativo, só resumo.
+  - [ ] O resumo sai uma vez por dia por pessoa, a partir das 8h da empresa, só com algo aberto; quem desligou não recebe.
+  - [ ] Empresa suspensa ou cancelada não recebe nada.
+  - [ ] O assistente propõe criar e alterar, pergunta o que não foi dito, mostra a prévia, e pedido fora dos tipos vira demanda.
+  - [ ] `test:rls-coverage`, `test:fk-coverage` e `test:tenant-isolation` passam.
 
 **Desenho**
 - O registro de tipos de regra segue o padrão de `src/core/registry/modules.js`: congelado e validado na partida.

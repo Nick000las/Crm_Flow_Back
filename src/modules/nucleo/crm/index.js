@@ -11,6 +11,7 @@ import { registrarRotasConfiguracoes } from './controllers/configuracoes.control
 import { registrarRotasDestinoOportunidade } from './controllers/destino-oportunidade.controller.js';
 import { registrarRotasDistribuicao } from './controllers/distribuicao.controller.js';
 import { registrarRotasDuplicidade } from './controllers/duplicidade.controller.js';
+import { registrarRotasEmails, registrarWebhookDeEmail } from './controllers/emails.controller.js';
 import { registrarRotasDefinicoes } from './controllers/field-definitions.controller.js';
 import { registrarRotasViews } from './controllers/filter-views.controller.js';
 import { registrarRotasForecast } from './controllers/forecast.controller.js';
@@ -35,6 +36,7 @@ import { registrarRotasUsuarios } from './controllers/usuarios.controller.js';
 import { exigirVisibilidade } from './controllers/visibilidade.hook.js';
 import { apiPublicaDoCrm } from './public-api.js';
 import { aoLigarFeaturesDoCrm } from './services/assistente.service.js';
+import { autorizarArquivoDoCrm } from './services/emails.service.js';
 import { fonteDeEventosDoCrm } from './services/eventos-fonte.service.js';
 import { alvoDosLembretes } from './services/lembretes-assistente.service.js';
 import { provedorDePessoa } from './services/pessoa-entidade.service.js';
@@ -59,6 +61,10 @@ export const crmModule = {
   fonteDeEventos: fonteDeEventosDoCrm,
   // A porta do CRM para o atendimento (C3), por `obterApiPublica('crm')`.
   apiPublica: apiPublicaDoCrm,
+  // Os anexos dos e-mails do lead (M6.4), os únicos arquivos do CRM.
+  autorizarArquivo: autorizarArquivoDoCrm,
+  // Sem login, sob `/webhooks/crm`: o aviso de e-mail recebido, assinado pelo provedor.
+  registerWebhooks: registrarWebhookDeEmail,
   // Sem login, sob `/public`: a página do link de formulário (FM3). Cada rota
   // descobre o tenant pelo token e confere módulo e flag.
   registerPublicRoutes(app) {
@@ -92,6 +98,7 @@ export const crmModule = {
     registrarRotasScore(app);
     registrarRotasLgpd(app);
     registrarRotasLembretes(app);
+    registrarRotasEmails(app);
     registrarRotasFormularios(app);
     registrarRotasForecast(app);
     registrarRotasAssistente(app);

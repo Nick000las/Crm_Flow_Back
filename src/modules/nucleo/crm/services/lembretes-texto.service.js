@@ -3,8 +3,10 @@
  * texto/HTML dos lembretes por e-mail (M6.2). Todo texto vindo do tenant ou do contato é
  * escapado antes de entrar no HTML.
  */
-import { escapeHtml, renderParagraphs } from '#core/email/layout.js';
+import { escapeHtml } from '#core/email/layout.js';
 import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
+
+import { renderizarHtmlDoTenant } from './email-do-tenant.js';
 
 const PADRAO_VARIAVEIS = /\{(nome|data|hora|empresa_tenant)\}/g;
 
@@ -75,31 +77,12 @@ export function renderizarTextoLembrete(modelo, { nome, data, hora, empresaTenan
  */
 export function renderizarEmailLembrete({ assunto, texto, nomeTenant, descadastroUrl }) {
   const rodapeTexto = `Para não receber mais lembretes por e-mail de ${nomeTenant}: ${descadastroUrl}`;
-  const html = `<!doctype html>
-<html lang="pt-BR">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(assunto)}</title>
-</head>
-<body style="margin:0;padding:0;background-color:#f3f6fb;font-family:Arial,Helvetica,sans-serif;color:#101c31;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3f6fb">
-    <tr><td align="center" style="padding:32px 16px;">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="max-width:560px;border:1px solid #dce4f0;border-radius:12px;border-spacing:0;overflow:hidden;">
-        <tr><td bgcolor="#101c31" style="padding:20px 24px;">
-          <p style="margin:0;font-size:17px;line-height:24px;font-weight:700;color:#ffffff;">${escapeHtml(nomeTenant)}</p>
-        </td></tr>
-        <tr><td style="padding:28px 24px 16px;">
-          ${renderParagraphs(texto)}
-        </td></tr>
-        <tr><td bgcolor="#f8fafd" style="padding:16px 24px;border-top:1px solid #e7ebf0;">
-          <p style="margin:0;font-size:12px;line-height:20px;color:#667085;">Enviado em nome de <strong style="color:#101c31;">${escapeHtml(nomeTenant)}</strong>.<br />Não deseja mais receber lembretes por e-mail? <a href="${escapeHtml(descadastroUrl)}" style="color:#2d5bf0;text-decoration:underline;">Descadastrar</a></p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`;
+  const html = renderizarHtmlDoTenant({
+    assunto,
+    texto,
+    nomeTenant,
+    rodapeHtml: `<br />Não deseja mais receber lembretes por e-mail? <a href="${escapeHtml(descadastroUrl)}" style="color:#2d5bf0;text-decoration:underline;">Descadastrar</a>`,
+  });
 
   return {
     texto: `${texto}\n\n---\n${rodapeTexto}`,

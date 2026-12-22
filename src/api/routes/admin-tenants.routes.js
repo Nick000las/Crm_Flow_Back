@@ -80,6 +80,13 @@ const atualizarTrialBodySchema = z.object({
   motivo: motivoSchema,
 });
 
+// M6.4: e-mails escritos à mão por dia. O teto é o do CHECK da migration 0130; 0 bloqueia.
+const LIMITE_EMAILS_MAX = 100_000;
+const atualizarLimiteEmailsBodySchema = z.object({
+  limite: z.number().int().min(0).max(LIMITE_EMAILS_MAX),
+  motivo: motivoSchema,
+});
+
 const atualizarOrigemBodySchema = z.object({
   origemCobranca: z.enum(Object.values(ORIGEM_COBRANCA)),
   motivo: motivoSchema,
@@ -182,6 +189,18 @@ export function registerAdminTenantRoutes(app) {
     const { trialAte, motivo } = atualizarTrialBodySchema.parse(req.body);
     const tenant = await TenantManagement.atualizarTrial(id, {
       trialAte,
+      motivo,
+      autorId: req.tenantContext.userId,
+    });
+
+    return sendSuccess(reply, tenant);
+  });
+
+  app.put('/admin/tenants/:id/limite-emails', protegida, async (req, reply) => {
+    const { id } = idParamSchema.parse(req.params);
+    const { limite, motivo } = atualizarLimiteEmailsBodySchema.parse(req.body);
+    const tenant = await TenantManagement.atualizarLimiteDeEmails(id, {
+      limite,
       motivo,
       autorId: req.tenantContext.userId,
     });

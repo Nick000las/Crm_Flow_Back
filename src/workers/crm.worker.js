@@ -26,6 +26,7 @@ import { avisarFimDoTrial } from '#core/tenant/avisos-da-conta.js';
 import { AVISOS_DA_CONTA } from '#core/tenant/constants.js';
 import {
   CNPJ_FILA,
+  EMAILS_ENTRADA,
   IMPORT_FILA,
   LEMBRETES,
   LIMPEZA_EVENTOS,
@@ -42,6 +43,10 @@ import {
   opcoesDoWorkerCnpj,
   processarEnriquecimento,
 } from '#modules/nucleo/crm/services/cnpj-enriquecimento.service.js';
+import {
+  manterEmails,
+  processarEntradas,
+} from '#modules/nucleo/crm/services/emails-entrada.service.js';
 import { agendarLimpezaDeEventos } from '#modules/nucleo/crm/services/eventos-fonte.service.js';
 import {
   agendarSnapshotsDoForecast,
@@ -83,6 +88,9 @@ import { executarManutencao } from '#modules/nucleo/financeiro/services/manutenc
  * uma linha por componente e minuto, então duas instâncias não duplicam); e
  * de hora em hora, a purga do log de acessos (6 meses) e das checagens
  * antigas.
+ *
+ * A cada 15 segundos, os e-mails do lead (M6.4): busca no provedor o que o
+ * webhook avisou e cuida do que ficou pela metade ou venceu.
  *
  * De hora em hora (e ao subir), o job do financeiro (M7.1): as próximas
  * ocorrências das recorrências, a purga da lixeira (30 dias) e a troca da
@@ -264,6 +272,37 @@ function enviarLembretesDoCrm(config) {
   return rodadaLembretes;
 }
 
+/** Uma rodada dos e-mails do lead por vez neste processo (M6.4). */
+/** @type {Promise<void> | null} */
+let rodadaEmailsDoLead = null;
+
+/** @param {ReturnType<typeof loadEnv>} config */
+function cuidarDosEmailsDoLead(config) {
+  if (rodadaEmailsDoLead) {
+    return rodadaEmailsDoLead;
+  }
+
+  rodadaEmailsDoLead = (async () => {
+    try {
+      const { processados, falhas } = await processarEntradas({ config });
+
+      if (processados + falhas > 0) {
+        console.info(`[emails] ${processados} recebido(s), ${falhas} falha(s)`);
+      }
+
+      for (const falha of (await manterEmails({ config })).falhas) {
+        console.error(`[emails] manutenção falhou no tenant ${falha.tenantId}: ${falha.erro}`);
+      }
+    } catch (erro) {
+      console.error('[emails] rodada falhou:', codigoDoErro(erro));
+    } finally {
+      rodadaEmailsDoLead = null;
+    }
+  })();
+
+  return rodadaEmailsDoLead;
+}
+
 async function purgarRegistrosDaPlataforma() {
   try {
     const [acessos, checagens, emails] = await Promise.all([
@@ -386,6 +425,10 @@ async function main() {
     () => void enviarLembretesDoCrm(config),
     LEMBRETES.INTERVALO_DO_JOB_MS,
   );
+  const emailsDoLead = setInterval(
+    () => void cuidarDosEmailsDoLead(config),
+    EMAILS_ENTRADA.INTERVALO_DO_JOB_MS,
+  );
   const financeiro = setInterval(
     () => void manterFinanceiro(),
     MANUTENCAO_FINANCEIRO.INTERVALO_DO_JOB_MS,
@@ -396,6 +439,7 @@ async function main() {
   void enviarEmailsDaPlataforma(config);
   void avisarTrials();
   void enviarLembretesDoCrm(config);
+  void cuidarDosEmailsDoLead(config);
   void manterFinanceiro();
 
   const encerrar = async () => {
@@ -405,8 +449,10 @@ async function main() {
     clearInterval(emails);
     clearInterval(trials);
     clearInterval(lembretes);
+    clearInterval(emailsDoLead);
     clearInterval(financeiro);
     await rodadaLembretes;
+    await rodadaEmailsDoLead;
     await rodadaFinanceiro;
     await encerrarChecagens();
     await Promise.all([importacao.close(), manutencao.close(), cnpj.close()]);

@@ -124,7 +124,10 @@ export const VENCIMENTOS_DA_COMISSAO = Object.freeze({
   DIA_DO_MES_SEGUINTE: 'dia_do_mes_seguinte',
 });
 
-/** `pendente`: o pagamento de origem foi estornado depois de a comissão ser paga. */
+/**
+ * `pendente`: o pagamento de origem foi estornado depois de a comissão ser paga, ou (`excedente`)
+ * o desconto que quitou a conta deixou a comissão já gerada maior que a devida.
+ */
 export const ESTADOS_DA_COMISSAO = Object.freeze({
   GERADA: 'gerada',
   CANCELADA: 'cancelada',

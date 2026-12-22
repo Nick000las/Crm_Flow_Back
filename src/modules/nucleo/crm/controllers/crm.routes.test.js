@@ -1021,6 +1021,7 @@ describe('Atividades e histórico (M6, flag crm.atividades)', () => {
       'mesclagem',
       'enriquecimento',
       'ciclo',
+      'emails',
     ]);
   });
 });

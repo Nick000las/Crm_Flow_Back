@@ -358,7 +358,7 @@ Todos `POST /financeiro/extratos/linhas/:id/<ação>`, sem corpo, devolvem `{ "l
 
 `POST /financeiro/lancamentos/:id/baixas` devolve a mais:
 
-- `comissoes`: as comissões geradas (formato abaixo);
+- `comissoes`: as comissões geradas (formato abaixo). Pode trazer um **excedente** (`excedente: true`, `pendente`): mostre o aviso na hora (ver "Excedente");
 - `semRegra: [{ id, nome }]`: pessoas marcadas que nenhuma regra ativa alcança. **Mostre um aviso** ("Bia não tem regra de comissão: nada foi gerado para ela"). Criar a regra depois não gera a comissão desta baixa. Quando a mesma `chave` é repetida, `semRegra` vem vazio: mostre o aviso da primeira resposta.
 
 Na conciliação (`POST …/linhas/:id/conciliar` com `lancamentoId`), os mesmos dois campos vêm em `baixa`. Mostre o mesmo aviso.
@@ -371,7 +371,7 @@ A comissão é uma **conta a pagar comum**, na categoria Comissões, com o nome 
 
 ```json
 {
-  "id": "…", "estado": "gerada", "valorCentavos": 24000,
+  "id": "…", "estado": "gerada", "excedente": false, "valorCentavos": 24000,
   "profissional": { "id": "…", "nome": "Ana" },
   "regra": { "id": "…", "nome": "Comissão — Ana", "versao": 2 },
   "baixaId": "…", "origem": { "lancamentoId": "…", "descricao": "Consulta" },
@@ -380,16 +380,22 @@ A comissão é uma **conta a pagar comum**, na categoria Comissões, com o nome 
 }
 ```
 
-`lancamentoId` é a conta a pagar. `baixaId`, `origem`, `lancamentoId` e `vencimento` podem vir nulos depois que a lixeira apaga a conta de vez.
+`lancamentoId` é a conta a pagar (sempre nulo no excedente). `baixaId`, `origem`, `lancamentoId` e `vencimento` podem vir nulos depois que a lixeira apaga a conta de vez.
 
 | `estado` | O que quer dizer | Na tela |
 | --- | --- | --- |
 | `gerada` | Conta a pagar criada (paga ou não: veja o lançamento) | normal |
 | `cancelada` | O pagamento do cliente foi estornado antes de a comissão ser paga; a conta a pagar foi para a lixeira e não pode ser restaurada (409) | riscada |
-| `pendente` | O pagamento do cliente foi estornado, mas a comissão já tinha pagamento (mesmo em parte). O caixa não mudou | **destaque**, com contador na aba (`?estado=pendente&perPage=1` → `total`) |
+| `pendente` | Com `excedente: false`: o pagamento do cliente foi estornado, mas a comissão já tinha pagamento (mesmo em parte). Com `excedente: true`: ver abaixo. O caixa não mudou | **destaque**, com contador na aba (`?estado=pendente&perPage=1` → `total`) |
 | `resolvida` | O DONO disse que já acertou por fora | normal, com a observação |
 
-Para sair de `pendente`: estornar o pagamento da própria comissão (ela vira `cancelada` sozinha), ou `POST /financeiro/comissoes/:id/resolver` com `{ observacao? }`. Resolver uma que não está pendente é 409. Resolver só tira o alerta: se a comissão foi paga em parte, o saldo da conta a pagar **continua em aberto**. Mostre isso na confirmação, com um link para a conta. Se depois o pagamento da comissão for estornado, ela vira `cancelada`.
+**Excedente (`excedente: true`):** o cliente pagou uma parte, a comissão foi gerada, e depois ele quitou com um desconto que deixou a comissão devida menor. Só acontece quando a regra desconta o custo. O item é a **diferença** (`valorCentavos`), não uma comissão nova: **não some com as demais** nem mostre como valor a pagar. Exemplo: conta de R$ 1.000 com custo de R$ 400 e regra de 40%; R$ 500 pagos geram R$ 120; ao quitar com R$ 100 e R$ 400 de desconto, a comissão certa é R$ 80, e aparece um excedente de R$ 40.
+
+- Aparece com a comissão já paga ou não. A conta a pagar **continua com o valor original** (R$ 120): o DONO decide o que fazer.
+- Texto sugerido: "A comissão de Ana ficou R$ 40,00 acima do devido por causa do desconto", com link para `origem.lancamentoId`.
+- Sai de `pendente` por `resolver`, ou sozinho (`cancelada`) se a baixa com desconto for estornada. Estornar outra baixa da mesma conta pode mudar o valor dele: recarregue a lista depois de um estorno.
+
+Para a pendência de estorno sair de `pendente`: estornar o pagamento da própria comissão (ela vira `cancelada` sozinha), ou `POST /financeiro/comissoes/:id/resolver` com `{ observacao? }`. Resolver uma que não está pendente é 409. Resolver só tira o alerta: se a comissão foi paga em parte, o saldo da conta a pagar **continua em aberto**. Mostre isso na confirmação, com um link para a conta. Se depois o pagamento da comissão for estornado, ela vira `cancelada`.
 
 ### As regras
 

@@ -157,6 +157,20 @@ export async function tenantLiberado(tenantId) {
 }
 
 /**
+ * O token vale até 15 minutos depois da suspensão: quem envia algo para fora em nome do tenant
+ * confere de novo aqui, e recusa com o erro do status.
+ *
+ * @param {string} tenantId
+ */
+export async function exigirTenantLiberado(tenantId) {
+  const status = await statusDoTenant(tenantId);
+
+  if (tenantBloqueado(status)) {
+    throw erroDoStatus(/** @type {string} */ (status));
+  }
+}
+
+/**
  * Chamado depois de cada troca de status (`TenantManagement`).
  *
  * @param {string} tenantId

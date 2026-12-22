@@ -51,15 +51,15 @@ import {
   TIPOS_LISTA,
   VARIAVEIS_LEMBRETE,
 } from '../constants.js';
+import { registrarSemDerrubar, sanitizarCabecalho } from './email-do-tenant.js';
+import { enderecoSeRecebe } from './emails-endereco.service.js';
+import { ehDoDominio, enderecoDeResposta } from './emails-regras.js';
 import { obterSchemaCampos } from './field-schema.service.js';
 import {
   formatarDataEHoraNoFuso,
   renderizarEmailLembrete,
   renderizarTextoLembrete,
 } from './lembretes-texto.service.js';
-
-const PRIMEIRA_TENTATIVA = 1;
-const ULTIMA_TENTATIVA = 2;
 
 /**
  * @typedef {import('../adapters/crm-lembretes.repository.js').RegraLembreteLinha} RegraLembreteLinha
@@ -193,8 +193,13 @@ export async function obterConfiguracoesDeLembretes(tenantId, { incluirTemplates
 /**
  * @param {string} tenantId
  * @param {{ emailResposta: string | null }} input
+ * @param {string} [dominioDeEntrada]  o endereço da própria plataforma daria laço com a cópia (M6.4)
  */
-export async function salvarEmailRespostaDeLembretes(tenantId, { emailResposta }) {
+export async function salvarEmailRespostaDeLembretes(tenantId, { emailResposta }, dominioDeEntrada) {
+  if (ehDoDominio(emailResposta, dominioDeEntrada)) {
+    throw erroDeValidacao('emailResposta', 'Use um e-mail seu, não o endereço da plataforma');
+  }
+
   const salva = await salvarConfigLembretes(tenantId, { emailResposta });
 
   return { emailResposta: salva.email_resposta };
@@ -464,35 +469,6 @@ async function notificarFalhaDeLembrete(tenantId, item, envioId, motivo) {
   );
 }
 
-/** Remove quebras de linha de cabeçalhos de e-mail (`Subject`, `From`). @param {string} texto */
-const sanitizarCabecalho = (texto) => texto.replace(/[\r\n]+/g, ' ').trim();
-
-/**
- * Registra o resultado no banco sem derrubar o lote nem confundir falha de
- * banco com falha SMTP.
- *
- * @param {() => Promise<unknown>} registrar
- * @param {string} envioId
- */
-async function registrarSemDerrubar(registrar, envioId) {
-  // Duas tentativas: a mensagem já saiu, e sem o resultado o envio ficaria preso em `enviando`
-  // e viraria falha depois.
-  for (const tentativa of [PRIMEIRA_TENTATIVA, ULTIMA_TENTATIVA]) {
-    try {
-      await registrar();
-
-      return;
-    } catch (erro) {
-      if (tentativa === ULTIMA_TENTATIVA) {
-        console.error(
-          `[lembretes] não gravou o resultado do envio ${envioId}:`,
-          /** @type {Error} */ (erro).message,
-        );
-      }
-    }
-  }
-}
-
 /** @param {ElegivelLembreteLinha} item */
 const chaveDaTarefa = (item) => `${item.atividade_id}:${new Date(item.agendada_para).getTime()}`;
 
@@ -537,11 +513,12 @@ function motivoDaRecusa(erro) {
 /**
  * @typedef {{
  *   tenant: { tenantId: string, nome: string, fusoHorario: string },
- *   config: Parameters<typeof enviarEmail>[0] & { FRONTEND_URL?: string },
+ *   config: Parameters<typeof enviarEmail>[0] & Parameters<typeof enderecoSeRecebe>[1] & { FRONTEND_URL?: string },
  *   enviar: typeof enviarEmail,
  *   enviarWhatsapp: typeof enviarTemplateDeLembrete,
  *   frontendUrl: string,
  *   emailResposta: string | null,
+ *   enderecoDeEntrada: string | null,
  *   agora: Date,
  * }} ContextoDoEnvio
  * @typedef {'enviados' | 'falhas' | 'ignorados'} Desfecho
@@ -563,7 +540,7 @@ async function registrarFalhaDoEnvio({ tenant }, item, reserva, motivo, erro) {
         motivo,
         erro,
       }),
-    reserva.id,
+    `[lembretes] ${reserva.id}`,
   );
 
   await notificarFalhaDeLembrete(tenant.tenantId, item, reserva.id, motivo);
@@ -613,7 +590,7 @@ function variaveisDoLembrete({ tenant }, item) {
  * @returns {Promise<Desfecho>}
  */
 async function enviarLembreteDeEmail(contexto, item, reserva) {
-  const { tenant, config, enviar, frontendUrl, emailResposta } = contexto;
+  const { tenant, config, enviar, frontendUrl, emailResposta, enderecoDeEntrada } = contexto;
 
   if (reserva.email_opt_out_at) {
     return registrarIgnoradoDoEnvio(contexto, reserva, MOTIVO_LEMBRETE.OPT_OUT_EMAIL);
@@ -666,7 +643,14 @@ async function enviarLembreteDeEmail(contexto, item, reserva) {
       texto,
       html,
       remetenteNome: sanitizarCabecalho(tenant.nome),
-      replyTo: emailResposta,
+      // M6.4: a resposta volta ao lead pela plataforma, que copia o e-mail para respostas.
+      replyTo: enderecoDeEntrada
+        ? enderecoDeResposta(
+            enderecoDeEntrada,
+            reserva.id,
+            /** @type {string} */ (config.EMAIL_DOMINIO_ENTRADA),
+          )
+        : emailResposta,
       cabecalhos,
     });
   } catch (erro) {
@@ -686,7 +670,7 @@ async function enviarLembreteDeEmail(contexto, item, reserva) {
         estado: ESTADO_ENVIO_LEMBRETE.ENVIADO,
         enviadoEm: contexto.agora,
       }),
-    reserva.id,
+    `[lembretes] ${reserva.id}`,
   );
 
   return 'enviados';
@@ -761,7 +745,7 @@ async function enviarLembreteDeWhatsapp(contexto, item, reserva) {
         enviadoEm: agora,
         mensagemId: resultado.mensagemId,
       }),
-    reserva.id,
+    `[lembretes] ${reserva.id}`,
   );
 
   return 'enviados';
@@ -861,6 +845,7 @@ export async function processarLembretesNoTenant(
     enviarWhatsapp,
     frontendUrl,
     emailResposta: null,
+    enderecoDeEntrada: null,
     agora,
   });
 
@@ -880,6 +865,7 @@ export async function processarLembretesNoTenant(
   let paradosPorEmail = 0;
 
   contexto.emailResposta = (await buscarConfigLembretes(tenant.tenantId))?.email_resposta ?? null;
+  contexto.enderecoDeEntrada = await enderecoSeRecebe(tenant, config);
 
   // Por tarefa (e data), a regra da vez é a de menor antecedência entre as abertas, de qualquer
   // canal (decisão do dono, 19/12 e 21/12): os elegíveis vêm nessa ordem, e ela é a primeira do

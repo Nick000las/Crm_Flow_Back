@@ -20,7 +20,7 @@ import { ERROR_CODES } from '#shared/http/error-codes.js';
 import * as repositorio from '../adapters/movimentos.repository.js';
 import { MENSAGENS, MIMES_DO_COMPROVANTE, MODULO_FINANCEIRO } from '../constants.js';
 import { conferirContasAtivas } from './cadastros.service.js';
-import { comissoesDe, gerarComissoes } from './comissao.service.js';
+import { acertarComissoes, comissoesDe, gerarComissoes } from './comissao.service.js';
 import { hojeNoTenant } from './contexto.js';
 
 /**
@@ -180,10 +180,12 @@ export async function registrarBaixa(ctx, lancamentoId, corpo) {
  * @param {string} motivo
  */
 export async function estornarBaixa(ctx, id, motivo) {
-  const resultado = await repositorio.estornarBaixa(ctx.tenantId, id, {
-    usuarioId: ctx.userId,
-    motivo,
-  });
+  const resultado = await repositorio.estornarBaixa(
+    ctx.tenantId,
+    id,
+    { usuarioId: ctx.userId, motivo },
+    (tx, estorno) => acertarComissoes(tx, ctx.tenantId, estorno),
+  );
 
   if (!resultado) {
     throw erroNaoEncontrado(MENSAGENS.BAIXA_NAO_ENCONTRADA);

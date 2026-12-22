@@ -216,7 +216,8 @@ O marco separa dois remetentes: os e-mails da plataforma saem pelo e-mail da Mat
 
 **Pronto quando:** um tenant configura um lembrete, escolhe o canal e o contato recebe pelo canal escolhido; a resposta por e-mail cai no lead; os avisos da plataforma saem pelo domínio da Matiz.
 
-- [x] Lembrete por e-mail e por WhatsApp (um canal por regra, sem queda de um para o outro): back pronto em 19/12 (e-mail) e 21/12/2026 (WhatsApp); plano em docs/negocio/plano-sprint-negocio.md (M6.2 e M6.3). Resposta por e-mail cair no lead e endereço de entrada por tenant: fora desta entrega.
+- [x] Lembrete por e-mail e por WhatsApp (um canal por regra, sem queda de um para o outro): back pronto em 19/12 (e-mail) e 21/12/2026 (WhatsApp); plano em docs/negocio/plano-sprint-negocio.md (M6.2 e M6.3). 
+- [x] Resposta por e-mail cai no lead, endereço de entrada por tenant e envio pela plataforma: back pronto em 22/12/2026 (M6.4). Falta contratar e configurar o Resend no domínio matiz.site e testar com e-mails reais antes de ligar.
 
 ## Marco 7 — Financeiro base
 
@@ -251,7 +252,7 @@ O marco entrega um núcleo financeiro genérico, igual para qualquer negócio, c
 **Pronto quando:** um tenant lança contas a pagar e a receber, dá baixa e vê o fluxo de caixa, uma regra de comissão configurada gera o lançamento certo, e a Matiz lança o próprio faturamento nesse módulo.
 
 - [x] Núcleo entregue (M7.1, 19/12/2026): um tenant lança contas a pagar e a receber (avulsas, parceladas ou recorrentes), dá baixa (parcial, com juros, com desconto, com comprovante, com estorno), transfere entre contas e vê o fluxo de caixa realizado e previsto no fuso dele. Só o DONO usa, e o módulo exige o CRM. A conciliação (M7.2, 21/12/2026) importa o extrato em OFX ou CSV, sugere o par (valor exato, ±3 dias) e o usuário confirma. A Matiz como tenant (M7.3, 21/12/2026): o pagamento manual de um cliente vira, sozinho, um lançamento a receber quitado no financeiro do tenant interno. Detalhes e evidência em `docs/negocio/plano-sprint-negocio.md` (M7).
-- [x] Comissão entregue no back (M7.4, 21/12/2026): o DONO cria a regra (percentual ou valor fixo, com custo e taxa do cartão opcionais, por pessoa, especialidade, convênio ou categoria), marca na conta quem recebe, e cada pagamento do cliente gera a conta a pagar da comissão. Estorno cancela a não paga e avisa quando já foi paga. Falta o front.
+- [x] Comissão entregue no back (M7.4, 21/12/2026): o DONO cria a regra (percentual ou valor fixo, com custo e taxa do cartão opcionais, por pessoa, especialidade, convênio ou categoria), marca na conta quem recebe, e cada pagamento do cliente gera a conta a pagar da comissão. Estorno cancela a não paga e avisa quando já foi paga. Se um desconto na quitação deixa a comissão maior que a devida, a diferença vira uma pendência para o DONO. Falta o front.
 
 ## Marco 8 — Tradutor de regras e assistente de configuração
 
