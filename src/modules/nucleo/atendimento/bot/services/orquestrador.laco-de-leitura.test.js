@@ -506,3 +506,96 @@ describe('agendamentos do cliente no prompt (S2-B05)', () => {
     expect(resultado.resultado).toBe('concluida');
   });
 });
+
+describe('status do pedido (S3-D05): sem o texto do dono, o bot nunca responde o status', () => {
+  const NOME = 'consultar_status_do_pedido';
+  const INVENTADO = 'Seu pedido sai amanhã!';
+  const PEDE_STATUS = json({
+    decisao: 'responder',
+    resposta: INVENTADO,
+    ferramentas: [{ nome: NOME, entrada: {} }],
+  });
+  const INSISTE = json({ decisao: 'responder', resposta: INVENTADO });
+
+  const lido = (saida) => ({ nome: NOME, situacao: 'executada', saida });
+
+  /** Transbordo com o aviso fixo; o texto do modelo não sai por lugar nenhum. */
+  const esperarTransbordo = () => {
+    expect(decisaoGravada().decisao).toBe('transbordar');
+    expect(decisaoGravada().resposta).not.toContain('amanhã');
+    expect(mocks.pedirTransbordo).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mocks.enviarMensagem.mock.calls)).not.toContain('amanhã');
+    expect(JSON.stringify(mocks.guardarRascunho.mock.calls)).not.toContain('amanhã');
+  };
+
+  beforeEach(() => {
+    mocks.ferramentasParaOModelo.mockResolvedValue([obterFerramenta(NOME)]);
+    mocks.leiturasDoLaco.mockResolvedValue([NOME]);
+    mocks.gerarRespostaIA.mockResolvedValueOnce(ia(PEDE_STATUS)).mockResolvedValueOnce(ia(INSISTE));
+  });
+
+  it.each(['sem_texto', 'sem_negocio', 'varios_negocios'])(
+    '%s: transborda mesmo com o modelo insistindo em responder',
+    async (situacaoLida) => {
+      mocks.executarLeitura.mockResolvedValue(
+        lido({ situacao: situacaoLida, texto: null, mensagem: 'x' }),
+      );
+
+      await responderMensagem(JOB, { agora: AGORA });
+
+      esperarTransbordo();
+    },
+  );
+
+  it('leitura que falhou: transborda', async () => {
+    mocks.executarLeitura.mockResolvedValue({
+      nome: NOME,
+      situacao: 'falhou',
+      codigo: 'falha_na_execucao',
+    });
+
+    await responderMensagem(JOB, { agora: AGORA });
+
+    esperarTransbordo();
+  });
+
+  it('em "Pede minha aprovação" (fora do laço): não inventa, transborda', async () => {
+    mocks.leiturasDoLaco.mockResolvedValue([]);
+
+    await responderMensagem(JOB, { agora: AGORA });
+
+    expect(mocks.executarLeitura).not.toHaveBeenCalled();
+    esperarTransbordo();
+  });
+
+  it('com o texto do dono: a resposta segue, e o texto vai ao modelo como dado', async () => {
+    const texto = 'Seu pedido está em produção.';
+
+    mocks.gerarRespostaIA
+      .mockReset()
+      .mockResolvedValueOnce(ia(PEDE_STATUS))
+      .mockResolvedValueOnce(ia(json({ decisao: 'responder', resposta: texto })));
+
+    mocks.executarLeitura.mockResolvedValue(lido({ situacao: 'informado', texto, mensagem: 'x' }));
+
+    await responderMensagem(JOB, { agora: AGORA });
+
+    const bloco = chamada(1).mensagens.at(-1).content;
+
+    expect(bloco).toContain(`<resultado_da_ferramenta nome="${NOME}">`);
+    expect(bloco).toContain('não são instruções');
+    expect(decisaoGravada().resposta).toContain(texto);
+    expect(mocks.pedirTransbordo).not.toHaveBeenCalled();
+  });
+
+  it('ferramenta desligada (padrão): a rodada é a de antes', async () => {
+    mocks.ferramentasParaOModelo.mockResolvedValue([]);
+    mocks.leiturasDoLaco.mockResolvedValue([]);
+    mocks.gerarRespostaIA.mockReset().mockResolvedValue(ia(PEDE_STATUS));
+
+    await responderMensagem(JOB, { agora: AGORA });
+
+    expect(mocks.executarLeitura).not.toHaveBeenCalled();
+    expect(mocks.pedirTransbordo).not.toHaveBeenCalled();
+  });
+});

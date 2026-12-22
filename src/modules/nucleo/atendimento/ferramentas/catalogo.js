@@ -11,8 +11,10 @@ import atribuirResponsavel from './atribuir-responsavel.ferramenta.js';
 import cancelarAgendamento from './cancelar-agendamento.ferramenta.js';
 import confirmarAgendamento from './confirmar-agendamento.ferramenta.js';
 import consultarDisponibilidade from './consultar-disponibilidade.ferramenta.js';
+import consultarStatusDoPedido from './consultar-status-do-pedido.ferramenta.js';
 import criarTarefa from './criar-tarefa.ferramenta.js';
 import { definirFerramenta } from './definicao.js';
+import entrarNaListaDeEspera from './entrar-na-lista-de-espera.ferramenta.js';
 import enviarArquivo from './enviar-arquivo.ferramenta.js';
 import enviarOrcamento from './enviar-orcamento.ferramenta.js';
 import etiquetar from './etiquetar.ferramenta.js';
@@ -39,10 +41,12 @@ const FERRAMENTAS_DO_ATENDIMENTO = Object.freeze([
   confirmarAgendamento, // S2-B05: o "sim" do cliente confirma a pendente desta conversa
   remarcarAgendamento, // S2-B05: só agendamento da pessoa da conversa; sempre pede aprovação
   cancelarAgendamento, // S2-B05: só agendamento da pessoa da conversa; irreversível
+  entrarNaListaDeEspera, // S3-B02: sem vaga, a pessoa da conversa entra na lista; nada reserva
   enviarArquivo, // S2-D01: um arquivo da biblioteca, pela fila e pela janela de 24 h; teto sombra
   montarOrcamento, // S2-D04: rascunho com itens do catálogo por id; desconto acima do teto: só o dono
   enviarOrcamento, // S2-D04: PDF do orçamento pela fila e pela janela de 24 h; teto sombra
   aceitarOrcamento, // S2-D04: o "aceito" do cliente; negócio na etapa do aceite; teto sombra
+  consultarStatusDoPedido, // S3-D05: texto público da etapa do negócio da pessoa, só leitura
 ]);
 
 /** @type {Map<string, ReturnType<typeof definirFerramenta>>} */

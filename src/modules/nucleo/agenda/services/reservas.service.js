@@ -62,6 +62,7 @@ import { avaliarHorario } from './horarios-livres.js';
  * @property {string} recursoId
  * @property {string | null} servicoId
  * @property {string | null} pessoaId
+ * @property {string | null} oportunidadeId  S3-A02: o negócio do CRM, só para consulta
  * @property {string} inicio
  * @property {string} fim
  * @property {string} ocupadoAte  fim + o intervalo do serviço (o recurso fica ocupado até aqui)
@@ -100,6 +101,7 @@ export function formatarReserva(linha) {
     recursoId: linha.recurso_id,
     servicoId: linha.servico_id,
     pessoaId: linha.pessoa_id,
+    oportunidadeId: linha.oportunidade_id,
     inicio: iso(linha.inicio),
     fim: iso(linha.fim),
     ocupadoAte: iso(linha.ocupado_ate),
@@ -293,6 +295,7 @@ async function conferirHorario(tx, tenantId, contexto) {
  * @property {Date | string} inicio  ISO com fuso ou `AAAA-MM-DDTHH:MM` no relógio do tenant
  * @property {Date | string} [fim]  com serviço, tem de bater com a duração
  * @property {string} [pessoaId]  a pessoa do CRM (só o id)
+ * @property {string} [oportunidadeId]  o negócio do CRM (só o id; quem chama confere que é da pessoa)
  * @property {'bot' | 'equipe' | 'automacao'} origem
  * @property {string} chaveDeIdempotencia  a mesma chave devolve a mesma reserva
  * @property {'pendente_confirmacao' | 'confirmada'} [estado]  padrão `confirmada`
@@ -327,6 +330,7 @@ export async function reservarHorario(tenantId, pedido, opcoes = {}) {
     ESTADOS_DA_RESERVA.CONFIRMADA,
   );
   const pessoaId = idOuNulo(pedido.pessoaId, 'pessoaId');
+  const oportunidadeId = idOuNulo(pedido.oportunidadeId, 'oportunidadeId');
   const criadoPorId = idOuNulo(pedido.criadoPorId, 'criadoPorId');
   const expiraEmMinutos = expiracaoDoPedido(pedido.expiraEmMinutos);
   const servico = await servicoDoPedido(tenantId, pedido);
@@ -357,6 +361,7 @@ export async function reservarHorario(tenantId, pedido, opcoes = {}) {
         recursoId: recurso.id,
         servicoId: servico.id,
         pessoaId,
+        oportunidadeId,
         inicio: new Date(inicio),
         fim: new Date(fim),
         ocupadoAte: new Date(fim + servico.intervaloMinutos * TEMPO.MS_POR_MINUTO),

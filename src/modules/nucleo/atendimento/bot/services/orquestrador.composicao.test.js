@@ -78,6 +78,15 @@ vi.mock('#modules/nucleo/atendimento/ferramentas/services/executor.service.js', 
   processarPedidosDaRodada: async () => [],
 }));
 
+// S3-A07: os níveis das ações e dos assuntos, sem tocar o banco (nenhuma escolha: como antes).
+vi.mock(
+  '#modules/nucleo/atendimento/ferramentas/adapters/ferramentas.repository.js',
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    lerAutonomiasDoTenant: async () => new Map(),
+  }),
+);
+
 vi.mock('#modules/nucleo/atendimento/rotinas/adapters/rotinas.repository.js', () => ({
   listarRotinasAtivas: async () => [],
   lerUsoRecente: async () => [],

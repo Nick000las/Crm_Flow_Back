@@ -5,12 +5,19 @@ import { describe, expect, it } from 'vitest';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { AUTONOMIAS, LIMITES, MENSAGENS, MOTIVOS, TIPOS_DE_ACAO, TRAVAS } from '../constants.js';
-import { configuracaoSchema, listaDeGatilhosSchema } from '../schemas/gatilhos.schema.js';
+import {
+  configuracaoSchema,
+  gatilhoSchema,
+  listaDeGatilhosSchema,
+} from '../schemas/gatilhos.schema.js';
 import {
   classificarErro,
   configuracaoDoValor,
+  dataAlvoDoCampo,
+  dataEHoraNoFuso,
   entradaNaEtapa,
   errosDosGatilhos,
+  eventoDaData,
   eventoDoFollowUp,
   gatilhosDaEntrada,
   gatilhosDeGanho,
@@ -322,5 +329,74 @@ describe('gatilhos por tempo (S2-F02 e S2-F03)', () => {
     expect(errosDosGatilhos(ganho('proposta'), doFunil)).toEqual({
       'gatilhos.0.etapa': [MENSAGENS.ETAPA_DO_GANHO],
     });
+  });
+});
+
+const HORA_EM_SAO_PAULO = 23;
+const HORA_EM_TOQUIO = 11;
+const TAMANHO_DO_EVENTO = 80;
+const TRES = 3;
+const SESSENTA = 60;
+
+describe('regras dos gatilhos por data e de reativação (C15 v3)', () => {
+  it('a data alvo é conta de calendário, com 29/02 e virada de ano', () => {
+    expect(dataAlvoDoCampo('2028-02-29', 0, 'depois')).toBe('2028-02-29');
+    expect(dataAlvoDoCampo('2028-03-01', 1, 'depois')).toBe('2028-02-29');
+    expect(dataAlvoDoCampo('2028-02-28', 1, 'antes')).toBe('2028-02-29');
+    expect(dataAlvoDoCampo('2027-02-28', 1, 'antes')).toBe('2027-03-01');
+    expect(dataAlvoDoCampo('2026-12-31', 1, 'antes')).toBe('2027-01-01');
+  });
+
+  it('o dia e a hora são os do fuso da empresa', () => {
+    const instante = new Date('2028-03-01T02:00:00Z');
+
+    expect(dataEHoraNoFuso(instante, 'America/Sao_Paulo')).toEqual({
+      data: '2028-02-29',
+      hora: HORA_EM_SAO_PAULO,
+    });
+
+    expect(dataEHoraNoFuso(instante, 'Asia/Tokyo')).toEqual({
+      data: '2028-03-01',
+      hora: HORA_EM_TOQUIO,
+    });
+  });
+
+  it('a chave de idempotência da data cabe em 80 caracteres', () => {
+    const id = '123e4567-e89b-42d3-a456-426614174000';
+
+    expect(eventoDaData(id, id, '2028-02-29').length).toBeLessThanOrEqual(TAMANHO_DO_EVENTO);
+  });
+
+  it('data e reativação nascem desligadas, sem etapa; os antigos continuam ligados', () => {
+    const base = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      pipelineId: '123e4567-e89b-42d3-a456-426614174001',
+      acoes: [{ tipo: 'criar_tarefa', titulo: 'Ligar' }],
+    };
+    const dias = (quantidade) => ({ quantidade, unidade: 'dias' });
+
+    expect(
+      gatilhoSchema.parse({
+        ...base,
+        quando: 'data_do_campo',
+        campo: 'proximo_followup',
+        direcao: 'antes',
+        espera: dias(TRES),
+      }),
+    ).toMatchObject({ ativo: false, etapa: '' });
+
+    expect(
+      gatilhoSchema.parse({ ...base, quando: 'sem_interacao', espera: dias(SESSENTA) }),
+    ).toMatchObject({
+      ativo: false,
+      intervaloMinimoDias: LIMITES.INTERVALO_DE_REATIVACAO_PADRAO_DIAS,
+    });
+
+    expect(gatilhoSchema.parse({ ...base, etapa: 'novo' }).ativo).toBe(true);
+    expect(gatilhoSchema.safeParse(base).success).toBe(false);
+
+    expect(
+      gatilhoSchema.safeParse({ ...base, quando: 'sem_interacao', espera: dias(1) }).success,
+    ).toBe(false);
   });
 });

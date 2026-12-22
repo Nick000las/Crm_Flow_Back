@@ -4,6 +4,7 @@
  * tenant; escrita só DONO/MASTER.
  */
 import { requireRole } from '#core/auth/rbac.js';
+import { ROLES } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
 import { PAPEIS_GESTAO } from '../constants.js';
@@ -18,6 +19,12 @@ import {
   reordenarCampos,
   restaurarOrdemPadrao,
 } from '../services/configuracoes-campos.service.js';
+import {
+  MARCA_LOGO,
+  obterLogoDaMarca,
+  removerLogoDaMarca,
+  salvarLogoDaMarca,
+} from '../services/marca-logo.service.js';
 
 /**
  * CONTROLLER: área Configurações → Campos (M2). HTTP fino.
@@ -56,5 +63,31 @@ export function registrarRotasConfiguracoes(app) {
     const mudancas = atualizarCampoBodySchema.parse(req.body);
 
     return sendSuccess(reply, await atualizarConfiguracaoCampo(tenantId, id, mudancas));
+  });
+
+  // Logo do PDF do orçamento (VEN-05): só o DONO, tenant vindo do token, nunca do corpo.
+  const soDono = { preHandler: requireRole([ROLES.DONO]) };
+
+  app.get('/crm/configuracoes/marca', soDono, async (req, reply) => {
+    const { tenantId } = req.tenantContext;
+
+    return sendSuccess(reply, await obterLogoDaMarca(tenantId));
+  });
+
+  app.put(
+    '/crm/configuracoes/marca/logo',
+    { ...soDono, bodyLimit: MARCA_LOGO.CORPO_MAXIMO_BYTES },
+    async (req, reply) => {
+      const { tenantId } = req.tenantContext;
+      const { logo } = req.body ?? {};
+
+      return sendSuccess(reply, await salvarLogoDaMarca(tenantId, logo));
+    },
+  );
+
+  app.delete('/crm/configuracoes/marca/logo', soDono, async (req, reply) => {
+    const { tenantId } = req.tenantContext;
+
+    return sendSuccess(reply, await removerLogoDaMarca(tenantId));
   });
 }

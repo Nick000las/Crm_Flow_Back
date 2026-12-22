@@ -11,6 +11,7 @@ const FIRST_RESULT_INDEX = 0;
  * @property {string} id
  * @property {string} nome
  * @property {string | null} descricao
+ * @property {string | null} instrucoes_preparo
  * @property {number} duracao_minutos
  * @property {number} intervalo_minutos
  * @property {boolean} ativo
@@ -45,6 +46,7 @@ export function listarServicos(tenantId, { ativo, busca, recursoId, limite, desl
         s.id,
         s.nome,
         s.descricao,
+        s.instrucoes_preparo,
         s.duracao_minutos,
         s.intervalo_minutos,
         s.ativo,
@@ -99,6 +101,7 @@ export function buscarServico(tenantId, servicoId) {
         id,
         nome,
         descricao,
+        instrucoes_preparo,
         duracao_minutos,
         intervalo_minutos,
         ativo,
@@ -145,19 +148,28 @@ export function buscarServicoPorNome(tenantId, nome, exceto = null) {
  *   intervaloMinutos: number, ativo: boolean }} dados
  * @returns {Promise<ServicoRow>}
  */
-export function criarServico(
-  tenantId,
-  { nome, descricao, duracaoMinutos, intervaloMinutos, ativo },
-) {
+export function criarServico(tenantId, dados) {
+  const { nome, descricao, duracaoMinutos, intervaloMinutos, ativo } = dados;
+  const { instrucoesDePreparo = null } = dados;
+
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
       INSERT INTO
-        modulo_agenda.servico (tenant_id, nome, descricao, duracao_minutos, intervalo_minutos, ativo)
+        modulo_agenda.servico (
+          tenant_id,
+          nome,
+          descricao,
+          instrucoes_preparo,
+          duracao_minutos,
+          intervalo_minutos,
+          ativo
+        )
       VALUES
         (
           ${tenantId}::uuid,
           ${nome},
           ${descricao},
+          ${instrucoesDePreparo},
           ${duracaoMinutos}::integer,
           ${intervaloMinutos}::integer,
           ${ativo}
@@ -166,6 +178,7 @@ export function criarServico(
         id,
         nome,
         descricao,
+        instrucoes_preparo,
         duracao_minutos,
         intervalo_minutos,
         ativo,
@@ -184,17 +197,16 @@ export function criarServico(
  *   intervaloMinutos: number, ativo: boolean }} dados
  * @returns {Promise<ServicoRow | undefined>}
  */
-export function atualizarServico(
-  tenantId,
-  servicoId,
-  { nome, descricao, duracaoMinutos, intervaloMinutos, ativo },
-) {
+export function atualizarServico(tenantId, servicoId, dados) {
+  const { nome, descricao, instrucoesDePreparo, duracaoMinutos, intervaloMinutos, ativo } = dados;
+
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
       UPDATE modulo_agenda.servico
       SET
         nome = ${nome},
         descricao = ${descricao},
+        instrucoes_preparo = ${instrucoesDePreparo},
         duracao_minutos = ${duracaoMinutos}::integer,
         intervalo_minutos = ${intervaloMinutos}::integer,
         ativo = ${ativo},
@@ -206,6 +218,7 @@ export function atualizarServico(
         id,
         nome,
         descricao,
+        instrucoes_preparo,
         duracao_minutos,
         intervalo_minutos,
         ativo,

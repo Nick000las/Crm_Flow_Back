@@ -126,11 +126,12 @@ export function reservarExecucao(tenantId, dados) {
  * @param {string} tenantId
  * @param {string} id
  * @param {{ deEstado: string, estado: string, motivo?: string | null, resultado?: object,
- *   decididoPorId?: string | null, concluir?: boolean }} mudanca
+ *   decididoPorId?: string | null, concluir?: boolean, executarEm?: Date | null }} mudanca
  * @returns {Promise<LinhaDaExecucao | null>}
  */
 export function mudarEstadoDaExecucao(tenantId, id, mudanca) {
   const { deEstado, estado, motivo = null, resultado, decididoPorId, concluir = true } = mudanca;
+  const executarEm = mudanca.executarEm ?? null;
 
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
@@ -138,6 +139,7 @@ export function mudarEstadoDaExecucao(tenantId, id, mudanca) {
       SET
         estado = ${estado},
         motivo = ${motivo},
+        executar_em = COALESCE(${executarEm}::timestamptz, executar_em),
         resultado = CASE
           WHEN ${resultado === undefined} THEN resultado
           ELSE ${JSON.stringify(resultado ?? {})}::jsonb
@@ -393,7 +395,109 @@ export async function contarRodadasDeFollowUp(tenantId, { gatilhoId, pessoaId, d
           AND pessoa_id = ${pessoaId}::uuid
           AND quando = 'sem_resposta'
           AND created_at > ${desde}::timestamptz
-          AND estado IN ('processando', 'executada', 'aguardando_aprovacao', 'falhou')
+          AND estado IN ('processando', 'executada', 'aguardando_aprovacao', 'falhou', 'agendada')
+      `,
+    )
+  );
+
+  return linhas[0]?.total ?? 0;
+}
+
+/**
+ * As pessoas com passo por tempo ainda pendente (agendado ou aguardando aprovação).
+ *
+ * @param {string} tenantId
+ * @returns {Promise<string[]>}
+ */
+export async function listarPessoasComPendentes(tenantId) {
+  const linhas = /** @type {{ id: string }[]} */ (
+    await getTenantClient(
+      tenantId,
+      (tx) => tx.$queryRaw`
+        SELECT DISTINCT
+          pessoa_id::TEXT AS id
+        FROM
+          modulo_automacoes.execucoes
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND pessoa_id IS NOT NULL
+          AND quando <> 'entrou_na_etapa'
+          AND estado IN ('agendada', 'aguardando_aprovacao')
+      `,
+    )
+  );
+
+  return linhas.map((linha) => linha.id);
+}
+
+/**
+ * O cliente respondeu: descarta os passos por tempo pendentes criados antes da resposta.
+ *
+ * @param {string} tenantId
+ * @param {{ pessoaId: string, respondeuEm: Date, motivo: string }} consulta
+ * @returns {Promise<number>}
+ */
+export async function descartarPendentesDaPessoa(tenantId, { pessoaId, respondeuEm, motivo }) {
+  const linhas = /** @type {{ id: string }[]} */ (
+    await getTenantClient(
+      tenantId,
+      (tx) => tx.$queryRaw`
+        UPDATE modulo_automacoes.execucoes
+        SET
+          estado = 'descartada',
+          motivo = ${motivo},
+          concluida_em = now(),
+          updated_at = now()
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND pessoa_id = ${pessoaId}::uuid
+          AND quando <> 'entrou_na_etapa'
+          AND estado IN ('agendada', 'aguardando_aprovacao')
+          AND created_at < ${respondeuEm}::timestamptz
+        RETURNING
+          id::TEXT
+      `,
+    )
+  );
+
+  return linhas.length;
+}
+
+/**
+ * Reativações (menos a própria execução) desde `desde`: da pessoa (o intervalo mínimo) ou do
+ * gatilho (o teto por dia). Pulada e descartada não contam.
+ *
+ * @param {string} tenantId
+ * @param {{ pessoaId?: string, gatilhoId?: string, desde: Date, excetoId?: string | null }} consulta
+ * @returns {Promise<number>}
+ */
+export async function contarReativacoes(tenantId, consulta) {
+  const { pessoaId = null, gatilhoId = null, desde, excetoId = null } = consulta;
+  const linhas = /** @type {{ total: number }[]} */ (
+    await getTenantClient(
+      tenantId,
+      (tx) => tx.$queryRaw`
+        SELECT
+          count(*)::INT AS total
+        FROM
+          modulo_automacoes.execucoes
+        WHERE
+          tenant_id = ${tenantId}::uuid
+          AND quando = 'sem_interacao'
+          AND (
+            ${pessoaId}::uuid IS NULL
+            OR pessoa_id = ${pessoaId}::uuid
+          )
+          AND (
+            ${gatilhoId}::uuid IS NULL
+            OR gatilho_id = ${gatilhoId}::uuid
+          )
+          AND (
+            ${excetoId}::uuid IS NULL
+            OR id <> ${excetoId}::uuid
+          )
+          AND COALESCE(executar_em, created_at) >= ${desde}::timestamptz
+          AND estado NOT IN ('pulada', 'descartada')
       `,
     )
   );

@@ -65,6 +65,11 @@ export const TEXTOS_PARA_O_DONO = Object.freeze({
       'Cancela um agendamento do próprio cliente da conversa, quando ele pede. Nunca de outra pessoa.',
     casosQuePedemAprovacao: 'Sempre pede sua aprovação: um agendamento cancelado não volta.',
   },
+  entrar_na_lista_de_espera: {
+    titulo: 'Pôr na lista de espera',
+    explicacao:
+      'Quando não há horário no dia ou no período que o cliente quer, coloca o cliente na lista de espera. Se um horário compatível for liberado (cancelamento ou remarcação), o cliente é avisado pela conversa, na ordem da lista. Nada é reservado sozinho: ele responde e o agendamento segue normal. Você vê e remove as entradas em Agenda > Lista de espera.',
+  },
   enviar_arquivo: {
     titulo: 'Enviar arquivo da biblioteca',
     explicacao:
@@ -93,6 +98,24 @@ export const TEXTOS_PARA_O_DONO = Object.freeze({
     casosQuePedemAprovacao:
       'Sempre pede sua aprovação: o aceite não se desfaz. Mover para Ganho ou para uma etapa que para o bot conta como movimento de quem aprovou.',
   },
+  consultar_status_do_pedido: {
+    titulo: 'Responder o status do pedido',
+    explicacao:
+      'Quando o cliente pergunta em que pé está o pedido ou serviço dele, responde com o texto que você escreveu para a etapa (CRM > Configurações > Funis). Sem texto na etapa, sem negócio aberto ou com vários que não dão a mesma resposta, passa a conversa para a equipe. Use "Faz sozinho": em "Pede minha aprovação" o bot não consulta e também passa para a equipe.',
+  },
+  // S3-A07 (SOM-04): assuntos com nível próprio (não são ferramentas que o modelo pede).
+  informar_preco: {
+    titulo: 'Informar preço',
+    explicacao:
+      'Diz ao cliente o preço dos produtos e serviços do seu catálogo, seguindo a política de preço de cada item (mostrar, só depois de entender a necessidade ou não mostrar). Em "Bloqueado", quando o cliente pergunta preço, o bot não responde e passa a conversa para a equipe.',
+  },
+  aplicar_desconto: {
+    titulo: 'Dar desconto',
+    explicacao:
+      'Oferece desconto na conversa ou no orçamento. Em "Faz sozinho", só até o teto de desconto que você definiu. Em "Pede minha aprovação", todo desconto do orçamento espera você aprovar e o bot não promete desconto na conversa. Em "Bloqueado", quando o cliente pede desconto, o bot passa a conversa para a equipe.',
+    casosQuePedemAprovacao:
+      'Desconto acima do teto (ou sem teto definido) sempre pede aprovação, e só o dono pode aprovar.',
+  },
 });
 
 /** Por que a ação nunca chega a "Faz sozinho". */
@@ -107,6 +130,12 @@ export const LIMITES_DO_TETO = Object.freeze({
 export const BLOQUEIOS_DA_ACAO = Object.freeze({
   SEM_TETO_DE_DESCONTO: 'sem_teto_de_desconto',
 });
+
+/** S3-A07: o tipo do item na tela (ação que o modelo pede ou assunto com nível próprio). */
+export const TIPOS_DO_ITEM = Object.freeze({ FERRAMENTA: 'ferramenta', ASSUNTO: 'assunto' });
+
+/** No histórico, o "de" de um assunto que nunca tinha sido escolhido (valia o padrão). */
+export const NIVEL_PADRAO = 'padrao';
 
 /**
  * Os textos da ação: o do mapa, ou o nome e a descrição técnica.

@@ -7,6 +7,7 @@ import {
   erroDeValidacao,
   erroNaoEncontrado,
 } from '#core/errors/app-error.js';
+import { buscarFila } from '#modules/nucleo/atendimento/roteamento/roteamento.publico.js';
 
 import { buscarTokenCifradoDoCanal } from '../adapters/canais.repository.js';
 import {
@@ -32,6 +33,7 @@ import { conferirPosseDoNumero } from './posse-do-numero.service.js';
  */
 
 const MENSAGEM_NAO_ENCONTRADO = 'Canal não encontrado';
+const MENSAGEM_FILA_NAO_ENCONTRADA = 'Fila não encontrada';
 const MENSAGEM_NUMERO_REPETIDO = 'Este número já está cadastrado.';
 const MENSAGEM_ATIVAR_SEM_TOKEN = 'Informe o token para ativar o canal.';
 const MENSAGEM_TOKEN_DE_CANAL_ATIVO = 'Desative o canal antes de remover o token.';
@@ -46,6 +48,7 @@ function paraResposta(canal) {
     numeroExibicao: canal.numeroExibicao,
     phoneNumberId: canal.phoneNumberId,
     wabaId: canal.wabaId,
+    filaId: canal.filaId,
     estado: canal.estado,
     tokenConfigurado: canal.tokenConfigurado,
     criadoEm: canal.criadoEm.toISOString(),
@@ -273,6 +276,33 @@ export async function editarCanal(tenantId, canalId, corpo) {
   }
 
   const canal = await gravarSemRepetirNumero(() => atualizarCanal(tenantId, canalId, mudancas));
+
+  if (!canal) {
+    throw erroNaoEncontrado(MENSAGEM_NAO_ENCONTRADO);
+  }
+
+  return paraResposta(canal);
+}
+
+/**
+ * S3-C06 (CAN-04): a fila em que as conversas novas do número entram (`null` = a fila padrão).
+ * A fila precisa ser do tenant (400 em `filaId`); a FK composta garante o mesmo no banco. Não
+ * mexe no token nem confere a posse do número. Conversa que já tem fila não muda.
+ *
+ * @param {string} tenantId
+ * @param {string} canalId
+ * @param {{ filaId: string | null }} corpo
+ */
+export async function vincularFilaDoCanal(tenantId, canalId, { filaId }) {
+  if (!(await buscarCanal(tenantId, canalId))) {
+    throw erroNaoEncontrado(MENSAGEM_NAO_ENCONTRADO);
+  }
+
+  if (filaId && !(await buscarFila(tenantId, filaId))) {
+    throw erroDeValidacao('filaId', MENSAGEM_FILA_NAO_ENCONTRADA);
+  }
+
+  const canal = await atualizarCanal(tenantId, canalId, { filaId });
 
   if (!canal) {
     throw erroNaoEncontrado(MENSAGEM_NAO_ENCONTRADO);

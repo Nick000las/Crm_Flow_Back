@@ -1,9 +1,11 @@
+/* eslint-disable no-magic-numbers -- cargas, limites e tamanhos de fixture */
 /**
  * @file Testes de atribuir e transferir conversa (S1-E03): papéis, visibilidade, destino válido,
  * corrida (409), idempotência e aviso só quando grava.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { avisoDeLimite } from '#modules/nucleo/atendimento/roteamento/roteamento.publico.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
@@ -28,6 +30,11 @@ vi.mock('#modules/nucleo/atendimento/services/avisar-conversa.service.js', () =>
   avisarSemFalhar: vi.fn(),
 }));
 
+vi.mock('#modules/nucleo/atendimento/roteamento/roteamento.publico.js', () => ({
+  avisoDeLimite: vi.fn(),
+  situacaoDosAtendentes: vi.fn(),
+}));
+
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const EU = '00000000-0000-4000-8000-0000000000a1';
 const OUTRO = '00000000-0000-4000-8000-0000000000a2';
@@ -43,6 +50,39 @@ beforeEach(() => {
   usuarioPodeReceber.mockResolvedValue(true);
   trocarDono.mockResolvedValue({ gravou: true, eventoId: 'ev1' });
   avisarSemFalhar.mockResolvedValue(undefined);
+  avisoDeLimite.mockResolvedValue(null);
+});
+
+describe('aviso de limite na atribuição manual (S3-C03, EQP-04)', () => {
+  it('passa do limite: grava assim mesmo e devolve o aviso', async () => {
+    avisoDeLimite.mockResolvedValue({ codigo: 'acima_do_limite', abertas: 4, limite: 3 });
+
+    const resposta = await atribuirConversa(DONO, CONVERSA, { paraUsuarioId: OUTRO });
+
+    expect(trocarDono).toHaveBeenCalled();
+    expect(avisoDeLimite).toHaveBeenCalledWith(TENANT, OUTRO);
+
+    expect(resposta).toMatchObject({
+      responsavelId: OUTRO,
+      alterou: true,
+      aviso: { codigo: 'acima_do_limite', abertas: 4, limite: 3 },
+    });
+  });
+
+  it('dentro do limite ou sem limite: sem o campo `aviso`', async () => {
+    const resposta = await transferirConversa(DONO, CONVERSA, { paraUsuarioId: OUTRO });
+
+    expect(resposta).not.toHaveProperty('aviso');
+  });
+
+  it('falha ao ler o limite não desfaz a troca (sem aviso)', async () => {
+    avisoDeLimite.mockRejectedValue(new Error('banco'));
+
+    const resposta = await atribuirConversa(DONO, CONVERSA, { paraUsuarioId: OUTRO });
+
+    expect(resposta).toMatchObject({ alterou: true });
+    expect(resposta).not.toHaveProperty('aviso');
+  });
 });
 
 describe('atribuirConversa', () => {

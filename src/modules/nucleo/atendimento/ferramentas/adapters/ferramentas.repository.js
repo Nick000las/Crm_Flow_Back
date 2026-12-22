@@ -64,10 +64,15 @@ export function lerAutonomiasDoTenant(tenantId) {
  * o fim: duas trocas ao mesmo tempo gravam o "de" certo.
  *
  * @param {string} tenantId
- * @param {{ ferramenta: string, autonomia: string, usuarioId: string | null }} config
+ * @param {{ ferramenta: string, autonomia: string, usuarioId: string | null,
+ *   padrao?: string | null }} config  `padrao`: o que valia sem linha (`desligado` nas ferramentas;
+ *   `null` nos assuntos do S3-A07, em que a primeira escolha sempre entra no histórico)
  * @returns {Promise<{ anterior: string | null, mudou: boolean }>}
  */
-export function gravarAutonomiaDoTenant(tenantId, { ferramenta, autonomia, usuarioId }) {
+export function gravarAutonomiaDoTenant(
+  tenantId,
+  { ferramenta, autonomia, usuarioId, padrao = 'desligado' },
+) {
   return getTenantClient(tenantId, async (tx) => {
     // Trava (tenant, ferramenta) mesmo sem linha: a primeira escolha também passa uma de cada vez.
     await tx.$queryRaw`
@@ -99,7 +104,7 @@ export function gravarAutonomiaDoTenant(tenantId, { ferramenta, autonomia, usuar
         atualizado_por = EXCLUDED.atualizado_por
     `;
 
-    const mudou = (anterior ?? 'desligado') !== autonomia;
+    const mudou = (anterior ?? padrao) !== autonomia;
 
     if (mudou) {
       await tx.$executeRaw`
@@ -509,5 +514,36 @@ export function contarSugestoesPorAcao(tenantId, { desde }) {
         motivos.filter((m) => m.ferramenta === linha.ferramenta).map((m) => [m.motivo, m.total]),
       ),
     }));
+  });
+}
+
+/**
+ * O número (`wa_id`) de quem está na conversa do WhatsApp (S3-D05): a prova de que a resposta vai
+ * para a própria pessoa. `null` se a conversa não existe no tenant ou não é de WhatsApp.
+ *
+ * @param {string} tenantId
+ * @param {string} conversaId
+ * @returns {Promise<string | null>}
+ */
+export function lerTelefoneDaConversa(tenantId, conversaId) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = /** @type {{ waId: string }[]} */ (
+      await tx.$queryRaw`
+        SELECT
+          c.identificador_externo AS "waId"
+        FROM
+          modulo_atendimento.conversas v
+          JOIN modulo_atendimento.contatos_canal c ON c.tenant_id = v.tenant_id
+          AND c.id = v.contato_id
+          JOIN modulo_atendimento.canais n ON n.tenant_id = v.tenant_id
+          AND n.id = v.canal_id
+          AND n.tipo = 'whatsapp'
+        WHERE
+          v.tenant_id = ${tenantId}::uuid
+          AND v.id = ${conversaId}::uuid
+      `
+    );
+
+    return linhas[0]?.waId ?? null;
   });
 }

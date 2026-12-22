@@ -14,7 +14,7 @@ import { TIPOS_DE_CANAL } from '../constants.js';
  *
  * @typedef {{
  *   id: string, tipo: string, nome: string, numeroExibicao: string | null,
- *   phoneNumberId: string, wabaId: string | null, estado: string,
+ *   phoneNumberId: string, wabaId: string | null, filaId: string | null, estado: string,
  *   tokenConfigurado: boolean, criadoEm: Date, atualizadoEm: Date,
  * }} CanalDoCadastro
  */
@@ -27,6 +27,7 @@ const COLUNAS = Prisma.sql`
   numero_exibicao AS "numeroExibicao",
   phone_number_id AS "phoneNumberId",
   waba_id AS "wabaId",
+  fila_id::text AS "filaId",
   estado,
   (token_cifrado IS NOT NULL) AS "tokenConfigurado",
   created_at AS "criadoEm",
@@ -41,6 +42,7 @@ const ATRIBUICOES_EDITAVEIS = Object.freeze({
   wabaId: (valor) => Prisma.sql`waba_id = ${valor}`,
   tokenCifrado: (valor) => Prisma.sql`token_cifrado = ${valor}`,
   estado: (valor) => Prisma.sql`estado = ${valor}`,
+  filaId: (valor) => Prisma.sql`fila_id = ${valor}::uuid`,
 });
 
 /**
@@ -142,7 +144,7 @@ export function inserirCanal(tenantId, dados) {
  * @param {string} canalId
  * @param {Partial<{
  *   nome: string, phoneNumberId: string, numeroExibicao: string | null,
- *   wabaId: string | null, tokenCifrado: string | null, estado: string,
+ *   wabaId: string | null, tokenCifrado: string | null, estado: string, filaId: string | null,
  * }>} mudancas
  * @returns {Promise<CanalDoCadastro | null>}
  */

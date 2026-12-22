@@ -15,7 +15,7 @@ import { TenantManagement } from '#core/tenant/management.js';
 import { invalidarAcessoModulo } from '#core/tenant/module-access.js';
 import { garantirUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { definirExpediente } from '#modules/nucleo/agenda/services/expediente.service.js';
-import { criarRecurso } from '#modules/nucleo/agenda/services/recursos.service.js';
+import { criarRecurso, editarRecurso } from '#modules/nucleo/agenda/services/recursos.service.js';
 import { definirRegraPadrao } from '#modules/nucleo/agenda/services/regras.service.js';
 import {
   cancelarReserva,
@@ -25,10 +25,12 @@ import {
 import {
   criarServico,
   definirRecursosDoServico,
+  editarServico,
 } from '#modules/nucleo/agenda/services/servicos.service.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 
 import { lerAgendaDoCliente } from '../ferramentas/services/agenda-do-cliente.service.js';
+import { tratarAnamneseRespondida } from './services/anamnese-respondida.service.js';
 import { definirConfiguracaoDosLembretes } from './services/configuracao.service.js';
 import { criarTratadorDeEventos } from './services/consumidor.service.js';
 import { estadoDosLembretesPorReserva } from './services/estado-da-reserva.service.js';
@@ -821,6 +823,106 @@ rodar(
       });
     });
 
+    describe('endereço, mapa e preparo (S3-A03)', () => {
+      const ENDERECO = 'Rua das Flores, 100, *sala 2*';
+      const LINK = 'https://maps.app.goo.gl/abc_123';
+      let unidadeId = '';
+
+      beforeAll(async () => {
+        const unidade = await criarRecurso(tenantA, {
+          tipo: 'unidade',
+          nome: 'Unidade Centro',
+          descricao: null,
+          usuarioId: null,
+          unidadeId: null,
+          endereco: ENDERECO,
+          linkDoMapa: LINK,
+          ativo: true,
+        });
+
+        unidadeId = unidade.id;
+        await editarRecurso(tenantA, recursoA, { unidadeId });
+        await editarServico(tenantA, servicoA, { instrucoesDePreparo: 'Venha de cabelo seco.' });
+      });
+
+      afterAll(async () => {
+        await editarRecurso(tenantA, recursoA, { unidadeId: null });
+        await editarServico(tenantA, servicoA, { instrucoesDePreparo: null });
+      });
+
+      it('a confirmação e o lembrete em texto livre levam os três; o template não muda', async () => {
+        const { pessoaId } = await pessoaComConversa({ janelaAte: em('2030-07-30T00:00') });
+        const reserva = await reservar(pessoaId, { dia: '2030-07-17', hora: '16:00' });
+
+        await enviarConfirmacaoDaReserva(tenantA, reserva.id, {
+          agora: em('2030-07-10T09:00'),
+          provedor,
+        });
+
+        await rodada(em('2030-07-16T16:00'));
+
+        expect(enviados).toHaveLength(2);
+
+        for (const { mensagem } of enviados) {
+          expect(mensagem.texto).toContain('Endereço: Rua das Flores, 100, sala 2');
+          expect(mensagem.texto).toContain(`Mapa: ${LINK}`);
+          expect(mensagem.texto).toContain('Preparo: Venha de cabelo seco.');
+        }
+
+        enviados.length = 0;
+
+        await configurar({
+          templates: { confirmacao: null, lembrete: templateDoLembrete, anamnese: null },
+        });
+
+        const outra = await pessoaComConversa({ janelaAte: em('2030-03-01T00:00') });
+
+        await reservar(outra.pessoaId, { dia: '2030-07-24', hora: '11:00' });
+        await rodada(em('2030-07-23T11:00'));
+
+        expect(enviados).toHaveLength(1);
+        expect(enviados[0].mensagem.componentes.corpo).toHaveLength(4);
+        expect(JSON.stringify(enviados[0])).not.toContain('Rua das Flores');
+      });
+
+      it('endereço e link só na unidade', async () => {
+        await expect(editarRecurso(tenantA, recursoA, { endereco: 'Rua A' })).rejects.toMatchObject(
+          {
+            statusCode: HTTP_STATUS.BAD_REQUEST,
+          },
+        );
+      });
+
+      it('sem configuração salva: o tenant novo confirma; o que já existia continua desligado', async () => {
+        await prisma.$executeRaw`DELETE FROM modulo_atendimento.lembretes_config WHERE tenant_id = ${tenantA}::uuid`;
+
+        const { pessoaId } = await pessoaComConversa({ janelaAte: em('2030-08-30T00:00') });
+        const agora = em('2030-08-10T09:00');
+        const antiga = await reservar(pessoaId, { dia: '2030-08-14', hora: '10:00' });
+
+        // Como a migration deixa quem já existia.
+        await prisma.tenant.update({
+          where: { id: tenantA },
+          data: { confirmacaoAgendaPadrao: false },
+        });
+
+        await enviarConfirmacaoDaReserva(tenantA, antiga.id, { agora, provedor });
+
+        expect(enviados).toHaveLength(0);
+
+        await prisma.tenant.update({
+          where: { id: tenantA },
+          data: { confirmacaoAgendaPadrao: true },
+        });
+
+        const nova = await reservar(pessoaId, { dia: '2030-08-14', hora: '11:00' });
+
+        await enviarConfirmacaoDaReserva(tenantA, nova.id, { agora, provedor });
+
+        expect(enviados).toHaveLength(1);
+      });
+    });
+
     // -------------------------------------------------------------------------
     // A resposta do botão
     // -------------------------------------------------------------------------
@@ -1170,6 +1272,223 @@ rodar(
     // -------------------------------------------------------------------------
     // Tenant, rodada completa e rotas
     // -------------------------------------------------------------------------
+
+    // -------------------------------------------------------------------------
+    // S3-A04 e S3-A06
+    // -------------------------------------------------------------------------
+
+    describe('as duas antecedências (S3-A04)', () => {
+      const marcar = async (dia, janelaAte = em('2030-09-30T00:00')) => {
+        const { pessoaId, conversaId } = await pessoaComConversa({ janelaAte });
+        const reserva = await reservar(pessoaId, { dia, hora: '14:00' });
+
+        return { pessoaId, conversaId, reserva };
+      };
+
+      it('sai o de 24 h e o de 2 h, cada um uma vez só; quem não confirmou é perguntado de novo', async () => {
+        await configurar({ lembrete: '24h_2h' });
+
+        const { conversaId, reserva } = await marcar('2030-07-03');
+
+        await rodada(em('2030-07-02T14:00'));
+        await rodada(em('2030-07-03T11:59'));
+
+        expect(enviados).toHaveLength(1);
+
+        await Promise.all([rodada(em('2030-07-03T12:00')), rodada(em('2030-07-03T12:00'))]);
+        await rodada(em('2030-07-03T12:30'));
+
+        expect(enviados.map((e) => e.mensagem.tipo)).toEqual(['botoes', 'botoes']);
+        expect(await linhas(reserva.id, 'lembrete')).toMatchObject([{ estado: 'enviado' }]);
+
+        const [segundo] = await linhas(reserva.id, 'lembrete_2h');
+
+        expect(segundo).toMatchObject({ estado: 'enviado', forma: 'botoes' });
+
+        // O botão do segundo vale como o do primeiro, e a ficha mostra os dois.
+        const resposta = await tratarRespostaDoLembrete(tenantA, {
+          conversaId,
+          respostaId: `lemb:${segundo.id}:confirmar`,
+          agora: em('2030-07-03T12:31'),
+          provedor,
+        });
+
+        expect(resposta).toMatchObject({ tratada: true, acao: 'confirmar' });
+
+        expect((await estadoDosLembretesPorReserva(tenantA, [reserva.id]))[0]).toMatchObject({
+          lembrete: { estado: 'enviado' },
+          lembreteDuasHoras: { estado: 'enviado', resposta: 'confirmou' },
+        });
+      });
+
+      it('quem confirmou no de 24 h recebe o de 2 h como aviso, sem botões', async () => {
+        await configurar({ lembrete: '24h_2h' });
+
+        const { conversaId, reserva } = await marcar('2030-07-10');
+
+        await rodada(em('2030-07-09T14:00'));
+
+        const [primeiro] = await linhas(reserva.id, 'lembrete');
+
+        await tratarRespostaDoLembrete(tenantA, {
+          conversaId,
+          respostaId: `lemb:${primeiro.id}:confirmar`,
+          agora: em('2030-07-09T15:00'),
+          provedor,
+        });
+
+        enviados.length = 0;
+        await rodada(em('2030-07-10T12:00'));
+
+        expect(enviados).toHaveLength(1);
+        expect(enviados[0].mensagem.tipo).toBe('texto');
+        expect(enviados[0].mensagem.texto).not.toContain('Você confirma');
+      });
+
+      it('marcada em cima da hora sai um lembrete só; fora da janela, o de 2 h usa o template', async () => {
+        await configurar({ lembrete: '24h_2h' });
+
+        const perto = await marcar('2030-07-17');
+
+        await rodada(em('2030-07-17T11:30'));
+        await rodada(em('2030-07-17T12:00'));
+
+        expect(enviados).toHaveLength(1);
+
+        expect((await linhas(perto.reserva.id, 'lembrete_2h'))[0]).toMatchObject({
+          estado: 'nao_enviado',
+          motivo: 'ja_enviada',
+        });
+
+        enviados.length = 0;
+
+        await configurar({
+          lembrete: '24h_2h',
+          templates: { confirmacao: null, lembrete: templateDoLembrete, anamnese: null },
+        });
+
+        await marcar('2030-07-24', em('2030-07-01T00:00'));
+        await rodada(em('2030-07-23T14:00'));
+        await rodada(em('2030-07-24T12:00'));
+
+        expect(enviados.map((e) => e.mensagem.tipo)).toEqual(['template', 'template']);
+        expect(enviados[1].mensagem.componentes.botoes).toHaveLength(2);
+      });
+
+      it('contato bloqueado pela equipe não recebe', async () => {
+        const { conversaId, reserva } = await marcar('2030-07-31');
+
+        await prisma.$executeRaw`
+        UPDATE modulo_atendimento.contatos_canal SET bloqueado_em = now()
+        WHERE id = (SELECT contato_id FROM modulo_atendimento.conversas WHERE id = ${conversaId}::uuid)`;
+
+        await rodada(em('2030-07-30T14:00'));
+
+        expect(enviados).toHaveLength(0);
+
+        expect((await linhas(reserva.id, 'lembrete'))[0]).toMatchObject({
+          estado: 'nao_enviado',
+          motivo: 'contato_bloqueado',
+        });
+      });
+    });
+
+    describe('anamnese na confirmação e aviso ao profissional (S3-A06)', () => {
+      const FORMULARIO = randomUUID();
+      const ligar = () =>
+        configurar({
+          lembrete: 'desligado',
+          confirmacaoAtiva: false,
+          anamnese: {
+            padrao: { formularioId: FORMULARIO, antecedenciaHoras: 48 },
+            servicos: [],
+          },
+        });
+      const confirmada = (reservaId, agora) =>
+        criarTratadorDeEventos({ agora, provedor })(
+          { tipo: 'agenda.reserva_confirmada', entidade: { id: reservaId } },
+          { tenantId: tenantA },
+        );
+      const avisos = (respostaId) =>
+        prisma.$queryRaw`
+        SELECT usuario_id::text, corpo, dados FROM notificacoes
+        WHERE tenant_id = ${tenantA}::uuid AND chave_dedup = ${`anamnese_preenchida:${respostaId}`}`;
+      const respondida = (respostaId, pessoaId) =>
+        tratarAnamneseRespondida(
+          {
+            entidade: { id: respostaId },
+            chaves: { formularioId: FORMULARIO, leadId: pessoaId },
+          },
+          { tenantId: tenantA, agora: em('2030-08-01T12:00') },
+        );
+
+      it('envia o link ao confirmar, dias antes, uma vez só; a segunda reserva não repete', async () => {
+        await ligar();
+
+        const { pessoaId } = await pessoaComConversa({ janelaAte: em('2030-09-30T00:00') });
+        const reserva = await reservar(pessoaId, { dia: '2030-08-21', hora: '10:00' });
+
+        await confirmada(reserva.id, em('2030-08-01T10:00'));
+        await confirmada(reserva.id, em('2030-08-01T10:01'));
+        await rodada(em('2030-08-19T10:00'));
+
+        expect(estadoDoCrm.links).toHaveLength(1);
+        expect(enviados).toHaveLength(1);
+        expect((await linhas(reserva.id, 'anamnese'))[0]).toMatchObject({ estado: 'enviado' });
+      });
+
+      it('sem conversa ainda, nada é gravado: a rodada tenta na antecedência', async () => {
+        await ligar();
+
+        const [{ id: pessoaId }] = await prisma.$queryRaw`
+        INSERT INTO modulo_crm.leads (tenant_id, nome, telefone)
+        VALUES (${tenantA}::uuid, 'Sem conversa', ${`+55119${randomInt(TELEFONE_MIN, TELEFONE_MAX)}`})
+        RETURNING id::text`;
+        const reserva = await reservar(pessoaId, { dia: '2030-08-28', hora: '10:00' });
+
+        await confirmada(reserva.id, em('2030-08-01T10:00'));
+
+        expect(await linhas(reserva.id)).toHaveLength(0);
+      });
+
+      it('preenchida: avisa o usuário do profissional (ou o dono), uma vez por resposta', async () => {
+        await ligar();
+
+        const { pessoaId } = await pessoaComConversa({ janelaAte: em('2030-09-30T00:00') });
+
+        await reservar(pessoaId, { dia: '2030-09-04', hora: '10:00' });
+
+        const semVinculo = randomUUID();
+
+        await respondida(semVinculo, pessoaId);
+
+        expect((await avisos(semVinculo)).map((a) => a.usuario_id)).toEqual([dona]);
+
+        await prisma.$executeRaw`
+        UPDATE modulo_agenda.recurso SET usuario_id = ${operador}::uuid WHERE id = ${recursoA}::uuid`;
+
+        const comVinculo = randomUUID();
+
+        await respondida(comVinculo, pessoaId);
+        await respondida(comVinculo, pessoaId);
+
+        const lista = await avisos(comVinculo);
+
+        expect(lista.map((a) => a.usuario_id)).toEqual([operador]);
+        expect(lista[0].corpo).not.toContain('Maria');
+        expect(lista[0].dados.rota).toBe('/agenda?data=2030-09-04');
+
+        // Outro formulário (não é a anamnese): nada.
+        const outro = randomUUID();
+
+        await tratarAnamneseRespondida(
+          { entidade: { id: outro }, chaves: { formularioId: randomUUID(), leadId: pessoaId } },
+          { tenantId: tenantA },
+        );
+
+        expect(await avisos(outro)).toHaveLength(0);
+      });
+    });
 
     describe('isolamento e rodada', () => {
       it('um tenant nunca vê nem envia o lembrete do outro (RLS) e a rodada completa trata os dois', async () => {

@@ -90,6 +90,12 @@ export const MOTIVOS_DA_RODADA = Object.freeze({
    * conversa resolvida): a rodada fica `falhou`, sem decisão e sem entrega.
    */
   CONVERSA_MUDOU: 'conversa_mudou',
+  /**
+   * S3-A07 (SOM-04): o cliente pediu (ou a resposta tocaria) uma ação ou um assunto que o dono
+   * deixou em "Bloqueado": o bot não responde nem executa e passa a conversa para a equipe. O nome
+   * da ação vai no `termo` do transbordo e em `fontes.acaoBloqueada` da rodada.
+   */
+  ACAO_BLOQUEADA: 'acao_bloqueada',
 });
 
 /** Por que a mensagem não abriu rodada (só log e retorno; nada gravado). */

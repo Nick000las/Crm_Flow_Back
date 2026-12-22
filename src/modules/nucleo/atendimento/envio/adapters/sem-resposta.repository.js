@@ -115,3 +115,101 @@ export async function buscarUltimaMensagem(tenantId, conversaId) {
 
   return linhas[0] ?? null;
 }
+
+/**
+ * A última mensagem do cliente de cada pessoa (quem nunca escreveu fica de fora).
+ *
+ * @param {string} tenantId
+ * @param {string[]} pessoaIds
+ * @returns {Promise<{ pessoaId: string, em: Date }[]>}
+ */
+export function buscarUltimasEntradas(tenantId, pessoaIds) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        v.lead_id::TEXT AS "pessoaId",
+        max(m.created_at) AT TIME ZONE 'UTC' AS em
+      FROM
+        modulo_atendimento.conversas v
+        JOIN modulo_atendimento.mensagens m ON m.tenant_id = v.tenant_id
+        AND m.conversa_id = v.id
+      WHERE
+        v.tenant_id = ${tenantId}::uuid
+        AND v.lead_id = ANY (${pessoaIds}::UUID[])
+        AND m.direcao = 'entrada'
+      GROUP BY
+        v.lead_id
+    `,
+  );
+}
+
+/**
+ * Pessoas que já escreveram pelo WhatsApp e cuja última mensagem (de qualquer lado, em qualquer
+ * conversa) é de `ate` ou antes; a mais recente primeiro. `apos` é o último item da página
+ * anterior (o instante vai como texto para não perder os microssegundos).
+ *
+ * @param {string} tenantId
+ * @param {{ ate: Date, apos: { pessoaId: string, ultimaMensagemEm: string } | null, limite: number }} consulta
+ * @returns {Promise<{ pessoaId: string, conversaId: string, ultimaMensagemId: string,
+ *   ultimaMensagemEm: string }[]>}
+ */
+export function listarPessoasEmSilencio(tenantId, { ate, apos, limite }) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      WITH
+        ultimas AS (
+          SELECT DISTINCT
+            ON (v.lead_id) v.lead_id,
+            v.id AS conversa_id,
+            m.id AS mensagem_id,
+            m.created_at
+          FROM
+            modulo_atendimento.conversas v
+            JOIN modulo_atendimento.canais k ON k.tenant_id = v.tenant_id
+            AND k.id = v.canal_id
+            JOIN modulo_atendimento.mensagens m ON m.tenant_id = v.tenant_id
+            AND m.conversa_id = v.id
+          WHERE
+            v.tenant_id = ${tenantId}::uuid
+            AND v.lead_id IS NOT NULL
+            AND k.tipo = 'whatsapp'
+          ORDER BY
+            v.lead_id,
+            m.created_at DESC,
+            m.id DESC
+        )
+      SELECT
+        u.lead_id::TEXT AS "pessoaId",
+        u.conversa_id::TEXT AS "conversaId",
+        u.mensagem_id::TEXT AS "ultimaMensagemId",
+        u.created_at::TEXT AS "ultimaMensagemEm"
+      FROM
+        ultimas u
+      WHERE
+        u.created_at AT TIME ZONE 'UTC' <= ${ate}::timestamptz
+        AND (
+          ${apos?.pessoaId ?? null}::uuid IS NULL
+          OR (u.created_at, u.lead_id) < (${apos?.ultimaMensagemEm ?? null}::timestamp, ${apos?.pessoaId ?? null}::uuid)
+        )
+        AND EXISTS (
+          SELECT
+            1
+          FROM
+            modulo_atendimento.conversas c
+            JOIN modulo_atendimento.mensagens e ON e.tenant_id = c.tenant_id
+            AND e.conversa_id = c.id
+          WHERE
+            c.tenant_id = ${tenantId}::uuid
+            AND c.lead_id = u.lead_id
+            AND e.direcao = 'entrada'
+        )
+      ORDER BY
+        u.created_at DESC,
+        u.lead_id DESC
+      LIMIT
+        ${limite}::INT
+    `,
+  );
+}

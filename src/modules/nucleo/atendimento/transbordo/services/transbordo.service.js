@@ -6,6 +6,7 @@
  * @layer service
  */
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
+import { rotearAposTransbordo } from '#modules/nucleo/atendimento/roteamento/roteamento.publico.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 
 import {
@@ -82,6 +83,8 @@ export async function registrarTransbordo({
 
     if (mudou) {
       await avisarSemFalhar(tenantId, conversaId, TIPOS_DE_AVISO.TRANSBORDO);
+      // S3-C02: com o roteamento ligado, a conversa vai para o responsável ou para a fila.
+      await rotearAposTransbordo({ tenantId, conversaId });
     }
 
     return mudou;

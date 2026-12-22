@@ -22,6 +22,12 @@ import {
 } from '#modules/nucleo/atendimento/lembretes/constants.js';
 import { processarEventosDosLembretes } from '#modules/nucleo/atendimento/lembretes/services/consumidor.service.js';
 import { executarRodadaDeLembretes } from '#modules/nucleo/atendimento/lembretes/services/lembretes.service.js';
+import {
+  CONSUMIDOR_DA_LISTA_DE_ESPERA,
+  LIMITES_DA_LISTA_DE_ESPERA,
+} from '#modules/nucleo/atendimento/lista-de-espera/constants.js';
+import { executarRodadaDaListaDeEspera } from '#modules/nucleo/atendimento/lista-de-espera/services/avisos.service.js';
+import { processarEventosDaListaDeEspera } from '#modules/nucleo/atendimento/lista-de-espera/services/consumidor.service.js';
 
 const FAILURE_EXIT_CODE = 1;
 
@@ -132,6 +138,53 @@ async function rodarLembretes() {
   }
 }
 
+let lendoEventosDaEspera = false;
+let rodandoEspera = false;
+
+/** S3-B02: horário liberado vira vaga; reserva confirmada atende a entrada da lista de espera. */
+async function rodarConsumidorDaListaDeEspera() {
+  if (lendoEventosDaEspera) {
+    return;
+  }
+
+  lendoEventosDaEspera = true;
+
+  try {
+    const { falhas, falhos } = await processarEventosDaListaDeEspera();
+
+    if (falhas > 0 || falhos > 0) {
+      console.info(`[agenda] lista de espera: ${falhas} falha(s) e ${falhos} falho(s) nos eventos`);
+    }
+  } catch (erro) {
+    console.error('[agenda] consumidor da lista de espera falhou:', codigoDoErro(erro));
+  } finally {
+    lendoEventosDaEspera = false;
+  }
+}
+
+/** S3-B02: avisa o próximo lote de cada vaga aberta (janela de resposta vencida). */
+async function rodarListaDeEspera() {
+  if (rodandoEspera) {
+    return;
+  }
+
+  rodandoEspera = true;
+
+  try {
+    const { vagas, enviados, falhas } = await executarRodadaDaListaDeEspera();
+
+    if (vagas + falhas > 0) {
+      console.info(
+        `[agenda] lista de espera: ${vagas} vaga(s), ${enviados} aviso(s), ${falhas} tenant(s) com falha`,
+      );
+    }
+  } catch (erro) {
+    console.error('[agenda] rodada da lista de espera falhou:', codigoDoErro(erro));
+  } finally {
+    rodandoEspera = false;
+  }
+}
+
 async function main() {
   loadEnv();
   // O consumidor lê a fonte de eventos `agenda` pelo registro dos módulos.
@@ -152,11 +205,22 @@ async function main() {
     CONSUMIDOR_DOS_LEMBRETES.INTERVALO_MS,
   );
 
+  const eventosDaEspera = setInterval(
+    () => void rodarConsumidorDaListaDeEspera(),
+    CONSUMIDOR_DA_LISTA_DE_ESPERA.INTERVALO_MS,
+  );
+  const listaDeEspera = setInterval(
+    () => void rodarListaDeEspera(),
+    LIMITES_DA_LISTA_DE_ESPERA.INTERVALO_DO_JOB_MS,
+  );
+
   const encerrar = async () => {
     clearInterval(consumidor);
     clearInterval(sincronizacao);
     clearInterval(lembretes);
     clearInterval(eventosDosLembretes);
+    clearInterval(eventosDaEspera);
+    clearInterval(listaDeEspera);
     await disconnectDatabase();
   };
 

@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppError } from '#core/errors/app-error.js';
+import { buscarFila } from '#modules/nucleo/atendimento/roteamento/roteamento.publico.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
@@ -13,7 +14,7 @@ import {
   inserirCanal,
 } from '../adapters/canais-cadastro.repository.js';
 import { MENSAGENS_DA_POSSE } from '../posse/constants.js';
-import { cadastrarCanal, editarCanal } from './canais.service.js';
+import { cadastrarCanal, editarCanal, vincularFilaDoCanal } from './canais.service.js';
 import { cifrarTokenDoCanal, decifrarTokenDoCanal } from './canal-token.service.js';
 import { conferirPosseDoNumero } from './posse-do-numero.service.js';
 
@@ -27,6 +28,10 @@ vi.mock('../adapters/canais-cadastro.repository.js', () => ({
 }));
 
 vi.mock('../adapters/canais.repository.js', () => ({ buscarTokenCifradoDoCanal: vi.fn() }));
+
+vi.mock('#modules/nucleo/atendimento/roteamento/roteamento.publico.js', () => ({
+  buscarFila: vi.fn(),
+}));
 
 vi.mock('./posse-do-numero.service.js', () => ({ conferirPosseDoNumero: vi.fn() }));
 
@@ -394,5 +399,51 @@ describe('posse do número (R-30)', () => {
     expect(JSON.stringify(resposta)).not.toContain(TOKEN);
     expect(JSON.stringify(espioes.map((espiao) => espiao.mock.calls))).not.toContain(TOKEN);
     espioes.forEach((espiao) => espiao.mockRestore());
+  });
+});
+
+describe('vincularFilaDoCanal (S3-C06)', () => {
+  const FILA = '00000000-0000-4000-8000-0000000000f1';
+
+  beforeEach(() => {
+    buscarCanal.mockResolvedValue(canal());
+    buscarFila.mockResolvedValue({ id: FILA });
+    atualizarCanal.mockResolvedValue(canal({ filaId: FILA }));
+  });
+
+  it('grava só a fila, sem conferir a posse na Meta', async () => {
+    await expect(vincularFilaDoCanal(TENANT, CANAL, { filaId: FILA })).resolves.toMatchObject({
+      filaId: FILA,
+    });
+
+    expect(buscarFila).toHaveBeenCalledWith(TENANT, FILA);
+    expect(atualizarCanal).toHaveBeenCalledWith(TENANT, CANAL, { filaId: FILA });
+    expect(conferirPosseDoNumero).not.toHaveBeenCalled();
+  });
+
+  it('`null` tira o vínculo sem procurar fila', async () => {
+    await vincularFilaDoCanal(TENANT, CANAL, { filaId: null });
+
+    expect(buscarFila).not.toHaveBeenCalled();
+    expect(atualizarCanal).toHaveBeenCalledWith(TENANT, CANAL, { filaId: null });
+  });
+
+  it('fila que não é do tenant: 400 em filaId, nada gravado', async () => {
+    buscarFila.mockResolvedValue(null);
+
+    const erro = await erroDe(vincularFilaDoCanal(TENANT, CANAL, { filaId: FILA }));
+
+    expect(erro.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(erro.fields.filaId).toBeDefined();
+    expect(atualizarCanal).not.toHaveBeenCalled();
+  });
+
+  it('canal que não é do tenant: 404', async () => {
+    buscarCanal.mockResolvedValue(null);
+
+    const erro = await erroDe(vincularFilaDoCanal(TENANT, CANAL, { filaId: FILA }));
+
+    expect(erro.statusCode).toBe(HTTP_STATUS.NOT_FOUND);
+    expect(atualizarCanal).not.toHaveBeenCalled();
   });
 });

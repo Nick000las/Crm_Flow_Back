@@ -5,17 +5,26 @@
  *    mesmas travas da entrada na etapa (anti-laço, cascata, opt-out, limite diário, autonomia);
  *  - follow-up: o lead que parou de responder (nossa mensagem foi a última, há X horas ou dias)
  *    ganha uma rodada de ações, no máximo N por lead e só enquanto o cliente não responde. Mensagem
- *    é sempre TEMPLATE aprovado (vale dentro e fora da janela de 24 h da Meta).
+ *    é sempre TEMPLATE aprovado (vale dentro e fora da janela de 24 h da Meta);
+ *  - data (C15 v3): N dias antes ou depois da data de um campo da pessoa, uma vez por pessoa,
+ *    campo e data, a partir das 9 h no fuso da empresa;
+ *  - reativação (C15 v3): quem está há N dias sem conversar, com intervalo mínimo por pessoa e
+ *    teto diário por gatilho.
+ * Antes de tudo, a resposta do cliente descarta os passos pendentes dele (S3-D01).
  * Idempotência igual à da etapa: `evento_id` do follow-up = `sr:<última mensagem>`; o ganho usa o
  * evento do CRM. Um tenant com erro não segura os outros.
  * @layer service
  */
 import { obterApiPublica } from '#core/registry/modules.js';
 import { listarTenantsAtivosDoModulo, moduloAtivo } from '#core/tenant/module-access.js';
+import { FUSO_HORARIO_PADRAO } from '#shared/constants/index.js';
 
 import {
+  contarReativacoes,
   contarRodadasDeFollowUp,
+  descartarPendentesDaPessoa,
   listarAgendadasVencidas,
+  listarPessoasComPendentes,
   mudarEstadoDaExecucao,
   reservarExecucao,
 } from '../adapters/execucoes.repository.js';
@@ -23,8 +32,10 @@ import {
   DEPENDENCIAS,
   ESTADOS_DA_EXECUCAO as E,
   MODULO_AUTOMACOES,
+  MOTIVOS,
   PREFIXO_DO_LOG,
   QUANDO,
+  TEMPO,
   VARREDURA,
 } from '../constants.js';
 import {
@@ -32,8 +43,18 @@ import {
   decidir,
   gravarDesfecho,
   responsavelPelaAutomacao,
+  respostasDosClientes,
 } from './motor.service.js';
-import { eventoDoFollowUp, gatilhosDoTipo, janelaDoSilencio } from './regras.js';
+import {
+  dataAlvoDoCampo,
+  dataEHoraNoFuso,
+  esperaEmMs,
+  eventoDaData,
+  eventoDaReativacao,
+  eventoDoFollowUp,
+  gatilhosDoTipo,
+  janelaDoSilencio,
+} from './regras.js';
 
 /** @param {string} chave */
 const api = (chave) => /** @type {any} */ (obterApiPublica(chave));
@@ -201,23 +222,268 @@ export async function seguirLeadsSemResposta(tenantId, opcoes = {}) {
 }
 
 /**
- * A varredura do worker: para cada tenant com o módulo, o que venceu e quem ficou em silêncio.
+ * S3-D01: quem respondeu não recebe mais nenhum passo pendente (agendado ou aguardando
+ * aprovação) criado antes da resposta.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<number>} passos descartados
+ */
+export async function cancelarPassosDeQuemRespondeu(tenantId) {
+  const pessoas = await listarPessoasComPendentes(tenantId);
+
+  if (pessoas.length === 0) {
+    return 0;
+  }
+
+  let descartadas = 0;
+
+  for (const { pessoaId, em } of await respostasDosClientes(tenantId, pessoas)) {
+    descartadas += await descartarPendentesDaPessoa(tenantId, {
+      pessoaId,
+      respondeuEm: new Date(em),
+      motivo: MOTIVOS.CLIENTE_RESPONDEU,
+    });
+  }
+
+  return descartadas;
+}
+
+/**
+ * Uma pessoa num gatilho por data ou de reativação: reserva cada ação (a trava de idempotência),
+ * decide e grava. Devolve se criou linha e se alguma não foi pulada.
+ *
+ * @param {string} tenantId
+ * @param {{ gatilho: import('./regras.js').Gatilho, acoes: { indice: number, acao: import('./regras.js').Acao }[] }} alvo
+ * @param {{ eventoId: string, pessoaId: string, contexto: object }} pessoa
+ * @param {{ ator: import('./motor.service.js').Ator | null, limite: number, agora: Date }} rodada
+ */
+async function dispararParaPessoa(tenantId, { gatilho, acoes }, pessoa, rodada) {
+  let criou = false;
+  let valeu = false;
+
+  for (const { indice, acao } of acoes) {
+    const linha = await reservarExecucao(tenantId, {
+      eventoId: pessoa.eventoId,
+      gatilhoId: gatilho.id,
+      acaoIndice: indice,
+      acaoTipo: acao.tipo,
+      acao,
+      pipelineId: gatilho.pipelineId,
+      etapa: gatilho.etapa,
+      oportunidadeId: null,
+      pessoaId: pessoa.pessoaId,
+      autorDoMovimentoId: null,
+      quando: gatilho.quando,
+      contexto: pessoa.contexto,
+    });
+
+    // Já disparou (varredura repetida ou outro worker).
+    if (!linha) {
+      continue;
+    }
+
+    const desfecho = await decidir(tenantId, linha, { ...rodada, aprovada: false });
+
+    await gravarDesfecho(tenantId, linha, desfecho);
+    criou = true;
+    valeu ||= desfecho.estado !== E.PULADA;
+  }
+
+  return { criou, valeu };
+}
+
+/** Os gatilhos ligados de um tipo e o contexto da rodada, ou `null`. */
+async function prepararRodada(tenantId, quando, agora) {
+  const { valor, atualizadoPor } = await configuracaoDoTenant(tenantId);
+  const alvos = gatilhosDoTipo(valor.gatilhos, quando);
+
+  if (alvos.length === 0) {
+    return null;
+  }
+
+  const ator = await responsavelPelaAutomacao(tenantId, atualizadoPor);
+
+  return { alvos, rodada: { ator, limite: valor.mensagensPorPessoaPorDia, agora } };
+}
+
+/**
+ * S3-D02: os gatilhos por data de um tenant.
+ *
+ * @param {string} tenantId
+ * @param {{ agora?: Date, fusoHorario?: string }} [opcoes]
+ * @returns {Promise<number>} pessoas disparadas
+ */
+export async function dispararPorData(tenantId, opcoes = {}) {
+  const agora = opcoes.agora ?? new Date();
+  const hoje = dataEHoraNoFuso(agora, opcoes.fusoHorario ?? FUSO_HORARIO_PADRAO);
+
+  if (hoje.hora < VARREDURA.HORA_LOCAL_DAS_DATAS) {
+    return 0;
+  }
+
+  const preparo = await prepararRodada(tenantId, QUANDO.DATA_DO_CAMPO, agora);
+  let pessoas = 0;
+
+  for (const alvo of preparo?.alvos ?? []) {
+    const { gatilho } = alvo;
+    const campo = /** @type {string} */ (gatilho.campo);
+    const data = dataAlvoDoCampo(hoje.data, gatilho.espera?.quantidade ?? 0, gatilho.direcao ?? '');
+    let apos = null;
+
+    for (;;) {
+      const pagina = await api(DEPENDENCIAS.CRM).listarPessoasPorData(tenantId, {
+        campo,
+        data,
+        pipelineId: gatilho.pipelineId,
+        etapa: gatilho.etapa || null,
+        aposPessoaId: apos,
+        limite: VARREDURA.PESSOAS_POR_PAGINA,
+      });
+
+      for (const pessoaId of pagina) {
+        const { criou } = await dispararParaPessoa(
+          tenantId,
+          alvo,
+          { eventoId: eventoDaData(pessoaId, campo, data), pessoaId, contexto: { campo, data } },
+          preparo.rodada,
+        );
+
+        pessoas += criou ? 1 : 0;
+      }
+
+      if (pagina.length < VARREDURA.PESSOAS_POR_PAGINA) {
+        break;
+      }
+
+      apos = pagina.at(-1);
+    }
+  }
+
+  return pessoas;
+}
+
+/**
+ * Um gatilho de reativação: percorre quem está em silêncio (do mais recente para o mais antigo)
+ * até o teto do dia.
+ */
+async function reativarGatilho(tenantId, alvo, rodada) {
+  const { gatilho } = alvo;
+  const { agora } = rodada;
+  const ate = new Date(agora.getTime() - esperaEmMs(gatilho));
+  let saldo =
+    VARREDURA.REATIVACOES_POR_DIA -
+    (await contarReativacoes(tenantId, {
+      gatilhoId: gatilho.id,
+      desde: new Date(agora.getTime() - TEMPO.MS_POR_DIA),
+    }));
+  let apos = null;
+  let pessoas = 0;
+
+  while (saldo > 0) {
+    const pagina = await api(DEPENDENCIAS.ATENDIMENTO).listarPessoasSemInteracao(tenantId, {
+      ate,
+      apos,
+      limite: VARREDURA.PESSOAS_POR_PAGINA,
+    });
+
+    if (pagina.length === 0) {
+      break;
+    }
+
+    const noEscopo = new Set(
+      await api(DEPENDENCIAS.CRM).filtrarPessoasSemInteracao(tenantId, {
+        pipelineId: gatilho.pipelineId,
+        etapa: gatilho.etapa || null,
+        pessoaIds: pagina.map((item) => item.pessoaId),
+        ate,
+      }),
+    );
+
+    for (const item of pagina) {
+      if (saldo <= 0 || !noEscopo.has(item.pessoaId)) {
+        continue;
+      }
+
+      const recentes = await contarReativacoes(tenantId, {
+        pessoaId: item.pessoaId,
+        desde: new Date(agora.getTime() - gatilho.intervaloMinimoDias * TEMPO.MS_POR_DIA),
+      });
+
+      if (recentes > 0) {
+        continue;
+      }
+
+      const { criou, valeu } = await dispararParaPessoa(
+        tenantId,
+        alvo,
+        {
+          eventoId: eventoDaReativacao(item.ultimaMensagemId),
+          pessoaId: item.pessoaId,
+          contexto: {
+            conversaId: item.conversaId,
+            ultimaMensagemId: item.ultimaMensagemId,
+            intervaloMinimoDias: gatilho.intervaloMinimoDias,
+          },
+        },
+        rodada,
+      );
+
+      pessoas += criou ? 1 : 0;
+      saldo -= valeu ? 1 : 0;
+    }
+
+    if (pagina.length < VARREDURA.PESSOAS_POR_PAGINA) {
+      break;
+    }
+
+    apos = pagina.at(-1);
+  }
+
+  return pessoas;
+}
+
+/**
+ * S3-D03: a reativação de um tenant.
+ *
+ * @param {string} tenantId
+ * @param {{ agora?: Date }} [opcoes]
+ * @returns {Promise<number>} pessoas disparadas
+ */
+export async function reativarSemInteracao(tenantId, opcoes = {}) {
+  const agora = opcoes.agora ?? new Date();
+  const preparo = await prepararRodada(tenantId, QUANDO.SEM_INTERACAO, agora);
+  let pessoas = 0;
+
+  for (const alvo of preparo?.alvos ?? []) {
+    pessoas += await reativarGatilho(tenantId, alvo, preparo.rodada);
+  }
+
+  return pessoas;
+}
+
+/**
+ * A varredura do worker: para cada tenant com o módulo, quem respondeu (para a régua), o que
+ * venceu, quem ficou em silêncio, as datas de hoje e a reativação.
  *
  * @param {{ agora?: Date }} [opcoes]
- * @returns {Promise<{ tenants: number, agendadas: number, followUps: number, falhas: number }>}
+ * @returns {Promise<{ tenants: number, agendadas: number, followUps: number, datas: number,
+ *   reativacoes: number, falhas: number }>}
  */
 export async function varrerGatilhosPorTempo(opcoes = {}) {
-  const resumo = { tenants: 0, agendadas: 0, followUps: 0, falhas: 0 };
+  const resumo = { tenants: 0, agendadas: 0, followUps: 0, datas: 0, reativacoes: 0, falhas: 0 };
 
-  for (const { tenantId } of await listarTenantsAtivosDoModulo(MODULO_AUTOMACOES)) {
+  for (const { tenantId, fusoHorario } of await listarTenantsAtivosDoModulo(MODULO_AUTOMACOES)) {
     try {
       if (!(await moduloAtivo(tenantId, MODULO_AUTOMACOES))) {
         continue;
       }
 
       resumo.tenants += 1;
+      await cancelarPassosDeQuemRespondeu(tenantId);
       resumo.agendadas += await executarAgendadas(tenantId, opcoes);
       resumo.followUps += await seguirLeadsSemResposta(tenantId, opcoes);
+      resumo.datas += await dispararPorData(tenantId, { ...opcoes, fusoHorario });
+      resumo.reativacoes += await reativarSemInteracao(tenantId, opcoes);
     } catch (erro) {
       resumo.falhas += 1;
 

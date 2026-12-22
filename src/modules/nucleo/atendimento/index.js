@@ -30,6 +30,7 @@ import { registrarGatilhosDeEtapa } from './gatilhos-de-etapa/registro.js';
 import { registrarHistoricoDaPessoa } from './historico-da-pessoa/registro.js';
 import { registrarInbox, registrarTempoRealDoInbox } from './inbox/registro.js';
 import { registrarLembretes } from './lembretes/registro.js';
+import { registrarListaDeEspera } from './lista-de-espera/registro.js';
 import { registrarMetricas } from './metricas/registro.js';
 import { registrarModeracao } from './moderacao/registro.js';
 import { registrarNotasInternas } from './notas-internas/registro.js';
@@ -38,11 +39,14 @@ import { registrarPesquisaDeSatisfacao } from './pesquisa-de-satisfacao/registro
 import { CONFIGURACAO_DA_PONTUACAO } from './pontuacao/configuracao.js';
 import { registrarPontuacao } from './pontuacao/registro.js';
 import { apiPublicaDoAtendimento } from './public-api.js';
+import { registrarQualidade } from './qualidade/registro.js';
 import { registrarRespostasRapidas } from './respostas-rapidas/registro.js';
+import { registrarRoteamento } from './roteamento/registro.js';
 import { registrarRotinas } from './rotinas/registro.js';
 import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { autorizarArquivo } from './services/arquivos.service.js';
 import { reconciliarTenant } from './services/reconcile.service.js';
+import { registrarSla } from './sla/registro.js';
 import { registrarTemplates } from './templates/registro.js';
 import { registrarTestesDoBot } from './testes-do-bot/registro.js';
 import { registrarTransbordo } from './transbordo/registro.js';
@@ -111,6 +115,7 @@ export const atendimentoModule = {
     registrarArquivosEnviaveis(app);
     registrarFormulariosDaConversa(app);
     registrarLembretes(app);
+    registrarListaDeEspera(app);
     registrarBot(app);
     registrarCopiloto(app);
     registrarTransbordo(app);
@@ -128,6 +133,11 @@ export const atendimentoModule = {
     registrarNotasInternas(app);
     registrarModeracao(app);
     registrarAssinatura(app);
+    // S3-C01 a S3-C03: filas, presença, limite e a chave do roteamento por carteira.
+    registrarRoteamento(app);
+    // S3-C04 e S3-C05: prazo de primeira resposta e reencaminhamento.
+    registrarSla(app);
+    registrarQualidade(app);
   },
   // Rotas da equipe da plataforma (MASTER), sob `/admin`: uso de IA e teto.
   async registerAdminRoutes(app) {

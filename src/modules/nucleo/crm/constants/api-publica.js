@@ -15,6 +15,12 @@ export const ORIGEM_DO_CANAL = Object.freeze({
   instagram: ORIGENS_REGISTRO.INSTAGRAM,
 });
 
+/**
+ * S3-B01: origem do registro da pessoa criada pelo link público de autoagendamento da agenda
+ * (a página é um formulário na web; `formulario` estava reservada para isso).
+ */
+export const ORIGEM_DO_AGENDAMENTO_PELO_LINK = ORIGENS_REGISTRO.FORMULARIO;
+
 /** `canal` de `identificarOuCriarPessoa` e `origem` de `registrarOptOut`. */
 export const CANAIS_DO_ATENDIMENTO = Object.freeze(Object.keys(ORIGEM_DO_CANAL));
 
@@ -220,3 +226,11 @@ export const CODIGO_DA_ORIGEM_ANUNCIO = 'anuncio';
 
 /** Opção ativa da lista "Origem do lead" que o anúncio ocupa, se o tenant a tem. */
 export const OPCAO_DE_ORIGEM_DO_ANUNCIO = 'trafego_pago';
+
+/** S3-D05 (CRM-09): o desfecho de `statusPublicoDaPessoa`. */
+export const SITUACOES_DO_STATUS_PUBLICO = Object.freeze({
+  INFORMADO: 'informado',
+  SEM_NEGOCIO: 'sem_negocio',
+  VARIOS_NEGOCIOS: 'varios_negocios',
+  SEM_TEXTO: 'sem_texto',
+});

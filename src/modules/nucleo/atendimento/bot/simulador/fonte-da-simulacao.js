@@ -2,7 +2,8 @@
  * @file Por que o bot respondeu isso, na rodada simulada (S2-AJ06): o mesmo resumo de fontes que o
  * atendente vê no "Ver fonte" (S2-C04), montado a partir da auditoria da rodada de teste, que NÃO é
  * gravada. Acrescenta a precedência entre fontes (S2-AJ08) e a trava comercial (S2-AJ09) quando
- * houve. Só títulos, ids, códigos e trechos curtos mascarados (C11, 200 caracteres). Função pura.
+ * houve, e a ação em "Bloqueado" (S3-A07). Só títulos, ids, códigos e trechos curtos mascarados
+ * (C11, 200 caracteres). Função pura.
  * @layer service
  */
 import { LIMITES_DA_AUDITORIA } from '../auditoria/constants.js';
@@ -60,5 +61,13 @@ export function montarFonteDaSimulacao(fontes, trechosLidos = []) {
     catalogo,
     precedencia: resumoDaPrecedencia(fontes?.precedencia),
     travaComercial: base.travaComercial,
+    // S3-A07: a ação ou o assunto em "Bloqueado" que passou a conversa para a equipe, e de onde
+    // veio (pedido do cliente, texto da resposta ou pedido de ferramenta). Só nomes fixos.
+    acaoBloqueada: fontes?.acaoBloqueada
+      ? {
+          acoes: [...(fontes.acaoBloqueada.acoes ?? [])],
+          origem: fontes.acaoBloqueada.origem ?? null,
+        }
+      : null,
   };
 }

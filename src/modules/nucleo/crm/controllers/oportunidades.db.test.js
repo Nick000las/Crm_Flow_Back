@@ -299,6 +299,7 @@ rodar('API de pipelines e oportunidades (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
           'position',
           'probabilidadePadrao',
           'staleDays',
+          'textoPublico',
           'usos',
           'usosForaDoQuadro',
         ].sort(),

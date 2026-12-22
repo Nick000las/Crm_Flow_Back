@@ -11,9 +11,11 @@ import { ERROR_CODES } from '#shared/http/error-codes.js';
 import {
   encerrarFilas,
   enfileirarEntradas,
+  enfileirarEventosDeQualidade,
   enfileirarStatusDeTemplates,
 } from '../adapters/filas.repository.js';
 import { WEBHOOK_WHATSAPP } from '../constants.js';
+import { eventosDeQualidade } from '../qualidade/regras.js';
 import { CAMPO_DO_STATUS_DE_TEMPLATE } from '../templates/constants.js';
 
 /**
@@ -144,7 +146,7 @@ export function statusDeTemplates(notificacao, recebidoEm) {
 
 /**
  * POST do webhook: confere a assinatura, lê o JSON e põe na fila um job por
- * `value`. Assinatura ausente ou inválida: 401, nada enfileirado. JSON
+ * `value` (mensagens, status de template e qualidade do número, S3-D04). Assinatura ausente ou inválida: 401, nada enfileirado. JSON
  * inválido: 400. Outro `object`: nada a fazer. Redis fora: 503 (a Meta
  * reenvia).
  *
@@ -181,12 +183,17 @@ export async function receberNotificacao({ corpo, assinatura, segredo }) {
   const values = valuesDasMensagens(notificacao);
 
   const templates = statusDeTemplates(notificacao, Date.now());
+  const qualidades = eventosDeQualidade(notificacao, Date.now());
 
   try {
     await enfileirarEntradas(values);
 
     if (templates.length > 0) {
       await enfileirarStatusDeTemplates(templates);
+    }
+
+    if (qualidades.length > 0) {
+      await enfileirarEventosDeQualidade(qualidades);
     }
   } catch {
     throw new AppError({
@@ -196,7 +203,7 @@ export async function receberNotificacao({ corpo, assinatura, segredo }) {
     });
   }
 
-  return { enfileirados: values.length + templates.length };
+  return { enfileirados: values.length + templates.length + qualidades.length };
 }
 
 /** Fecha os produtores das filas do atendimento (encerramento do servidor e do worker). */

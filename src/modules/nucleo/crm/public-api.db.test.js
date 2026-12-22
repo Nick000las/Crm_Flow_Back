@@ -250,6 +250,20 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'listarEventosDaPessoaNoCrm',
         'listarSinaisParaRecalculo',
         'pessoaVisivelParaOPapel',
+        // S3-A02: vínculo da reserva da agenda com o negócio.
+        'oportunidadeAbertaUnicaDaPessoa',
+        'oportunidadeVisivelParaOPapel',
+        // S3-B01: a pessoa do link público de autoagendamento.
+        'identificarOuCriarPessoaPeloAgendamento',
+        // S3-C01: o responsável do cliente para o roteamento do atendimento.
+        'responsavelDaCarteira',
+        // S3-D05: o texto público do status para o bot.
+        'statusPublicoDaPessoa',
+        // S3-D02 e S3-D03: gatilhos por data e reativação.
+        'listarCamposDeData',
+        'listarPessoasPorData',
+        'dataDoCampoDaPessoa',
+        'filtrarPessoasSemInteracao',
       ].sort(),
     );
   });

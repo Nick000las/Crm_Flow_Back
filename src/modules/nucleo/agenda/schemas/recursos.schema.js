@@ -3,18 +3,22 @@
  */
 import { z } from 'zod';
 
-import { TIPOS_RECURSO } from '../constants.js';
+import { LIMITES_AGENDA, TIPOS_RECURSO } from '../constants.js';
 import {
   algumCampo,
   ativoSchema,
   booleanoDaQuery,
   buscaSchema,
   descricaoSchema,
+  linkDoMapaSchema,
   MENSAGEM_ALGUM_CAMPO,
   nomeSchema,
   paginacaoSchema,
+  textoOpcionalSchema,
   uuid,
 } from './comum.schema.js';
+
+const endereco = textoOpcionalSchema(LIMITES_AGENDA.ENDERECO_MAXIMO, 'Informe um endereço válido');
 
 const tipo = z.enum(Object.values(TIPOS_RECURSO), {
   errorMap: () => ({ message: 'Use profissional, sala ou unidade' }),
@@ -31,6 +35,8 @@ export const criarRecursoBodySchema = z
     descricao: descricaoSchema.optional().default(null),
     usuarioId: usuarioId.optional().default(null),
     unidadeId: unidadeId.optional().default(null),
+    endereco: endereco.optional().default(null),
+    linkDoMapa: linkDoMapaSchema.optional().default(null),
     ativo: ativoSchema.default(true),
   })
   .strict();
@@ -42,6 +48,8 @@ export const editarRecursoBodySchema = z
     descricao: descricaoSchema.optional(),
     usuarioId: usuarioId.optional(),
     unidadeId: unidadeId.optional(),
+    endereco: endereco.optional(),
+    linkDoMapa: linkDoMapaSchema.optional(),
     ativo: ativoSchema.optional(),
   })
   .strict()

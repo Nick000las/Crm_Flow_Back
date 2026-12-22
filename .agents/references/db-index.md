@@ -101,7 +101,7 @@
 - `modulo_kanban_universal.email_outbox` — origem: `0010_kanban_professional`
 - `modulo_kanban_universal.email_preferences` — origem: `0010_kanban_professional`
 
-### `modulo_agenda` (12)
+### `modulo_agenda` (15)
 
 - `modulo_agenda.agenda_event` — origem: `0144_agenda_eventos`
 - `modulo_agenda.bloqueio` — origem: `0117_agenda_expediente_bloqueio`
@@ -110,9 +110,12 @@
 - `modulo_agenda.google_ocupado` — origem: `0151_agenda_google_ocupado_e_sincronizacao`
 - `modulo_agenda.google_sincronizacao` — origem: `0151_agenda_google_ocupado_e_sincronizacao`
 - `modulo_agenda.google_vinculo` — origem: `0150_agenda_google_conexao`
+- `modulo_agenda.link_de_agendamento` — origem: `0208_agenda_link_de_agendamento`
+- `modulo_agenda.lista_de_espera` — origem: `0209_agenda_lista_de_espera`
 - `modulo_agenda.recurso` — origem: `0116_agenda_base`
 - `modulo_agenda.regra` — origem: `0118_agenda_regra`
 - `modulo_agenda.reserva` — origem: `0143_agenda_reserva`
+- `modulo_agenda.reserva_pelo_link` — origem: `0208_agenda_link_de_agendamento`
 - `modulo_agenda.servico` — origem: `0116_agenda_base`
 - `modulo_agenda.servico_recurso` — origem: `0116_agenda_base`
 
@@ -126,12 +129,13 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (65)
+### `modulo_atendimento` (74)
 
 - `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
 - `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
 - `modulo_atendimento.arquivos_enviaveis_auditoria` — origem: `0165_atendimento_arquivos_enviaveis_auditoria`
 - `modulo_atendimento.assinatura_do_atendente` — origem: `0200_atendimento_bloqueio_assinatura_ofensiva`
+- `modulo_atendimento.atendentes` — origem: `0210_atendimento_equipes_e_roteamento`
 - `modulo_atendimento.atendimento_event` — origem: `0111_atendimento_eventos`
 - `modulo_atendimento.aviso_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.avisos_automaticos` — origem: `0085_atendimento_textos_automaticos`
@@ -166,6 +170,8 @@
 - `modulo_atendimento.ferramentas_chamadas` — origem: `0113_atendimento_ferramentas`
 - `modulo_atendimento.ferramentas_config` — origem: `0113_atendimento_ferramentas`
 - `modulo_atendimento.ferramentas_config_historico` — origem: `0127_atendimento_autonomia_e_observacao`
+- `modulo_atendimento.fila_membros` — origem: `0210_atendimento_equipes_e_roteamento`
+- `modulo_atendimento.filas` — origem: `0210_atendimento_equipes_e_roteamento`
 - `modulo_atendimento.horario_atendimento` — origem: `0099_atendimento_horario`
 - `modulo_atendimento.importacoes_url_conhecimento` — origem: `0162_atendimento_importacao_de_pagina_por_url`
 - `modulo_atendimento.lacunas_de_conhecimento` — origem: `0178_atendimento_lacunas_de_conhecimento`
@@ -174,6 +180,9 @@
 - `modulo_atendimento.lembretes_anamnese_servico` — origem: `0171_atendimento_lembretes_da_agenda`
 - `modulo_atendimento.lembretes_config` — origem: `0171_atendimento_lembretes_da_agenda`
 - `modulo_atendimento.lembretes_enviados` — origem: `0171_atendimento_lembretes_da_agenda`
+- `modulo_atendimento.lista_de_espera_avisos` — origem: `0209_agenda_lista_de_espera`
+- `modulo_atendimento.lista_de_espera_config` — origem: `0209_agenda_lista_de_espera`
+- `modulo_atendimento.lista_de_espera_vagas` — origem: `0209_agenda_lista_de_espera`
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
 - `modulo_atendimento.notas_internas` — origem: `0196_atendimento_respostas_rapidas_e_notas_internas`
 - `modulo_atendimento.orcamentos_do_bot` — origem: `0181_atendimento_orcamentos_do_bot`
@@ -181,12 +190,15 @@
 - `modulo_atendimento.persona` — origem: `0098_atendimento_persona`
 - `modulo_atendimento.pesquisas_de_satisfacao` — origem: `0192_atendimento_pesquisa_de_satisfacao`
 - `modulo_atendimento.promessas_proibidas` — origem: `0103_atendimento_espera_e_promessas`
+- `modulo_atendimento.qualidade_do_numero` — origem: `0213_atendimento_qualidade_do_numero`
 - `modulo_atendimento.rascunhos_bot` — origem: `0080_atendimento_rascunhos_bot`
 - `modulo_atendimento.respostas_rapidas` — origem: `0196_atendimento_respostas_rapidas_e_notas_internas`
 - `modulo_atendimento.rodadas_bot` — origem: `0077_atendimento_rodadas_bot`
+- `modulo_atendimento.roteamento_config` — origem: `0210_atendimento_equipes_e_roteamento`
 - `modulo_atendimento.rotinas` — origem: `0119_atendimento_rotinas`
 - `modulo_atendimento.rotinas_uso` — origem: `0119_atendimento_rotinas`
 - `modulo_atendimento.rotinas_versoes` — origem: `0119_atendimento_rotinas`
+- `modulo_atendimento.sla_config` — origem: `0211_atendimento_sla`
 - `modulo_atendimento.templates_canal` — origem: `0096_atendimento_templates_canal`
 - `modulo_atendimento.templates_hsm` — origem: `0070_atendimento_base`
 - `modulo_atendimento.textos_automaticos` — origem: `0085_atendimento_textos_automaticos`

@@ -245,7 +245,13 @@ registrarRegra({
           const definicao = definicaoDe(retrato, item.nome);
           const efetiva = autonomiaDe(retrato, item.nome);
 
-          if (!definicao || efetiva === AUTONOMIAS.DESLIGADO || efetiva === AUTONOMIAS.AUTONOMO) {
+          // "Bloqueado" (S3-A07) é escolha do dono de passar à equipe: não é teto da ação.
+          if (
+            !definicao ||
+            efetiva === AUTONOMIAS.DESLIGADO ||
+            efetiva === AUTONOMIAS.BLOQUEADO ||
+            efetiva === AUTONOMIAS.AUTONOMO
+          ) {
             return [];
           }
 
@@ -388,7 +394,8 @@ registrarRegra({
       .filter(
         (ferramenta) =>
           ferramenta.concedeDesconto &&
-          autonomiaDe(retrato, ferramenta.nome) !== AUTONOMIAS.DESLIGADO,
+          autonomiaDe(retrato, ferramenta.nome) !== AUTONOMIAS.DESLIGADO &&
+          autonomiaDe(retrato, ferramenta.nome) !== AUTONOMIAS.BLOQUEADO,
       )
       .map((ferramenta) => ({
         chaveDoItem: ferramenta.nome,

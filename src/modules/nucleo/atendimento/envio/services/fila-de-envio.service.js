@@ -5,6 +5,7 @@
 import { DelayedError, UnrecoverableError } from 'bullmq';
 
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
+import { avaliarErrosDoEnvio } from '#modules/nucleo/atendimento/qualidade/services/qualidade.service.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 
 import {
@@ -264,6 +265,9 @@ export function criarProcessadorDoEnvio({ limite }) {
       case ESTADOS_DO_ENVIO.ENVIADO:
         return { resultado: 'enviado' };
       case ESTADOS_DO_ENVIO.FALHOU:
+        // S3-D04: recusa da Meta refaz a conta de erros do número (nunca lança).
+        await avaliarErrosDoEnvio(tenantId, envio.canalId, resultado.erroCodigo);
+
         throw falhaFinal(resultado.erroCodigo ?? ESTADOS_DO_ENVIO.FALHOU);
       case ESTADOS_DO_ENVIO.ENVIANDO:
         // `incerto` (ou outra execução com a posse): volta no fim do prazo.

@@ -68,6 +68,8 @@ export const listarConversasQuerySchema = z
       })
       .optional(),
     ...filtroDeEtiquetasSchema,
+    // S3-C01: `?fila=<id>` mostra só as conversas da fila (soma-se aos outros filtros).
+    fila: z.string().uuid('Fila inválida').optional(),
     busca: z
       .string({ invalid_type_error: 'Informe a busca como texto' })
       .trim()

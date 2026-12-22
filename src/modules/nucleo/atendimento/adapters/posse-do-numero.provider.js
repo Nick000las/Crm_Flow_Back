@@ -1,6 +1,7 @@
 /**
  * @file ADAPTER: leituras da Graph API da Meta usadas para conferir a posse do número no cadastro
- * de canais (R-30): os dados do número pelo token informado e a lista de números do WABA.
+ * de canais (R-30): os dados do número pelo token informado e a lista de números do WABA. Também
+ * lê a qualidade do número (`quality_rating`, S3-D04).
  */
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
@@ -159,4 +160,23 @@ export async function listarNumerosDoWabaNaGraph({ graphUrl, wabaId, token }) {
   }
 
   return ids;
+}
+
+/**
+ * `GET /{phone_number_id}?fields=<campos>` com o token do canal, para a qualidade do número
+ * (S3-D04): devolve o `quality_rating` cru (GREEN, YELLOW, RED, NA) ou `null`. Quem interpreta é
+ * o service da qualidade.
+ *
+ * @param {{ graphUrl: string, phoneNumberId: string, token: string, campos: string }} pedido
+ * @returns {Promise<{ qualityRating: string | null }>}
+ */
+export async function buscarQualidadeNaGraph({ graphUrl, phoneNumberId, token, campos }) {
+  const url = new URL(`${graphUrl}/${encodeURIComponent(phoneNumberId)}`);
+
+  url.searchParams.set('fields', campos);
+
+  const corpo = await ler(url.toString(), token);
+  const valor = corpo?.quality_rating;
+
+  return { qualityRating: typeof valor === 'string' && valor !== '' ? valor : null };
 }

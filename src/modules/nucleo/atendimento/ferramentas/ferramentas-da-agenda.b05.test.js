@@ -28,7 +28,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   agenda: {
-    encontrarRecursoEServico: vi.fn(),
+    resolverEscolhaDaAgenda: vi.fn(),
     consultarDisponibilidade: vi.fn(),
     reservarHorario: vi.fn(),
     reservasAtivasDaPessoa: vi.fn(),
@@ -47,6 +47,15 @@ const mocks = vi.hoisted(() => ({
   listarAgendamentosDaConversa: vi.fn(),
   rodadaDaChamada: vi.fn(),
 }));
+
+/** S3-A05: o que `resolverEscolhaDaAgenda` devolve quando nada falta escolher. */
+const resolvido = (profissional, servico, recursoIds = profissional ? [profissional.id] : []) => ({
+  escolha: null,
+  servico,
+  unidade: null,
+  profissional,
+  recursoIds,
+});
 
 vi.mock('#core/registry/modules.js', () => ({
   obterApiPublica: (chave) => (chave === 'agenda' ? mocks.agenda : {}),
@@ -519,10 +528,9 @@ describe('agendar_horario: a nova pendente substitui a anterior desta conversa',
     const anterior = reserva('2026-12-16', '15:00', { estado: 'pendente_confirmacao' });
     const nova = randomUUID();
 
-    mocks.agenda.encontrarRecursoEServico.mockResolvedValue({
-      recurso: ANA,
-      servico: { id: CONSULTA, nome: 'Consulta', duracaoMinutos: DURACAO_MIN },
-    });
+    mocks.agenda.resolverEscolhaDaAgenda.mockResolvedValue(
+      resolvido(ANA, { id: CONSULTA, nome: 'Consulta', duracaoMinutos: DURACAO_MIN }),
+    );
 
     mocks.agenda.reservarHorario.mockResolvedValue({
       reserva: {
@@ -659,7 +667,7 @@ describe('laço de leitura: escolha e execução', () => {
 
   it('executa como o BOT, mesmo no modo sombra, e audita com a chave do laço', async () => {
     mocks.lerAutonomiasDoTenant.mockResolvedValue(new Map([[CONSULTAR, 'autonomo']]));
-    mocks.agenda.encontrarRecursoEServico.mockResolvedValue({ recurso: ANA, servico: null });
+    mocks.agenda.resolverEscolhaDaAgenda.mockResolvedValue(resolvido(ANA, null));
 
     mocks.agenda.consultarDisponibilidade.mockResolvedValue({
       fuso: 'America/Sao_Paulo',
@@ -711,7 +719,7 @@ describe('laço de leitura: escolha e execução', () => {
 
   it('modo teste (simulador): lê de verdade e não grava', async () => {
     mocks.lerAutonomiasDoTenant.mockResolvedValue(new Map([[CONSULTAR, 'autonomo']]));
-    mocks.agenda.encontrarRecursoEServico.mockResolvedValue({ recurso: ANA, servico: null });
+    mocks.agenda.resolverEscolhaDaAgenda.mockResolvedValue(resolvido(ANA, null));
 
     mocks.agenda.consultarDisponibilidade.mockResolvedValue({
       fuso: 'America/Sao_Paulo',

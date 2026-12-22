@@ -15,13 +15,21 @@ import {
 } from '#modules/nucleo/atendimento/constants.js';
 import { janelaEstaAberta } from '#modules/nucleo/atendimento/envio/janela.js';
 import { janelaDaConversaGravada } from '#modules/nucleo/atendimento/envio/services/janela.service.js';
+import {
+  MOTIVO_NUMERO_PAUSADO,
+  TIPOS_DE_ENVIO_AUTOMATICO,
+} from '#modules/nucleo/atendimento/qualidade/constants.js';
+import { envioAutomaticoPausado } from '#modules/nucleo/atendimento/qualidade/services/qualidade.service.js';
 import { CATEGORIAS_ACEITAS } from '#modules/nucleo/atendimento/templates/constants.js';
 import {
   listarTemplatesAprovados,
   prepararEnvioDeTemplate,
 } from '#modules/nucleo/atendimento/templates/templates.publico.js';
 
-import { buscarConversaDaPessoaNoCanal } from '../adapters/envio-automatico.repository.js';
+import {
+  buscarConversaDaPessoaNoCanal,
+  pessoaTemContatoBloqueado,
+} from '../adapters/envio-automatico.repository.js';
 import { ESTADOS_DO_ENVIO } from '../constants.js';
 import { enviarMensagem } from './envio.service.js';
 
@@ -31,6 +39,8 @@ export const MOTIVOS_DO_ENVIO_AUTOMATICO = Object.freeze({
   TEMPLATE_NAO_APROVADO: 'template_nao_aprovado',
   SEM_CONVERSA: 'sem_conversa',
   ENVIO_FALHOU: 'envio_falhou',
+  /** S3-D04: o número está com qualidade baixa ou muitos erros; nada fica represado. */
+  NUMERO_PAUSADO: MOTIVO_NUMERO_PAUSADO,
 });
 
 /** Atendimento contratado e WhatsApp ligado. @param {string} tenantId */
@@ -70,6 +80,18 @@ export async function listarTemplatesParaAutomacao(tenantId) {
 }
 
 /**
+ * A pessoa tem contato bloqueado pela equipe (S2-G08)? A automação consulta antes de agir, para
+ * não criar nem mandar nada para quem a equipe bloqueou (a equipe à mão segue).
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ * @returns {Promise<boolean>}
+ */
+export function pessoaComContatoBloqueado(tenantId, pessoaId) {
+  return pessoaTemContatoBloqueado(tenantId, pessoaId);
+}
+
+/**
  * Manda um template aprovado para a pessoa, pela conversa dela no canal do template. Recusa de
  * regra do preparo (marketing para opt-out, variável sem valor, canal...) sobe como `AppError`
  * (4xx, com `details.motivo`); o resto do que impede o envio volta como `{ enviado: false, motivo }`.
@@ -102,6 +124,15 @@ export async function enviarTemplateAutomatico(ator, { pessoaId, templateId }, o
 
   if (!template) {
     return naoSaiu(MOTIVOS_DO_ENVIO_AUTOMATICO.TEMPLATE_NAO_APROVADO);
+  }
+
+  const pausado = await envioAutomaticoPausado(tenantId, {
+    canalId: template.canalId,
+    tipo: TIPOS_DE_ENVIO_AUTOMATICO.AUTOMACAO,
+  });
+
+  if (pausado) {
+    return naoSaiu(MOTIVOS_DO_ENVIO_AUTOMATICO.NUMERO_PAUSADO);
   }
 
   const conversa = await buscarConversaDaPessoaNoCanal(tenantId, {

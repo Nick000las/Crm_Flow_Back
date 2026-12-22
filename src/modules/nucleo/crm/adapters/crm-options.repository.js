@@ -22,6 +22,7 @@ const FIRST_RESULT_INDEX = 0;
  *   position: number, category: string | null, ativo: boolean,
  *   probabilidadePadrao: number | null,
  *   staleDays?: number | null,
+ *   textoPublico?: string | null,
  * }} OpcaoLista
  */
 
@@ -39,7 +40,9 @@ const RETORNO_OPCAO_SQL = Prisma.raw(COLUNAS_OPCAO_SQL);
  * esfriar (`staleDays`, inteiro ou null). Separado porque as respostas de escrita não
  * trazem `staleDays`; o editor de funil lê tudo numa chamada pela listagem de pipelines.
  */
-const RETORNO_ETAPA_SQL = Prisma.raw(`${COLUNAS_OPCAO_SQL}, stale_days::int AS "staleDays"`);
+const RETORNO_ETAPA_SQL = Prisma.raw(
+  `${COLUNAS_OPCAO_SQL}, stale_days::int AS "staleDays", public_status_text AS "textoPublico"`,
+);
 
 /**
  * Coluna do lead de uma lista com valor escalar. Só sai do mapa fechado
@@ -298,14 +301,15 @@ export function atualizarOpcao(tenantId, opcaoId, { label, color, category, ativ
 
 /**
  * Grava etapas de um funil (S2-010) num UPDATE só. Por linha, campo `undefined` não muda a
- * coluna; `color: null` limpa a cor e `staleDays: null` desliga os dias. Probabilidade
+ * coluna; `color: null` limpa a cor, `staleDays: null` desliga os dias e `textoPublico: null`
+ * apaga o texto público (S3-D05). Probabilidade
  * ausente deixa o trigger da migration 0048 decidir quando a categoria muda. Sem
  * `pipelineId`, o funil padrão. As regras são de `etapa-parametros.service.js`.
  *
  * @param {string} tenantId
  * @param {{
  *   id: string, label?: string, color?: string | null, category?: string, ativo?: boolean,
- *   probabilidadePadrao?: number, staleDays?: number | null,
+ *   probabilidadePadrao?: number, staleDays?: number | null, textoPublico?: string | null,
  * }[]} linhas
  * @param {string} [pipelineId]
  * @returns {Promise<OpcaoLista[]>}
@@ -330,6 +334,10 @@ export function atualizarEtapas(tenantId, linhas, pipelineId) {
           ELSE o.stale_days
         END,
         is_active = COALESCE(v.novo_ativo, o.is_active),
+        public_status_text = CASE
+          WHEN v.muda_texto THEN v.novo_texto
+          ELSE o.public_status_text
+        END,
         updated_at = now()
       FROM
         unnest(
@@ -341,7 +349,9 @@ export function atualizarEtapas(tenantId, linhas, pipelineId) {
           ${coluna((linha) => linha.ativo)}::BOOLEAN[],
           ${linhas.map((linha) => linha.staleDays !== undefined)}::BOOLEAN[],
           ${coluna((linha) => linha.staleDays)}::INT[],
-          ${coluna((linha) => linha.probabilidadePadrao)}::SMALLINT[]
+          ${coluna((linha) => linha.probabilidadePadrao)}::SMALLINT[],
+          ${linhas.map((linha) => linha.textoPublico !== undefined)}::BOOLEAN[],
+          ${coluna((linha) => linha.textoPublico)}::VARCHAR[]
         ) AS v (
           alvo_id,
           novo_label,
@@ -351,7 +361,9 @@ export function atualizarEtapas(tenantId, linhas, pipelineId) {
           novo_ativo,
           muda_dias,
           novos_dias,
-          nova_probabilidade
+          nova_probabilidade,
+          muda_texto,
+          novo_texto
         )
       WHERE
         o.id = v.alvo_id

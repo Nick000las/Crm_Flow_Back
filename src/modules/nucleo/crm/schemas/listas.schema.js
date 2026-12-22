@@ -11,6 +11,7 @@ import {
   LISTA_CATEGORIAS_STATUS,
   LISTA_TIPOS_LISTA,
   PADRAO_COR,
+  TEXTO_PUBLICO_DA_ETAPA_MAXIMO,
 } from '../constants.js';
 import { diasParaEsfriarSchema } from './inatividade.schema.js';
 
@@ -66,6 +67,14 @@ export const criarOpcaoBodySchema = z
   .strict();
 
 // PUT /crm/configuracoes/listas/:tipo/:id — parcial; `color: null` limpa.
+// S3-D05 (CRM-09): o que o cliente pode ouvir sobre a etapa. Vazio ou `null` apaga. Só etapa.
+const textoPublico = z
+  .string({ invalid_type_error: 'Informe um texto válido' })
+  .trim()
+  .max(TEXTO_PUBLICO_DA_ETAPA_MAXIMO, `Use até ${TEXTO_PUBLICO_DA_ETAPA_MAXIMO} caracteres`)
+  .nullable()
+  .transform((texto) => texto || null);
+
 export const atualizarOpcaoBodySchema = z
   .object({
     label: nome.optional(),
@@ -73,6 +82,7 @@ export const atualizarOpcaoBodySchema = z
     category: categoria.optional(),
     probabilidadePadrao: probabilidadePadrao.optional(),
     staleDays: diasParaEsfriarSchema.optional(),
+    textoPublico: textoPublico.optional(),
     ativo: z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' }).optional(),
   })
   .strict()

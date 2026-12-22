@@ -52,6 +52,15 @@ vi.mock('#modules/nucleo/atendimento/ferramentas/services/executor.service.js', 
 }));
 
 // Rotinas (S2-A02): nenhuma ativa, a rodada fica como antes (e o teste não toca o banco).
+// S3-A07: os níveis das ações e dos assuntos, sem tocar o banco (nenhuma escolha: como antes).
+vi.mock(
+  '#modules/nucleo/atendimento/ferramentas/adapters/ferramentas.repository.js',
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    lerAutonomiasDoTenant: async () => new Map(),
+  }),
+);
+
 vi.mock('#modules/nucleo/atendimento/rotinas/adapters/rotinas.repository.js', () => ({
   listarRotinasAtivas: async () => [],
   lerUsoRecente: async () => [],

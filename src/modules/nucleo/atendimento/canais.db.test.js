@@ -255,6 +255,7 @@ rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
         'atualizadoEm',
         'criadoEm',
         'estado',
+        'filaId',
         'id',
         'nome',
         'numeroExibicao',
@@ -627,5 +628,56 @@ rodar('Cadastro de canais (B6) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
     expect(resposta.bruto).not.toContain(tenantA);
     expect(resposta.bruto).not.toContain('SMOKE');
     expect(resposta.bruto).not.toContain(TOKEN_DE_OUTRA_EMPRESA);
+  });
+
+  it('18. S3-C06: o DONO liga o número a uma fila do próprio tenant; fila alheia é 400', async () => {
+    await prisma.tenantModuleFeature.create({
+      data: {
+        tenantId: tenantA,
+        moduleKey: MODULO_ATENDIMENTO,
+        featureKey: ATENDIMENTO_FEATURES.INBOX,
+      },
+    });
+
+    await invalidarFeatures(tenantA);
+
+    const criarFila = async (tenantId) => {
+      const filaId = randomUUID();
+
+      await prisma.$executeRaw`
+        INSERT INTO modulo_atendimento.filas (id, tenant_id, nome)
+        VALUES (${filaId}::uuid, ${tenantId}::uuid, ${'Vendas ' + filaId.slice(0, TAMANHO_SUFIXO)})
+      `;
+
+      return filaId;
+    };
+    const filaA = await criarFila(tenantA);
+    const filaB = await criarFila(tenantB);
+    const rota = `${URL}/${canalA}/fila`;
+
+    const ligado = await comoDonoA('PUT', rota, { filaId: filaA });
+
+    expect(ligado.status).toBe(HTTP_STATUS.OK);
+    expect(ligado.dados.filaId).toBe(filaA);
+
+    const alheia = await comoDonoA('PUT', rota, { filaId: filaB });
+
+    expect(alheia.status).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(alheia.corpo.error.fields.filaId).toEqual(['Fila não encontrada']);
+
+    expect((await comoDonoA('PUT', `${URL}/${canalB}/fila`, { filaId: filaA })).status).toBe(
+      HTTP_STATUS.NOT_FOUND,
+    );
+
+    expect(
+      (await chamar('PUT', rota, { filaId: null }, tenantA, masterA, ROLES.MASTER)).status,
+    ).toBe(HTTP_STATUS.FORBIDDEN);
+
+    // Apagar a fila solta o número (FK com SET NULL da coluna).
+    await prisma.$executeRaw`DELETE FROM modulo_atendimento.filas WHERE id = ${filaA}::uuid`;
+
+    const lista = await comoDonoA('GET', URL);
+
+    expect(lista.dados.find((item) => item.id === canalA).filaId).toBeNull();
   });
 });

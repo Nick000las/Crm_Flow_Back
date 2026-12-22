@@ -14,6 +14,8 @@ const FIRST_RESULT_INDEX = 0;
  * @property {string | null} descricao
  * @property {string | null} usuario_id
  * @property {string | null} unidade_id
+ * @property {string | null} endereco
+ * @property {string | null} link_do_mapa
  * @property {boolean} ativo
  * @property {Date} created_at
  * @property {Date} updated_at
@@ -47,6 +49,8 @@ export function listarRecursos(tenantId, { tipo, ativo, busca, limite, deslocame
         descricao,
         usuario_id,
         unidade_id,
+        endereco,
+        link_do_mapa,
         ativo,
         created_at,
         updated_at,
@@ -94,6 +98,8 @@ export function buscarRecurso(tenantId, recursoId) {
         descricao,
         usuario_id,
         unidade_id,
+        endereco,
+        link_do_mapa,
         ativo,
         created_at,
         updated_at
@@ -182,14 +188,28 @@ export function buscarRecursosPorIds(tenantId, ids) {
 /**
  * @param {string} tenantId
  * @param {{ tipo: string, nome: string, descricao: string | null, usuarioId: string | null,
- *   unidadeId: string | null, ativo: boolean }} dados
+ *   unidadeId: string | null, endereco?: string | null, linkDoMapa?: string | null,
+ *   ativo: boolean }} dados
  * @returns {Promise<RecursoRow>}
  */
-export function criarRecurso(tenantId, { tipo, nome, descricao, usuarioId, unidadeId, ativo }) {
+export function criarRecurso(tenantId, dados) {
+  const { tipo, nome, descricao, usuarioId, unidadeId, ativo } = dados;
+  const { endereco = null, linkDoMapa = null } = dados;
+
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
       INSERT INTO
-        modulo_agenda.recurso (tenant_id, tipo, nome, descricao, usuario_id, unidade_id, ativo)
+        modulo_agenda.recurso (
+          tenant_id,
+          tipo,
+          nome,
+          descricao,
+          usuario_id,
+          unidade_id,
+          endereco,
+          link_do_mapa,
+          ativo
+        )
       VALUES
         (
           ${tenantId}::uuid,
@@ -198,6 +218,8 @@ export function criarRecurso(tenantId, { tipo, nome, descricao, usuarioId, unida
           ${descricao},
           ${usuarioId}::uuid,
           ${unidadeId}::uuid,
+          ${endereco},
+          ${linkDoMapa},
           ${ativo}
         )
       RETURNING
@@ -207,6 +229,8 @@ export function criarRecurso(tenantId, { tipo, nome, descricao, usuarioId, unida
         descricao,
         usuario_id,
         unidade_id,
+        endereco,
+        link_do_mapa,
         ativo,
         created_at,
         updated_at
@@ -220,14 +244,13 @@ export function criarRecurso(tenantId, { tipo, nome, descricao, usuarioId, unida
  * @param {string} tenantId
  * @param {string} recursoId
  * @param {{ nome: string, descricao: string | null, usuarioId: string | null,
- *   unidadeId: string | null, ativo: boolean }} dados
+ *   unidadeId: string | null, endereco?: string | null, linkDoMapa?: string | null,
+ *   ativo: boolean }} dados
  * @returns {Promise<RecursoRow | undefined>}
  */
-export function atualizarRecurso(
-  tenantId,
-  recursoId,
-  { nome, descricao, usuarioId, unidadeId, ativo },
-) {
+export function atualizarRecurso(tenantId, recursoId, dados) {
+  const { nome, descricao, usuarioId, unidadeId, endereco, linkDoMapa, ativo } = dados;
+
   return getTenantClient(tenantId, (tx) =>
     tx.$queryRaw`
       UPDATE modulo_agenda.recurso
@@ -236,6 +259,8 @@ export function atualizarRecurso(
         descricao = ${descricao},
         usuario_id = ${usuarioId}::uuid,
         unidade_id = ${unidadeId}::uuid,
+        endereco = ${endereco},
+        link_do_mapa = ${linkDoMapa},
         ativo = ${ativo},
         updated_at = CURRENT_TIMESTAMP
       WHERE
@@ -248,6 +273,8 @@ export function atualizarRecurso(
         descricao,
         usuario_id,
         unidade_id,
+        endereco,
+        link_do_mapa,
         ativo,
         created_at,
         updated_at

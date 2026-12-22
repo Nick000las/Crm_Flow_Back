@@ -5,7 +5,8 @@
  *
  * Travas, na ordem: idempotência (uma execução por evento, gatilho e ação: a linha nasce antes da
  * ação, então a ação roda no máximo uma vez), alguém responde (o DONO ativo que salvou a
- * configuração), anti-laço (o mesmo gatilho no mesmo negócio no máximo uma vez a cada 30 min),
+ * configuração), contato bloqueado pela equipe (nenhuma ação, nem tarefa; a equipe segue à mão),
+ * anti-laço (o mesmo gatilho no mesmo negócio no máximo uma vez a cada 30 min),
  * cascata (no máximo 12 ações por negócio por hora) e, para mensagem, opt-out (de qualquer
  * categoria: mensagem automática nunca vai para quem pediu para sair), pessoa arquivada ou
  * anonimizada e o limite de mensagens automáticas por pessoa em 24 h. A janela de 24 h da Meta é
@@ -25,6 +26,7 @@ import {
   buscarUsuario,
   contarExecucoesDoNegocio,
   contarMensagensDaPessoa,
+  contarReativacoes,
   descartarAgendadasDoNegocio,
   gatilhoRodouNoNegocio,
   listarExecucoes as listarExecucoesGravadas,
@@ -41,6 +43,7 @@ import {
   MOTIVOS,
   PREFIXO_DO_LOG,
   QUANDO,
+  TEMPO,
   TIPOS_DE_ACAO,
   TRAVAS,
 } from '../constants.js';
@@ -62,7 +65,7 @@ import {
 /**
  * @typedef {import('../adapters/execucoes.repository.js').LinhaDaExecucao} Linha
  * @typedef {{ tenantId: string, usuarioId: string, papel: string, origem: string }} Ator
- * @typedef {{ estado: string, motivo?: string | null, resultado?: object }} Desfecho
+ * @typedef {{ estado: string, motivo?: string | null, resultado?: object, executarEm?: Date }} Desfecho
  * @typedef {{ agora?: Date }} Opcoes
  */
 
@@ -90,11 +93,65 @@ export async function responsavelPelaAutomacao(tenantId, usuarioId) {
 }
 
 /**
- * O gatilho por tempo ainda vale quando a ação vai rodar? Confere o que mudou desde que ele
- * olhou: o gatilho foi desligado ou removido; o negócio ganho foi reaberto; o cliente respondeu
- * (ou a conversa andou) desde o silêncio visto; o negócio saiu da etapa do follow-up. `null` =
- * pode seguir. Vale também na aprovação (dias depois): o cliente que respondeu no meio nunca
- * recebe o follow-up.
+ * A última mensagem de cada pessoa que respondeu (atendimento). Sem mensagem do cliente: fora.
+ *
+ * @param {string} tenantId
+ * @param {string[]} pessoaIds
+ * @returns {Promise<{ pessoaId: string, em: Date }[]>}
+ */
+export function respostasDosClientes(tenantId, pessoaIds) {
+  return api(DEPENDENCIAS.ATENDIMENTO).ultimasMensagensDoCliente(tenantId, pessoaIds);
+}
+
+/**
+ * O que mudou no atendimento ou no CRM desde que o gatilho viu, para cada tipo. `null` = segue.
+ *
+ * @param {string} tenantId
+ * @param {Linha} linha
+ * @returns {Promise<string | null>}
+ */
+async function travaDoTipo(tenantId, linha) {
+  const contexto = /** @type {any} */ (linha.contexto ?? {});
+
+  if (linha.quando === QUANDO.DATA_DO_CAMPO) {
+    const data = await api(DEPENDENCIAS.CRM).dataDoCampoDaPessoa(
+      tenantId,
+      linha.pessoaId,
+      contexto.campo,
+    );
+
+    return data === contexto.data ? null : MOTIVOS.DATA_MUDOU;
+  }
+
+  if (linha.quando === QUANDO.GANHO) {
+    const abertas = await api(DEPENDENCIAS.CRM).etapasAbertasDaPessoa(tenantId, linha.pessoaId);
+
+    return abertas.some((item) => item.oportunidadeId === linha.oportunidadeId)
+      ? MOTIVOS.REABERTA
+      : null;
+  }
+
+  const situacao = await api(DEPENDENCIAS.ATENDIMENTO).situacaoDaConversaSemResposta(tenantId, {
+    conversaId: contexto.conversaId,
+    ultimaMensagemId: contexto.ultimaMensagemId,
+  });
+  const motivo = motivoDaSituacao(situacao);
+
+  if (motivo || linha.quando === QUANDO.SEM_INTERACAO) {
+    return motivo;
+  }
+
+  const abertas = await api(DEPENDENCIAS.CRM).etapasAbertasDaPessoa(tenantId, linha.pessoaId);
+
+  return abertas.some((item) => item.pipelineId === linha.pipelineId && item.etapa === linha.etapa)
+    ? null
+    : MOTIVOS.SAIU_DA_ETAPA;
+}
+
+/**
+ * O gatilho por tempo ainda vale quando a ação vai rodar? O gatilho foi desligado ou removido; o
+ * cliente respondeu depois que o passo foi criado (S3-D01: qualquer resposta para a régua); ou o
+ * que o gatilho viu mudou. `null` = pode seguir. Vale também na aprovação (dias depois).
  *
  * @param {string} tenantId
  * @param {Linha} linha
@@ -112,30 +169,16 @@ async function travaDoContexto(tenantId, linha) {
     return MOTIVOS.GATILHO_DESLIGADO;
   }
 
-  const abertas = await api(DEPENDENCIAS.CRM).etapasAbertasDaPessoa(tenantId, linha.pessoaId);
+  // O follow-up confere a própria conversa (abaixo); a resposta em outra, a varredura pega.
+  if (linha.quando !== QUANDO.SEM_RESPOSTA) {
+    const [resposta] = await respostasDosClientes(tenantId, [linha.pessoaId]);
 
-  if (linha.quando === QUANDO.GANHO) {
-    return abertas.some((item) => item.oportunidadeId === linha.oportunidadeId)
-      ? MOTIVOS.REABERTA
-      : null;
+    if (resposta && new Date(resposta.em) > new Date(linha.criadaEm)) {
+      return MOTIVOS.CLIENTE_RESPONDEU;
+    }
   }
 
-  const contexto = /** @type {{ conversaId?: string, ultimaMensagemId?: string }} */ (
-    linha.contexto ?? {}
-  );
-  const situacao = await api(DEPENDENCIAS.ATENDIMENTO).situacaoDaConversaSemResposta(tenantId, {
-    conversaId: contexto.conversaId,
-    ultimaMensagemId: contexto.ultimaMensagemId,
-  });
-  const motivo = motivoDaSituacao(situacao);
-
-  if (motivo) {
-    return motivo;
-  }
-
-  return abertas.some((item) => item.pipelineId === linha.pipelineId && item.etapa === linha.etapa)
-    ? null
-    : MOTIVOS.SAIU_DA_ETAPA;
+  return travaDoTipo(tenantId, linha);
 }
 
 /**
@@ -191,6 +234,19 @@ async function travaDaMensagem(tenantId, linha, { limite, agora }) {
 
   if (!permitido) {
     return motivoDeNaoReceber(motivo);
+  }
+
+  if (linha.quando === QUANDO.SEM_INTERACAO) {
+    const dias = Number(/** @type {any} */ (linha.contexto)?.intervaloMinimoDias ?? 0);
+    const recentes = await contarReativacoes(tenantId, {
+      pessoaId: linha.pessoaId,
+      desde: new Date(agora.getTime() - dias * TEMPO.MS_POR_DIA),
+      excetoId: linha.id,
+    });
+
+    if (recentes > 0) {
+      return MOTIVOS.INTERVALO_DE_REATIVACAO;
+    }
   }
 
   const enviadas = await contarMensagensDaPessoa(tenantId, {
@@ -268,6 +324,14 @@ export async function decidir(tenantId, linha, { ator, limite, agora, aprovada }
       return { estado: E.PULADA, motivo: contexto };
     }
 
+    // S2-H03: contato bloqueado pela equipe (S2-G08): a automação não cria tarefa nem manda nada.
+    if (
+      linha.pessoaId &&
+      (await api(DEPENDENCIAS.ATENDIMENTO).pessoaComContatoBloqueado(tenantId, linha.pessoaId))
+    ) {
+      return { estado: E.PULADA, motivo: MOTIVOS.CONTATO_BLOQUEADO };
+    }
+
     const trava = aprovada ? null : await travaDoNegocio(tenantId, linha, agora);
 
     if (trava) {
@@ -284,6 +348,23 @@ export async function decidir(tenantId, linha, { ator, limite, agora, aprovada }
 
     if (!aprovada && /** @type {any} */ (linha.acao).autonomia === AUTONOMIAS.APROVACAO) {
       return { estado: E.AGUARDANDO_APROVACAO };
+    }
+
+    // S3-D01: mensagem por tempo só no horário de atendimento (adia, não descarta). Quem aprova
+    // na mão mandou "fazer agora".
+    if (
+      !aprovada &&
+      linha.quando !== QUANDO.ENTROU_NA_ETAPA &&
+      linha.acaoTipo === TIPOS_DE_ACAO.ENVIAR_TEMPLATE
+    ) {
+      const abre = await api(DEPENDENCIAS.ATENDIMENTO).proximaAberturaDoAtendimento(
+        tenantId,
+        agora,
+      );
+
+      if (abre) {
+        return { estado: E.AGENDADA, motivo: MOTIVOS.FORA_DO_HORARIO, executarEm: abre };
+      }
     }
 
     return await executarAcao(ator, linha, agora);
@@ -313,7 +394,8 @@ export function gravarDesfecho(tenantId, linha, desfecho) {
     estado: desfecho.estado,
     motivo: desfecho.motivo ?? null,
     resultado: desfecho.resultado ?? {},
-    concluir: desfecho.estado !== E.AGUARDANDO_APROVACAO,
+    executarEm: desfecho.executarEm ?? null,
+    concluir: ![E.AGUARDANDO_APROVACAO, E.AGENDADA].includes(desfecho.estado),
   });
 }
 

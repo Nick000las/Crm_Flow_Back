@@ -16,6 +16,7 @@ import { obterApiPublica } from '#core/registry/modules.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
 import { DEPENDENCIAS_DO_CRM } from '#modules/nucleo/atendimento/constants.js';
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
+import { rotearAposTransbordo } from '#modules/nucleo/atendimento/roteamento/roteamento.publico.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 import { marcarAguardandoHumano } from '#modules/nucleo/atendimento/transbordo/adapters/transbordo.repository.js';
 import { GATILHOS_DE_TRANSBORDO } from '#modules/nucleo/atendimento/transbordo/constants.js';
@@ -210,6 +211,8 @@ async function pararOBotDaPessoa({ tenantId, pessoaId, etapa }) {
     if (parou) {
       paradas.push(conversaId);
       await avisarSemFalhar(tenantId, conversaId, TIPOS_DE_AVISO.TRANSBORDO);
+      // S3-C02: com o roteamento ligado, a conversa vai para o responsável ou para a fila.
+      await rotearAposTransbordo({ tenantId, conversaId });
     }
   }
 

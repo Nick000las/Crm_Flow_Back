@@ -13,6 +13,7 @@ import {
   MENSAGEM_ALGUM_CAMPO,
   nomeSchema,
   paginacaoSchema,
+  textoOpcionalSchema,
   uuid,
 } from './comum.schema.js';
 
@@ -34,12 +35,18 @@ const intervaloMinutos = z
   .min(0, 'O intervalo não pode ser negativo')
   .max(LIMITES_AGENDA.INTERVALO_MAXIMO_MINUTOS, 'O intervalo máximo é de 8 horas');
 
+const instrucoesDePreparo = textoOpcionalSchema(
+  LIMITES_AGENDA.INSTRUCOES_DE_PREPARO_MAXIMAS,
+  'Informe as instruções de preparo',
+);
+
 export const servicoIdParamSchema = z.object({ id: uuid('Id de serviço inválido') });
 
 export const criarServicoBodySchema = z
   .object({
     nome: nomeSchema,
     descricao: descricaoSchema.optional().default(null),
+    instrucoesDePreparo: instrucoesDePreparo.optional().default(null),
     duracaoMinutos,
     intervaloMinutos: intervaloMinutos.default(0),
     ativo: ativoSchema.default(true),
@@ -50,6 +57,7 @@ export const editarServicoBodySchema = z
   .object({
     nome: nomeSchema.optional(),
     descricao: descricaoSchema.optional(),
+    instrucoesDePreparo: instrucoesDePreparo.optional(),
     duracaoMinutos: duracaoMinutos.optional(),
     intervaloMinutos: intervaloMinutos.optional(),
     ativo: ativoSchema.optional(),

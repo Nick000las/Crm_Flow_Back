@@ -19,10 +19,18 @@ import {
   PIPELINES,
   SUGESTAO_DIAS_ESFRIAR,
   SUGESTAO_DIAS_ESFRIAR_ATENDIMENTO,
+  TEXTO_PUBLICO_DA_ETAPA_MAXIMO,
   TIPOS_LISTA,
   TIPOS_PIPELINE,
 } from '../constants.js';
-import { atualizarStatus, criarPipeline, criarStatus } from './pipelines.service.js';
+import { atualizarOpcaoBodySchema } from '../schemas/listas.schema.js';
+import { atualizarOpcao, criarOpcao } from './listas.service.js';
+import {
+  atualizarStatus,
+  criarPipeline,
+  criarStatus,
+  listarPipelines,
+} from './pipelines.service.js';
 import { reconciliarTenant } from './reconcile.service.js';
 
 /**
@@ -244,5 +252,43 @@ rodar('pipelines por tenant (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, () => {
         VALUES (${tenantId}::uuid, 'status', 'solto', 'Solto', 'aberto')
       `,
     ).rejects.toThrow(/chk_crm_option_pipeline/);
+  });
+
+  it('texto para o cliente (S3-D05): nasce vazio, grava, apaga e só existe em etapa', async () => {
+    const [vendas] = await buscarPipelines(tenantId);
+    const etapa = async () =>
+      (await listarPipelines(tenantId))
+        .find((funil) => funil.id === vendas.id)
+        .status.find((item) => item.key === STATUS_DE_VENDAS);
+    const gravar = async (corpo) =>
+      atualizarStatus(
+        tenantId,
+        vendas.id,
+        (await etapa()).id,
+        atualizarOpcaoBodySchema.parse(corpo),
+      );
+
+    expect((await etapa()).textoPublico).toBeNull();
+
+    await gravar({ textoPublico: '  Em produção.  ' });
+    expect((await etapa()).textoPublico).toBe('Em produção.');
+
+    // Outra mudança não mexe no texto; vazio apaga.
+    await gravar({ color: '#112233' });
+    expect((await etapa()).textoPublico).toBe('Em produção.');
+    await gravar({ textoPublico: '   ' });
+    expect((await etapa()).textoPublico).toBeNull();
+
+    expect(() =>
+      atualizarOpcaoBodySchema.parse({
+        textoPublico: 'a'.repeat(TEXTO_PUBLICO_DA_ETAPA_MAXIMO + 1),
+      }),
+    ).toThrow();
+
+    const tag = await criarOpcao(tenantId, TIPOS_LISTA.TAG, { label: 'Sem texto' });
+
+    await expect(
+      atualizarOpcao(tenantId, TIPOS_LISTA.TAG, tag.id, { textoPublico: 'x' }),
+    ).rejects.toMatchObject({ statusCode: HTTP_STATUS.BAD_REQUEST });
   });
 });

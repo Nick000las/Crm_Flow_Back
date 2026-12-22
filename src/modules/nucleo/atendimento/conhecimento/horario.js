@@ -211,3 +211,50 @@ export function haHumanoDisponivel(horario, agora = new Date()) {
 
   return { disponivel: false, proximaAbertura: proximaAberturaDepois(horario, hoje, agora) };
 }
+
+/**
+ * O instante em que se completam `minutos` de atendimento ABERTO contados a partir de `inicio`
+ * (S3-C04: o prazo só corre no horário). Sem horário cadastrado (`null`): minutos corridos.
+ * `null` se o horário não soma os minutos em um ano.
+ *
+ * @param {HorarioDeAtendimento | null | undefined} horario
+ * @param {Date} inicio
+ * @param {number} minutos
+ * @returns {Date | null}
+ */
+export function somarMinutosAbertos(horario, inicio, minutos) {
+  if (!horario) {
+    return new Date(inicio.getTime() + minutos * MS_POR_MINUTO);
+  }
+
+  const primeiro = partesNoFuso(inicio, horario.fuso);
+  let faltam = minutos * MS_POR_MINUTO;
+  let contadoAte = inicio.getTime();
+
+  for (let deslocamento = 0; deslocamento <= DIAS_DA_BUSCA; deslocamento += 1) {
+    const { data, dia } = somarDias(primeiro.data, deslocamento);
+    const trechos = trechosDaData(horario, data, dia).sort((a, b) => a.inicio - b.inicio);
+
+    for (const trecho of trechos) {
+      // `contadoAte` evita contar duas vezes trechos sobrepostos (cauda da véspera e o do dia).
+      const de = Math.max(
+        instanteDaParede(data, trecho.inicio, horario.fuso).getTime(),
+        contadoAte,
+      );
+      const ate = instanteDaParede(data, trecho.fim, horario.fuso).getTime();
+
+      if (ate <= de) {
+        continue;
+      }
+
+      if (faltam <= ate - de) {
+        return new Date(de + faltam);
+      }
+
+      faltam -= ate - de;
+      contadoAte = ate;
+    }
+  }
+
+  return null;
+}

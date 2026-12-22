@@ -13,6 +13,7 @@ import {
   LIMITES_DOS_LEMBRETES as L,
   PREFIXO_DO_BOTAO,
   SITUACOES_DA_ANAMNESE,
+  TIPOS_DE_LEMBRETE,
   VARIAVEIS_DO_TEMPLATE as V,
 } from './constants.js';
 
@@ -42,9 +43,12 @@ const TODOS_OS_DIAS = Array.from({ length: DIAS_NA_SEMANA }, (_, dia) => dia);
  * @property {string} data  `AAAA-MM-DD`
  * @property {string} hora  `HH:MM`
  * @property {string} [link]
+ * @property {string | null} [endereco]  da unidade
+ * @property {string | null} [linkDoMapa]
+ * @property {string | null} [instrucoesDePreparo]  do serviço
  */
 
-/** A configuração de quem nunca configurou. */
+/** A configuração de quem nunca configurou. A confirmação do tenant novo vem ligada pelo banco. */
 export function configuracaoPadrao() {
   return {
     lembrete: ANTECEDENCIAS_DO_LEMBRETE.DESLIGADO,
@@ -69,7 +73,29 @@ export function horasDoLembrete(configuracao) {
   );
 }
 
-/** `lembrete` é uma das três opções? @param {unknown} valor */
+/**
+ * Os lembretes que o dono ligou: `[tipo, horas antes]`, o mais distante primeiro. Com as duas
+ * antecedências, cada uma é um tipo (e, portanto, uma trava de idempotência) próprio.
+ *
+ * @param {{ lembrete: string }} configuracao
+ * @returns {[string, number][]}
+ */
+export function lembretesDaConfiguracao(configuracao) {
+  const horas = horasDoLembrete(configuracao);
+
+  if (horas === null) {
+    return [];
+  }
+
+  return configuracao.lembrete === ANTECEDENCIAS_DO_LEMBRETE.AS_DUAS
+    ? [
+        [TIPOS_DE_LEMBRETE.LEMBRETE, horas],
+        [TIPOS_DE_LEMBRETE.LEMBRETE_2H, L.HORAS_DO_SEGUNDO_LEMBRETE],
+      ]
+    : [[TIPOS_DE_LEMBRETE.LEMBRETE, horas]];
+}
+
+/** `lembrete` é uma das opções? @param {unknown} valor */
 export const antecedenciaValida = (valor) =>
   Object.values(ANTECEDENCIAS_DO_LEMBRETE).includes(/** @type {any} */ (valor));
 
@@ -204,6 +230,62 @@ function oQueFoiMarcado(contexto) {
   return `${servico}${profissional}, ${dataParaOCliente(contexto.data)} às ${contexto.hora}`;
 }
 
+const CONTROLES = /[^\P{Cc}\n]/gu;
+/** Marcas do WhatsApp: asterisco, til, crase, sublinhado fora de palavra e citação na linha. */
+const FORMATACAO = /[*~`]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])|^[ \t]*>+[ \t]*/gmu;
+const RETICENCIAS = '…';
+const SEPARADOR = '\n\n';
+
+/** Texto escrito pelo dono, sem formatação do WhatsApp. @param {string | null | undefined} texto */
+export function textoSemFormatacao(texto) {
+  return String(texto ?? '')
+    .replace(/\r\n?/gu, '\n')
+    .replace(/\t/gu, ' ')
+    .replace(CONTROLES, '')
+    .replace(FORMATACAO, '')
+    .replace(/\n{3,}/gu, SEPARADOR)
+    .trim();
+}
+
+/**
+ * Acrescenta endereço, mapa e preparo ao texto livre, sem passar do limite do canal: endereço e
+ * link entram inteiros ou não entram; o preparo é o que se corta. Só para texto dentro da janela:
+ * template aprovado não muda.
+ *
+ * @param {string} texto
+ * @param {ContextoDaMensagem} contexto
+ * @param {number} limite  de caracteres da mensagem
+ */
+export function comOsDadosDoLocal(texto, contexto, limite) {
+  const endereco = textoSemFormatacao(contexto.endereco).replace(/\s+/gu, ' ');
+  const blocos = [
+    endereco && `Endereço: ${endereco}`,
+    contexto.linkDoMapa && `Mapa: ${contexto.linkDoMapa}`,
+  ];
+  let completo = texto;
+
+  for (const bloco of blocos) {
+    if (bloco && completo.length + SEPARADOR.length + bloco.length <= limite) {
+      completo += `${SEPARADOR}${bloco}`;
+    }
+  }
+
+  const preparo = textoSemFormatacao(contexto.instrucoesDePreparo);
+  const titulo = `${SEPARADOR}Preparo: `;
+  const sobra = limite - completo.length - titulo.length;
+
+  if (!preparo || sobra <= RETICENCIAS.length) {
+    return completo;
+  }
+
+  const cabe =
+    preparo.length <= sobra
+      ? preparo
+      : `${preparo.slice(0, sobra - RETICENCIAS.length).trimEnd()}${RETICENCIAS}`;
+
+  return `${completo}${titulo}${cabe}`;
+}
+
 /** Confirmação da reserva (texto livre, dentro da janela de 24 h). @param {ContextoDaMensagem} contexto */
 export function textoDaConfirmacao(contexto) {
   return (
@@ -217,6 +299,14 @@ export function textoDoLembrete(contexto) {
   return (
     `${saudacao(contexto)} Lembrete do seu agendamento: ${oQueFoiMarcado(contexto)}. ` +
     'Você confirma a sua presença?'
+  );
+}
+
+/** O segundo lembrete de quem já confirmou a presença: só avisa. @param {ContextoDaMensagem} contexto */
+export function textoDoLembreteJaConfirmado(contexto) {
+  return (
+    `${saudacao(contexto)} Passando para lembrar do seu agendamento: ${oQueFoiMarcado(contexto)}. ` +
+    'Se precisar remarcar, é só responder por aqui.'
   );
 }
 

@@ -21,6 +21,7 @@ const FIRST_RESULT_INDEX = 0;
  * @property {string} recurso_id
  * @property {string | null} servico_id
  * @property {string | null} pessoa_id
+ * @property {string | null} oportunidade_id
  * @property {Date} inicio
  * @property {Date} fim
  * @property {Date} ocupado_ate
@@ -42,7 +43,8 @@ const FIRST_RESULT_INDEX = 0;
 
 /** Colunas de `ReservaRow`. Texto fixo deste arquivo: único motivo pra `Prisma.raw`. */
 const COLUNAS = Prisma.raw(`
-  id::text, recurso_id::text, servico_id::text, pessoa_id::text, inicio, fim, ocupado_ate,
+  id::text, recurso_id::text, servico_id::text, pessoa_id::text, oportunidade_id::text, inicio,
+  fim, ocupado_ate,
   estado, expira_em, origem, chave_idempotencia, criado_por_id::text, confirmada_em,
   confirmada_pelo_cliente_em, cancelada_em, cancelada_por_id::text, motivo_cancelamento, created_at, updated_at
 `);
@@ -265,8 +267,8 @@ export function expirarPendentesVencidas(tx, tenantId, { recursoId = null, agora
  *
  * @param {Tx} tx
  * @param {string} tenantId
- * @param {{ recursoId: string, servicoId: string | null, pessoaId: string | null, inicio: Date,
- *   fim: Date, ocupadoAte: Date, estado: string, expiraEm: Date | null, origem: string,
+ * @param {{ recursoId: string, servicoId: string | null, pessoaId: string | null,
+ *   oportunidadeId: string | null, inicio: Date, fim: Date, ocupadoAte: Date, estado: string, expiraEm: Date | null, origem: string,
  *   chave: string, criadoPorId: string | null, confirmadaEm: Date | null }} dados
  * @returns {Promise<ReservaRow | ConflitoDeGravacao>}
  */
@@ -279,6 +281,7 @@ export async function inserirReserva(tx, tenantId, dados) {
           recurso_id,
           servico_id,
           pessoa_id,
+          oportunidade_id,
           inicio,
           fim,
           ocupado_ate,
@@ -295,6 +298,7 @@ export async function inserirReserva(tx, tenantId, dados) {
           ${dados.recursoId}::uuid,
           ${dados.servicoId}::uuid,
           ${dados.pessoaId}::uuid,
+          ${dados.oportunidadeId}::uuid,
           ${dados.inicio}::timestamptz,
           ${dados.fim}::timestamptz,
           ${dados.ocupadoAte}::timestamptz,

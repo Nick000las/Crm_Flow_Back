@@ -27,6 +27,18 @@ describe('montarFonteDaSimulacao', () => {
       catalogo: [],
       precedencia: null,
       travaComercial: null,
+      acaoBloqueada: null,
+    });
+  });
+
+  it('S3-A07: a ação em "Bloqueado" que passou para a equipe, só nomes e a origem', () => {
+    const fonte = montarFonteDaSimulacao({
+      acaoBloqueada: { acoes: ['aplicar_desconto'], origem: 'pedido_do_cliente', extra: 'x' },
+    });
+
+    expect(fonte.acaoBloqueada).toEqual({
+      acoes: ['aplicar_desconto'],
+      origem: 'pedido_do_cliente',
     });
   });
 

@@ -105,7 +105,7 @@ async function janelaDe(tenantId, pedido) {
  * @param {string[]} pessoaIds
  * @returns {Promise<Map<string, string | null>>}
  */
-async function nomesDasPessoas(tenantId, autor, pessoaIds) {
+export async function nomesDasPessoas(tenantId, autor, pessoaIds) {
   const nomes = new Map();
   const unicos = [...new Set(pessoaIds)];
 

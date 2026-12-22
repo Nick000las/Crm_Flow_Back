@@ -3,7 +3,7 @@
  */
 import { z } from 'zod';
 
-import { LIMITES_DO_COPILOTO } from '../constants.js';
+import { CONSULTA_A_BASE, LIMITES_DO_COPILOTO } from '../constants.js';
 
 /** `:conversaId`. */
 export const conversaDoCopilotoParamSchema = z
@@ -25,5 +25,16 @@ export const melhorarTextoBodySchema = z
       .trim()
       .min(1, 'Informe o texto')
       .max(LIMITES_DO_COPILOTO.TEXTO_MAX, 'Texto grande demais'),
+  })
+  .strict();
+
+/** Consulta à base (S3-D06): a pergunta do atendente. */
+export const consultaBodySchema = z
+  .object({
+    pergunta: z
+      .string({ required_error: 'Informe a pergunta', invalid_type_error: 'Pergunta inválida' })
+      .trim()
+      .min(CONSULTA_A_BASE.PERGUNTA_MIN, 'Escreva a pergunta com mais detalhes')
+      .max(CONSULTA_A_BASE.PERGUNTA_MAX, 'Pergunta grande demais'),
   })
   .strict();

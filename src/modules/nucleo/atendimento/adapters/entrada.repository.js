@@ -49,7 +49,8 @@ class MensagemRepetida extends Error {}
  * @property {string | null} arquivoId
  * @property {string | null} erroCodigo
  * @property {{ id: string, leadId: string | null }} contato
- * @property {{ id: string, leadId: string | null }} conversa
+ * @property {{ id: string, leadId: string | null, criada?: boolean }} conversa  `criada`: a conversa
+ *   nasceu com esta mensagem (S3-C02, o roteamento da conversa nova)
  */
 
 /**
@@ -240,7 +241,7 @@ export async function gravarMensagemDeEntrada(tenantId, dados) {
         arquivoId: null,
         erroCodigo: null,
         contato,
-        conversa: { id: conversa.id, leadId: conversa.leadId },
+        conversa: { id: conversa.id, leadId: conversa.leadId, criada: conversa.criada === true },
       };
     });
   } catch (erro) {

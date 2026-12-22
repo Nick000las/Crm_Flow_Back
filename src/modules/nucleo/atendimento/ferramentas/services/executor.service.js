@@ -20,6 +20,7 @@ import {
   registrarChamada,
   registrarPasso,
 } from '../adapters/ferramentas.repository.js';
+import { assuntosDoPedido, limiteDosAssuntos } from '../assuntos.js';
 import { haFerramentas, listarFerramentas, obterFerramenta } from '../catalogo.js';
 import {
   AUTONOMIAS,
@@ -44,6 +45,11 @@ import { conferirValoresDoPedido } from './valores.service.js';
  *   novo logo antes de executar (o teto pode ter baixado entre a sugestão e a aprovação).
  * - Modo observação (S2-A08, SOM-09): as mesmas checagens, e a chamada é gravada como
  *   `observada` com a autonomia que valeria. Nada executa nem pode ser aprovado.
+ * - "Bloqueado" (S3-A07, SOM-04): a ferramenta (ou um assunto que o pedido toca, ex.: o desconto
+ *   do orçamento) em `bloqueado` é recusada com `acao_bloqueada` e a chamada fica com a autonomia
+ *   `bloqueado`; o transbordo da conversa é decidido pelo orquestrador, antes de a resposta sair.
+ *   Assunto em `desligado` recusa com `ferramenta_nao_liberada`; em `sombra`, o pedido pede
+ *   aprovação. O assunto só restringe.
  * - Autonomia efetiva = a do tenant, limitada pelo teto da ferramenta (`reversivel: false` =
  *   `sombra`) e pelo modo da conversa: fora do `autopilot`, tudo é `sombra`. No piloto (modo
  *   sombra, sem autopilot) nenhuma ferramenta executa sem uma pessoa aprovar.
@@ -160,7 +166,7 @@ export async function limitarPorConfirmacao(ferramenta, autonomia, contexto) {
  * @param {string} tenantId
  * @param {Ferramenta} ferramenta
  * @param {{ autonomias?: Map<string, string> }} [cache]
- * @returns {Promise<{ doTenant: string, ator: AtorDoBot }>}
+ * @returns {Promise<{ doTenant: string, ator: AtorDoBot, autonomias: Map<string, string> }>}
  */
 export async function conferirLiberacao(tenantId, ferramenta, { autonomias } = {}) {
   if (!(await moduloAtivo(tenantId, ferramenta.modulo))) {
@@ -196,7 +202,31 @@ export async function conferirLiberacao(tenantId, ferramenta, { autonomias } = {
     }
   }
 
-  return { doTenant, ator };
+  return { doTenant, ator, autonomias: mapa };
+}
+
+/**
+ * S3-A07: a autonomia do pedido pelos assuntos que ele toca (só restringe). Lança `acao_bloqueada`
+ * com a ferramenta ou um assunto em "Bloqueado" e `ferramenta_nao_liberada` com assunto em "Nunca
+ * faz". Função pura.
+ *
+ * @param {Ferramenta} ferramenta
+ * @param {Record<string, unknown>} entrada
+ * @param {string} doTenant
+ * @param {Map<string, string>} autonomias
+ */
+export function autonomiaPelosAssuntos(ferramenta, entrada, doTenant, autonomias) {
+  const limite = limiteDosAssuntos(autonomias, assuntosDoPedido(ferramenta, entrada));
+
+  if (doTenant === AUTONOMIAS.BLOQUEADO || limite.bloqueado) {
+    throw new ErroDeFerramenta(C.ACAO_BLOQUEADA);
+  }
+
+  if (limite.desligado) {
+    throw new ErroDeFerramenta(C.NAO_LIBERADA);
+  }
+
+  return limite.sombra ? menorAutonomia(doTenant, AUTONOMIAS.SOMBRA) : doTenant;
 }
 
 /**
@@ -406,7 +436,16 @@ export async function pedirFerramenta({
     }
 
     const entrada = validarEntrada(ferramenta, pedido.entrada);
-    const { doTenant, ator } = await conferirLiberacao(tenantId, ferramenta);
+    const liberacao = await conferirLiberacao(tenantId, ferramenta);
+    const { ator } = liberacao;
+
+    // "Bloqueado" e os assuntos (S3-A07) antes dos valores: a auditoria diz `acao_bloqueada`.
+    const doTenant = autonomiaPelosAssuntos(
+      ferramenta,
+      entrada,
+      liberacao.doTenant,
+      liberacao.autonomias,
+    );
 
     // Valores em dinheiro (S2-A10): recusa antes de virar sugestão; a aprovação não conserta.
     await conferirValoresDoPedido(tenantId, ferramenta, entrada);
@@ -429,6 +468,9 @@ export async function pedirFerramenta({
     avaliado = { entrada, ator, autonomia };
   } catch (erro) {
     const codigo = codigoDoErroDeFerramenta(erro);
+    // A autonomia gravada na chamada recusada: `bloqueado` quando a recusa é o "Bloqueado" (S3-A07).
+    const autonomiaDaRecusa =
+      codigo === C.ACAO_BLOQUEADA ? AUTONOMIAS.BLOQUEADO : AUTONOMIAS.DESLIGADO;
 
     if (teste) {
       return { nome, situacao: PASSOS_DA_CHAMADA.RECUSADA, codigo };
@@ -440,7 +482,7 @@ export async function pedirFerramenta({
         : null;
     const { chamadaId } = await registrarChamada(tenantId, {
       ...base,
-      autonomia: AUTONOMIAS.DESLIGADO,
+      autonomia: autonomiaDaRecusa,
       modoIa: conversa.modoIa,
       entrada: entradaSegura,
       passo: { tipo: PASSOS_DA_CHAMADA.RECUSADA, codigo },

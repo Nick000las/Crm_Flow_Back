@@ -26,7 +26,13 @@ import {
   registrarConsumidorDasAutomacoes,
 } from './services/consumidor.service.js';
 import { aprovarExecucao, listarExecucoes, tratarEventoDoCrm } from './services/motor.service.js';
-import { executarAgendadas, seguirLeadsSemResposta } from './services/tempo.service.js';
+import {
+  cancelarPassosDeQuemRespondeu,
+  dispararPorData,
+  executarAgendadas,
+  reativarSemInteracao,
+  seguirLeadsSemResposta,
+} from './services/tempo.service.js';
 
 // O envio do C9 sem fila e sem Meta: grava o pedido e devolve como se a mensagem entrasse na fila.
 const enviados = vi.hoisted(() => []);
@@ -368,6 +374,38 @@ rodar('automações: gatilhos de etapa (S2-F01, teste 10) no banco', { timeout: 
     ]);
   });
 
+  it('contato bloqueado pela equipe: nem tarefa nem template; as ações ficam puladas e não repetem', async () => {
+    await salvar([gatilhoDaProposta()]);
+
+    const bloqueada = await pessoaComConversa();
+
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.contatos_canal SET bloqueado_em = now()
+      WHERE tenant_id = ${tenantA}::uuid
+        AND id IN (
+          SELECT contato_id FROM modulo_atendimento.conversas
+          WHERE tenant_id = ${tenantA}::uuid AND lead_id = ${bloqueada.pessoaId}::uuid
+        )`;
+
+    await mover(bloqueada.negocio, proposta);
+    await processarEventosDasAutomacoes();
+    await processarEventosDasAutomacoes();
+
+    expect(
+      (await execucoesDa(bloqueada.pessoaId)).map(({ tipo, estado, motivo }) => [
+        tipo,
+        estado,
+        motivo,
+      ]),
+    ).toEqual([
+      ['criar_tarefa', E.PULADA, MOTIVOS.CONTATO_BLOQUEADO],
+      ['enviar_template', E.PULADA, MOTIVOS.CONTATO_BLOQUEADO],
+    ]);
+
+    expect(await tarefasDa(bloqueada.pessoaId)).toEqual([]);
+    expect(enviados).toEqual([]);
+  });
+
   it('o outro tenant não vê nem roda o que é deste', async () => {
     expect((await listarExecucoes(tenantB, { limite: LIMITES.PAGINA })).itens).toEqual([]);
 
@@ -393,6 +431,11 @@ const DOIS_FOLLOW_UPS = 2;
 const SEIS_HORAS = 6;
 const DEZ_HORAS = 10;
 const CINCO_HORAS = 5;
+const UM_SEGUNDO_MS = 1000;
+/** 15 h UTC. */
+const MEIO_DIA_EM_SAO_PAULO = 15;
+/** Do domingo ao meio-dia à segunda às 9 h. */
+const DE_DOMINGO_A_SEGUNDA_HORAS = 21;
 
 /**
  * S2-F02 e S2-F03 (C15 v2) contra o Postgres: o pós-venda sai X dias depois do ganho (e reabrir
@@ -847,6 +890,238 @@ rodar(
       expect(await seguirLeadsSemResposta(tenant, { agora })).toBe(0);
       expect(await execucoesDa(moveu.pessoaId)).toEqual([]);
       expect((await listarExecucoes(randomUUID(), { limite: LIMITES.PAGINA })).itens).toEqual([]);
+    });
+
+    const enviosDe = async (pessoaId) =>
+      (await execucoesDa(pessoaId)).filter(({ estado }) => estado === E.EXECUTADA).length;
+
+    const emDias = (dias, base = Date.now()) => new Date(base + dias * DIA_MS);
+
+    const gatilhoNovoTipo = (extra) => ({
+      id: randomUUID(),
+      ativo: true,
+      acoes: [{ tipo: TIPOS_DE_ACAO.ENVIAR_TEMPLATE, templateId: template }],
+      ...extra,
+    });
+
+    const regua = () =>
+      [0, TRES_FOLLOW_UPS, SETE_DIAS].map((quantidade) =>
+        posVenda({ espera: { quantidade, unidade: 'dias' } }),
+      );
+
+    it('régua D+0, D+3, D+7: a resposta entre um passo e outro descarta tudo que falta', async () => {
+      await salvar(regua(), { mensagensPorPessoaPorDia: LIMITE_FOLGADO });
+
+      const varrida = await pessoaComConversa();
+      const semVarredura = await pessoaComConversa();
+
+      // Mensagem de antes do ganho não cancela nada.
+      await mensagem(varrida.conversaId, 'entrada', emDias(-1));
+      await mover(varrida.negocio, ganha);
+      await mover(semVarredura.negocio, ganha);
+      await processarEventosDasAutomacoes();
+      await cancelarPassosDeQuemRespondeu(tenant);
+      await executarAgendadas(tenant, { agora: new Date(Date.now() + DEZ_MINUTOS) });
+
+      expect(await enviosDe(varrida.pessoaId)).toBe(1);
+      expect(await enviosDe(semVarredura.pessoaId)).toBe(1);
+
+      const resposta = new Date(Date.now() + UM_SEGUNDO_MS);
+
+      await mensagem(varrida.conversaId, 'entrada', resposta);
+
+      expect(await cancelarPassosDeQuemRespondeu(tenant)).toBe(DOIS_FOLLOW_UPS);
+
+      expect((await execucoesDa(varrida.pessoaId)).slice(1)).toMatchObject([
+        { estado: E.DESCARTADA, motivo: MOTIVOS.CLIENTE_RESPONDEU },
+        { estado: E.DESCARTADA, motivo: MOTIVOS.CLIENTE_RESPONDEU },
+      ]);
+
+      // Resposta que chega depois da varredura: o passo confere de novo na hora de sair.
+      await mensagem(semVarredura.conversaId, 'entrada', resposta);
+      await executarAgendadas(tenant, { agora: emDias(OITO_DIAS) });
+
+      expect((await execucoesDa(semVarredura.pessoaId)).slice(1)).toMatchObject([
+        { estado: E.PULADA, motivo: MOTIVOS.CLIENTE_RESPONDEU },
+        { estado: E.PULADA, motivo: MOTIVOS.CLIENTE_RESPONDEU },
+      ]);
+
+      expect(enviados).toHaveLength(DOIS_FOLLOW_UPS);
+    });
+
+    it('fora do horário de atendimento a mensagem é adiada para a abertura, não descartada', async () => {
+      await salvar([posVenda()]);
+
+      const { pessoaId, negocio } = await pessoaComConversa();
+
+      await mover(negocio, ganha);
+      await processarEventosDasAutomacoes();
+
+      // Só segunda, das 9h às 18h (São Paulo, UTC-3).
+      await prisma.$executeRaw`
+        INSERT INTO modulo_atendimento.horario_atendimento (tenant_id, dia, inicio, fim)
+        VALUES (${tenant}::uuid, 1, '09:00', '18:00')`;
+
+      try {
+        const domingo = emDias(OITO_DIAS);
+
+        domingo.setUTCDate(domingo.getUTCDate() + ((SETE_DIAS - domingo.getUTCDay()) % SETE_DIAS));
+        domingo.setUTCHours(MEIO_DIA_EM_SAO_PAULO, 0, 0, 0);
+        await executarAgendadas(tenant, { agora: domingo });
+
+        const [adiada] = await execucoesDa(pessoaId);
+        const segunda = new Date(domingo.getTime() + DE_DOMINGO_A_SEGUNDA_HORAS * HORA_MS);
+
+        expect(adiada).toMatchObject({ estado: E.AGENDADA, motivo: MOTIVOS.FORA_DO_HORARIO });
+        expect(new Date(adiada.executarEm)).toEqual(segunda);
+        expect(enviados).toHaveLength(0);
+
+        await executarAgendadas(tenant, { agora: new Date(segunda.getTime() + DEZ_MINUTOS) });
+
+        expect(await enviosDe(pessoaId)).toBe(1);
+        expect(enviados).toHaveLength(1);
+      } finally {
+        await prisma.$executeRaw`
+          DELETE FROM modulo_atendimento.horario_atendimento WHERE tenant_id = ${tenant}::uuid`;
+      }
+    });
+
+    it('data do campo: uma vez por pessoa e data, no fuso da empresa, com 29/02', async () => {
+      const [{ id: campo }] = await prisma.$queryRaw`
+        INSERT INTO modulo_crm.crm_field (tenant_id, chave, label, type)
+        VALUES (${tenant}::uuid, 'vencimento', 'Vencimento', 'data')
+        RETURNING id::text`;
+      const comData = async (data) => {
+        const pessoa = await pessoaComConversa();
+
+        await prisma.$executeRaw`
+          UPDATE modulo_crm.leads SET custom_fields = ${JSON.stringify({ [campo]: data })}::jsonb
+          WHERE id = ${pessoa.pessoaId}::uuid`;
+
+        return pessoa;
+      };
+
+      const bissexto = await comData('2028-02-29');
+      const inexistente = await comData('2027-02-29');
+      const marco = await comData('2028-03-01T00:00:00.000Z');
+      const porData = (direcao, quantidade, extra = {}) =>
+        gatilhoNovoTipo({
+          quando: 'data_do_campo',
+          campo,
+          direcao,
+          espera: { quantidade, unidade: 'dias' },
+          ...extra,
+        });
+
+      // Sem `ativo`, nasce desligado e não dispara.
+      const salvo = await salvar([porData('depois', 0, { ativo: undefined })]);
+
+      expect(salvo.gatilhos[0]).toMatchObject({ ativo: false, etapa: '' });
+      expect(salvo.opcoes.camposDeData.map((item) => item.chave)).toContain(campo);
+
+      const rodar29 = (instante) =>
+        dispararPorData(tenant, { agora: new Date(instante), fusoHorario: 'America/Sao_Paulo' });
+
+      expect(await rodar29('2028-02-29T15:00:00Z')).toBe(0);
+
+      await expect(salvar([porData('depois', 0, { campo: randomUUID() })])).rejects.toMatchObject({
+        fields: { 'gatilhos.0.campo': expect.any(Array) },
+      });
+
+      await salvar([porData('depois', 0)]);
+
+      // 29/02 às 8h em São Paulo: ainda não é hora.
+      expect(await rodar29('2028-02-29T11:00:00Z')).toBe(0);
+
+      // Duas varreduras juntas: uma mensagem só.
+      await Promise.all([rodar29('2028-02-29T15:00:00Z'), rodar29('2028-02-29T15:00:00Z')]);
+      await rodar29('2028-02-29T16:00:00Z');
+
+      // 01/03 em UTC, mas ainda 29/02 em São Paulo: a data de março não sai.
+      expect(await rodar29('2028-03-01T02:00:00Z')).toBe(0);
+
+      expect(await enviosDe(bissexto.pessoaId)).toBe(1);
+      expect(await execucoesDa(inexistente.pessoaId)).toEqual([]);
+      expect(await execucoesDa(marco.pessoaId)).toEqual([]);
+
+      await rodar29('2028-03-01T15:00:00Z');
+
+      expect(await enviosDe(marco.pessoaId)).toBe(1);
+
+      // "1 dia antes" de 01/03 em ano bissexto é 29/02.
+      await salvar([porData('antes', 1)]);
+      await rodar29('2028-02-29T15:00:00Z');
+
+      expect(await enviosDe(marco.pessoaId)).toBe(DOIS_FOLLOW_UPS);
+      expect(enviados).toHaveLength(TRES_FOLLOW_UPS);
+    });
+
+    it('reativação: dias sem interação, uma por intervalo, com opt-out, bloqueio e anonimizada', async () => {
+      const quarenta = 40;
+      const parada = async () => {
+        const pessoa = await pessoaComConversa();
+
+        await mensagem(pessoa.conversaId, 'entrada', emDias(-quarenta - 1));
+        await mensagem(pessoa.conversaId, 'saida', emDias(-quarenta));
+
+        return pessoa;
+      };
+
+      const silencio = await parada();
+      const optOut = await parada();
+      const bloqueada = await parada();
+      const anonimizada = await parada();
+      const recente = await parada();
+      const nuncaEscreveu = await pessoaComConversa();
+
+      await mensagem(nuncaEscreveu.conversaId, 'saida', emDias(-quarenta));
+      await mensagem(recente.conversaId, 'saida', emDias(-DOIS_FOLLOW_UPS));
+      await crm.registrarOptOut(ator(), optOut.pessoaId, { origem: 'whatsapp' });
+
+      await prisma.$executeRaw`
+        UPDATE modulo_atendimento.contatos_canal SET bloqueado_em = now()
+        WHERE id = (SELECT contato_id FROM modulo_atendimento.conversas
+                    WHERE id = ${bloqueada.conversaId}::uuid)`;
+
+      await prisma.$executeRaw`
+        UPDATE modulo_crm.leads SET anonimizado_em = now()
+        WHERE id = ${anonimizada.pessoaId}::uuid`;
+
+      await salvar(
+        [
+          gatilhoNovoTipo({
+            quando: 'sem_interacao',
+            espera: { quantidade: VINTE_HORAS + DEZ_HORAS, unidade: 'dias' },
+          }),
+        ],
+        { mensagensPorPessoaPorDia: LIMITE_FOLGADO },
+      );
+
+      await Promise.all([reativarSemInteracao(tenant), reativarSemInteracao(tenant)]);
+      await reativarSemInteracao(tenant);
+
+      expect(await enviosDe(silencio.pessoaId)).toBe(1);
+      expect(await execucoesDa(optOut.pessoaId)).toMatchObject([{ motivo: MOTIVOS.OPT_OUT }]);
+
+      expect(await execucoesDa(bloqueada.pessoaId)).toMatchObject([
+        { motivo: MOTIVOS.CONTATO_BLOQUEADO },
+      ]);
+
+      for (const { pessoaId } of [anonimizada, recente, nuncaEscreveu]) {
+        expect(await execucoesDa(pessoaId)).toEqual([]);
+      }
+
+      expect(enviados).toHaveLength(1);
+
+      // Novo silêncio completo, mas dentro do intervalo de 30 dias: não repete.
+      await mensagem(silencio.conversaId, 'saida', emDias(-VINTE_HORAS - DEZ_HORAS - 1));
+      await reativarSemInteracao(tenant);
+
+      expect(await enviosDe(silencio.pessoaId)).toBe(1);
+
+      await reativarSemInteracao(tenant, { agora: emDias(quarenta) });
+
+      expect(await enviosDe(silencio.pessoaId)).toBe(DOIS_FOLLOW_UPS);
     });
   },
 );

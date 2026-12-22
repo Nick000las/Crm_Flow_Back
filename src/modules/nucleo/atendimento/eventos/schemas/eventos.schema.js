@@ -62,11 +62,16 @@ const atribuida = z
   .object({
     ...base,
     modo: lista(TIPOS_DE_EVENTO_DA_CONVERSA),
-    responsavelId: id,
+    // Ausente só no reencaminhamento (S3-C05): a conversa voltou para a fila.
+    responsavelId: id.optional(),
     responsavelAnteriorId: id.optional(),
     autorId: id.optional(),
   })
-  .strict();
+  .strict()
+  .refine((dados) => dados.responsavelId || dados.modo === 'reencaminhamento', {
+    message: 'responsavelId obrigatório',
+    path: ['responsavelId'],
+  });
 
 const resolvida = z
   .object({

@@ -46,6 +46,8 @@ export const erroUsuarioInvalido = () =>
   invalido('usuarioId', 'Usuário não encontrado nesta empresa');
 export const erroUsuarioSoParaProfissional = () =>
   invalido('usuarioId', 'Só um profissional pode estar ligado a um usuário');
+export const erroEnderecoSoParaUnidade = () =>
+  invalido('endereco', 'Só uma unidade tem endereço e link do mapa');
 export const erroUnidadeInvalida = () =>
   invalido('unidadeId', 'Informe um recurso do tipo unidade desta empresa');
 export const erroUnidadeNaoPodeTerUnidade = () =>

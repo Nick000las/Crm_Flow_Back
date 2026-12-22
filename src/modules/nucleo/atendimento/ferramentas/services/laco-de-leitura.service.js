@@ -124,7 +124,12 @@ export async function executarLeitura({
     }
 
     const entrada = validarEntrada(ferramenta, pedido.entrada);
-    const { ator } = await conferirLiberacao(tenantId, ferramenta);
+    const { ator, doTenant } = await conferirLiberacao(tenantId, ferramenta);
+
+    // S3-A07: leitura em "Bloqueado" nunca roda no laço (o laço já só leva as de "Faz sozinho").
+    if (doTenant === AUTONOMIAS.BLOQUEADO) {
+      throw new ErroDeFerramenta(C.ACAO_BLOQUEADA);
+    }
 
     avaliado = { entrada, ator };
   } catch (erro) {
@@ -134,7 +139,7 @@ export async function executarLeitura({
       try {
         await registrarChamada(tenantId, {
           ...base,
-          autonomia: AUTONOMIAS.DESLIGADO,
+          autonomia: codigo === C.ACAO_BLOQUEADA ? AUTONOMIAS.BLOQUEADO : AUTONOMIAS.DESLIGADO,
           modoIa: conversa.modoIa,
           entrada:
             bytesDoJson(pedido.entrada) <= LIMITES_DAS_FERRAMENTAS.ENTRADA_BYTES

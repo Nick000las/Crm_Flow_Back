@@ -2,6 +2,8 @@ import { Buffer } from 'node:buffer';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { HTTP_STATUS } from '#shared/constants/index.js';
+
 import { assinar, carregarFixture } from '../__fixtures__/index.js';
 import {
   assinaturaValida,
@@ -13,6 +15,7 @@ import {
 const filas = vi.hoisted(() => ({
   enfileirarEntradas: vi.fn(),
   enfileirarStatusDeTemplates: vi.fn(),
+  enfileirarEventosDeQualidade: vi.fn(),
   encerrarFilas: vi.fn(),
 }));
 
@@ -136,5 +139,69 @@ describe('status de template (S1-F02)', () => {
         value: { event: 'APPROVED', message_template_id: '12345678901234567' },
       },
     ]);
+  });
+});
+
+describe('qualidade do número (S3-D04)', () => {
+  /** @param {string} json */
+  const receber = (json) => {
+    const corpo = Buffer.from(json);
+
+    return receberNotificacao({ corpo, assinatura: assinar(corpo, SEGREDO), segredo: SEGREDO });
+  };
+
+  it('phone_number_quality_update vira job próprio com a WABA e a hora', async () => {
+    filas.enfileirarEventosDeQualidade.mockClear();
+
+    const resultado = await receber(
+      '{"object":"whatsapp_business_account","entry":[{"id":"102290129340398","time":1765000000,' +
+        '"changes":[{"field":"phone_number_quality_update","value":' +
+        '{"display_phone_number":"15550783881","event":"THROUGHPUT_UPGRADE",' +
+        '"current_limit":"TIER_UNLIMITED"}}]}]}',
+    );
+
+    expect(resultado).toEqual({ enfileirados: 1 });
+
+    expect(filas.enfileirarEventosDeQualidade).toHaveBeenCalledWith([
+      {
+        wabaId: '102290129340398',
+        eventoEm: HORA_DO_EVENTO,
+        recebidoEm: expect.any(Number),
+        value: {
+          display_phone_number: '15550783881',
+          event: 'THROUGHPUT_UPGRADE',
+          current_limit: 'TIER_UNLIMITED',
+        },
+      },
+    ]);
+  });
+
+  it('value que não é objeto (null, lista, texto) não enfileira', async () => {
+    filas.enfileirarEventosDeQualidade.mockClear();
+
+    const resultado = await receber(
+      '{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[' +
+        '{"field":"phone_number_quality_update","value":null},' +
+        '{"field":"phone_number_quality_update","value":[1]},' +
+        '{"field":"phone_number_quality_update","value":"RED"}]}]}',
+    );
+
+    expect(resultado).toEqual({ enfileirados: 0 });
+    expect(filas.enfileirarEventosDeQualidade).not.toHaveBeenCalled();
+  });
+
+  it('assinatura inválida: 401 e nada enfileirado', async () => {
+    filas.enfileirarEventosDeQualidade.mockClear();
+
+    const corpo = Buffer.from(
+      '{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[' +
+        '{"field":"phone_number_quality_update","value":{"display_phone_number":"5511900000000"}}]}]}',
+    );
+
+    await expect(
+      receberNotificacao({ corpo, assinatura: assinar(corpo, 'outro'), segredo: SEGREDO }),
+    ).rejects.toMatchObject({ statusCode: HTTP_STATUS.UNAUTHORIZED });
+
+    expect(filas.enfileirarEventosDeQualidade).not.toHaveBeenCalled();
   });
 });

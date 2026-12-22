@@ -4,10 +4,17 @@
  * mascaramento do C11; nada aqui chama o modelo nem o banco.
  */
 import { mascararDadosSensiveis } from '../bot/protecao/mascarar.js';
-import { LIMITES_DO_COPILOTO, LINHA_DO_RASCUNHO, PEDIDO_DA_MELHORIA } from './constants.js';
+import {
+  CONSULTA_A_BASE,
+  LIMITES_DO_COPILOTO,
+  LINHA_DO_RASCUNHO,
+  PEDIDO_DA_CONSULTA,
+  PEDIDO_DA_MELHORIA,
+} from './constants.js';
 
 const MARCA_DO_TEXTO = /<\s*\/?\s*texto_do_atendente[^>]*>/giu;
 const NUMERO = /\d+(?:[.,]\d+)*/gu;
+const MARCA_DA_PERGUNTA = /<\s*\/?\s*pergunta_do_atendente[^>]*>/giu;
 
 /** @param {string} texto */
 const semMarcas = (texto) => texto.replaceAll(MARCA_DO_TEXTO, ' ');
@@ -93,3 +100,55 @@ export const mensagensParaOResumo = (historico) =>
     conteudo: mensagem.texto,
     transcricao: null,
   }));
+
+/**
+ * O pedido da consulta à base (S3-D06). Os trechos entram depois, pelo bloco da busca híbrida; a
+ * pergunta vai delimitada, como dado.
+ *
+ * @param {string} pergunta
+ * @returns {{ role: string, content: string }[]}
+ */
+export function pedidoDaConsulta(pergunta) {
+  return [
+    { role: 'system', content: PEDIDO_DA_CONSULTA },
+    {
+      role: 'user',
+      content: `<pergunta_do_atendente>\n${pergunta.replaceAll(MARCA_DA_PERGUNTA, ' ').trim()}\n</pergunta_do_atendente>`,
+    },
+  ];
+}
+
+/**
+ * A resposta do modelo à consulta, conferida contra os trechos enviados. `null` (sem resposta)
+ * quando: não é o JSON pedido, o modelo disse que a base não cobre, não citou trecho que foi
+ * enviado, ou trouxe número que os trechos citados não têm.
+ *
+ * @template {{ trechoId: string, documentoId: string, titulo: string, texto: string }} T
+ * @param {string | null | undefined} saida
+ * @param {T[]} trechos  os que foram ao modelo
+ * @returns {{ resposta: string, citados: T[] } | null}
+ */
+export function lerConsulta(saida, trechos) {
+  const json = /\{[\s\S]*\}/u.exec(String(saida ?? ''))?.[0];
+  let lido;
+
+  try {
+    lido = JSON.parse(json ?? '');
+  } catch {
+    return null;
+  }
+
+  const resposta = typeof lido?.resposta === 'string' ? lido.resposta.trim() : '';
+
+  if (lido?.coberta !== true || !resposta || resposta.length > CONSULTA_A_BASE.RESPOSTA_MAX) {
+    return null;
+  }
+
+  const fontes = new Set(Array.isArray(lido.fontes) ? lido.fontes : []);
+  const citados = trechos.filter((t) => fontes.has(`${t.documentoId}#${t.trechoId}`));
+  const referencia = citados.map((t) => `${t.titulo} ${t.texto}`).join(' ');
+
+  return citados.length > 0 && numerosNovos(referencia, resposta).length === 0
+    ? { resposta, citados }
+    : null;
+}

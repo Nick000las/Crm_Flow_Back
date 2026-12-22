@@ -51,6 +51,14 @@ import {
 } from '#modules/nucleo/atendimento/pontuacao/constants.js';
 import { processarEventosDaPontuacao } from '#modules/nucleo/atendimento/pontuacao/services/consumidor.service.js';
 import { varrerPontuacaoPeloTempo } from '#modules/nucleo/atendimento/pontuacao/services/pontuacao.service.js';
+import {
+  JOB_DA_QUALIDADE_DO_NUMERO,
+  VARREDURA_DA_QUALIDADE,
+} from '#modules/nucleo/atendimento/qualidade/constants.js';
+import {
+  tratarEventoDeQualidade,
+  varrerQualidade,
+} from '#modules/nucleo/atendimento/qualidade/services/qualidade.service.js';
 import { FIM_DE_CICLO } from '#modules/nucleo/atendimento/resumo-da-conversa/constants.js';
 import { resumirFimDeCiclo } from '#modules/nucleo/atendimento/resumo-da-conversa/services/resumo-da-conversa.service.js';
 import { processarEntrada } from '#modules/nucleo/atendimento/services/entrada.service.js';
@@ -61,6 +69,8 @@ import {
 } from '#modules/nucleo/atendimento/services/retencao.service.js';
 import { transcreverMensagem } from '#modules/nucleo/atendimento/services/transcricao.service.js';
 import { encerrarFilasDoAtendimento } from '#modules/nucleo/atendimento/services/webhook.service.js';
+import { VARREDURA_DO_SLA } from '#modules/nucleo/atendimento/sla/constants.js';
+import { varrerSla } from '#modules/nucleo/atendimento/sla/services/sla.service.js';
 import { JOB_DO_STATUS_DE_TEMPLATE } from '#modules/nucleo/atendimento/templates/constants.js';
 import { tratarStatusDeTemplate } from '#modules/nucleo/atendimento/templates/templates.publico.js';
 import { FILA_DE_TRANSCRICAO } from '#modules/nucleo/atendimento/transcricao/constants.js';
@@ -91,6 +101,9 @@ import { varrerGatilhosPorTempo } from '#modules/nucleo/automacoes/services/temp
  *   mensagem (`jobId` = `bot_<tenant>_<mensagem>`). Idempotente pela rodada no banco
  *   (`rodadas_bot`): uma resposta por mensagem.
  * - A cada minuto, o prazo de aprovação dos rascunhos do modo sombra (S1-D02).
+ * - A cada minuto, o prazo de primeira resposta: sino e reencaminhamento (S3-C04, S3-C05).
+ * - A cada 6 h (e ao subir), a qualidade dos números na Meta e a taxa de erro dos envios: pausa e
+ *   retoma os envios automáticos (S3-D04).
  * - A cada minuto, a pausa do bot vencida volta ao modo de antes (S1-D07), sem esperar alguém
  *   abrir a conversa.
  * - A cada minuto, a conversa adiada volta ao foco na data (S2-G05, INB-15) e avisa o responsável
@@ -346,11 +359,11 @@ async function rodarVarreduraDasAutomacoes() {
   varrendoAutomacoes = true;
 
   try {
-    const { agendadas, followUps, falhas } = await varrerGatilhosPorTempo();
+    const { agendadas, followUps, datas, reativacoes, falhas } = await varrerGatilhosPorTempo();
 
-    if (agendadas > 0 || followUps > 0 || falhas > 0) {
+    if (agendadas + followUps + datas + reativacoes + falhas > 0) {
       console.info(
-        `[atendimento] automações por tempo: ${agendadas} pós-venda(s), ${followUps} follow-up(s), ${falhas} falha(s)`,
+        `[atendimento] automações por tempo: ${agendadas} agendada(s), ${followUps} follow-up(s), ${datas} por data, ${reativacoes} reativação(ões), ${falhas} falha(s)`,
       );
     }
   } catch (erro) {
@@ -433,6 +446,56 @@ async function rodarVarreduraDaPontuacao() {
   }
 }
 
+/** Uma varredura do prazo de resposta por vez nesta instância (S3-C04 e S3-C05). */
+/** Uma varredura da qualidade do número por vez nesta instância (S3-D04). */
+let varrendoQualidade = false;
+
+async function rodarVarreduraDaQualidade() {
+  if (varrendoQualidade) {
+    return;
+  }
+
+  varrendoQualidade = true;
+
+  try {
+    const { canais, mudaram, falhas } = await varrerQualidade();
+
+    if (mudaram > 0 || falhas > 0) {
+      console.info(
+        `[atendimento] qualidade do número: ${canais} canal(is), ${mudaram} mudança(s) de pausa, ${falhas} falha(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] qualidade do número falhou:', codigoDoErro(erro));
+  } finally {
+    varrendoQualidade = false;
+  }
+}
+
+let varrendoSla = false;
+
+async function rodarSla() {
+  if (varrendoSla) {
+    return;
+  }
+
+  varrendoSla = true;
+
+  try {
+    const { avisos, reencaminhadas, falhas } = await varrerSla();
+
+    if (avisos > 0 || reencaminhadas > 0 || falhas > 0) {
+      console.info(
+        `[atendimento] prazo de resposta: ${avisos} aviso(s), ${reencaminhadas} reencaminhada(s), ${falhas} falha(s)`,
+      );
+    }
+  } catch (erro) {
+    console.error('[atendimento] prazo de resposta falhou:', codigoDoErro(erro));
+  } finally {
+    varrendoSla = false;
+  }
+}
+
 /** Uma varredura do prazo por vez nesta instância; entre instâncias, a posse no banco decide. */
 let tratandoPrazos = false;
 
@@ -487,7 +550,9 @@ async function main() {
     (job) =>
       job.name === JOB_DO_STATUS_DE_TEMPLATE
         ? tratarStatusDeTemplate(job.data)
-        : processarEntrada(job.data.value, { agora: new Date() }),
+        : job.name === JOB_DA_QUALIDADE_DO_NUMERO
+          ? tratarEventoDeQualidade(job.data)
+          : processarEntrada(job.data.value, { agora: new Date() }),
     { connection: conexao(), concurrency: FILA_DE_ENTRADA.CONCORRENCIA },
   );
 
@@ -674,6 +739,15 @@ async function main() {
   const resumos = setInterval(() => void rodarResumoDeFimDeCiclo(), FIM_DE_CICLO.INTERVALO_MS);
 
   const prazos = setInterval(() => void rodarPrazosDeAprovacao(), INTERVALO_DO_PRAZO_MS);
+  const sla = setInterval(() => void rodarSla(), VARREDURA_DO_SLA.INTERVALO_MS);
+  // S3-D04: relê a qualidade dos números (a retomada automática quando volta ao verde).
+  const qualidade = setInterval(
+    () => void rodarVarreduraDaQualidade(),
+    VARREDURA_DA_QUALIDADE.INTERVALO_MS,
+  );
+
+  void rodarVarreduraDaQualidade();
+
   const pausas = setInterval(() => void rodarRetomadaDasPausas(), RETOMADA_DAS_PAUSAS.INTERVALO_MS);
 
   void rodarRetomadaDasPausas();
@@ -721,6 +795,8 @@ async function main() {
     clearInterval(aindaEstaAi);
     clearInterval(resumos);
     clearInterval(prazos);
+    clearInterval(sla);
+    clearInterval(qualidade);
     clearInterval(pausas);
     clearInterval(adiadas);
     clearInterval(etapas);

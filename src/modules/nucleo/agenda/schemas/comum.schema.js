@@ -24,6 +24,53 @@ export const descricaoSchema = z
   .transform((texto) => texto || null)
   .nullable();
 
+/** Texto livre opcional com limite; vazio vira `null`. */
+export const textoOpcionalSchema = (maximo, mensagem) =>
+  z
+    .string({ invalid_type_error: mensagem })
+    .trim()
+    .max(maximo, `Use até ${maximo} caracteres`)
+    .transform((texto) => texto || null)
+    .nullable();
+
+const ESPACO_OU_CONTROLE = /[\s\p{Cc}]/u;
+
+/** O endereço só se for https, com domínio e sem usuário e senha; senão `null`. */
+function comoLinkSeguro(texto) {
+  if (ESPACO_OU_CONTROLE.test(texto) || !URL.canParse(texto)) {
+    return null;
+  }
+
+  const url = new URL(texto);
+  const seguro =
+    url.protocol === 'https:' && url.hostname.includes('.') && !url.username && !url.password;
+
+  return seguro ? url.href : null;
+}
+
+const MENSAGEM_DO_LINK = `Informe um link que comece com https:// e tenha até ${LIMITES_AGENDA.LINK_DO_MAPA_MAXIMO} caracteres`;
+
+/** Link do mapa: só `https://` (nunca `javascript:`, `data:` ou `http:`); vazio vira `null`. */
+export const linkDoMapaSchema = z
+  .string({ invalid_type_error: MENSAGEM_DO_LINK })
+  .trim()
+  .transform((texto, ctx) => {
+    if (!texto) {
+      return null;
+    }
+
+    const link = comoLinkSeguro(texto);
+
+    if (!link || link.length > LIMITES_AGENDA.LINK_DO_MAPA_MAXIMO) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: MENSAGEM_DO_LINK });
+
+      return z.NEVER;
+    }
+
+    return link;
+  })
+  .nullable();
+
 export const ativoSchema = z.boolean({ invalid_type_error: 'Informe se está ativo' });
 
 /** `true`/`false` na query string. */

@@ -78,4 +78,9 @@ export const atualizarCanalBodySchema = z
   .strict()
   .refine((corpo) => Object.keys(corpo).length > 0, 'Informe ao menos um campo');
 
+// S3-C06 (CAN-04): a fila padrão das conversas novas do número; `null` volta à fila padrão.
+export const filaDoCanalBodySchema = z
+  .object({ filaId: z.string().uuid('Fila inválida').nullable() })
+  .strict();
+
 export const canalIdParamSchema = z.object({ id: z.string().uuid('Canal inválido') }).strict();

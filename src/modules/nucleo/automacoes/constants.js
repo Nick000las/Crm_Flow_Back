@@ -18,12 +18,21 @@ export const CHAVE_DOS_GATILHOS = 'automacoes.gatilhos';
 
 /**
  * Catálogo de gatilhos (C15). `ganho` (F02): X dias depois do ganho. `sem_resposta` (F03): o lead
- * parou de responder há X horas ou dias.
+ * parou de responder há X horas ou dias. `data_do_campo` (C15 v3): N dias antes ou depois da data
+ * de um campo da pessoa. `sem_interacao` (C15 v3): reativação de quem está há N dias sem conversar.
  */
 export const QUANDO = Object.freeze({
   ENTROU_NA_ETAPA: 'entrou_na_etapa',
   GANHO: 'ganho',
   SEM_RESPOSTA: 'sem_resposta',
+  DATA_DO_CAMPO: 'data_do_campo',
+  SEM_INTERACAO: 'sem_interacao',
+});
+
+/** Gatilho por data: a mensagem sai N dias antes ou depois da data do campo (0 = no dia). */
+export const DIRECOES_DA_DATA = Object.freeze({
+  ANTES: 'antes',
+  DEPOIS: 'depois',
 });
 
 /** Unidades da espera dos gatilhos por tempo. */
@@ -74,10 +83,18 @@ export const MOTIVOS = Object.freeze({
   REABERTA: 'reaberta',
   /** O gatilho foi desligado ou removido antes de a ação vencer. */
   GATILHO_DESLIGADO: 'gatilho_desligado',
+  /** O contato da pessoa foi bloqueado pela equipe (S2-G08): bot e automação calam; a equipe segue. */
+  CONTATO_BLOQUEADO: 'contato_bloqueado',
   /** O cliente respondeu: o follow-up para (e nunca sai depois da resposta). */
   CLIENTE_RESPONDEU: 'cliente_respondeu',
   /** A conversa andou (alguém falou com o cliente) desde que o gatilho viu o silêncio. */
   CONVERSA_ANDOU: 'conversa_andou',
+  /** Fora do horário de atendimento: a mensagem fica agendada para a próxima abertura. */
+  FORA_DO_HORARIO: 'fora_do_horario',
+  /** O campo de data da pessoa mudou depois de o gatilho ver. */
+  DATA_MUDOU: 'data_mudou',
+  /** A pessoa já foi reativada há menos tempo que o intervalo do gatilho. */
+  INTERVALO_DE_REATIVACAO: 'intervalo_de_reativacao',
   /** O negócio saiu da etapa do follow-up. */
   SAIU_DA_ETAPA: 'saiu_da_etapa',
   /** O módulo da ação (CRM, atendimento) não está contratado. */
@@ -139,6 +156,17 @@ export const LIMITES = Object.freeze({
   /** Follow-ups por lead (por gatilho, até o cliente responder): padrão e teto. */
   FOLLOW_UPS_PADRAO: 2,
   FOLLOW_UPS_TETO: 5,
+  /** Gatilho por data: até quantos dias antes ou depois. */
+  DIAS_DA_DATA_MAXIMO: 365,
+  /** Reativação: dias sem interação. */
+  SEM_INTERACAO_MINIMO_DIAS: 7,
+  SEM_INTERACAO_MAXIMO_DIAS: 730,
+  /** Reativação: intervalo mínimo entre duas para a mesma pessoa. */
+  INTERVALO_DE_REATIVACAO_PADRAO_DIAS: 30,
+  INTERVALO_DE_REATIVACAO_MINIMO_DIAS: 7,
+  INTERVALO_DE_REATIVACAO_MAXIMO_DIAS: 365,
+  /** Referência do campo de data (chave do sistema ou id do campo personalizado). */
+  CAMPO_DE_DATA: 40,
   /** Linhas por página do histórico. */
   PAGINA: 50,
 });
@@ -171,6 +199,12 @@ export const VARREDURA = Object.freeze({
    * perde a rodada, em vez de atrasar muito).
    */
   CAPTURA_MS: 48 * 60 * 60 * 1000,
+  /** Gatilho por data: só a partir desta hora, no fuso da empresa. */
+  HORA_LOCAL_DAS_DATAS: 9,
+  /** Pessoas lidas por página (gatilho por data e reativação). */
+  PESSOAS_POR_PAGINA: 200,
+  /** Reativações por gatilho em 24 h: a base parada não é disparada de uma vez. */
+  REATIVACOES_POR_DIA: 50,
 });
 
 /** O evento novo entra na etapa em que nasceu. */
@@ -189,6 +223,11 @@ export const MENSAGENS = Object.freeze({
   ESPERA_DO_SILENCIO: 'Use de 1 hora a 30 dias sem resposta do cliente.',
   ESPERA_OBRIGATORIA: 'Informe quanto tempo depois.',
   ETAPA_DO_GANHO: 'Escolha uma etapa de ganho deste funil.',
+  ETAPA_OBRIGATORIA: 'Informe a etapa',
+  CAMPO_DE_DATA: 'Escolha um campo de data ativo do CRM.',
+  DIRECAO_DA_DATA: 'Escolha antes ou depois da data.',
+  ESPERA_DA_DATA: `Use de 0 a ${LIMITES.DIAS_DA_DATA_MAXIMO} dias.`,
+  ESPERA_SEM_INTERACAO: `Use de ${LIMITES.SEM_INTERACAO_MINIMO_DIAS} a ${LIMITES.SEM_INTERACAO_MAXIMO_DIAS} dias sem interação.`,
   REVISAR: 'Revise os gatilhos destacados antes de salvar.',
   FUNIL_INEXISTENTE: 'Este funil não existe ou está desativado. Recarregue a página.',
   ETAPA_INEXISTENTE: 'Esta etapa não existe mais neste funil. Escolha outra etapa.',

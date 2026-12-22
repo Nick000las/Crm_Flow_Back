@@ -85,6 +85,17 @@ export const identificarOuCriarPessoaSchema = z.object({
     .optional(),
 });
 
+/** S3-B01: a pessoa do link público de autoagendamento (só telefone e nome, sem canal). */
+export const identificarOuCriarPessoaPeloAgendamentoSchema = z
+  .object({
+    telefone,
+    nome: z
+      .string({ invalid_type_error: 'Informe um nome válido' })
+      .trim()
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe um nome válido'),
+  })
+  .strict();
+
 export const lerContextoSchema = z
   .object({ campos: z.array(z.string()).optional() })
   .strict()

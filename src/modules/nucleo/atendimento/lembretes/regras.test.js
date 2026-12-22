@@ -4,12 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { BOTOES_DO_LEMBRETE } from './constants.js';
 import {
   anamneseDaReserva,
+  comOsDadosDoLocal,
   configuracaoPadrao,
   dataParaOCliente,
   estaNaHora,
   horarioDeEnvio,
   horasDoLembrete,
   idDoBotao,
+  lembretesDaConfiguracao,
   lerIdDoBotao,
   mensagemComBotoes,
   mensagemDeTemplate,
@@ -20,6 +22,8 @@ import {
   textoDaAnamnese,
   textoDaConfirmacao,
   textoDoLembrete,
+  textoDoLembreteJaConfirmado,
+  textoSemFormatacao,
   valoresDoTemplate,
 } from './regras.js';
 
@@ -300,5 +304,58 @@ describe('proximaTentativa', () => {
     expect(proximaTentativa(1, agora).getTime() - agora.getTime()).toBe(120_000);
     expect(proximaTentativa(2, agora).getTime() - agora.getTime()).toBe(240_000);
     expect(proximaTentativa(3, agora).getTime() - agora.getTime()).toBe(480_000);
+  });
+});
+
+describe('duas antecedências (S3-A04)', () => {
+  it('cada antecedência é um tipo; a configuração antiga continua com um lembrete só', () => {
+    expect(lembretesDaConfiguracao({ lembrete: '24h' })).toEqual([['lembrete', 24]]);
+    expect(lembretesDaConfiguracao({ lembrete: '2h' })).toEqual([['lembrete', 2]]);
+    expect(lembretesDaConfiguracao({ lembrete: 'desligado' })).toEqual([]);
+
+    expect(lembretesDaConfiguracao({ lembrete: '24h_2h' })).toEqual([
+      ['lembrete', 24],
+      ['lembrete_2h', 2],
+    ]);
+  });
+
+  it('quem já confirmou recebe só o aviso, sem pergunta', () => {
+    const texto = textoDoLembreteJaConfirmado(CONTEXTO);
+
+    expect(texto).toContain('14:00');
+    expect(texto).not.toContain('Você confirma');
+  });
+});
+
+describe('endereço, mapa e preparo (S3-A03)', () => {
+  const contexto = {
+    endereco: 'Rua A, 10\nSala 2',
+    linkDoMapa: 'https://maps.app.goo.gl/a_b',
+    instrucoesDePreparo: 'Jejum de *8 horas*.',
+  };
+
+  it('tira a formatação do WhatsApp e mantém o sublinhado no meio da palavra', () => {
+    expect(textoSemFormatacao('*a* ~b~ ```c``` _d_ e_f\n> g')).toBe('a b c d e_f\ng');
+  });
+
+  it('acrescenta só o que existe', () => {
+    expect(comOsDadosDoLocal('Oi.', {}, 4096)).toBe('Oi.');
+
+    expect(comOsDadosDoLocal('Oi.', contexto, 4096)).toBe(
+      'Oi.\n\nEndereço: Rua A, 10 Sala 2\n\nMapa: https://maps.app.goo.gl/a_b\n\nPreparo: Jejum de 8 horas.',
+    );
+  });
+
+  it('respeita o limite: corta o preparo e nunca parte o link', () => {
+    const texto = comOsDadosDoLocal(
+      'x'.repeat(600),
+      { ...contexto, instrucoesDePreparo: 'p'.repeat(1000) },
+      1024,
+    );
+
+    expect(texto).toHaveLength(1024);
+    expect(texto).toContain(contexto.linkDoMapa);
+    expect(texto.endsWith('…')).toBe(true);
+    expect(comOsDadosDoLocal('x'.repeat(1000), contexto, 1024)).not.toContain('https://');
   });
 });

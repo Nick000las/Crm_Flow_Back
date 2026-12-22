@@ -8,6 +8,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import {
   AUTONOMIAS,
+  DIRECOES_DA_DATA,
   EVENTO_DE_CRIACAO,
   LIMITES,
   MENSAGENS,
@@ -168,6 +169,62 @@ export function instanteDaAcaoDoGanho(gatilho, ganhoEm) {
 export const eventoDoFollowUp = (ultimaMensagemId) => `sr:${ultimaMensagemId}`;
 
 /**
+ * A data (`AAAA-MM-DD`) e a hora de parede do instante no fuso IANA.
+ *
+ * @param {Date} instante
+ * @param {string} fuso
+ * @returns {{ data: string, hora: number }}
+ */
+export function dataEHoraNoFuso(instante, fuso) {
+  const partes = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: fuso,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+    })
+      .formatToParts(instante)
+      .map(({ type, value }) => [type, value]),
+  );
+
+  return { data: `${partes.year}-${partes.month}-${partes.day}`, hora: Number(partes.hour) };
+}
+
+/**
+ * A data que o campo precisa ter para o gatilho disparar hoje: "3 dias antes" olha quem tem a
+ * data daqui a 3 dias; "3 dias depois", quem a teve há 3 dias. Conta de calendário (29/02 vale).
+ *
+ * @param {string} hoje  `AAAA-MM-DD` no fuso da empresa
+ * @param {number} dias
+ * @param {string} direcao
+ */
+export function dataAlvoDoCampo(hoje, dias, direcao) {
+  const delta = direcao === DIRECOES_DA_DATA.ANTES ? dias : -dias;
+
+  return new Date(Date.parse(`${hoje}T00:00:00Z`) + delta * TEMPO.MS_POR_DIA)
+    .toISOString()
+    .slice(0, 'AAAA-MM-DD'.length);
+}
+
+/**
+ * O `evento_id` do gatilho por data: uma vez por pessoa, campo e data (cabe em VARCHAR(80)).
+ *
+ * @param {string} pessoaId
+ * @param {string} campo
+ * @param {string} data
+ */
+export function eventoDaData(pessoaId, campo, data) {
+  const curto = (valor) => valor.replaceAll('-', '');
+
+  return `dt:${curto(pessoaId)}:${curto(campo)}:${curto(data)}`;
+}
+
+/** O `evento_id` da reativação: uma por silêncio (a última mensagem da pessoa). @param {string} id */
+export const eventoDaReativacao = (id) => `re:${id}`;
+
+/**
  * A janela de conversas que o gatilho olha: o silêncio completou a espera há no máximo
  * `capturaMs` (nem antes da espera, nem muito depois).
  *
@@ -220,12 +277,13 @@ export function trocarGatilhosDoFunil(todos, pipelineId, doFunil) {
  *   etapasDeGanho?: string[],
  *   templates: Set<string>,
  *   responsaveis: Set<string>,
+ *   camposDeData?: Set<string>,
  * }} existentes  `etapas: null` = o funil não existe (ou está desativado)
  * @returns {Record<string, string[]>}
  */
 export function errosDosGatilhos(
   gatilhos,
-  { pipelineId, etapas, etapasDeGanho, templates, responsaveis },
+  { pipelineId, etapas, etapasDeGanho, templates, responsaveis, camposDeData },
 ) {
   /** @type {Record<string, string[]>} */
   const erros = {};
@@ -237,7 +295,7 @@ export function errosDosGatilhos(
   gatilhos.forEach((gatilho, i) => {
     if (gatilho.pipelineId !== pipelineId) {
       erros[`gatilhos.${i}.pipelineId`] = [MENSAGENS.OUTRO_FUNIL];
-    } else if (!etapas.includes(gatilho.etapa)) {
+    } else if (gatilho.etapa && !etapas.includes(gatilho.etapa)) {
       erros[`gatilhos.${i}.etapa`] = [MENSAGENS.ETAPA_INEXISTENTE];
     } else if (
       gatilho.quando === QUANDO.GANHO &&
@@ -245,6 +303,10 @@ export function errosDosGatilhos(
       !etapasDeGanho.includes(gatilho.etapa)
     ) {
       erros[`gatilhos.${i}.etapa`] = [MENSAGENS.ETAPA_DO_GANHO];
+    }
+
+    if (gatilho.quando === QUANDO.DATA_DO_CAMPO && !camposDeData?.has(gatilho.campo)) {
+      erros[`gatilhos.${i}.campo`] = [MENSAGENS.CAMPO_DE_DATA];
     }
 
     gatilho.acoes.forEach((acao, j) => {

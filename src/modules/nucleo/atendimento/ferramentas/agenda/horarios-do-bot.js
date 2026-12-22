@@ -37,7 +37,8 @@ export function mesmoHorario(horario, pedido) {
  *
  * @param {Record<string, any>} api  a API pública da agenda
  * @param {string} tenantId
- * @param {{ recursoId?: string | null, servicoId?: string | null, duracaoMinutos?: number,
+ * @param {{ recursoId?: string | null, recursoIds?: string[], servicoId?: string | null,
+ *   duracaoMinutos?: number,
  *   inicio: string, motivo: string, comProfissional: boolean }} pedido
  * @returns {Promise<{ inicio: string, rotulo: string }[]>}
  */
@@ -51,6 +52,8 @@ export async function buscarAlternativas(api, tenantId, pedido) {
   try {
     const { horarios } = await api.consultarDisponibilidade(tenantId, {
       recursoId: pedido.recursoId ?? undefined,
+      // S3-A05: sem profissional, só os da unidade escolhida.
+      recursoIds: pedido.recursoId ? undefined : pedido.recursoIds,
       servicoId: pedido.servicoId ?? undefined,
       duracaoMinutos: pedido.servicoId ? undefined : pedido.duracaoMinutos,
       de,

@@ -173,6 +173,9 @@ const envSchema = z
     // Formulários (FM2): chave AES-256 do link guardado, 32 bytes em base64.
     // Opcional no bootstrap: sem ela, só gerar link responde 503.
     FORMS_TOKEN_KEY: chaveOpcional('FORMS_TOKEN_KEY'),
+    // Agenda (S3-B01): chave AES-256 da cópia cifrada do link público de autoagendamento.
+    // Opcional: sem ela vale a FORMS_TOKEN_KEY; sem as duas, só ligar o link responde 503.
+    AGENDA_LINK_TOKEN_KEY: chaveOpcional('AGENDA_LINK_TOKEN_KEY'),
     // Atendimento (B6): chave AES-256 do token de acesso do canal (Meta),
     // guardado cifrado em `canais.token_cifrado`. Sem ela, cadastrar canal e
     // baixar mídia respondem 503.

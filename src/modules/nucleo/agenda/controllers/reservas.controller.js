@@ -9,6 +9,7 @@ import { sendSuccess } from '#shared/http/response.js';
 import {
   agendarBodySchema,
   cancelarBodySchema,
+  oportunidadeIdParamSchema,
   pessoaIdParamSchema,
   remarcarBodySchema,
   reservaIdParamSchema,
@@ -17,6 +18,7 @@ import {
 import {
   agendarPelaEquipe,
   cancelarPelaEquipe,
+  listarReservasDaOportunidade,
   listarReservasDaPessoa,
   remarcarPelaEquipe,
 } from '../services/reservas-da-equipe.service.js';
@@ -30,7 +32,10 @@ const autorDa = (req) => ({ usuarioId: req.tenantContext.userId, papel: req.tena
  *
  * - `GET /agenda/pessoas/:pessoaId/reservas?limite=`: `{ fuso, proximas, passadas }`, cada reserva
  *   com `recursoNome` e `servicoNome`. Qualquer papel.
- * - `POST /agenda/reservas` `{ pessoaId, recursoId, servicoId, inicio, chaveDeIdempotencia? }`:
+ * - `GET /agenda/oportunidades/:oportunidadeId/reservas?limite=`: o mesmo formato, só com as
+ *   reservas vinculadas ao negócio (S3-A02). Qualquer papel; negócio oculto ao papel é 404.
+ * - `POST /agenda/reservas` `{ pessoaId, recursoId, servicoId, inicio, oportunidadeId?,
+ *   chaveDeIdempotencia? }`:
  *   reserva confirmada pela equipe (201; 200 se a chave repetiu). DONO, MASTER e OPERADOR.
  * - `POST /agenda/reservas/:id/cancelar` `{ motivo?: 'cliente' | 'equipe' }`: cancela (padrão `equipe`).
  * - `POST /agenda/reservas/:id/remarcar` `{ inicio }`: muda o início no mesmo recurso.
@@ -46,6 +51,17 @@ export function registrarRotasReservas(app) {
     return sendSuccess(
       reply,
       await listarReservasDaPessoa(tenantId, pessoaId, { papel: role, limite }),
+    );
+  });
+
+  app.get('/agenda/oportunidades/:oportunidadeId/reservas', SO_LEITURA, async (req, reply) => {
+    const { tenantId, role } = req.tenantContext;
+    const { oportunidadeId } = oportunidadeIdParamSchema.parse(req.params);
+    const { limite } = reservasDaPessoaQuerySchema.parse(req.query);
+
+    return sendSuccess(
+      reply,
+      await listarReservasDaOportunidade(tenantId, oportunidadeId, { papel: role, limite }),
     );
   });
 

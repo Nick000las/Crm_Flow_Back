@@ -6,6 +6,49 @@
 import { getTenantClient } from '#core/db/tenantClient.js';
 
 /**
+ * A pessoa tem algum contato bloqueado (S2-G08)? Conta o contato ligado a ela pelo `lead_id` ou
+ * por uma conversa dela (o mesmo alcance da exportação do titular). Conservador: um bloqueio em
+ * qualquer canal da pessoa basta para as automações calarem.
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ * @returns {Promise<boolean>}
+ */
+export async function pessoaTemContatoBloqueado(tenantId, pessoaId) {
+  const linhas = /** @type {{ bloqueado: boolean }[]} */ (
+    await getTenantClient(
+      tenantId,
+      (tx) => tx.$queryRaw`
+        SELECT
+          EXISTS (
+            SELECT
+              1
+            FROM
+              modulo_atendimento.contatos_canal ct
+            WHERE
+              ct.tenant_id = ${tenantId}::uuid
+              AND ct.bloqueado_em IS NOT NULL
+              AND (
+                ct.lead_id = ${pessoaId}::uuid
+                OR ct.id IN (
+                  SELECT
+                    v.contato_id
+                  FROM
+                    modulo_atendimento.conversas v
+                  WHERE
+                    v.tenant_id = ${tenantId}::uuid
+                    AND v.lead_id = ${pessoaId}::uuid
+                )
+              )
+          ) AS bloqueado
+      `,
+    )
+  );
+
+  return linhas[0]?.bloqueado === true;
+}
+
+/**
  * @param {string} tenantId
  * @param {{ pessoaId: string, canalId: string }} consulta
  * @returns {Promise<{ id: string, janelaExpiraEm: Date | null } | null>}

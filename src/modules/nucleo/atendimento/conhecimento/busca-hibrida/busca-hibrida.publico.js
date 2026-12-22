@@ -12,7 +12,7 @@
 export { conhecimentoDaRodada } from './da-rodada.js';
 // Precedência entre fontes (S2-AJ08): retira do prompt o trecho que diverge de fonte superior.
 export { chaveDoTrecho, conhecimentoPorPrecedencia } from './precedencia.js';
-export { comConhecimento } from './prompt.js';
+export { blocoDoConhecimento, comConhecimento } from './prompt.js';
 export {
   buscarConhecimento,
   invalidarConhecimentoDoTenant,

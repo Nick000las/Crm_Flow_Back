@@ -26,6 +26,7 @@ import { deslocamentoDaPagina, montarPagina } from './paginacao.js';
  * @property {string} id
  * @property {string} nome
  * @property {string | null} descricao
+ * @property {string | null} instrucoesDePreparo  vai na confirmação e no lembrete
  * @property {number} duracaoMinutos
  * @property {number} intervaloMinutos  folga depois do atendimento (limpeza, descanso)
  * @property {boolean} ativo
@@ -44,6 +45,7 @@ export function formatarServico(linha, recursoIds = []) {
     id: linha.id,
     nome: linha.nome,
     descricao: linha.descricao,
+    instrucoesDePreparo: linha.instrucoes_preparo,
     duracaoMinutos: linha.duracao_minutos,
     intervaloMinutos: linha.intervalo_minutos,
     ativo: linha.ativo,
@@ -154,6 +156,10 @@ export async function editarServico(tenantId, servicoId, mudancas) {
   await atualizarServico(tenantId, servicoId, {
     nome,
     descricao: mudancas.descricao === undefined ? atual.descricao : mudancas.descricao,
+    instrucoesDePreparo:
+      mudancas.instrucoesDePreparo === undefined
+        ? atual.instrucoes_preparo
+        : mudancas.instrucoesDePreparo,
     duracaoMinutos: mudancas.duracaoMinutos ?? atual.duracao_minutos,
     intervaloMinutos: mudancas.intervaloMinutos ?? atual.intervalo_minutos,
     ativo: mudancas.ativo ?? atual.ativo,

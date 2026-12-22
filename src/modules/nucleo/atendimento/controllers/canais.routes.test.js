@@ -8,7 +8,12 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { LIMITES_DO_CANAL } from '../constants.js';
-import { cadastrarCanal, editarCanal, listarCanaisDoTenant } from '../services/canais.service.js';
+import {
+  cadastrarCanal,
+  editarCanal,
+  listarCanaisDoTenant,
+  vincularFilaDoCanal,
+} from '../services/canais.service.js';
 
 /**
  * Testes de rota do cadastro de canais: autenticação, módulo, flag, papel e
@@ -37,6 +42,7 @@ vi.mock('../services/canais.service.js', () => ({
   listarCanaisDoTenant: vi.fn(),
   cadastrarCanal: vi.fn(),
   editarCanal: vi.fn(),
+  vincularFilaDoCanal: vi.fn(),
 }));
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -277,4 +283,46 @@ describe('PUT /atendimento/canais/:id', () => {
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(editarCanal).not.toHaveBeenCalled();
   });
+});
+
+describe('PUT /atendimento/canais/:id/fila (S3-C06)', () => {
+  const FILA = '00000000-0000-4000-8000-0000000000f1';
+  const COM_INBOX = [...COM_FLAG, { featureKey: 'atendimento.inbox' }];
+
+  /** @param {unknown} payload @param {string} [token] */
+  const vincular = (payload, token = tokenDono) =>
+    app.inject({ method: 'PUT', url: `${URL}/${CANAL}/fila`, headers: autorizado(token), payload });
+
+  beforeEach(() => {
+    findManyFeatures.mockResolvedValue(COM_INBOX);
+    vincularFilaDoCanal.mockResolvedValue({ id: CANAL });
+  });
+
+  it.each([[{ filaId: FILA }], [{ filaId: null }]])('o DONO grava %o', async (corpo) => {
+    expect((await vincular(corpo)).statusCode).toBe(HTTP_STATUS.OK);
+    expect(vincularFilaDoCanal).toHaveBeenCalledWith(TENANT, CANAL, corpo);
+  });
+
+  it.each([
+    ['MASTER', () => tokenMaster],
+    ['OPERADOR', () => tokenOperador],
+  ])('%s não vincula', async (_papel, token) => {
+    expect((await vincular({ filaId: FILA }, token())).statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(vincularFilaDoCanal).not.toHaveBeenCalled();
+  });
+
+  it('sem a flag do inbox → 403', async () => {
+    findManyFeatures.mockResolvedValue(COM_FLAG);
+
+    expect((await vincular({ filaId: FILA })).statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(vincularFilaDoCanal).not.toHaveBeenCalled();
+  });
+
+  it.each([[{}], [{ filaId: 'x' }], [{ filaId: FILA, tenantId: TENANT }]])(
+    'corpo inválido %o → 400',
+    async (corpo) => {
+      expect((await vincular(corpo)).statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+      expect(vincularFilaDoCanal).not.toHaveBeenCalled();
+    },
+  );
 });

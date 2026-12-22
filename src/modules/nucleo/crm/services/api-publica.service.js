@@ -58,6 +58,7 @@ import {
   MOTIVOS_SEM_MARKETING,
   OPCAO_DE_ORIGEM_DO_ANUNCIO,
   ORIGEM_DA_EXTRACAO,
+  ORIGEM_DO_AGENDAMENTO_PELO_LINK,
   ORIGEM_DO_CANAL,
   ORIGENS_ATOR,
   SITUACOES_DA_PESSOA_NA_API,
@@ -75,6 +76,7 @@ import {
   idDaOportunidadeSchema,
   idDaPessoaSchema,
   idDoFormularioSchema,
+  identificarOuCriarPessoaPeloAgendamentoSchema,
   identificarOuCriarPessoaSchema,
   identificarPessoaSchema,
   lerContextoSchema,
@@ -450,7 +452,12 @@ export async function identificarOuCriarPessoa(ator, entrada) {
   const { normalizado, chave } = telefoneDaEntrada(telefone);
 
   const resultado = await comTravaDoTelefone(tenantId, chave, async () => {
-    const achada = await acharOuCriar(ator, { canal, nome, normalizado, chave });
+    const achada = await acharOuCriar(ator, {
+      origemDoRegistro: ORIGEM_DO_CANAL[canal],
+      nome,
+      normalizado,
+      chave,
+    });
 
     if (origem && achada.pessoaId) {
       await gravarOrigemDaPessoa(tenantId, achada.pessoaId, {
@@ -471,6 +478,38 @@ export async function identificarOuCriarPessoa(ator, entrada) {
 }
 
 /**
+ * S3-B01: a pessoa do link público de autoagendamento da agenda, pelo telefone, como a entrada
+ * do canal (mesma trava do telefone e mesma regra de duplicidade), mas com origem `formulario`.
+ * Quem chama não aprende se a pessoa já existia: o retorno só serve para a agenda gravar o id. O
+ * nome digitado na página só vale para a pessoa nova; a que já existe não muda (ninguém troca o
+ * nome de outro cliente pelo link). Mais de uma pessoa com o telefone e regra que só avisa:
+ * `pessoaId: null` (nunca se escolhe entre elas).
+ *
+ * @param {Ator} ator
+ * @param {{ telefone: string, nome: string }} entrada
+ * @returns {Promise<{ pessoaId: string | null }>}
+ */
+export async function identificarOuCriarPessoaPeloAgendamento(ator, entrada) {
+  const { tenantId } = await validarAtor(ator);
+  const { telefone, nome } = validar(identificarOuCriarPessoaPeloAgendamentoSchema, entrada);
+  const { normalizado, chave } = telefoneDaEntrada(telefone);
+  const resultado = await comTravaDoTelefone(tenantId, chave, () =>
+    acharOuCriar(ator, {
+      origemDoRegistro: ORIGEM_DO_AGENDAMENTO_PELO_LINK,
+      nome,
+      normalizado,
+      chave,
+    }),
+  );
+
+  if (!resultado.travado) {
+    throw erroDeConflito('telefone', MENSAGENS_API_PUBLICA.TELEFONE_OCUPADO);
+  }
+
+  return { pessoaId: resultado.valor.pessoaId ?? null };
+}
+
+/**
  * As opções da lista "Origem do lead" que a origem pode ocupar, da preferida para a outra: o
  * anúncio vira "Tráfego pago"; o código do link, a opção de mesma chave (`site-botao` ou
  * `site_botao`).
@@ -487,9 +526,9 @@ function opcoesDeOrigem(codigo) {
  * O que roda com a trava do telefone.
  *
  * @param {Ator} ator
- * @param {{ canal: string, nome?: string, normalizado: string, chave: string }} pedido
+ * @param {{ origemDoRegistro: string, nome?: string, normalizado: string, chave: string }} pedido
  */
-async function acharOuCriar(ator, { canal, nome, normalizado, chave }) {
+async function acharOuCriar(ator, { origemDoRegistro, nome, normalizado, chave }) {
   const { tenantId, usuarioId, papel } = ator;
   const existentes = await buscarPessoasPorChaveDeTelefone(tenantId, chave);
 
@@ -510,7 +549,7 @@ async function acharOuCriar(ator, { canal, nome, normalizado, chave }) {
       usuarioId,
       {
         papel,
-        origem: ORIGEM_DO_CANAL[canal],
+        origem: origemDoRegistro,
         semPermissaoPorCampo: CAMPOS_DA_CRIACAO_PELO_CANAL,
         semObrigatoriedade: true,
       },

@@ -21,11 +21,15 @@ const crm = vi.hoisted(() => ({
   criarTarefa: vi.fn(),
   podeReceberMarketing: vi.fn(),
   etapasAbertasDaPessoa: vi.fn(),
+  dataDoCampoDaPessoa: vi.fn(),
 }));
 const atendimento = vi.hoisted(() => ({
   enviarTemplateAutomatico: vi.fn(),
+  pessoaComContatoBloqueado: vi.fn(),
   listarConversasSemResposta: vi.fn(),
   situacaoDaConversaSemResposta: vi.fn(),
+  ultimasMensagensDoCliente: vi.fn(async () => []),
+  proximaAberturaDoAtendimento: vi.fn(async () => null),
 }));
 const configuracao = vi.hoisted(() => ({ valor: {}, atualizadoPor: null, ativo: true }));
 
@@ -190,6 +194,7 @@ describe('motor dos gatilhos de etapa (teste 10)', () => {
     crm.etapasAbertasDaPessoa.mockResolvedValue([]);
     atendimento.listarConversasSemResposta.mockResolvedValue([]);
     atendimento.situacaoDaConversaSemResposta.mockResolvedValue('sem_resposta');
+    atendimento.pessoaComContatoBloqueado.mockResolvedValue(false);
 
     atendimento.enviarTemplateAutomatico.mockResolvedValue({
       enviado: true,
@@ -230,6 +235,22 @@ describe('motor dos gatilhos de etapa (teste 10)', () => {
     expect(crm.criarTarefa).toHaveBeenCalledTimes(1);
     expect(atendimento.enviarTemplateAutomatico).toHaveBeenCalledTimes(1);
     expect(banco.linhas).toHaveLength(DUAS_ACOES);
+  });
+
+  it('contato bloqueado pela equipe: nem tarefa nem mensagem; as duas ficam puladas pelo mesmo motivo', async () => {
+    configurar([gatilho([tarefa(), mensagem()])]);
+    atendimento.pessoaComContatoBloqueado.mockResolvedValue(true);
+
+    await tratarEventoDoCrm(evento(), { tenantId });
+
+    expect(atendimento.pessoaComContatoBloqueado).toHaveBeenCalledWith(tenantId, pessoaId);
+    expect(crm.criarTarefa).not.toHaveBeenCalled();
+    expect(atendimento.enviarTemplateAutomatico).not.toHaveBeenCalled();
+
+    expect(estados()).toEqual([
+      ['criar_tarefa', E.PULADA, MOTIVOS.CONTATO_BLOQUEADO],
+      ['enviar_template', E.PULADA, MOTIVOS.CONTATO_BLOQUEADO],
+    ]);
   });
 
   it('respeita opt-out: a mensagem não sai, a tarefa sim', async () => {

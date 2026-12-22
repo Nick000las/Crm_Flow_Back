@@ -71,6 +71,9 @@ import {
  *   desconto acima do teto são recusados. Obrigatória quando `concedeDesconto`
  * @property {boolean} [concedeDesconto]  a ferramenta dá desconto (VEN-08): só libera com teto de
  *   desconto definido pelo dono; sem teto, nunca roda (`sem_teto_de_desconto`)
+ * @property {(entrada: any) => string[]} [assuntos]  S3-A07: os assuntos com nível próprio na tela
+ *   (`informar_preco`, `aplicar_desconto`) que ESTE pedido toca (ex.: orçamento com desconto). O
+ *   nível do assunto só restringe o do pedido; "Bloqueado" no assunto transborda
  * @property {boolean} [leitura]  S2-B05: só lê, sem efeito nenhum (não grava, não envia, não
  *   segura nada). Liberada em "Faz sozinho", entra no laço de leitura: o resultado volta ao modelo
  *   na mesma rodada. Exige `reversivel`, `idempotente`, sem `acaoC2`, sem valores e sem desconto
@@ -104,6 +107,7 @@ const definicaoSchema = z
     contextoDoResumo: z.function().optional(),
     valores: z.function().optional(),
     concedeDesconto: z.boolean().optional(),
+    assuntos: z.function().optional(),
     leitura: z.boolean().optional(),
   })
   .strict()
@@ -119,6 +123,7 @@ const definicaoSchema = z
         !definicao.acaoC2 &&
         !definicao.valores &&
         !definicao.concedeDesconto &&
+        !definicao.assuntos &&
         !definicao.confirmacaoObrigatoria),
     { path: ['leitura'], message: 'ferramenta de leitura não tem efeito nem confirmação' },
   );
@@ -141,8 +146,8 @@ export function menorAutonomia(a, b) {
  *
  * @param {DefinicaoDeFerramenta} definicao
  * @returns {Readonly<Required<Omit<DefinicaoDeFerramenta,
- *   'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores' | 'contextoDoResumo'>> &
- *   Pick<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores' | 'contextoDoResumo'>>}
+ *   'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores' | 'contextoDoResumo' | 'assuntos'>> &
+ *   Pick<DefinicaoDeFerramenta, 'resumoParaHumano' | 'confirmacaoObrigatoria' | 'valores' | 'contextoDoResumo' | 'assuntos'>>}
  */
 export function definirFerramenta(definicao) {
   const lida = definicaoSchema.safeParse(definicao);
@@ -175,6 +180,7 @@ export function definirFerramenta(definicao) {
     resumoParaHumano: definicao.resumoParaHumano,
     contextoDoResumo: definicao.contextoDoResumo,
     valores: definicao.valores,
+    assuntos: definicao.assuntos,
     concedeDesconto: valida.concedeDesconto ?? false,
     leitura: valida.leitura ?? false,
   });

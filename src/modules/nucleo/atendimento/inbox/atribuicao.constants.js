@@ -7,6 +7,10 @@ import { ROLES } from '#shared/constants/index.js';
 export const TIPOS_DE_EVENTO_DA_CONVERSA = Object.freeze({
   ATRIBUICAO: 'atribuicao',
   TRANSFERENCIA: 'transferencia',
+  /** S3-C02: a atribuição feita pelo roteamento (sem autor; a nota diz carteira ou fila). */
+  ROTEAMENTO: 'roteamento',
+  /** S3-C05: voltou para a fila por falta de resposta no prazo (sem autor e sem novo dono). */
+  REENCAMINHAMENTO: 'reencaminhamento',
 });
 
 /** Tamanho máximo da nota da transferência (caracteres). */

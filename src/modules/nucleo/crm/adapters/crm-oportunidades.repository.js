@@ -1176,3 +1176,35 @@ export function moverOportunidadeDeFunil(tenantId, id, pipelineId, montar, { aut
     });
   });
 }
+
+/**
+ * S3-A02: ids dos negócios em aberto da pessoa (não arquivados, fora da lixeira), de qualquer
+ * funil.
+ *
+ * @param {string} tenantId
+ * @param {string} leadId
+ * @param {number} limite
+ * @returns {Promise<string[]>}
+ */
+export function listarIdsDeOportunidadesAbertas(tenantId, leadId, limite) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = /** @type {{ id: string }[]} */ (
+      await tx.$queryRaw`
+        SELECT
+          d.id::text AS id
+        FROM
+          modulo_crm.crm_deal d
+        WHERE
+          d.tenant_id = ${tenantId}::uuid
+          AND d.lead_id = ${leadId}::uuid
+          AND d.status_category = ${CATEGORIAS_STATUS.ABERTO}
+          AND d.deleted_at IS NULL
+          AND d.archived_at IS NULL
+        LIMIT
+          ${limite}::int
+      `
+    );
+
+    return linhas.map((linha) => linha.id);
+  });
+}

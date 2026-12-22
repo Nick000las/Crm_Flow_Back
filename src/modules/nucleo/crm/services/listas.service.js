@@ -167,6 +167,11 @@ export async function atualizarOpcao(tenantId, kind, opcaoId, mudancas, { pipeli
   );
 
   validarDiasParaEsfriar(kind, mudancas.category ?? atual.category, mudancas.staleDays);
+
+  if (mudancas.textoPublico !== undefined && kind !== TIPOS_LISTA.STATUS) {
+    throw erroDeValidacao('textoPublico', 'Só a lista de etapas tem texto para o cliente');
+  }
+
   await garantirCategoriaLivre(tenantId, kind, atual, mudancas.category, pipelineId);
 
   const depois = { ...atual, ...(mudancas.category && { category: mudancas.category }) };

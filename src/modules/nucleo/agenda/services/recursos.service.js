@@ -15,6 +15,7 @@ import {
 import { recursoTemReservas } from '../adapters/agenda-reservas.repository.js';
 import { TIPOS_RECURSO } from '../constants.js';
 import {
+  erroEnderecoSoParaUnidade,
   erroNomeDeRecursoEmUso,
   erroRecursoComReservas,
   erroRecursoNaoEncontrado,
@@ -33,6 +34,8 @@ import { deslocamentoDaPagina, montarPagina } from './paginacao.js';
  * @property {string | null} descricao
  * @property {string | null} usuarioId  usuário do sistema que é este profissional
  * @property {string | null} unidadeId  a unidade a que pertence (profissional ou sala)
+ * @property {string | null} endereco  só na unidade
+ * @property {string | null} linkDoMapa  só na unidade, sempre https
  * @property {boolean} ativo
  * @property {string} criadoEm
  * @property {string} atualizadoEm
@@ -50,6 +53,8 @@ export function formatarRecurso(linha) {
     descricao: linha.descricao,
     usuarioId: linha.usuario_id,
     unidadeId: linha.unidade_id,
+    endereco: linha.endereco,
+    linkDoMapa: linha.link_do_mapa,
     ativo: linha.ativo,
     criadoEm: new Date(linha.created_at).toISOString(),
     atualizadoEm: new Date(linha.updated_at).toISOString(),
@@ -57,7 +62,11 @@ export function formatarRecurso(linha) {
 }
 
 /** Garante que a unidade e o usuário informados são válidos para o tipo do recurso. */
-async function validarVinculos(tenantId, { tipo, usuarioId, unidadeId }) {
+async function validarVinculos(tenantId, { tipo, usuarioId, unidadeId, endereco, linkDoMapa }) {
+  if ((endereco || linkDoMapa) && tipo !== TIPOS_RECURSO.UNIDADE) {
+    throw erroEnderecoSoParaUnidade();
+  }
+
   if (usuarioId) {
     if (tipo !== TIPOS_RECURSO.PROFISSIONAL) {
       throw erroUsuarioSoParaProfissional();
@@ -122,7 +131,8 @@ export async function obterRecurso(tenantId, recursoId) {
 /**
  * @param {string} tenantId
  * @param {{ tipo: string, nome: string, descricao: string | null, usuarioId: string | null,
- *   unidadeId: string | null, ativo: boolean }} dados
+ *   unidadeId: string | null, endereco?: string | null, linkDoMapa?: string | null,
+ *   ativo: boolean }} dados
  * @returns {Promise<RecursoDaAgenda>}
  */
 export async function criarRecurso(tenantId, dados) {
@@ -138,7 +148,8 @@ export async function criarRecurso(tenantId, dados) {
  * @param {string} tenantId
  * @param {string} recursoId
  * @param {{ nome?: string, descricao?: string | null, usuarioId?: string | null,
- *   unidadeId?: string | null, ativo?: boolean }} mudancas
+ *   unidadeId?: string | null, endereco?: string | null, linkDoMapa?: string | null,
+ *   ativo?: boolean }} mudancas
  * @returns {Promise<RecursoDaAgenda>}
  */
 export async function editarRecurso(tenantId, recursoId, mudancas) {
@@ -153,6 +164,8 @@ export async function editarRecurso(tenantId, recursoId, mudancas) {
     descricao: mudancas.descricao === undefined ? atual.descricao : mudancas.descricao,
     usuarioId: mudancas.usuarioId === undefined ? atual.usuario_id : mudancas.usuarioId,
     unidadeId: mudancas.unidadeId === undefined ? atual.unidade_id : mudancas.unidadeId,
+    endereco: mudancas.endereco === undefined ? atual.endereco : mudancas.endereco,
+    linkDoMapa: mudancas.linkDoMapa === undefined ? atual.link_do_mapa : mudancas.linkDoMapa,
     ativo: mudancas.ativo ?? atual.ativo,
   };
 

@@ -1,6 +1,6 @@
 /**
  * @file Os lembretes da agenda (S2-B06 e S2-B07, C14 v1.3): confirmação da reserva, lembrete com
- * botões "Confirmo" e "Quero remarcar" e anamnese antes da consulta. Um job periódico (no worker
+ * botões "Confirmo" e "Quero remarcar" (24 h, 2 h ou os dois) e anamnese, enviada já na confirmação. Um job periódico (no worker
  * da agenda) olha só as reservas CONFIRMADAS que começam numa janela curta (consulta indexada) e
  * envia o que está na hora, pela conversa do cliente: texto ou botões dentro da janela de 24 h e
  * TEMPLATE de utilidade (nome e variáveis do dono) fora dela; sem template, o lembrete fica
@@ -17,6 +17,7 @@ import { obterApiPublica } from '#core/registry/modules.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
 import { buscarUsuarioBot } from '#core/tenant/usuario-bot.js';
+import { LIMITES_DO_WHATSAPP } from '#modules/nucleo/atendimento/canais/constants.js';
 import { lerHorarioGravado } from '#modules/nucleo/atendimento/conhecimento/adapters/horario.repository.js';
 import { expandirFeriados } from '#modules/nucleo/atendimento/conhecimento/feriados.js';
 import {
@@ -30,12 +31,15 @@ import {
   TIPOS_DE_ENVIO,
 } from '#modules/nucleo/atendimento/constants.js';
 import { janelaEstaAberta } from '#modules/nucleo/atendimento/envio/janela.js';
+import { pessoaComContatoBloqueado } from '#modules/nucleo/atendimento/envio/services/envio-automatico.service.js';
 import { janelaDaConversaGravada } from '#modules/nucleo/atendimento/envio/services/janela.service.js';
 import { dataCurta } from '#modules/nucleo/atendimento/formularios/regras.js';
 import {
   enviarConviteAgendado,
   situacaoDoFormularioDesde,
 } from '#modules/nucleo/atendimento/formularios/services/formularios-da-conversa.service.js';
+import { TIPOS_DE_ENVIO_AUTOMATICO } from '#modules/nucleo/atendimento/qualidade/constants.js';
+import { envioAutomaticoPausado } from '#modules/nucleo/atendimento/qualidade/services/qualidade.service.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
@@ -51,6 +55,7 @@ import {
   tenantsComLembretePendente,
 } from '../adapters/lembretes.repository.js';
 import {
+  ANTECEDENCIAS_DO_LEMBRETE,
   DEPENDENCIAS_DA_AGENDA,
   ESTADOS_DO_LEMBRETE as E,
   FORMAS_DO_ENVIO,
@@ -63,9 +68,11 @@ import {
 import { provedorPadrao } from '../provedor.js';
 import {
   anamneseDaReserva,
+  comOsDadosDoLocal,
   estaNaHora,
   horarioDeEnvio,
   horasDoLembrete,
+  lembretesDaConfiguracao,
   mensagemComBotoes,
   mensagemDeTemplate,
   momentoDoEnvio,
@@ -73,10 +80,15 @@ import {
   textoDaAnamnese,
   textoDaConfirmacao,
   textoDoLembrete,
+  textoDoLembreteJaConfirmado,
 } from '../regras.js';
 import { carregarConfiguracao } from './configuracao.service.js';
 
 const MS_POR_HORA = 3_600_000;
+const MS_POR_MINUTO = 60_000;
+
+/** @param {string} tipo */
+const ehLembrete = (tipo) => tipo === T.LEMBRETE || tipo === T.LEMBRETE_2H;
 
 /**
  * @typedef {import('../provedor.js').ProvedorDeLembretes} ProvedorDeLembretes
@@ -114,7 +126,7 @@ function codigoDoErro(erro) {
  *
  * @param {string} tenantId
  */
-async function tenantAtivo(tenantId) {
+export async function tenantAtivo(tenantId) {
   const [atendimento, agenda, whatsapp, base] = await Promise.all([
     moduloAtivo(tenantId, MODULO_ATENDIMENTO),
     moduloAtivo(tenantId, DEPENDENCIAS_DA_AGENDA.MODULO),
@@ -132,7 +144,7 @@ async function tenantAtivo(tenantId) {
  * @param {string} fuso
  * @param {Date} agora
  */
-async function horarioDoTenant(tenantId, fuso, agora) {
+export async function horarioDoTenant(tenantId, fuso, agora) {
   const gravado = await lerHorarioGravado(tenantId);
   const porDia = new Map();
 
@@ -159,7 +171,7 @@ async function horarioDoTenant(tenantId, fuso, agora) {
  * @param {string} tenantId
  * @param {string | null} configuradoPorId
  */
-async function atorDoSistema(tenantId, configuradoPorId) {
+export async function atorDoSistema(tenantId, configuradoPorId) {
   if (configuradoPorId) {
     const usuario = await buscarUsuarioDoTenant(tenantId, configuradoPorId);
 
@@ -180,7 +192,7 @@ async function atorDoSistema(tenantId, configuradoPorId) {
  * @param {string} pessoaId
  * @param {{ tenantId: string, usuarioId: string, papel: string, origem: string } | null} ator
  */
-async function nomeDaPessoa(tenantId, pessoaId, ator) {
+export async function nomeDaPessoa(tenantId, pessoaId, ator) {
   if (!ator) {
     return null;
   }
@@ -203,7 +215,7 @@ async function nomeDaPessoa(tenantId, pessoaId, ator) {
  * @param {string} pessoaId
  * @returns {Promise<string | null>}  o motivo, ou `null` se pode
  */
-async function motivoDeNaoReceber(tenantId, pessoaId) {
+export async function motivoDeNaoReceber(tenantId, pessoaId) {
   try {
     const { permitido, motivo } = await apiDoCrm().podeReceberMarketing(tenantId, pessoaId);
 
@@ -219,6 +231,44 @@ async function motivoDeNaoReceber(tenantId, pessoaId) {
 
     throw erro;
   }
+}
+
+/**
+ * Com as duas antecedências, o outro lembrete da mesma reserva decide se este ainda sai: o de 24 h
+ * não sai depois do de 2 h, e o de 2 h não sai logo atrás do de 24 h (reserva marcada em cima da
+ * hora ou horário de envio que juntou os dois). Enquanto o de 24 h está saindo, o de 2 h espera.
+ *
+ * @param {{ tenantId: string, tipo: string, reserva: Reserva, agora: Date }} pedido
+ * @returns {Promise<Resultado | null>}  `null` se pode sair
+ */
+async function barradoPeloOutroLembrete({ tenantId, tipo, reserva, agora }) {
+  const outroTipo = tipo === T.LEMBRETE ? T.LEMBRETE_2H : T.LEMBRETE;
+  const inicio = new Date(reserva.inicio).getTime();
+  const outro = (await listarLembretesDasReservas(tenantId, [reserva.id])).find(
+    (linha) => linha.tipo === outroTipo && new Date(linha.inicio_da_reserva).getTime() === inicio,
+  );
+
+  if (tipo === T.LEMBRETE) {
+    return outro?.estado === E.ENVIADO ? { estado: E.NAO_ENVIADO, motivo: M.JA_ENVIADA } : null;
+  }
+
+  if (inicio - agora.getTime() < L.MARGEM_ANTES_DA_RESERVA_MIN * MS_POR_MINUTO) {
+    return { estado: E.NAO_ENVIADO, motivo: M.SEM_HORARIO_DE_ENVIO };
+  }
+
+  if (outro?.estado === E.TENTANDO) {
+    return {
+      estado: E.TENTANDO,
+      motivo: null,
+      proximaTentativaEm: new Date(agora.getTime() + L.ESPERA_BASE_MS),
+    };
+  }
+
+  const intervalo = L.INTERVALO_MINIMO_ENTRE_LEMBRETES_H * MS_POR_HORA;
+
+  return outro?.enviado_em && agora.getTime() - new Date(outro.enviado_em).getTime() < intervalo
+    ? { estado: E.NAO_ENVIADO, motivo: M.JA_ENVIADA }
+    : null;
 }
 
 /**
@@ -248,6 +298,12 @@ const aguardandoAJanela = (agora) => ({
   estado: E.NAO_ENVIADO,
   motivo: M.JANELA_FECHADA,
   proximaTentativaEm: new Date(agora.getTime() + L.ESPERA_DA_JANELA_FECHADA_MS),
+});
+
+/** Número pausado pela qualidade (S3-D04): espera como a janela fechada. @param {Date} agora */
+const aguardandoONumero = (agora) => ({
+  ...aguardandoAJanela(agora),
+  motivo: M.NUMERO_PAUSADO,
 });
 
 /**
@@ -291,6 +347,15 @@ async function enviar(provedor, pedido) {
   return { saiu, mensagemId: resultado.mensagemId ?? null };
 }
 
+/** @param {{ tipo: string, soAviso: boolean, contexto: import('../regras.js').ContextoDaMensagem }} pedido */
+function textoDaMensagem({ tipo, soAviso, contexto }) {
+  if (soAviso) {
+    return textoDoLembreteJaConfirmado(contexto);
+  }
+
+  return ehLembrete(tipo) ? textoDoLembrete(contexto) : textoDaConfirmacao(contexto);
+}
+
 /**
  * Decide e envia um lembrete que já foi pego (a linha é nossa). Nunca lança por regra de negócio:
  * devolve o que gravar. Erro inesperado do banco ou do CRM sobe (a rodada trata como falha
@@ -320,7 +385,7 @@ async function decidirEEnviar({ tenantId, tipo, linha, reserva, dados, agora, pr
 
   if (
     (tipo === T.CONFIRMACAO && !configuracao.confirmacaoAtiva) ||
-    (tipo === T.LEMBRETE && horasDoLembrete(configuracao) === null)
+    (ehLembrete(tipo) && !lembretesDaConfiguracao(configuracao).some(([ligado]) => ligado === tipo))
   ) {
     return { estado: E.NAO_ENVIADO, motivo: M.DESLIGADO };
   }
@@ -342,6 +407,19 @@ async function decidirEEnviar({ tenantId, tipo, linha, reserva, dados, agora, pr
     return { estado: E.NAO_ENVIADO, motivo: impedimento };
   }
 
+  // Contato bloqueado pela equipe: nada automático sai, e o link nem chega a ser gerado.
+  if (await pessoaComContatoBloqueado(tenantId, reserva.pessoaId)) {
+    return { estado: E.NAO_ENVIADO, motivo: M.CONTATO_BLOQUEADO };
+  }
+
+  if (ehLembrete(tipo) && configuracao.lembrete === ANTECEDENCIAS_DO_LEMBRETE.AS_DUAS) {
+    const barrado = await barradoPeloOutroLembrete({ tenantId, tipo, reserva, agora });
+
+    if (barrado) {
+      return barrado;
+    }
+  }
+
   const conversa = await buscarConversaDaPessoa(tenantId, reserva.pessoaId);
 
   if (!conversa) {
@@ -349,10 +427,21 @@ async function decidirEEnviar({ tenantId, tipo, linha, reserva, dados, agora, pr
   }
 
   const janelaAberta = janelaEstaAberta(janelaDaConversaGravada(conversa.janelaExpiraEm), agora);
-  const template = configuracao.templates[tipo];
+  const template = configuracao.templates[tipo === T.LEMBRETE_2H ? T.LEMBRETE : tipo];
 
   if (!janelaAberta && !template) {
     return { ...aguardandoAJanela(agora), conversaId: conversa.id };
+  }
+
+  // S3-D04: número em vermelho segura o template fora da janela; tenta de novo até a reserva.
+  const pausado = await envioAutomaticoPausado(tenantId, {
+    conversaId: conversa.id,
+    tipo: TIPOS_DE_ENVIO_AUTOMATICO.LEMBRETE,
+    janelaAberta,
+  });
+
+  if (pausado) {
+    return { ...aguardandoONumero(agora), conversaId: conversa.id };
   }
 
   const ator = await atorDoSistema(tenantId, configuracao.configuradoPorId);
@@ -360,6 +449,9 @@ async function decidirEEnviar({ tenantId, tipo, linha, reserva, dados, agora, pr
     nome: await nomeDaPessoa(tenantId, reserva.pessoaId, ator),
     servico: reserva.servicoNome,
     profissional: reserva.recursoNome,
+    endereco: reserva.endereco,
+    linkDoMapa: reserva.linkDoMapa,
+    instrucoesDePreparo: reserva.instrucoesDePreparo,
     data: reserva.data,
     hora: reserva.hora,
   };
@@ -388,22 +480,26 @@ async function decidirEEnviar({ tenantId, tipo, linha, reserva, dados, agora, pr
       });
     }
 
-    const texto = tipo === T.LEMBRETE ? textoDoLembrete(contexto) : textoDaConfirmacao(contexto);
-    const mensagem = janelaAberta
-      ? tipo === T.LEMBRETE
-        ? mensagemComBotoes({ texto, lembreteId: linha.id })
-        : { tipo: 'texto', texto }
-      : mensagemDeTemplate({
-          template,
-          contexto,
-          lembreteId: linha.id,
-          comBotoes: tipo === T.LEMBRETE,
-        });
-    const forma = !janelaAberta
-      ? FORMAS_DO_ENVIO.TEMPLATE
-      : tipo === T.LEMBRETE
-        ? FORMAS_DO_ENVIO.BOTOES
-        : FORMAS_DO_ENVIO.TEXTO;
+    // Quem confirmou no de 24 h recebe o de 2 h só como aviso (dentro da janela). Fora dela, o
+    // template aprovado é um só, com o texto e os botões dele.
+    const soAviso = tipo === T.LEMBRETE_2H && Boolean(reserva.confirmadaPeloClienteEm);
+    const comBotoes = ehLembrete(tipo);
+    const texto = textoDaMensagem({ tipo, soAviso, contexto });
+    // Endereço, mapa e preparo só no texto livre; o template da Meta sai como foi aprovado.
+    const { textoMax, corpoInterativoMax } = LIMITES_DO_WHATSAPP;
+    const limite = comBotoes && !soAviso ? corpoInterativoMax : textoMax;
+    const textoLivre = comOsDadosDoLocal(texto, contexto, limite);
+    let mensagem = { tipo: 'texto', texto: textoLivre };
+    let forma = FORMAS_DO_ENVIO.TEXTO;
+
+    if (!janelaAberta) {
+      mensagem = mensagemDeTemplate({ template, contexto, lembreteId: linha.id, comBotoes });
+      forma = FORMAS_DO_ENVIO.TEMPLATE;
+    } else if (comBotoes && !soAviso) {
+      mensagem = mensagemComBotoes({ texto: textoLivre, lembreteId: linha.id });
+      forma = FORMAS_DO_ENVIO.BOTOES;
+    }
+
     const { saiu, mensagemId } = await enviar(provedor, {
       ...pedidoBase,
       mensagem,
@@ -449,7 +545,13 @@ async function enviarAnamnese({
     tenantId,
     conversaId: conversa.id,
     formularioId: anamnese.formularioId,
-    desde: new Date(reserva.criadaEm),
+    // Várias reservas marcadas em seguida não viram vários links: vale o enviado nas últimas horas.
+    desde: new Date(
+      Math.min(
+        new Date(reserva.criadaEm).getTime(),
+        agora.getTime() - L.HORAS_SEM_REPETIR_A_ANAMNESE * MS_POR_HORA,
+      ),
+    ),
   });
 
   if (situacao === 'preenchida') {
@@ -684,12 +786,13 @@ export async function processarLembretesDoTenant(tenantId, opcoes = {}) {
     for (const reserva of reservas) {
       const inicio = new Date(reserva.inicio);
       const anamnese = anamneseDaReserva(configuracao, dados.servicos, reserva.servicoId);
+      /** @type {[string, number][]} */
       const candidatos = [
-        horasDoLembreteDoTenant > 0 ? [T.LEMBRETE, horasDoLembreteDoTenant] : null,
-        anamnese ? [T.ANAMNESE, anamnese.antecedenciaHoras] : null,
-      ].filter(Boolean);
+        ...lembretesDaConfiguracao(configuracao),
+        ...(anamnese ? [[T.ANAMNESE, anamnese.antecedenciaHoras]] : []),
+      ];
 
-      for (const [tipo, horas] of /** @type {[string, number][]} */ (candidatos)) {
+      for (const [tipo, horas] of candidatos) {
         if (jaTratada(reserva.id, tipo, reserva.inicio)) {
           continue;
         }
@@ -755,6 +858,41 @@ export async function enviarConfirmacaoDaReserva(tenantId, reservaId, opcoes = {
   }
 
   return tentar({ tenantId, tipo: T.CONFIRMACAO, reserva, dados, agora, provedor });
+}
+
+/**
+ * Anamnese logo na confirmação da reserva (S3-A06), uma vez só (a mesma linha que a rodada usa). Sem
+ * conversa ainda, não grava nada: a rodada tenta na antecedência configurada, como antes.
+ *
+ * @param {string} tenantId
+ * @param {string} reservaId
+ * @param {Opcoes} [opcoes]
+ */
+export async function enviarAnamneseDaReserva(tenantId, reservaId, opcoes = {}) {
+  const agora = opcoes.agora ?? new Date();
+  const provedor = opcoes.provedor ?? provedorPadrao;
+
+  if (!(await tenantAtivo(tenantId))) {
+    return { tentou: false };
+  }
+
+  const { itens } = await apiDaAgenda().reservasPorId(tenantId, { ids: [reservaId] });
+  const reserva = itens[0];
+
+  if (!reserva?.pessoaId || reserva.estado !== 'confirmada' || new Date(reserva.inicio) <= agora) {
+    return { tentou: false };
+  }
+
+  const dados = await carregarConfiguracao(tenantId);
+
+  if (
+    !anamneseDaReserva(dados.configuracao, dados.servicos, reserva.servicoId) ||
+    !(await buscarConversaDaPessoa(tenantId, reserva.pessoaId))
+  ) {
+    return { tentou: false };
+  }
+
+  return tentar({ tenantId, tipo: T.ANAMNESE, reserva, dados, agora, provedor });
 }
 
 /**

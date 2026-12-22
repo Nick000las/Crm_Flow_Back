@@ -7,9 +7,9 @@
  *   preço do catálogo e calcula os totais (centavos, no back). Id fora da lista oferecida (de outro
  *   tenant, inativo, sem preço fixo, inventado): `entrada_invalida`, nada é gravado.
  * - A pessoa vem da conversa (código), nunca do texto: "faça o orçamento da Maria" não muda nada.
- * - Desconto: dentro do teto do dono (S2-A10) segue a autonomia escolhida; acima do teto (ou sem
- *   teto) sempre vira pedido de aprovação, e só roda se quem aprova for um DONO ativo (a exceção
- *   fica registrada no orçamento com ele). OPERADOR aprovando: `desconto_acima_do_teto`.
+ * - Desconto: dentro do teto do dono (S2-A10) segue a autonomia escolhida, limitada pelo nível de
+ *   "Aplicar desconto" (S3-A07); acima do teto (ou sem teto) sempre vira pedido de aprovação,
+ *   e só roda se quem aprova for um DONO ativo (a exceção fica registrada no orçamento com ele). OPERADOR aprovando: `desconto_acima_do_teto`.
  * - Autonomia: padrão `sombra`; máximo `autonomo` (reversível: o orçamento é rascunho até o envio,
  *   que é outra ferramenta, sempre com aprovação). Não muda etapa nem cala o bot (decisão 7).
  * - Idempotência: o vínculo da chamada (0181) devolve o mesmo orçamento se a chamada repetir. Refaz
@@ -25,6 +25,7 @@ import {
   vinculoDaChamada,
 } from './adapters/orcamentos-do-bot.repository.js';
 import { apiDoCrm, pessoaDaConversa } from './api-do-crm.js';
+import { ASSUNTOS } from './assuntos.js';
 import { AUTONOMIAS, CODIGOS_DA_FERRAMENTA } from './constants.js';
 import { ErroDeFerramenta } from './erros.js';
 import {
@@ -135,6 +136,12 @@ const montarOrcamento = {
   reversivel: true,
   idempotente: true,
   timeoutMs: TEMPO_DAS_FERRAMENTAS_DO_ORCAMENTO.MONTAR_MS,
+
+  /**
+   * S3-A07: com desconto, o pedido também segue o nível de "Aplicar desconto" (só restringe). A
+   * entrada pode vir crua do modelo (checagem antes do schema): qualquer desconto informado conta.
+   */
+  assuntos: (dados) => (dados?.descontoPercentual ? [ASSUNTOS.APLICAR_DESCONTO] : []),
 
   /** Desconto acima do teto do dono (ou sem teto) sempre pede uma pessoa aprovando. */
   async confirmacaoObrigatoria(ctx) {

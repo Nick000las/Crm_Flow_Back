@@ -11,6 +11,10 @@ import {
   erroDeValidacao,
   erroNaoEncontrado,
 } from '#core/errors/app-error.js';
+import {
+  avisoDeLimite,
+  situacaoDosAtendentes,
+} from '#modules/nucleo/atendimento/roteamento/roteamento.publico.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
 import { HTTP_STATUS, ROLES } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
@@ -94,12 +98,30 @@ async function gravarTroca(leitor, troca) {
     ...(troca.esperadoId ? { responsavelAnteriorId: troca.esperadoId } : {}),
   });
 
+  const aviso = await avisoDeLimiteSemFalhar(leitor.tenantId, troca.paraUsuarioId);
+
   return {
     conversaId: troca.conversaId,
     responsavelId: troca.paraUsuarioId,
     eventoId,
     alterou: true,
+    // S3-C03 (EQP-04): a atribuição manual passa do limite, mas avisa.
+    ...(aviso ? { aviso } : {}),
   };
+}
+
+/**
+ * O aviso de limite do destino; falha na leitura não desfaz a troca já gravada (sem aviso).
+ *
+ * @param {string} tenantId
+ * @param {string} usuarioId
+ */
+async function avisoDeLimiteSemFalhar(tenantId, usuarioId) {
+  try {
+    return await avisoDeLimite(tenantId, usuarioId);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -209,5 +231,21 @@ const pessoa = (id, nome) => (id ? { id, nome: nome ?? null } : null);
 export async function destinosDaTransferencia(leitor) {
   exigirQuemAtribui(leitor);
 
-  return { itens: await listarDestinosPossiveis(leitor.tenantId) };
+  const [destinos, situacao] = await Promise.all([
+    listarDestinosPossiveis(leitor.tenantId),
+    situacaoDosAtendentes(leitor.tenantId).catch(() => null),
+  ]);
+
+  // S3-C03: com o roteamento ligado, a presença e a carga de cada um (só informação).
+  if (!situacao?.roteamentoAtivo) {
+    return { itens: destinos, roteamentoAtivo: false };
+  }
+
+  return {
+    roteamentoAtivo: true,
+    itens: destinos.map((destino) => ({
+      ...destino,
+      ...(situacao.porUsuario.get(destino.id) ?? {}),
+    })),
+  };
 }

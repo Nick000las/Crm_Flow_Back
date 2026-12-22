@@ -18,6 +18,7 @@ import { ARQUIVO_DISPONIVEL } from '#modules/nucleo/atendimento/envio/constants.
 import { motivoDoErro } from '#modules/nucleo/atendimento/envio/motivo-do-erro.js';
 import { janelaDaConversaGravada } from '#modules/nucleo/atendimento/envio/services/janela.service.js';
 import { listarEtiquetasDasConversas } from '#modules/nucleo/atendimento/etiquetas/adapters/etiquetas.repository.js';
+import { slaDasConversas } from '#modules/nucleo/atendimento/sla/services/selo.service.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import {
@@ -318,7 +319,7 @@ const iso = (data) => (data ? data.toISOString() : null);
  * @param {any} linha
  * @param {{ pessoas: Map<string, { nome: string | null, situacao: string }>, oportunidades: Map<string, object | null>, comTelefone: boolean, etiquetas: Map<string, object[]> }} contexto
  */
-function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etiquetas }) {
+function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etiquetas, sla }) {
   const pessoa = linha.pessoaId ? pessoas.get(linha.pessoaId) : undefined;
 
   return {
@@ -341,6 +342,8 @@ function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etique
     responsavel: linha.responsavelId
       ? { id: linha.responsavelId, nome: linha.responsavelNome ?? null }
       : null,
+    // S3-C01: a fila da conversa (posta pelo roteamento); `null` sem fila.
+    fila: linha.filaId ? { id: linha.filaId, nome: linha.filaNome ?? null } : null,
     ultimaMensagem: linha.ultimaId
       ? {
           id: linha.ultimaId,
@@ -366,6 +369,8 @@ function conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etique
     rascunhoPendenteId: linha.rascunhoPendenteId ?? null,
     // S2-A07 (INB-20): as etiquetas da conversa, por nome (inclui as desativadas depois de postas).
     etiquetas: etiquetas.get(linha.id) ?? [],
+    // S3-C04: os instantes do prazo de primeira resposta; `null` desligado ou sem espera.
+    sla: sla.get(linha.id) ?? null,
   };
 }
 
@@ -386,7 +391,7 @@ const statusDeSaida = (direcao, status) =>
  */
 async function conversasDaResposta(leitor, linhas) {
   const pessoaIds = linhas.map((linha) => linha.pessoaId).filter(Boolean);
-  const [pessoas, oportunidades, comTelefone, etiquetas] = await Promise.all([
+  const [pessoas, oportunidades, comTelefone, etiquetas, sla] = await Promise.all([
     pessoasDoCrm(leitor, pessoaIds),
     oportunidadesDoCrm(leitor, pessoaIds),
     telefoneVisivel(leitor),
@@ -394,10 +399,14 @@ async function conversasDaResposta(leitor, linhas) {
       leitor.tenantId,
       linhas.map((linha) => linha.id),
     ),
+    slaDasConversas(
+      leitor.tenantId,
+      linhas.map((linha) => linha.id),
+    ),
   ]);
 
   return linhas.map((linha) =>
-    conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etiquetas }),
+    conversaDaResposta(linha, { pessoas, oportunidades, comTelefone, etiquetas, sla }),
   );
 }
 
@@ -432,7 +441,7 @@ function pagina(linhas, limite, ordem) {
  * da busca nunca é registrado em log.
  *
  * @param {Leitor} leitor
- * @param {{ escopo: string, recorte?: string, status?: string[], etiquetas?: string[], etiquetasModo?: string, busca?: string, limite: number, cursor?: string }} filtro
+ * @param {{ escopo: string, recorte?: string, status?: string[], etiquetas?: string[], etiquetasModo?: string, fila?: string, busca?: string, limite: number, cursor?: string }} filtro
  * @returns {Promise<{ itens: object[], proximoCursor: string | null }>}
  */
 export async function listarConversas(leitor, filtro) {
@@ -452,6 +461,7 @@ export async function listarConversas(leitor, filtro) {
     situacao: filtro.situacao,
     etiquetas: filtro.etiquetas,
     etiquetasModo: filtro.etiquetasModo,
+    fila: filtro.fila,
     busca,
     posicao,
     quantos: filtro.limite + 1,

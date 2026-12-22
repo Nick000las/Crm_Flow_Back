@@ -53,6 +53,8 @@ import {
   origemDaEntrada,
 } from '../origem/origem-da-entrada.js';
 import { responderPesquisa } from '../pesquisa-de-satisfacao/services/pesquisa.service.js';
+import { avaliarErrosDoEnvio } from '../qualidade/services/qualidade.service.js';
+import { rotearConversaNova } from '../roteamento/roteamento.publico.js';
 import { ehWhatsappDeTeste } from '../testes-do-bot/whatsapp-de-teste.publico.js';
 import { avisarSemFalhar } from './avisar-conversa.service.js';
 import { avisarPessoaArquivada } from './avisar-pessoa-arquivada.service.js';
@@ -749,6 +751,12 @@ async function receberMensagem(contexto, mensagem) {
     mensagemId: gravada.mensagemId,
   });
 
+  // S3-C02 (TRA-08): a conversa que nasceu agora entra na fila e, se o bot não a atende, vai para
+  // o responsável do cliente ou para a fila. Só com o roteamento ligado; nunca lança.
+  if (gravada.inserida && gravada.conversa.criada) {
+    await rotearConversaNova({ tenantId, conversaId: gravada.conversa.id, canalId });
+  }
+
   // Rodada do bot (S1-C01), por fila, depois de gravar e de ligar a pessoa. Só a mensagem
   // nova (a repetida já teve o pedido) e nunca a palavra de saída (já tem a confirmação).
   if (gravada.inserida && !saidaAgora && (await seguePeloBot(contexto, gravada, mensagem))) {
@@ -857,6 +865,8 @@ export async function processarEntrada(value, { agora = new Date() } = {}) {
       relatorio.statusAtualizados += 1;
 
       await avisarSemFalhar(canal.tenantId, conversaId, TIPOS_DE_AVISO.STATUS, { mensagemId });
+      // S3-D04: recusa da Meta no status refaz a conta de erros do número (nunca lança).
+      await avaliarErrosDoEnvio(canal.tenantId, canal.id, mudanca.erroCodigo);
     }
   }
 

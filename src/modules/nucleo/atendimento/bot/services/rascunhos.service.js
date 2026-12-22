@@ -303,17 +303,18 @@ async function recusarDecisao(leitor, conversaId, rascunhoId) {
  * @param {Leitor} leitor
  * @param {string} conversaId
  * @param {{ responsavelId: string | null }} conversa
- * @returns {Promise<string | null>} o responsável depois
+ * @returns {Promise<{ responsavelId: string | null, aviso?: object }>} o responsável depois e, se
+ *   assumir passou do limite de conversas da pessoa (EQP-04), o aviso
  */
 async function assumirSeSemDono(leitor, conversaId, conversa) {
   if (conversa.responsavelId) {
-    return conversa.responsavelId;
+    return { responsavelId: conversa.responsavelId };
   }
 
   try {
-    const { responsavelId } = await atribuirConversa(leitor, conversaId, {});
+    const { responsavelId, aviso } = await atribuirConversa(leitor, conversaId, {});
 
-    return responsavelId;
+    return { responsavelId, ...(aviso ? { aviso } : {}) };
   } catch (erro) {
     if (!(erro instanceof AppError)) {
       throw erro;
@@ -321,7 +322,7 @@ async function assumirSeSemDono(leitor, conversaId, conversa) {
 
     const atual = await lerDonoDaConversa(leitor.tenantId, conversaId);
 
-    return atual?.responsavelId ?? null;
+    return { responsavelId: atual?.responsavelId ?? null };
   }
 }
 
@@ -428,7 +429,7 @@ async function decidirEnvio(leitor, { conversaId, rascunhoId, textoEditado }) {
     mensagemId: envio.mensagemId,
   });
 
-  const responsavelId = await assumirSeSemDono(leitor, conversaId, conversa);
+  const posseDaConversa = await assumirSeSemDono(leitor, conversaId, conversa);
 
   await avisarSemFalhar(leitor.tenantId, conversaId, TIPOS_DE_AVISO.RASCUNHO, { rascunhoId });
 
@@ -443,7 +444,7 @@ async function decidirEnvio(leitor, { conversaId, rascunhoId, textoEditado }) {
       erroCodigo: envio.erroCodigo,
       erroMotivo: motivoDoErro(envio.erroCodigo),
     },
-    responsavelId,
+    ...posseDaConversa,
   };
 }
 
@@ -515,11 +516,11 @@ export async function assumirRascunhoDaConversa(leitor, conversaId, rascunhoId) 
     );
   }
 
-  const responsavelId = await assumirSeSemDono(leitor, conversaId, conversa);
+  const posseDaConversa = await assumirSeSemDono(leitor, conversaId, conversa);
 
   await avisarSemFalhar(leitor.tenantId, conversaId, TIPOS_DE_AVISO.RASCUNHO, { rascunhoId });
 
   const linha = await lerRascunho(leitor.tenantId, { conversaId, rascunhoId });
 
-  return { rascunho: linha ? rascunhoDaResposta(linha) : null, responsavelId };
+  return { rascunho: linha ? rascunhoDaResposta(linha) : null, ...posseDaConversa };
 }

@@ -30,6 +30,9 @@ const PUBLICAM = Object.freeze({
   'bot/adapters/intencao.repository.js': 'conversa.intencao_definida',
   'adapters/anonimizacao.repository.js': 'conversa.resolvida (anonimização)',
   'inbox/adapters/situacao.repository.js': 'conversa.resolvida (resolução manual, origem pessoa)',
+  // A fila da conversa (`fila_id`) é atributo, como a origem: sem evento próprio.
+  'roteamento/adapters/roteamento.repository.js': 'conversa.atribuida (roteamento automático)',
+  'sla/adapters/sla.repository.js': 'conversa.atribuida (devolvida à fila por falta de resposta)',
 });
 
 /**

@@ -1,6 +1,7 @@
 /**
  * @file Adapter das filas BullMQ do módulo de atendimento.
  */
+import { createHash } from 'node:crypto';
 import { clearTimeout, setTimeout } from 'node:timers';
 
 import { Queue } from 'bullmq';
@@ -11,6 +12,7 @@ import { FILA_DO_BOT } from '../bot/constants.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '../constants.js';
 import { FILA_DE_ENVIO } from '../envio/constants.js';
 import { FILA_DE_LEITURA_DE_IMAGEM } from '../imagens/constants.js';
+import { JOB_DA_QUALIDADE_DO_NUMERO } from '../qualidade/constants.js';
 import { JOB_DO_STATUS_DE_TEMPLATE } from '../templates/constants.js';
 import { FILA_DE_TRANSCRICAO } from '../transcricao/constants.js';
 
@@ -105,6 +107,34 @@ export async function enfileirarStatusDeTemplates(itens) {
         name: JOB_DO_STATUS_DE_TEMPLATE,
         data,
         opts: {
+          attempts: FILA_DE_ENTRADA.TENTATIVAS,
+          backoff: { type: 'exponential', delay: FILA_DE_ENTRADA.ESPERA_INICIAL_MS },
+          removeOnComplete: { count: FILA_DE_ENTRADA.MANTER_CONCLUIDOS },
+          removeOnFail: { count: FILA_DE_ENTRADA.MANTER_FALHOS },
+        },
+      })),
+    ),
+    FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,
+  );
+}
+
+/**
+ * Qualidade do número (S3-D04, `phone_number_quality_update`): job próprio na fila de entrada.
+ * `jobId` = hash do evento: o mesmo evento repetido pela Meta não entra duas vezes enquanto o job
+ * existe (e, se entrar, aplicar é idempotente).
+ *
+ * @param {{ wabaId: unknown, eventoEm: unknown, recebidoEm: number, value: object }[]} itens
+ */
+export async function enfileirarEventosDeQualidade(itens) {
+  await comLimite(
+    obterFila(FILA_DE_ENTRADA.NOME).addBulk(
+      itens.map((data) => ({
+        name: JOB_DA_QUALIDADE_DO_NUMERO,
+        data,
+        opts: {
+          jobId: `qualidade_${createHash('sha256')
+            .update(JSON.stringify([data.wabaId, data.eventoEm, data.value]))
+            .digest('hex')}`,
           attempts: FILA_DE_ENTRADA.TENTATIVAS,
           backoff: { type: 'exponential', delay: FILA_DE_ENTRADA.ESPERA_INICIAL_MS },
           removeOnComplete: { count: FILA_DE_ENTRADA.MANTER_CONCLUIDOS },

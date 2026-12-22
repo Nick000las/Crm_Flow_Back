@@ -12,8 +12,14 @@
  * cheio) NÃO é falha: a saída diz `agendado: false`, o motivo em linguagem do cliente e até três
  * horários livres próximos.
  *
- * Decisão 7: agendar não muda a etapa do negócio nem o estado do bot (a ferramenta nem fala com
- * o CRM). Autonomia: padrão "Pede minha aprovação", teto "Faz sozinho": a reserva pendente é
+ * S3-A02: a reserva guarda o negócio da pessoa quando há exatamente um em aberto (com nenhum ou
+ * vários, fica sem vínculo). É a única conversa da ferramenta com o CRM, e só de leitura.
+ *
+ * S3-A05 (AG-07): serviço, unidade e profissional pelo nome como na consulta
+ * (`resolverEscolhaDaAgenda`). Ambíguo, inexistente ou que não atende: não reserva e a saída traz
+ * `escolha`. Sem profissional, o primeiro livre no horário entre os da unidade escolhida.
+ *
+ * Decisão 7: agendar não muda a etapa do negócio nem o estado do bot. Autonomia: padrão "Pede minha aprovação", teto "Faz sozinho": a reserva pendente é
  * reversível (vence sozinha ou se cancela, sem nada enviado ao cliente pela ferramenta). No
  * piloto (conversa em modo sombra) vira sugestão de qualquer jeito.
  */
@@ -33,9 +39,10 @@ import {
   MOTIVOS_DA_RECUSA,
   NOMES_DAS_FERRAMENTAS_DA_AGENDA,
 } from './agenda/constants.js';
+import { esquemaDaEscolha, textoDaEscolha } from './agenda/escolha-do-bot.js';
 import { buscarAlternativas, mesmoHorario, textoDaRecusa } from './agenda/horarios-do-bot.js';
 import { outrasPendentesDaConversa, vincularAConversa } from './agenda/reservas-da-conversa.js';
-import { pessoaDaConversa } from './api-do-crm.js';
+import { oportunidadeDoAgendamento, pessoaDaConversa } from './api-do-crm.js';
 import { AUTONOMIAS, CODIGOS_DA_FERRAMENTA } from './constants.js';
 import { ErroDeFerramenta } from './erros.js';
 
@@ -47,7 +54,8 @@ const entrada = z.object({
   servico: nome.optional().describe('o serviço, pelo nome (dá a duração)'),
   profissional: nome
     .optional()
-    .describe('o profissional, a sala ou a unidade, pelo nome; sem ele, o primeiro livre'),
+    .describe('o profissional ou a sala, pelo nome; sem ele, o primeiro livre'),
+  unidade: nome.optional().describe('a unidade (endereço/filial), pelo nome'),
   inicio: z
     .string()
     .regex(FORMATO_DO_HORARIO)
@@ -74,6 +82,7 @@ const saida = z.object({
   motivo: z.enum(MOTIVOS).nullable(),
   mensagem: z.string(),
   alternativas: z.array(alternativa),
+  escolha: esquemaDaEscolha.optional(),
 });
 
 /**
@@ -88,10 +97,42 @@ async function resolverPedido(api, tenantId, e) {
     throw new ErroDeFerramenta(CODIGOS_DA_FERRAMENTA.ENTRADA_INVALIDA, { campos: ['servico'] });
   }
 
-  return api.encontrarRecursoEServico(tenantId, {
-    recurso: e.profissional ?? null,
+  const escolhido = await api.resolverEscolhaDaAgenda(tenantId, {
     servico: e.servico ?? null,
+    unidade: e.unidade ?? null,
+    profissional: e.profissional ?? null,
+    avulso: !e.servico && Boolean(e.duracaoMinutos),
+    // O horário veio da consulta: sem profissional, vale o primeiro livre (da unidade).
+    qualquerProfissional: true,
   });
+
+  if (!escolhido.escolha && !escolhido.servico && !e.duracaoMinutos) {
+    throw new ErroDeFerramenta(CODIGOS_DA_FERRAMENTA.ENTRADA_INVALIDA, { campos: ['servico'] });
+  }
+
+  return {
+    escolha: escolhido.escolha,
+    recurso: escolhido.profissional,
+    servico: escolhido.servico,
+    recursoIds: escolhido.recursoIds,
+  };
+}
+
+/** Não reservou: falta o cliente escolher (saída com `escolha`). */
+function semEscolha(escolha) {
+  return {
+    agendado: false,
+    reservaId: null,
+    estado: null,
+    inicio: null,
+    fim: null,
+    expiraEm: null,
+    profissional: null,
+    motivo: null,
+    mensagem: textoDaEscolha(escolha, { antesDe: 'reservar' }),
+    alternativas: [],
+    escolha,
+  };
 }
 
 /**
@@ -100,8 +141,9 @@ async function resolverPedido(api, tenantId, e) {
  *
  * @returns {Promise<{ id: string, nome: string } | null>}
  */
-async function primeiroLivre(api, tenantId, { servico, e }) {
+async function primeiroLivre(api, tenantId, { servico, e, recursoIds }) {
   const { horarios } = await api.consultarDisponibilidade(tenantId, {
+    recursoIds,
     servicoId: servico?.id,
     duracaoMinutos: servico ? undefined : e.duracaoMinutos,
     de: e.inicio,
@@ -114,9 +156,10 @@ async function primeiroLivre(api, tenantId, { servico, e }) {
 }
 
 /** A recusa em linguagem do cliente, com as opções. */
-async function recusa(api, tenantId, { recurso, servico, e, motivo }) {
+async function recusa(api, tenantId, { recurso, servico, e, motivo, recursoIds }) {
   const opcoes = await buscarAlternativas(api, tenantId, {
     recursoId: recurso?.id,
+    recursoIds: recurso ? undefined : recursoIds,
     servicoId: servico?.id,
     duracaoMinutos: e.duracaoMinutos,
     inicio: e.inicio,
@@ -184,14 +227,28 @@ const agendarHorario = {
     const api = apiDaAgenda();
     let recurso = null;
     let servico = null;
+    let recursoIds;
 
     try {
-      ({ recurso, servico } = await resolverPedido(api, ctx.tenantId, e));
+      const pedido = await resolverPedido(api, ctx.tenantId, e);
 
-      const escolhido = recurso ?? (await primeiroLivre(api, ctx.tenantId, { servico, e }));
+      if (pedido.escolha) {
+        return semEscolha(pedido.escolha);
+      }
+
+      ({ recurso, servico, recursoIds } = pedido);
+
+      const escolhido =
+        recurso ?? (await primeiroLivre(api, ctx.tenantId, { servico, e, recursoIds }));
 
       if (!escolhido) {
-        return await recusa(api, ctx.tenantId, { recurso, servico, e, motivo: 'ocupado' });
+        return await recusa(api, ctx.tenantId, {
+          recurso,
+          servico,
+          e,
+          motivo: 'ocupado',
+          recursoIds,
+        });
       }
 
       const { reserva } = await api.reservarHorario(ctx.tenantId, {
@@ -200,6 +257,7 @@ const agendarHorario = {
         duracaoMinutos: servico ? undefined : e.duracaoMinutos,
         inicio: e.inicio,
         pessoaId,
+        oportunidadeId: await oportunidadeDoAgendamento(ctx.tenantId, pessoaId),
         origem: 'bot',
         estado: PENDENTE,
         expiraEmMinutos: L.EXPIRA_PENDENTE_MINUTOS,
@@ -235,7 +293,7 @@ const agendarHorario = {
       const motivo = motivoDaIndisponibilidade(erro);
 
       if (motivo) {
-        return recusa(api, ctx.tenantId, { recurso, servico, e, motivo });
+        return recusa(api, ctx.tenantId, { recurso, servico, e, motivo, recursoIds });
       }
 
       return lancarComoErroDeFerramenta(erro);

@@ -11,6 +11,7 @@ import {
   gerarLinkFormulario,
   gravarCamposPeloBot,
   identificarOuCriarPessoa,
+  identificarOuCriarPessoaPeloAgendamento,
   identificarPessoa,
   lerContextoPessoa,
   lerSituacaoDosLinksFormulario,
@@ -29,7 +30,14 @@ import {
   removerTags,
   resumirOportunidadesAbertas,
 } from './services/api-publica.service.js';
+import { responsavelDaCarteira } from './services/api-publica-carteira.service.js';
 import { listarItensDoCatalogo } from './services/api-publica-catalogo.service.js';
+import {
+  dataDoCampoDaPessoa,
+  filtrarPessoasSemInteracao,
+  listarCamposDeData,
+  listarPessoasPorData,
+} from './services/api-publica-datas.service.js';
 import {
   abrirCardDeServico,
   atribuirResponsavel,
@@ -54,7 +62,12 @@ import {
   previaDoOrcamentoDoBot,
   registrarAceiteDoOrcamento,
 } from './services/api-publica-orcamentos-do-bot.service.js';
-import { pessoaVisivelParaOPapel } from './services/api-publica-visibilidade.service.js';
+import { statusPublicoDaPessoa } from './services/api-publica-status.service.js';
+import {
+  oportunidadeAbertaUnicaDaPessoa,
+  oportunidadeVisivelParaOPapel,
+  pessoaVisivelParaOPapel,
+} from './services/api-publica-visibilidade.service.js';
 import { listarEventosDaPessoaNoCrm } from './services/historico-da-pessoa.service.js';
 import {
   gravarScoreDoLead,
@@ -134,6 +147,24 @@ export const apiPublicaDoCrm = Object.freeze({
   // C3 v3 (S2-B08): a pessoa existe e o papel a enxerga? Recebe o tenant, como
   // `podeReceberMarketing`: só um booleano, para a agenda conferir antes de ler ou mudar reservas.
   pessoaVisivelParaOPapel,
+  // S3-A02: o vínculo da reserva com o negócio. Só metadado: o id do único negócio em aberto da
+  // pessoa (ou nada) e se o papel vê um negócio.
+  oportunidadeAbertaUnicaDaPessoa,
+  oportunidadeVisivelParaOPapel,
+  // S3-B01: a pessoa do link público de autoagendamento, pelo telefone (origem `formulario`).
+  identificarOuCriarPessoaPeloAgendamento,
+  // S3-C01 (TRA-08): o responsável do cliente (a carteira), para o roteamento do atendimento. Só o
+  // id do usuário e a origem (negócio aberto ou pessoa); recebe o tenant.
+  responsavelDaCarteira,
+  // S3-D05 (CRM-09): o texto público da etapa do negócio aberto da pessoa da conversa (confere o
+  // telefone), para o bot responder o status. Só o texto que o dono escreveu; recebe o tenant.
+  statusPublicoDaPessoa,
+  // S3-D02 e S3-D03 (C15 v3): campos de data e quem está parado num funil. Só ids e nomes de
+  // campo; recebem o tenant.
+  listarCamposDeData,
+  listarPessoasPorData,
+  dataDoCampoDaPessoa,
+  filtrarPessoasSemInteracao,
   // E04: os eventos do CRM (atividades, orçamentos, formulários) na linha do tempo da pessoa.
   listarEventosDaPessoaNoCrm,
   // C3 v3 (S2-E06): pontuação do lead pela conversa. O atendimento calcula e grava; o CRM guarda

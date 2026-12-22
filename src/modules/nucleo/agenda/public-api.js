@@ -7,13 +7,22 @@ import {
   consultarDisponibilidade,
   encontrarRecursoEServico,
 } from './services/disponibilidade.service.js';
+import { resolverEscolhaDaAgenda } from './services/escolha-da-agenda.service.js';
 import { listarEventosDeReservasDaPessoa } from './services/historico-da-pessoa.service.js';
 import {
   confirmarPeloCliente,
+  reservasDaPessoaParaLembrar,
   reservasParaLembrar,
   reservasPorId,
   tenantsComReservaParaLembrar,
 } from './services/lembretes-da-agenda.service.js';
+import {
+  concluirEsperaPelaReserva,
+  entrarNaListaDeEspera,
+  expirarListaDeEspera,
+  interessadosNaVaga,
+  registrarAvisoDaListaDeEspera,
+} from './services/lista-de-espera.service.js';
 import {
   cancelarReserva,
   confirmarReserva,
@@ -38,6 +47,8 @@ import { reservasAtivasDaPessoa } from './services/reservas-da-pessoa.service.js
 export const apiPublicaDaAgenda = Object.freeze({
   consultarDisponibilidade,
   encontrarRecursoEServico,
+  // S3-A05 (C14 v1.4): serviço, unidade e profissional pelo nome, ou o pedido de escolha.
+  resolverEscolhaDaAgenda,
   reservarHorario,
   confirmarReserva,
   cancelarReserva,
@@ -49,8 +60,15 @@ export const apiPublicaDaAgenda = Object.freeze({
   // S2-B06 (C14 v1.3): leituras e o carimbo para os lembretes. Quem envia é o atendimento.
   reservasParaLembrar,
   reservasPorId,
+  reservasDaPessoaParaLembrar,
   tenantsComReservaParaLembrar,
   confirmarPeloCliente,
   // E04: as reservas da pessoa na linha do tempo (keyset, com a visibilidade do C3).
   listarEventosDeReservasDaPessoa,
+  // S3-B02 (C14 v1.5): a lista de espera. O bot põe a pessoa; o atendimento avisa da vaga.
+  entrarNaListaDeEspera,
+  interessadosNaVaga,
+  registrarAvisoDaListaDeEspera,
+  concluirEsperaPelaReserva,
+  expirarListaDeEspera,
 });

@@ -24,6 +24,7 @@ import {
   PREFIXO_DO_LOG,
   TEMPO,
   TRAVAS,
+  VARREDURA,
 } from '../constants.js';
 import { configuracaoSchema, listaDeGatilhosSchema } from '../schemas/gatilhos.schema.js';
 import { configuracaoDoValor, errosDosGatilhos, trocarGatilhosDoFunil } from './regras.js';
@@ -63,6 +64,11 @@ async function templatesDoTenant(tenantId) {
   }
 }
 
+/** Os campos de data que o gatilho por data aceita (CRM). @param {string} tenantId */
+function camposDeDataDoTenant(tenantId) {
+  return api(DEPENDENCIAS.CRM).listarCamposDeData(tenantId);
+}
+
 /**
  * GET: os gatilhos (de um funil, ou todos), o limite de mensagens por pessoa, a versão (trava
  * otimista do PUT) e o que a tela oferece: funis com etapas, templates aprovados e as travas.
@@ -71,10 +77,11 @@ async function templatesDoTenant(tenantId) {
  * @param {{ pipelineId?: string }} [filtro]
  */
 export async function obterGatilhos(tenantId, { pipelineId } = {}) {
-  const [configuracao, funis, templates] = await Promise.all([
+  const [configuracao, funis, templates, camposDeData] = await Promise.all([
     obterConfiguracao(tenantId, CHAVE_DOS_GATILHOS),
     funisDoTenant(tenantId),
     templatesDoTenant(tenantId),
+    camposDeDataDoTenant(tenantId),
   ]);
   const valor = configuracaoDoValor(configuracao.valor);
 
@@ -88,6 +95,7 @@ export async function obterGatilhos(tenantId, { pipelineId } = {}) {
     atualizadoPor: configuracao.atualizadoPor,
     opcoes: {
       funis,
+      camposDeData,
       templates: templates.map(({ id, nome, idioma, categoria, corpo }) => ({
         id,
         nome,
@@ -106,6 +114,7 @@ export async function obterGatilhos(tenantId, { pipelineId } = {}) {
         silencioMaximoHoras: LIMITES.SILENCIO_MAXIMO_HORAS,
         followUpsPadrao: LIMITES.FOLLOW_UPS_PADRAO,
         followUpsTeto: LIMITES.FOLLOW_UPS_TETO,
+        reativacoesPorDia: VARREDURA.REATIVACOES_POR_DIA,
       },
     },
   };
@@ -149,11 +158,12 @@ export async function salvarGatilhosDoFunil(ator, pipelineId, corpo) {
     throw erroDosCampos(camposDoZod(lidos.error, 'gatilhos'));
   }
 
-  const [funis, templates, equipe, configuracao] = await Promise.all([
+  const [funis, templates, equipe, configuracao, camposDeData] = await Promise.all([
     funisDoTenant(tenantId),
     templatesDoTenant(tenantId),
     listarIdsDaEquipe(tenantId),
     obterConfiguracao(tenantId, CHAVE_DOS_GATILHOS),
+    camposDeDataDoTenant(tenantId),
   ]);
   const funil = funis.find((item) => item.id === pipelineId);
   const erros = errosDosGatilhos(/** @type {Gatilho[]} */ (lidos.data), {
@@ -164,6 +174,7 @@ export async function salvarGatilhosDoFunil(ator, pipelineId, corpo) {
       : [],
     templates: new Set(templates.map((template) => template.id)),
     responsaveis: new Set(equipe),
+    camposDeData: new Set(camposDeData.map((campo) => campo.chave)),
   });
 
   if (Object.keys(erros).length > 0) {

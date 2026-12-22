@@ -53,6 +53,8 @@ function conversaDoInbox(tamanhoDoResumo) {
       v.lead_id::text AS "pessoaId",
       v.usuario_atribuido_id::text AS "responsavelId",
       u.nome AS "responsavelNome",
+      v.fila_id::text AS "filaId",
+      fi.nome AS "filaNome",
       v.janela_24h_expira_em AS "janelaExpiraEm",
       v.aguardando_humano_desde AS "aguardandoHumanoDesde",
       v.situacao,
@@ -88,6 +90,8 @@ function conversaDoInbox(tamanhoDoResumo) {
       AND c.id = v.contato_id
       LEFT JOIN public.usuarios u ON u.tenant_id = v.tenant_id
       AND u.id = v.usuario_atribuido_id
+      LEFT JOIN modulo_atendimento.filas fi ON fi.tenant_id = v.tenant_id
+      AND fi.id = v.fila_id
       LEFT JOIN LATERAL (
         SELECT
           m.id,
@@ -133,6 +137,10 @@ export function condicaoDoResponsavel({ todos, usuarioId, semDono }) {
 
   return Prisma.sql`(${Prisma.join(partes, ' OR ')})`;
 }
+
+/** S3-C01: só as conversas da fila pedida. @param {string | undefined} filaId */
+const condicaoDaFila = (filaId) =>
+  filaId ? Prisma.sql`v.fila_id = ${filaId}::uuid` : Prisma.sql`TRUE`;
 
 /** @param {string[] | undefined} status */
 const condicaoDoStatus = (status) =>
@@ -283,7 +291,7 @@ const condicaoDoCursorDaConversa = (posicao) =>
  * quem chama pede uma a mais para saber se há próxima página.
  *
  * @param {string} tenantId
- * @param {{ recorte: RecorteDeResponsavel, recorteDoBot?: string | null, status?: string[], etiquetas?: string[], etiquetasModo?: string, busca?: BuscaDoInbox, posicao: Posicao | null, quantos: number, tamanhoDoResumo: number }} consulta
+ * @param {{ recorte: RecorteDeResponsavel, recorteDoBot?: string | null, status?: string[], etiquetas?: string[], etiquetasModo?: string, fila?: string, busca?: BuscaDoInbox, posicao: Posicao | null, quantos: number, tamanhoDoResumo: number }} consulta
  * @returns {Promise<any[]>}
  */
 export function listarConversasDoInbox(tenantId, consulta) {
@@ -294,6 +302,7 @@ export function listarConversasDoInbox(tenantId, consulta) {
     situacao,
     etiquetas,
     etiquetasModo,
+    fila,
     busca,
     posicao,
     quantos,
@@ -311,6 +320,7 @@ export function listarConversasDoInbox(tenantId, consulta) {
         AND ${condicaoDoStatus(status)}
         AND ${condicaoDaSituacao(situacao)}
         AND ${condicaoDasEtiquetas(etiquetas, etiquetasModo)}
+        AND ${condicaoDaFila(fila)}
         AND ${condicaoDaBusca(busca)}
         AND ${condicaoDoCursorDaConversa(posicao)}
       ORDER BY

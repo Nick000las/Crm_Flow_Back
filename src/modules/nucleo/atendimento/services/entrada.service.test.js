@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => ({
   listarConversasAbertasDaPessoa: vi.fn(),
   ehWhatsappDeTeste: vi.fn(),
   responderPesquisa: vi.fn(),
+  rotearConversaNova: vi.fn(),
 }));
 
 vi.mock('../pesquisa-de-satisfacao/services/pesquisa.service.js', () => ({
@@ -52,6 +53,10 @@ vi.mock('../pesquisa-de-satisfacao/services/pesquisa.service.js', () => ({
 
 vi.mock('../testes-do-bot/whatsapp-de-teste.publico.js', () => ({
   ehWhatsappDeTeste: mocks.ehWhatsappDeTeste,
+}));
+
+vi.mock('../roteamento/roteamento.publico.js', () => ({
+  rotearConversaNova: mocks.rotearConversaNova,
 }));
 
 vi.mock('../bot/services/pedido.service.js', () => ({
@@ -552,6 +557,42 @@ describe('processarEntrada', () => {
     expect(mocks.enfileirarMidia).not.toHaveBeenCalled();
     expect(logs()).not.toContain(WA_ID);
     expect(logs()).not.toContain('Cliente');
+  });
+
+  it('S3-C02: conversa que nasceu agora pede o roteamento da conversa nova, depois da pessoa', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(
+      gravada({ conversa: { id: CONVERSA, leadId: null, criada: true } }),
+    );
+
+    await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+    expect(mocks.rotearConversaNova).toHaveBeenCalledTimes(1);
+
+    expect(mocks.rotearConversaNova).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      conversaId: CONVERSA,
+      canalId: CANAL,
+    });
+
+    expect(mocks.ligarPessoaAoContato.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.rotearConversaNova.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('S3-C02: mensagem em conversa que já existia não pede o roteamento', async () => {
+    await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+    expect(mocks.rotearConversaNova).not.toHaveBeenCalled();
+  });
+
+  it('S3-C02: mensagem repetida (nada gravado) não pede o roteamento', async () => {
+    mocks.gravarMensagemDeEntrada.mockImplementation(
+      gravada({ inserida: false, conversa: { id: CONVERSA, leadId: null, criada: true } }),
+    );
+
+    await processarEntrada(valueDaFixture('texto'), { agora: AGORA });
+
+    expect(mocks.rotearConversaNova).not.toHaveBeenCalled();
   });
 
   it('S1-B11: pessoa arquivada na identificação liga a conversa e avisa o inbox', async () => {

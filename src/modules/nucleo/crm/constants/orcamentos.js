@@ -145,6 +145,8 @@ export const PDF_ORCAMENTO = Object.freeze({
   RETRY_AFTER_SEGUNDOS: 5,
   TAMANHO_MAXIMO_BYTES: 2 * 1024 * 1024,
   LOGO_MAXIMA_BYTES: 200 * 1024,
+  /** Corpo do PUT da logo: base64 de 200 KB, mais o prefixo `data:` e o JSON. */
+  LOGO_CORPO_MAXIMO_BYTES: 320 * 1024,
   COR_PADRAO: '#1e3a5f',
   /** `audit_log`: quem baixou, nunca o conteúdo. */
   ACAO_AUDITORIA: 'crm.orcamento.pdf_baixado',

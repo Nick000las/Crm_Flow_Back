@@ -18,6 +18,10 @@ const FIRST_RESULT_INDEX = 0;
  * @property {string | null} servico_id
  * @property {string | null} servico_nome
  * @property {string} recurso_nome
+ * @property {string | null} endereco  da unidade da reserva
+ * @property {string | null} link_do_mapa
+ * @property {string | null} instrucoes_preparo
+ * @property {string | null} profissional_usuario_id
  * @property {Date} inicio
  * @property {Date} fim
  * @property {string} estado
@@ -27,12 +31,15 @@ const FIRST_RESULT_INDEX = 0;
 
 const COLUNAS = Prisma.sql`
   r.id::text, r.pessoa_id::text, r.servico_id::text, srv.nome AS servico_nome,
-  rec.nome AS recurso_nome, r.inicio, r.fim, r.estado, r.confirmada_pelo_cliente_em, r.created_at
+  rec.nome AS recurso_nome, uni.endereco, uni.link_do_mapa, srv.instrucoes_preparo,
+  rec.usuario_id::text AS profissional_usuario_id, r.inicio, r.fim, r.estado, r.confirmada_pelo_cliente_em, r.created_at
 `;
 
 const FONTE = Prisma.sql`
   modulo_agenda.reserva r
   JOIN modulo_agenda.recurso rec ON rec.tenant_id = r.tenant_id AND rec.id = r.recurso_id
+  LEFT JOIN modulo_agenda.recurso uni ON uni.tenant_id = r.tenant_id
+    AND uni.id = CASE WHEN rec.tipo = 'unidade' THEN rec.id ELSE rec.unidade_id END
   LEFT JOIN modulo_agenda.servico srv ON srv.tenant_id = r.tenant_id AND srv.id = r.servico_id
 `;
 
@@ -109,6 +116,35 @@ export function buscarReservasComNomes(tenantId, ids) {
       WHERE
         r.tenant_id = ${tenantId}::uuid
         AND r.id = ANY (${ids}::UUID[])
+    `,
+  );
+}
+
+/**
+ * Reservas confirmadas da pessoa que ainda não terminaram, da mais próxima para a mais distante.
+ *
+ * @param {string} tenantId
+ * @param {{ pessoaId: string, de: Date, limite: number }} filtro
+ * @returns {Promise<ReservaParaLembrar[]>}
+ */
+export function listarConfirmadasDaPessoa(tenantId, { pessoaId, de, limite }) {
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        ${COLUNAS}
+      FROM
+        ${FONTE}
+      WHERE
+        r.tenant_id = ${tenantId}::uuid
+        AND r.pessoa_id = ${pessoaId}::uuid
+        AND r.estado = ${ESTADOS_DA_RESERVA.CONFIRMADA}
+        AND r.fim > ${de}::timestamptz
+      ORDER BY
+        r.inicio,
+        r.id
+      LIMIT
+        ${limite}
     `,
   );
 }

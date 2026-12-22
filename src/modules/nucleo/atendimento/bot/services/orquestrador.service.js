@@ -34,13 +34,25 @@ import {
   TIPOS_DE_ENVIO,
 } from '#modules/nucleo/atendimento/constants.js';
 import { enviarMensagem } from '#modules/nucleo/atendimento/envio/services/envio.service.js';
+import { lerAutonomiasDoTenant } from '#modules/nucleo/atendimento/ferramentas/adapters/ferramentas.repository.js';
 import { comAgendaDoCliente } from '#modules/nucleo/atendimento/ferramentas/agenda/prompt-da-agenda.js';
 import { comArquivosEnviaveis } from '#modules/nucleo/atendimento/ferramentas/arquivos/prompt-dos-arquivos.js';
+import {
+  acoesBloqueadasNosPedidos,
+  assuntosNaResposta,
+  assuntosPedidosPeloCliente,
+  ORIGENS_DO_BLOQUEIO,
+  tetoParaOTexto,
+} from '#modules/nucleo/atendimento/ferramentas/assuntos.js';
+import { obterFerramenta } from '#modules/nucleo/atendimento/ferramentas/catalogo.js';
 import {
   blocosDoOrcamento,
   comBlocosDoOrcamento,
 } from '#modules/nucleo/atendimento/ferramentas/orcamento/prompt-do-orcamento.js';
-import { comFerramentas } from '#modules/nucleo/atendimento/ferramentas/pedidos.js';
+import {
+  comFerramentas,
+  lerPedidosDeFerramenta,
+} from '#modules/nucleo/atendimento/ferramentas/pedidos.js';
 import {
   lerAgendaDoCliente,
   precisaDaAgendaDoCliente,
@@ -64,6 +76,7 @@ import {
   SEM_ORCAMENTO,
 } from '#modules/nucleo/atendimento/ferramentas/services/orcamento-da-rodada.service.js';
 import { lerTetoDeDesconto } from '#modules/nucleo/atendimento/ferramentas/services/valores.service.js';
+import { statusSemResposta } from '#modules/nucleo/atendimento/ferramentas/status-do-pedido.js';
 import {
   interativaDaRodada,
   paraMensagemDeSaida,
@@ -132,6 +145,7 @@ import {
 import * as protecao from '../protecao/prompt.js';
 import { QUEM_RESPONDE } from '../quem-responde.js';
 import { motivoDaRodadaIgnorada, quemRespondeNaRodada } from '../quem-responde-na-rodada.js';
+import { SINAIS_DO_MODELO } from '../regras/constants.js';
 import { aplicarRegrasDeSaida, ehPrimeiraResposta } from '../regras/regras-de-resposta.js';
 import { comTravaComercial, travarAfirmacoes } from '../trava-comercial/trava.js';
 import { camposMarcadosPeloDono } from '../vendas/campos-marcados.js';
@@ -430,6 +444,8 @@ function portasReais() {
     registrarRotina: registrarRotinaDaRodada,
     observando: observacaoDoTenant,
     lerTetoDeDesconto,
+    // S3-A07: os níveis das ações e dos assuntos ("Bloqueado" transborda).
+    lerAutonomias: lerAutonomiasDoTenant,
     lerPoliticas: lerPoliticasDoTenant,
     // Laço de leitura (S2-B05) e agenda do cliente no prompt.
     leiturasDoLaco,
@@ -551,6 +567,8 @@ function portasDeTeste(simulacao, agora) {
     observando: async () => false,
     // O teto de desconto de verdade (S2-A10): o que o dono acabou de definir vale no teste.
     lerTetoDeDesconto,
+    // Os níveis de verdade (S3-A07): o dono vê no teste o "Bloqueado" passar para a equipe.
+    lerAutonomias: lerAutonomiasDoTenant,
     // As políticas de verdade (S2-AJ05): o simulador mostra o efeito antes de publicar.
     lerPoliticas: lerPoliticasDoTenant,
     // Laço de leitura (S2-B05): a consulta roda de verdade (só lê) e nada é gravado. A conversa
@@ -627,6 +645,8 @@ function portasDeTeste(simulacao, agora) {
  * @property {(tenantId: string) =>
  *   Promise<import('../vendas/preco.js').TetoDoTexto | null>} [lerTetoDeDesconto]  o teto de
  *   desconto do tenant (S2-A10); porta ausente: sem a checagem do teto no texto
+ * @property {(tenantId: string) => Promise<Map<string, string>>} [lerAutonomias]  os níveis das
+ *   ações e dos assuntos do tenant (S3-A07); porta ausente ou erro: nenhuma escolha (como antes)
  * @property {(tenantId: string) => Promise<unknown>} [lerPoliticas]  as políticas do bot
  *   (S2-AJ05) para a linha do prompt; porta ausente ou erro: sem política, prompt como antes
  * @property {(tenantId: string, ferramentas: any[], daRotina?: Record<string, string> | null) =>
@@ -814,6 +834,76 @@ async function observacaoDoTenant(tenantId) {
 }
 
 /**
+ * Os níveis das ações e dos assuntos (S3-A07) pela porta. Porta ausente (dublê antigo) ou erro:
+ * nenhuma escolha, e os assuntos valem como antes do S3-A07. As ferramentas não dependem disto:
+ * o executor lê os níveis de novo e recusa a ação em "Bloqueado" sozinho.
+ *
+ * @param {Portas} portas
+ * @param {string} tenantId
+ * @returns {Promise<Map<string, string>>}
+ */
+async function autonomiasPelaPorta(portas, tenantId) {
+  if (typeof portas.lerAutonomias !== 'function') {
+    return new Map();
+  }
+
+  try {
+    return await portas.lerAutonomias(tenantId);
+  } catch (erro) {
+    console.warn(
+      `${PREFIXO_DO_LOG} níveis das ações não lidos (tenant ${tenantId}): ${codigoDoErro(erro)}`,
+    );
+
+    return new Map();
+  }
+}
+
+/**
+ * A rodada que passa para a equipe pela ação em "Bloqueado" (S3-A07): nada sai ao cliente e nada
+ * executa. O nome da ação vai no `termo` do transbordo e em `fontes.acaoBloqueada` (auditoria).
+ *
+ * @param {Record<string, any>} base
+ * @param {{ acoes: string[], origem: string }} bloqueio
+ */
+function transbordoPorBloqueio(base, { acoes, origem }) {
+  return {
+    ...base,
+    decisao: DECISOES_DO_BOT.TRANSBORDAR,
+    motivo: MOTIVOS_DA_RODADA.ACAO_BLOQUEADA,
+    termo: acoes[0] ?? null,
+    resposta: null,
+    avisarCliente: false,
+    fontes: { ...(base.fontes ?? {}), acaoBloqueada: { acoes, origem } },
+  };
+}
+
+/**
+ * O que a resposta do modelo faria em "Bloqueado" (S3-A07): um pedido de ferramenta (a ação ou um
+ * assunto dela) ou o texto que sai (preço ou desconto). Sem nada: `null`. Função pura.
+ *
+ * @param {Map<string, string>} autonomias
+ * @param {{ textoDoModelo: string, resposta: string | null, comFerramentas: boolean }} rodada
+ */
+function bloqueioNaResposta(autonomias, { textoDoModelo, resposta, comFerramentas: pede }) {
+  if (pede) {
+    const { pedidos, excedentes } = lerPedidosDeFerramenta(textoDoModelo);
+    const acoes = acoesBloqueadasNosPedidos({
+      autonomias,
+      pedidos: [...pedidos, ...excedentes],
+      obter: obterFerramenta,
+    });
+
+    if (acoes.length > 0) {
+      return { acoes, origem: ORIGENS_DO_BLOQUEIO.FERRAMENTA };
+    }
+  }
+
+  const acoes = assuntosNaResposta(autonomias, resposta);
+
+  return acoes.length > 0 ? { acoes, origem: ORIGENS_DO_BLOQUEIO.RESPOSTA } : null;
+}
+
+/**
  * O teto de desconto (S2-A10) pela porta. Porta ausente (dublê antigo): `undefined`, sem a
  * checagem. Erro na leitura: `null` = sem teto, e nenhum desconto sai (só restringe).
  *
@@ -923,6 +1013,18 @@ async function consultarIA(
     const nulos = { contextoVersao: null, modelo: null, custoCentavos: null, resposta: null };
 
     return { ...nulos, decisao: DECISOES_DO_BOT.TRANSBORDAR, motivo: loop };
+  }
+
+  // "Bloqueado" (S3-A07, SOM-04): o cliente pede preço ou desconto com o assunto bloqueado. Passa
+  // para a equipe antes da IA (custo zero, determinístico); o falso positivo só chama uma pessoa.
+  const autonomias = await autonomiasPelaPorta(portas, tenantId);
+  const pedidosBloqueados = assuntosPedidosPeloCliente(autonomias, mensagem.texto);
+
+  if (pedidosBloqueados.length > 0) {
+    return transbordoPorBloqueio(
+      { contextoVersao: null, modelo: null, custoCentavos: null },
+      { acoes: pedidosBloqueados, origem: ORIGENS_DO_BLOQUEIO.CLIENTE },
+    );
   }
 
   const contexto = await obterContextoDoNegocio(tenantId);
@@ -1105,6 +1207,8 @@ async function consultarIA(
     },
     pedir: pedirAIA,
   });
+  // O teto que vale para o texto (S3-A07): só com "Dar desconto" em "Faz sozinho" (ou sem escolha).
+  const tetoDoTexto = tetoParaOTexto(await lendoTeto, autonomias);
   // Trava de afirmações comerciais (S2-AJ09): valor, prazo, data de entrega, "incluso" ou conta
   // sem fonte no texto que sairia regenera UMA vez; se repetir, transborda. Sem violação, nada
   // muda (nenhuma chamada a mais); no modo observação, só registra.
@@ -1120,7 +1224,7 @@ async function consultarIA(
       campos,
       pessoa,
       tags,
-      tetoDeDesconto: await lendoTeto,
+      tetoDeDesconto: tetoDoTexto,
       primeiraResposta: ehPrimeiraResposta(situacao, historico),
       documentos: conhecimento.bloco ? [conhecimento.bloco] : [],
       agendaDoCliente,
@@ -1179,6 +1283,46 @@ async function consultarIA(
     };
   }
 
+  // "Bloqueado" (S3-A07): o pedido de ferramenta ou o texto que sairia toca uma ação bloqueada.
+  // Vale antes de tudo: o texto não sai, nada executa (o executor recusa e audita) e a conversa
+  // passa para a equipe. Sem nada bloqueado, a rodada segue igual.
+  const bloqueio = bloqueioNaResposta(autonomias, {
+    textoDoModelo: resposta.texto,
+    resposta: validada.resposta,
+    comFerramentas: oferecidas.length > 0,
+  });
+
+  if (bloqueio) {
+    return {
+      ...transbordoPorBloqueio(comUso, bloqueio),
+      rotina: rotinaNaRodada(consulta, DECISOES_DO_BOT.TRANSBORDAR),
+    };
+  }
+
+  // Status do pedido (S3-D05): pedido e não respondido pelo texto do dono, o bot não improvisa.
+  // O cliente recebe o aviso fixo de que a equipe vai verificar e a conversa passa para ela.
+  if (
+    !observando &&
+    statusSemResposta({
+      leituras,
+      textoDoModelo: resposta.texto,
+      oferecidas: oferecidas.map((ferramenta) => ferramenta.nome),
+    })
+  ) {
+    return {
+      ...comUso,
+      ...aplicarRegrasDeSaida(
+        {
+          decisao: DECISOES_DO_BOT.TRANSBORDAR,
+          resposta: null,
+          motivoDoModelo: SINAIS_DO_MODELO.SEM_INFORMACAO,
+        },
+        { contexto, catalogo, primeiraResposta: ehPrimeiraResposta(situacao, historico) },
+      ),
+      rotina: rotinaNaRodada(consulta, DECISOES_DO_BOT.TRANSBORDAR),
+    };
+  }
+
   const intencao = lerIntencao(resposta.texto);
   // Preço (C10) confere o texto do modelo, antes do aviso de assistente virtual (C07); preço
   // fora do catálogo transborda sem mensagem ao cliente e dispensa as regras de saída.
@@ -1190,7 +1334,7 @@ async function consultarIA(
     campos,
     pessoa,
     tags,
-    tetoDeDesconto: await lendoTeto,
+    tetoDeDesconto: tetoDoTexto,
   });
   const primeiraResposta = ehPrimeiraResposta(situacao, historico);
   const pelasRegras = () =>

@@ -56,3 +56,20 @@ export function definirGanchoDePausarOBot(gancho) {
 export function pausarOBotAoEntrarNaEtapa(pedido) {
   return pausarBotDaConversa(pedido);
 }
+
+/**
+ * S3-A02: o negócio a que a reserva do bot fica vinculada: o único em aberto da pessoa. Com
+ * nenhum ou vários, `null` (nunca adivinha). Falha também é `null`: o vínculo é só para consulta
+ * e não pode impedir o agendamento.
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ * @returns {Promise<string | null>}
+ */
+export async function oportunidadeDoAgendamento(tenantId, pessoaId) {
+  try {
+    return await apiDoCrm().oportunidadeAbertaUnicaDaPessoa(tenantId, pessoaId);
+  } catch {
+    return null;
+  }
+}

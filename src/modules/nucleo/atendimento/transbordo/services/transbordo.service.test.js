@@ -12,6 +12,11 @@ const mocks = vi.hoisted(() => ({
   gravarConfigDoTransbordo: vi.fn(),
   marcarAguardandoHumano: vi.fn(),
   avisarSemFalhar: vi.fn(),
+  rotearAposTransbordo: vi.fn(),
+}));
+
+vi.mock('#modules/nucleo/atendimento/roteamento/roteamento.publico.js', () => ({
+  rotearAposTransbordo: mocks.rotearAposTransbordo,
 }));
 
 vi.mock('../adapters/transbordo.repository.js', () => ({
@@ -66,6 +71,12 @@ describe('registrarTransbordo (S1-D04)', () => {
       });
 
       expect(mocks.avisarSemFalhar).toHaveBeenCalledWith(TENANT, CONVERSA, 'transbordo');
+
+      // S3-C02: a conversa que passou para a equipe pede o roteamento (que confere a chave).
+      expect(mocks.rotearAposTransbordo).toHaveBeenCalledWith({
+        tenantId: TENANT,
+        conversaId: CONVERSA,
+      });
     },
   );
 
@@ -77,6 +88,7 @@ describe('registrarTransbordo (S1-D04)', () => {
     ).resolves.toBe(false);
 
     expect(mocks.avisarSemFalhar).not.toHaveBeenCalled();
+    expect(mocks.rotearAposTransbordo).not.toHaveBeenCalled();
   });
 
   it('banco fora: não lança', async () => {

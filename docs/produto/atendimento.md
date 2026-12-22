@@ -744,6 +744,15 @@ O `reconciliar` do módulo confere se o tenant tem o que o Assistente precisa: m
 - **Orçamento:** `orcamento` é o de maior número do negócio (`{ id, numero, situacao efetiva, validade, totalCentavos, moeda }`), só com a flag `crm.orcamentos`; sem a flag, `comOrcamentos: false` e `orcamento: null`.
 - Código: `crm/services/resumo-para-conversa.service.js`. Sem migration. A agenda da pessoa no painel usa as rotas da seção "Reservas pela equipe" em [Agenda](agenda.md).
 
+### Consulta à base de conhecimento no inbox (S3-D06, COP-04)
+
+Na conversa aberta, DONO e OPERADOR perguntam à base (6 a 300 caracteres) e recebem uma resposta curta com os documentos citados (título, página e trecho). Rota: `POST /atendimento/conversas/:conversaId/copiloto/consulta`. Nada é enviado ao cliente: o atendente pode inserir o texto no campo de resposta.
+
+- Sem trecho vigente que responda, não há resposta (`base_nao_cobre`). A resposta do modelo é descartada quando não cita um trecho enviado ou traz número que o trecho não tem.
+- A base não é fonte de preço nem de composição.
+- Limites: 10 consultas por minuto por atendente e 500 por dia por empresa, além do teto mensal de IA. O custo entra em `uso_ia` com `modulo = 'atendimento.consulta_base'`.
+- Não aplica a precedência entre documentos, regras do dono e catálogo (a do bot): o atendente confere pela fonte.
+
 ### Pontuação do lead pela conversa (S2-E06, VEN-02)
 
 Cada pessoa com conversa recebe uma nota de 0 a 100 e uma faixa (padrão Frio, Morno, Quente; rótulos e cores configuráveis) calculadas por regra fixa sobre sinais objetivos, sem IA nova: pediu orçamento, pediu agendamento, perguntou o preço, respondeu rápido, objeção, veio de anúncio, quantidade de mensagens, dados informados, a intenção que o bot já classificou (um sinal só) e dias sem resposta. É recalculada a cada evento da conversa (consumidor `atendimento_pontuacao`) e de hora em hora pelo tempo. Só informa: não muda etapa, não atribui, não silencia o bot e não vai ao cliente. O atendente vê o motivo (3 a 5 sinais com os pontos); o DONO ajusta os pesos em Configurações, "O que mais conta", com prévia do efeito sem gravar. Não usa dado sensível e a anonimização apaga a nota. Contrato, sinais, pesos e LGPD em [C3 v3 da pontuação](../bot/contratos.md). Distinto do "Lead score" manual do CRM (M14).

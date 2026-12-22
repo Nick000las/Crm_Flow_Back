@@ -101,7 +101,7 @@ export function eventoMensagemEnviada({ conversaId, mensagemId, tipo, tipoEnvio,
 
 /**
  * @param {{
- *   conversaId: string, historicoId: string, modo: string, responsavelId: string,
+ *   conversaId: string, historicoId: string, modo: string, responsavelId: string | null,
  *   responsavelAnteriorId?: string | null, autorId?: string | null,
  * }} troca  `historicoId`: a linha de `conversa_eventos` da troca
  */

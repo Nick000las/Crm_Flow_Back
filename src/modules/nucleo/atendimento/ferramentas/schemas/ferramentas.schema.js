@@ -39,9 +39,14 @@ export const semCorpoSchema = z.object({}).strict().default({});
 /** PUT da autonomia. */
 export const autonomiaBodySchema = z
   .object({
-    autonomia: z.enum([AUTONOMIAS.DESLIGADO, AUTONOMIAS.SOMBRA, AUTONOMIAS.AUTONOMO], {
-      errorMap: () => ({ message: 'Escolha "Nunca faz", "Pede minha aprovação" ou "Faz sozinho"' }),
-    }),
+    autonomia: z.enum(
+      [AUTONOMIAS.DESLIGADO, AUTONOMIAS.BLOQUEADO, AUTONOMIAS.SOMBRA, AUTONOMIAS.AUTONOMO],
+      {
+        errorMap: () => ({
+          message: 'Escolha "Nunca faz", "Bloqueado", "Pede minha aprovação" ou "Faz sozinho"',
+        }),
+      },
+    ),
   })
   .strict();
 

@@ -60,7 +60,13 @@ const linha = (extra = {}) => ({
   ...extra,
 });
 
-const crm = { pessoaVisivelParaOPapel: vi.fn(), registrarAtividade: vi.fn() };
+const crm = {
+  pessoaVisivelParaOPapel: vi.fn(),
+  registrarAtividade: vi.fn(),
+  oportunidadeAbertaUnicaDaPessoa: vi.fn(),
+  oportunidadeVisivelParaOPapel: vi.fn(),
+  moverEtapaDaOportunidade: vi.fn(),
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -163,6 +169,48 @@ describe('agendarPelaEquipe', () => {
       }),
       { agora: AGORA },
     );
+  });
+
+  it.each([
+    ['um negócio em aberto', () => Promise.resolve('n-1'), 'n-1'],
+    ['nenhum ou vários', () => Promise.resolve(null), null],
+    ['CRM fora do ar', () => Promise.reject(new Error('x')), null],
+  ])('S3-A02 com %s: vínculo sem mover o negócio', async (_, resposta, esperado) => {
+    crm.oportunidadeAbertaUnicaDaPessoa.mockImplementation(resposta);
+
+    apiPublicaDaAgenda.reservarHorario.mockResolvedValue({
+      reserva: { id: 'r-1', inicio: AGORA.toISOString() },
+      criada: true,
+    });
+
+    buscarReservaComNomes.mockResolvedValue(linha());
+
+    await agendarPelaEquipe(TENANT, pedido, AUTOR, { agora: AGORA });
+
+    expect(apiPublicaDaAgenda.reservarHorario).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ oportunidadeId: esperado }),
+      { agora: AGORA },
+    );
+
+    expect(crm.moverEtapaDaOportunidade).not.toHaveBeenCalled();
+  });
+
+  it('S3-A02: o negócio escolhido que não é da pessoa (ou está oculto) é 404, sem reservar', async () => {
+    crm.oportunidadeVisivelParaOPapel.mockResolvedValue(false);
+
+    await expect(
+      agendarPelaEquipe(TENANT, { ...pedido, oportunidadeId: 'n-2' }, AUTOR),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    expect(crm.oportunidadeVisivelParaOPapel).toHaveBeenCalledWith(
+      TENANT,
+      'n-2',
+      'OPERADOR',
+      PESSOA,
+    );
+
+    expect(apiPublicaDaAgenda.reservarHorario).not.toHaveBeenCalled();
   });
 
   it('pessoa oculta: 404 antes de reservar', async () => {

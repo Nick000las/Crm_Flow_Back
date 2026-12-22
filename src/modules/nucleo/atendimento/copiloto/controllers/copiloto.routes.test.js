@@ -9,12 +9,14 @@ import { registerErrorHandlers } from '#core/errors/error-handler.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { registrarCopiloto } from '../registro.js';
+import { consultarBase } from '../services/consulta.service.js';
 import { melhorarTexto, resumirConversa, sugerirResposta } from '../services/copiloto.service.js';
 
 vi.mock('#core/tenant/feature-flags.js', () => ({
   exigirFeature: vi.fn(() => async () => {}),
 }));
 
+vi.mock('../services/consulta.service.js');
 vi.mock('../services/copiloto.service.js');
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -22,6 +24,7 @@ const USUARIO = '00000000-0000-4000-8000-0000000000a1';
 const CONVERSA = '00000000-0000-4000-8000-0000000000b1';
 const BASE = `/atendimento/conversas/${CONVERSA}/copiloto`;
 const LONGO = 4_097;
+const PERGUNTA_LONGA = 301;
 
 let app;
 
@@ -105,5 +108,40 @@ describe('entrada e delegação', () => {
     }
 
     expect(melhorarTexto).not.toHaveBeenCalled();
+  });
+});
+
+describe('consulta à base (S3-D06)', () => {
+  it('passa o leitor e a pergunta ao service', async () => {
+    consultarBase.mockResolvedValue({ disponivel: false, motivo: 'base_nao_cobre' });
+
+    const r = await chamar(`${BASE}/consulta`, { body: { pergunta: '  qual a garantia? ' } });
+
+    expect(r.statusCode).toBe(HTTP_STATUS.OK);
+
+    expect(consultarBase).toHaveBeenCalledWith(
+      { tenantId: TENANT, userId: USUARIO, role: 'OPERADOR' },
+      CONVERSA,
+      'qual a garantia?',
+    );
+  });
+
+  it.each([
+    {},
+    { pergunta: 'oi' },
+    { pergunta: 'x'.repeat(PERGUNTA_LONGA) },
+    { pergunta: 'garantia', a: 1 },
+  ])('corpo inválido %o é 400', async (body) => {
+    const r = await chamar(`${BASE}/consulta`, { body });
+
+    expect(r.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(consultarBase).not.toHaveBeenCalled();
+  });
+
+  it('MASTER recebe 403', async () => {
+    const r = await chamar(`${BASE}/consulta`, { papel: 'MASTER', body: { pergunta: 'garantia' } });
+
+    expect(r.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(consultarBase).not.toHaveBeenCalled();
   });
 });

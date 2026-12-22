@@ -136,7 +136,7 @@ function contextoVazio() {
  * @param {Date} agora
  * @returns {HorarioDeAtendimento | null}
  */
-function montarHorario(gravado, fuso, agora) {
+export function montarHorario(gravado, fuso, agora) {
   if (gravado.intervalos.length === 0) {
     return null;
   }

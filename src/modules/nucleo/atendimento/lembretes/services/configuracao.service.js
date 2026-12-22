@@ -6,6 +6,7 @@
 import {
   gravarConfiguracao,
   lerConfiguracao,
+  lerConfirmacaoPadraoDoTenant,
   listarAnamnesePorServico,
 } from '../adapters/lembretes.repository.js';
 import {
@@ -56,7 +57,8 @@ function paraAConfiguracao(linha) {
 }
 
 /**
- * A configuração do tenant (sem linha: o padrão do código) e a anamnese por serviço.
+ * A configuração do tenant (sem linha: o padrão do código, com a confirmação conforme o tenant) e a
+ * anamnese por serviço.
  *
  * @param {string} tenantId
  */
@@ -66,7 +68,13 @@ export async function carregarConfiguracao(tenantId) {
     listarAnamnesePorServico(tenantId),
   ]);
 
-  return { configuracao: paraAConfiguracao(linha), servicos, configurada: Boolean(linha) };
+  const configuracao = paraAConfiguracao(linha);
+
+  if (!linha) {
+    configuracao.confirmacaoAtiva = await lerConfirmacaoPadraoDoTenant(tenantId);
+  }
+
+  return { configuracao, servicos, configurada: Boolean(linha) };
 }
 
 /**

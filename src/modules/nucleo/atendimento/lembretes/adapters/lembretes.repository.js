@@ -76,6 +76,22 @@ export function lerConfiguracao(tenantId) {
 }
 
 /**
+ * O padrão da confirmação de quem nunca salvou a configuração: ligada só no tenant criado depois da
+ * migration 0207. `public.tenants` fica fora do RLS: cliente administrativo com o id explícito.
+ *
+ * @param {string} tenantId
+ * @returns {Promise<boolean>}
+ */
+export async function lerConfirmacaoPadraoDoTenant(tenantId) {
+  const tenant = await getAdminClient().tenant.findUnique({
+    where: { id: tenantId },
+    select: { confirmacaoAgendaPadrao: true },
+  });
+
+  return tenant?.confirmacaoAgendaPadrao === true;
+}
+
+/**
  * @param {string} tenantId
  * @returns {Promise<{ servicoId: string, formularioId: string, antecedenciaHoras: number, ativo: boolean }[]>}
  */

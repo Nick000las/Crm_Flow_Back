@@ -17,6 +17,8 @@ export const NOMES_DAS_FERRAMENTAS_DA_AGENDA = Object.freeze({
   CONFIRMAR: 'confirmar_agendamento',
   REMARCAR: 'remarcar_agendamento',
   CANCELAR: 'cancelar_agendamento',
+  // S3-B02: sem vaga, a pessoa da conversa entra na lista de espera.
+  LISTA_DE_ESPERA: 'entrar_na_lista_de_espera',
 });
 
 export const LIMITES_DA_AGENDA_NO_BOT = Object.freeze({
@@ -27,6 +29,8 @@ export const LIMITES_DA_AGENDA_NO_BOT = Object.freeze({
   DIAS_MAXIMO: 14,
   /** Horários oferecidos na consulta e alternativas na recusa ("ofereça duas ou três opções"). */
   OPCOES_DA_CONSULTA: 6,
+  /** S3-A05: nomes oferecidos quando o cliente precisa escolher (serviço, unidade, profissional). */
+  OPCOES_DA_ESCOLHA: 5,
   ALTERNATIVAS: 3,
   /** Passo usado para achar um profissional livre exatamente no horário pedido. */
   PASSO_DA_BUSCA_MINUTOS: 5,

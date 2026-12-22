@@ -20,8 +20,8 @@ const FIRST_RESULT_INDEX = 0;
 
 /** Colunas de `ReservaComNomes`. Texto fixo deste arquivo: único motivo pra `Prisma.raw`. */
 const COLUNAS = Prisma.raw(`
-  r.id::text, r.recurso_id::text, r.servico_id::text, r.pessoa_id::text, r.inicio, r.fim,
-  r.ocupado_ate, r.estado, r.expira_em, r.origem, r.chave_idempotencia, r.criado_por_id::text,
+  r.id::text, r.recurso_id::text, r.servico_id::text, r.pessoa_id::text,
+  r.oportunidade_id::text, r.inicio, r.fim, r.ocupado_ate, r.estado, r.expira_em, r.origem, r.chave_idempotencia, r.criado_por_id::text,
   r.confirmada_em, r.cancelada_em, r.cancelada_por_id::text, r.motivo_cancelamento, r.created_at,
   r.updated_at, rec.nome AS recurso_nome, srv.nome AS servico_nome
 `);
@@ -35,16 +35,28 @@ const FONTE = Prisma.sql`
   AND srv.id = r.servico_id
 `;
 
+/** Confirmada ou pendente não vencida que ainda não terminou. */
+const ehProxima = (agora) => Prisma.sql`
+  r.fim > ${agora}::timestamptz
+  AND (
+    r.estado = ${ESTADOS_DA_RESERVA.CONFIRMADA}
+    OR (
+      r.estado = ${ESTADOS_DA_RESERVA.PENDENTE}
+      AND r.expira_em > ${agora}::timestamptz
+    )
+  )
+`;
+
+const daPessoa = (pessoaId) => Prisma.sql`r.pessoa_id = ${pessoaId}::uuid`;
+const daOportunidade = (oportunidadeId) => Prisma.sql`r.oportunidade_id = ${oportunidadeId}::uuid`;
+
 /**
- * Os agendamentos que ainda vão acontecer: confirmados e pendentes não vencidos, cujo fim é
- * depois de `agora`. O mais próximo primeiro.
- *
  * @param {string} tenantId
- * @param {string} pessoaId
+ * @param {Prisma.Sql} dono
  * @param {{ agora: Date, limite: number }} filtro
  * @returns {Promise<ReservaComNomes[]>}
  */
-export function listarProximasDaPessoa(tenantId, pessoaId, { agora, limite }) {
+function listarProximas(tenantId, dono, { agora, limite }) {
   return getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
@@ -54,15 +66,8 @@ export function listarProximasDaPessoa(tenantId, pessoaId, { agora, limite }) {
         ${FONTE}
       WHERE
         r.tenant_id = ${tenantId}::uuid
-        AND r.pessoa_id = ${pessoaId}::uuid
-        AND r.fim > ${agora}::timestamptz
-        AND (
-          r.estado = ${ESTADOS_DA_RESERVA.CONFIRMADA}
-          OR (
-            r.estado = ${ESTADOS_DA_RESERVA.PENDENTE}
-            AND r.expira_em > ${agora}::timestamptz
-          )
-        )
+        AND ${dono}
+        AND ${ehProxima(agora)}
       ORDER BY
         r.inicio,
         r.id
@@ -73,15 +78,12 @@ export function listarProximasDaPessoa(tenantId, pessoaId, { agora, limite }) {
 }
 
 /**
- * O histórico: tudo o que NÃO é "próximo" (já passou, foi cancelado ou a pendente venceu). O
- * mais recente primeiro.
- *
  * @param {string} tenantId
- * @param {string} pessoaId
+ * @param {Prisma.Sql} dono
  * @param {{ agora: Date, limite: number }} filtro
  * @returns {Promise<ReservaComNomes[]>}
  */
-export function listarPassadasDaPessoa(tenantId, pessoaId, { agora, limite }) {
+function listarPassadas(tenantId, dono, { agora, limite }) {
   return getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
@@ -91,17 +93,8 @@ export function listarPassadasDaPessoa(tenantId, pessoaId, { agora, limite }) {
         ${FONTE}
       WHERE
         r.tenant_id = ${tenantId}::uuid
-        AND r.pessoa_id = ${pessoaId}::uuid
-        AND NOT (
-          r.fim > ${agora}::timestamptz
-          AND (
-            r.estado = ${ESTADOS_DA_RESERVA.CONFIRMADA}
-            OR (
-              r.estado = ${ESTADOS_DA_RESERVA.PENDENTE}
-              AND r.expira_em > ${agora}::timestamptz
-            )
-          )
-        )
+        AND ${dono}
+        AND NOT (${ehProxima(agora)})
       ORDER BY
         r.inicio DESC,
         r.id DESC
@@ -109,6 +102,52 @@ export function listarPassadasDaPessoa(tenantId, pessoaId, { agora, limite }) {
         ${limite}
     `,
   );
+}
+
+/**
+ * Os agendamentos que ainda vão acontecer: confirmados e pendentes não vencidos, cujo fim é
+ * depois de `agora`. O mais próximo primeiro.
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ * @param {{ agora: Date, limite: number }} filtro
+ */
+export function listarProximasDaPessoa(tenantId, pessoaId, filtro) {
+  return listarProximas(tenantId, daPessoa(pessoaId), filtro);
+}
+
+/**
+ * O histórico: tudo o que NÃO é "próximo" (já passou, foi cancelado ou a pendente venceu). O
+ * mais recente primeiro.
+ *
+ * @param {string} tenantId
+ * @param {string} pessoaId
+ * @param {{ agora: Date, limite: number }} filtro
+ */
+export function listarPassadasDaPessoa(tenantId, pessoaId, filtro) {
+  return listarPassadas(tenantId, daPessoa(pessoaId), filtro);
+}
+
+/**
+ * S3-A02: as próximas reservas vinculadas ao negócio.
+ *
+ * @param {string} tenantId
+ * @param {string} oportunidadeId
+ * @param {{ agora: Date, limite: number }} filtro
+ */
+export function listarProximasDaOportunidade(tenantId, oportunidadeId, filtro) {
+  return listarProximas(tenantId, daOportunidade(oportunidadeId), filtro);
+}
+
+/**
+ * S3-A02: o histórico das reservas vinculadas ao negócio.
+ *
+ * @param {string} tenantId
+ * @param {string} oportunidadeId
+ * @param {{ agora: Date, limite: number }} filtro
+ */
+export function listarPassadasDaOportunidade(tenantId, oportunidadeId, filtro) {
+  return listarPassadas(tenantId, daOportunidade(oportunidadeId), filtro);
 }
 
 /**

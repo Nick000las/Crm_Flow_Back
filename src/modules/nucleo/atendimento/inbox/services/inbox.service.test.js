@@ -47,6 +47,10 @@ vi.mock('../adapters/tempo-real.repository.js', () => ({
 
 vi.mock('#core/registry/modules.js', () => ({ obterApiPublica: vi.fn() }));
 
+vi.mock('#modules/nucleo/atendimento/sla/services/selo.service.js', () => ({
+  slaDasConversas: vi.fn(async () => new Map()),
+}));
+
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const EU = '00000000-0000-4000-8000-0000000000a1';
 const OUTRO = '00000000-0000-4000-8000-0000000000a2';
@@ -441,7 +445,9 @@ describe('listarConversas', () => {
       atividadeEm: DATA.toISOString(),
       transbordo: null,
       rascunhoPendenteId: null,
+      fila: null,
       etiquetas: [],
+      sla: null,
       situacao: 'nenhuma',
       adiadaAte: null,
     });

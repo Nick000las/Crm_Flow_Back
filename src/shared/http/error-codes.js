@@ -34,6 +34,8 @@ export const ERROR_CODES = Object.freeze({
   QUEUE_UNAVAILABLE: 'QUEUE_UNAVAILABLE',
   // FM2: sem FORMS_TOKEN_KEY no ambiente, link de formulário não é gerado.
   FORMS_UNAVAILABLE: 'FORMS_UNAVAILABLE',
+  // S3-B01: sem AGENDA_LINK_TOKEN_KEY (nem FORMS_TOKEN_KEY), o link de autoagendamento não sai.
+  AGENDA_LINK_UNAVAILABLE: 'AGENDA_LINK_UNAVAILABLE',
   // Rota pública (FM3): pedidos demais do mesmo IP ou para o mesmo link.
   RATE_LIMITED: 'RATE_LIMITED',
   // Webhook (C8): a assinatura do corpo (`X-Hub-Signature-256`) falta ou não confere.

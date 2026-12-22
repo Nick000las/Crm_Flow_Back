@@ -263,10 +263,34 @@ function horaLocal(instanteIso, fuso) {
   return `${dois(hora)}:${dois(minuto)}`;
 }
 
-/** Os recursos da consulta: o pedido ou os ativos que atendem o serviço. */
+/**
+ * S3-A05: os recursos de uma lista (ex.: os profissionais da unidade escolhida). Ids que não são
+ * deste tenant, inativos ou que não atendem o serviço ficam de fora, sem erro.
+ */
+async function recursosDaLista(tenantId, recursoIds, servico) {
+  if (!Array.isArray(recursoIds) || recursoIds.some((id) => !ehUuid(id))) {
+    throw erroCampoInvalido('recursoIds', 'Informe ids válidos');
+  }
+
+  const ids = [...new Set(recursoIds)].slice(0, LIMITES_DA_RESERVA.RECURSOS_POR_CONSULTA_MAXIMO);
+  const atende = servico.id
+    ? new Set((await listarRecursosDosServicos(tenantId, [servico.id])).map((v) => v.recurso_id))
+    : null;
+  const ativos = (ids.length > 0 ? await buscarRecursosPorIds(tenantId, ids) : []).filter(
+    (recurso) => recurso.ativo && (!atende || atende.has(recurso.id)),
+  );
+
+  return Promise.all(ativos.map((recurso) => buscarRecurso(tenantId, recurso.id)));
+}
+
+/** Os recursos da consulta: o pedido, a lista ou os ativos que atendem o serviço. */
 async function recursosDaConsulta(tenantId, pedido, servico) {
   if (pedido.recursoId !== null && pedido.recursoId !== undefined) {
     return [await recursoDoPedido(tenantId, pedido.recursoId, servico)];
+  }
+
+  if (pedido.recursoIds !== null && pedido.recursoIds !== undefined) {
+    return recursosDaLista(tenantId, pedido.recursoIds, servico);
   }
 
   if (!servico.id) {
@@ -305,6 +329,8 @@ function limiteDaConsulta(limite) {
  * @typedef {object} PedidoDeDisponibilidade
  * @property {string} [recursoId]  o profissional, a sala ou a unidade; sem ele, todos os
  *   recursos ativos que atendem o serviço
+ * @property {string[]} [recursoIds]  S3-A05: só estes (os ativos que atendem o serviço); lista
+ *   vazia, nenhum horário
  * @property {string} [servicoId]  dá a duração e o intervalo; sem ele, `duracaoMinutos`
  * @property {number} [duracaoMinutos]  de 5 a 1440, quando não há serviço
  * @property {Date | string} de  início da janela (ISO com fuso, `AAAA-MM-DD` ou

@@ -14,7 +14,9 @@ import { obterApiPublica } from '#core/registry/modules.js';
 
 import {
   buscarReservaComNomes,
+  listarPassadasDaOportunidade,
   listarPassadasDaPessoa,
+  listarProximasDaOportunidade,
   listarProximasDaPessoa,
 } from '../adapters/agenda-reservas-da-pessoa.repository.js';
 import { ESTADOS_DA_RESERVA, MOTIVOS_DE_CANCELAMENTO, ORIGENS_DA_RESERVA } from '../constants.js';
@@ -108,6 +110,36 @@ export async function listarReservasDaPessoa(tenantId, pessoaId, acesso, opcoes 
 }
 
 /**
+ * S3-A02: os agendamentos vinculados a um negócio, para o painel dele (mesmo formato da lista da
+ * pessoa). Negócio inexistente, na lixeira, de outro tenant ou de funil oculto ao papel: 404.
+ * Só leitura: nada aqui move o negócio (decisão 7).
+ *
+ * @param {string} tenantId
+ * @param {string} oportunidadeId
+ * @param {{ papel: string, limite?: number }} acesso
+ * @param {{ agora?: Date }} [opcoes]
+ */
+export async function listarReservasDaOportunidade(tenantId, oportunidadeId, acesso, opcoes = {}) {
+  if (!(await apiDoCrm().oportunidadeVisivelParaOPapel(tenantId, oportunidadeId, acesso.papel))) {
+    throw erroNaoEncontrado('Oportunidade não encontrada');
+  }
+
+  const agora = opcoes.agora ?? new Date();
+  const limite = acesso.limite ?? LIMITES_DA_LISTA_POR_PESSOA.PADRAO;
+  const [fuso, proximas, passadas] = await Promise.all([
+    fusoDoTenant(tenantId),
+    listarProximasDaOportunidade(tenantId, oportunidadeId, { agora, limite }),
+    listarPassadasDaOportunidade(tenantId, oportunidadeId, { agora, limite }),
+  ]);
+
+  return {
+    fuso,
+    proximas: proximas.map((linha) => formatarReservaDaPessoa(linha, agora)),
+    passadas: passadas.map((linha) => formatarReservaDaPessoa(linha, agora)),
+  };
+}
+
+/**
  * Atividade na linha do tempo, pelo C3 (`registrarAtividade`), melhor esforço: flag
  * `crm.atividades` desligada, tipo removido pelo tenant ou ação não permitida NÃO desfazem o
  * agendamento. Devolve se registrou.
@@ -153,13 +185,46 @@ const tituloDa = (reserva, prefixo) =>
   `${prefixo}: ${[reserva.servicoNome, reserva.recursoNome].filter(Boolean).join(' com ')}`;
 
 /**
+ * S3-A02: o negócio a que a reserva fica vinculada. O escolhido na tela ("mover ao agendar") tem
+ * de ser da pessoa e visível ao papel (404). Sem escolha, o único em aberto da pessoa; com nenhum,
+ * vários ou falha na leitura, `null`. Só o vínculo: nada aqui move o negócio.
+ *
+ * @param {string} tenantId
+ * @param {{ pessoaId: string, oportunidadeId?: string }} pedido
+ * @param {string} papel
+ * @returns {Promise<string | null>}
+ */
+async function negocioDoAgendamento(tenantId, { pessoaId, oportunidadeId }, papel) {
+  if (oportunidadeId) {
+    const daPessoa = await apiDoCrm().oportunidadeVisivelParaOPapel(
+      tenantId,
+      oportunidadeId,
+      papel,
+      pessoaId,
+    );
+
+    if (!daPessoa) {
+      throw erroNaoEncontrado('Oportunidade não encontrada');
+    }
+
+    return oportunidadeId;
+  }
+
+  try {
+    return await apiDoCrm().oportunidadeAbertaUnicaDaPessoa(tenantId, pessoaId);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A equipe agenda: reserva CONFIRMADA (origem `equipe`) no recurso e serviço, num horário que a
  * agenda ainda considera livre (a mesma conferência e a mesma trava do bot). A chave de
  * idempotência, se a tela mandar, faz o duplo clique devolver a mesma reserva.
  *
  * @param {string} tenantId
  * @param {{ pessoaId: string, recursoId: string, servicoId: string, inicio: Date,
- *   chaveDeIdempotencia?: string }} pedido
+ *   oportunidadeId?: string, chaveDeIdempotencia?: string }} pedido
  * @param {Autor} autor
  * @param {{ agora?: Date }} [opcoes]
  * @returns {Promise<{ reserva: ReservaDaPessoa, criada: boolean, atividadeRegistrada: boolean }>}
@@ -167,12 +232,14 @@ const tituloDa = (reserva, prefixo) =>
 export async function agendarPelaEquipe(tenantId, pedido, autor, opcoes = {}) {
   await garantirPessoaVisivel(tenantId, pedido.pessoaId, autor.papel);
 
+  const oportunidadeId = await negocioDoAgendamento(tenantId, pedido, autor.papel);
   const { reserva, criada } = await apiPublicaDaAgenda.reservarHorario(
     tenantId,
     {
       recursoId: pedido.recursoId,
       servicoId: pedido.servicoId,
       pessoaId: pedido.pessoaId,
+      oportunidadeId,
       inicio: pedido.inicio,
       origem: ORIGENS_DA_RESERVA.EQUIPE,
       estado: ESTADOS_DA_RESERVA.CONFIRMADA,

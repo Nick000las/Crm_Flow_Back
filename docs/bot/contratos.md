@@ -65,20 +65,20 @@ O atendimento é a segunda fonte do C1. Mesmo mecanismo, mesmas regras: `registr
 - **Idempotência de quem grava:** `chave_idempotencia` única por tenant quando a mudança tem identidade natural (`<tipo>:<mensagemId>`, `<tipo>:<conversaId>` para aberta, resolvida e pessoa vinculada, `<tipo>:<id do histórico>` para atribuição, transbordo e pausa do anti-loop); `ON CONFLICT DO NOTHING`.
 - **Formato entregue:** `EventoCRM` com `entidade: { tipo: 'conversa', id: conversaId }` e `chaves` = o payload. Todo payload tem `versao` (`'1'`) e `conversaId`; só ids e códigos fixos, em texto. Nunca texto da mensagem, nome, telefone, nota ou termo do transbordo. Chave nova opcional não sobe a versão; tirar ou mudar o sentido de uma chave sobe.
 
-| Tipo                         | Quando (origem no código)                                                                                                   | Chaves além de `versao` e `conversaId`                                                                  |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `conversa.aberta`            | o cliente escreveu e não havia conversa não resolvida do contato (`entrada.repository#gravarMensagemDeEntrada`)             | `canalId`, `pessoaId?`                                                                                  |
-| `mensagem.recebida`          | mensagem do cliente gravada (mesma transação; o webhook repetido não publica)                                               | `mensagemId`, `autor: 'cliente'`, `tipo`                                                                |
-| `mensagem.enviada`           | saída gravada para envio (`envio.repository#inserirMensagemDeSaida`), antes da rede                                         | `mensagemId`, `autor: 'atendente'\|'bot'`, `tipo`, `tipoEnvio`, `usuarioId?` (IA e automação são `bot`) |
-| `conversa.atribuida`         | atribuir, pegar para si ou transferir (`atribuicao.repository#trocarDono`)                                                  | `modo: 'atribuicao'\|'transferencia'`, `responsavelId`, `responsavelAnteriorId?`, `autorId?`            |
-| `conversa.resolvida`         | encerramento por inatividade (`encerrarConversaInativa`) ou anonimização do titular (C4)                                    | `origem: 'inatividade'\|'anonimizacao'`                                                                 |
-| `conversa.transbordo`        | o bot passou para humano (`transbordo.repository#marcarAguardandoHumano`)                                                   | `gatilho`, `motivo` (código), `rodadaId?`                                                               |
-| `conversa.bot_pausado`       | pausa com prazo por uma pessoa (`pausarBotNaConversa`) ou pelo anti-loop (`inserirPausa`)                                   | `origem: 'pessoa'\|'anti_loop'`, `usuarioId?`, `pausadoAte?` (ISO), `motivo?` (do anti-loop)            |
-| `conversa.bot_devolvido`     | uma pessoa devolveu (`devolverConversaAoBot`) ou a pausa venceu (`encerrarPausaVencida`, varredura do worker)               | `origem: 'pessoa'\|'fim_da_pausa'`, `usuarioId?`                                                        |
-| `conversa.pessoa_vinculada`  | a pessoa do CRM foi ligada à conversa, pelo canal ou à mão (S1-E06)                                                         | `pessoaId`, `origem: 'canal'\|'pessoa'`, `usuarioId?`                                                   |
-| `conversa.intencao_definida` | a intenção do cliente mudou (rodada do bot)                                                                                 | `intencao` (lista `INTENCOES_DO_CLIENTE`)                                                               |
-| `conversa.etiquetada`        | uma etiqueta do catálogo foi posta na conversa (`etiquetas.repository#aplicarEtiqueta`, S2-A07); só quando o vínculo é novo | `etiquetaId`, `origem: 'pessoa'\|'bot'`, `usuarioId?` (nunca o nome da etiqueta)                        |
-| `conversa.etiqueta_removida` | uma etiqueta foi tirada da conversa (`removerEtiqueta`); só quando o vínculo existia                                        | `etiquetaId`, `origem`, `usuarioId?`                                                                    |
+| Tipo                         | Quando (origem no código)                                                                                                   | Chaves além de `versao` e `conversaId`                                                                                                                           |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conversa.aberta`            | o cliente escreveu e não havia conversa não resolvida do contato (`entrada.repository#gravarMensagemDeEntrada`)             | `canalId`, `pessoaId?`                                                                                                                                           |
+| `mensagem.recebida`          | mensagem do cliente gravada (mesma transação; o webhook repetido não publica)                                               | `mensagemId`, `autor: 'cliente'`, `tipo`                                                                                                                         |
+| `mensagem.enviada`           | saída gravada para envio (`envio.repository#inserirMensagemDeSaida`), antes da rede                                         | `mensagemId`, `autor: 'atendente'\|'bot'`, `tipo`, `tipoEnvio`, `usuarioId?` (IA e automação são `bot`)                                                          |
+| `conversa.atribuida`         | atribuir, pegar para si, transferir, rotear (C16) ou devolver à fila sem resposta (C17)                                     | `modo: 'atribuicao'\|'transferencia'\|'roteamento'\|'reencaminhamento'`, `responsavelId?` (ausente só no reencaminhamento), `responsavelAnteriorId?`, `autorId?` |
+| `conversa.resolvida`         | encerramento por inatividade (`encerrarConversaInativa`) ou anonimização do titular (C4)                                    | `origem: 'inatividade'\|'anonimizacao'`                                                                                                                          |
+| `conversa.transbordo`        | o bot passou para humano (`transbordo.repository#marcarAguardandoHumano`)                                                   | `gatilho`, `motivo` (código), `rodadaId?`                                                                                                                        |
+| `conversa.bot_pausado`       | pausa com prazo por uma pessoa (`pausarBotNaConversa`) ou pelo anti-loop (`inserirPausa`)                                   | `origem: 'pessoa'\|'anti_loop'`, `usuarioId?`, `pausadoAte?` (ISO), `motivo?` (do anti-loop)                                                                     |
+| `conversa.bot_devolvido`     | uma pessoa devolveu (`devolverConversaAoBot`) ou a pausa venceu (`encerrarPausaVencida`, varredura do worker)               | `origem: 'pessoa'\|'fim_da_pausa'`, `usuarioId?`                                                                                                                 |
+| `conversa.pessoa_vinculada`  | a pessoa do CRM foi ligada à conversa, pelo canal ou à mão (S1-E06)                                                         | `pessoaId`, `origem: 'canal'\|'pessoa'`, `usuarioId?`                                                                                                            |
+| `conversa.intencao_definida` | a intenção do cliente mudou (rodada do bot)                                                                                 | `intencao` (lista `INTENCOES_DO_CLIENTE`)                                                                                                                        |
+| `conversa.etiquetada`        | uma etiqueta do catálogo foi posta na conversa (`etiquetas.repository#aplicarEtiqueta`, S2-A07); só quando o vínculo é novo | `etiquetaId`, `origem: 'pessoa'\|'bot'`, `usuarioId?` (nunca o nome da etiqueta)                                                                                 |
+| `conversa.etiqueta_removida` | uma etiqueta foi tirada da conversa (`removerEtiqueta`); só quando o vínculo existia                                        | `etiquetaId`, `origem`, `usuarioId?`                                                                                                                             |
 
 - **Não existe hoje:** conversa reaberta (o cliente que volta abre outra conversa). A etiqueta da conversa (S2-A07) tem os dois eventos acima; a tag da PESSOA continua no CRM, fonte `crm`.
 - **Sem evento, de propósito:** estado do envio e status de entrega (C12), transcrição e mídia, marca de opt-out, `resumo_ate`, origem do link ou anúncio (S2-E05), fim da pausa do anti-loop (só dentro da devolução, que publica `conversa.bot_devolvido`) e purga da retenção. A lista é travada por `atendimento/eventos/cobertura.test.js`.
@@ -1843,16 +1843,26 @@ Unidade: `bot/vendas/valor-extraido.test.js`, `bot/vendas/services/vendas.servic
 
 ### Níveis por ação (SOM-04)
 
-| Na tela                | No motor    | O que acontece                                                                   |
-| ---------------------- | ----------- | -------------------------------------------------------------------------------- |
-| "Nunca faz"            | `desligado` | O modelo nem vê a ação; pedido recusado (`ferramenta_nao_liberada`). Padrão.     |
-| "Pede minha aprovação" | `sombra`    | Vira sugestão (`sugerida`); só executa quando uma pessoa aprova.                 |
-| "Faz sozinho"          | `autonomo`  | Executa sozinha, só em conversa no `autopilot` e só se o teto e o gancho deixam. |
+| Na tela                | No motor    | O que acontece                                                                      |
+| ---------------------- | ----------- | ----------------------------------------------------------------------------------- |
+| "Nunca faz"            | `desligado` | O modelo nem vê a ação; pedido recusado (`ferramenta_nao_liberada`). Padrão.        |
+| "Pede minha aprovação" | `sombra`    | Vira sugestão (`sugerida`); só executa quando uma pessoa aprova.                    |
+| "Faz sozinho"          | `autonomo`  | Executa sozinha, só em conversa no `autopilot` e só se o teto e o gancho deixam.    |
+| "Bloqueado" (S3-A07)   | `bloqueado` | O modelo vê a ação; pedida, não executa (`acao_bloqueada`) e a conversa transborda. |
 
 Autonomia efetiva = menor entre a do dono, o **teto da ação** (`autonomiaMaxima`; `reversivel: false` = `sombra`), o modo da conversa (fora do `autopilot`, `sombra`; o piloto roda no modo sombra, sem autopilot) e a rotina em andamento; depois o gancho `confirmacaoObrigatoria` pode baixar para `sombra` caso a caso (ex.: Ganho/Perdido). Coberto por teste por ação do catálogo e por nível (`services/autonomia-por-acao.test.js`).
 
 - **GET `/atendimento/configuracao/ferramentas`** (DONO, MASTER) ganhou, por item: `titulo` e `explicacao` (linguagem do dono, `textos-do-dono.js`; ferramenta sem texto cai no nome e na descrição), `limite` (`null` | `sempre_pede_aprovacao` | `irreversivel`: por que o teto é `sombra`), `casosQuePedemAprovacao` (texto, quando há gancho), `concedeDesconto` e `bloqueio` (`sem_teto_de_desconto` quando a ação dá desconto e o dono não definiu teto). No topo: `observacao: { ligado, atualizadoEm, atualizadoPor }` e `tetoDeDesconto: { percentualMaximo, porProduto, atualizadoEm, atualizadoPor }`. Compatível com quem já lia `itens`.
 - **PUT `/atendimento/configuracao/ferramentas/:nome`** `{ autonomia }` (só DONO): acima do teto, 400; ação de desconto sem teto e nível diferente de "Nunca faz", 400 "Defina um teto de desconto para liberar esta ação". Devolve o GET inteiro.
+
+### "Bloqueado" e os assuntos preço e desconto (S3-A07, SOM-04)
+
+> **Implementado (S3-A07).** Migration `0206` (só alarga os CHECKs de `ferramentas_config`, `ferramentas_chamadas` e `ferramentas_config_historico` com `bloqueado`). Código em `atendimento/ferramentas/assuntos.js`, no executor e no orquestrador.
+
+- **"Bloqueado" x "Nunca faz":** em "Nunca faz" o bot só não usa a ação e segue a conversa. Em "Bloqueado" o modelo vê a ação; quando ela é pedida, o bot não executa nem responde: a rodada transborda com o motivo `acao_bloqueada` (gatilho `regra`, o nome da ação no `termo`, sem aviso ao cliente) e `fontes.acaoBloqueada = { acoes, origem }` (`pedido_do_cliente` | `resposta` | `ferramenta`). O executor recusa o pedido com `acao_bloqueada` e grava a chamada com a autonomia `bloqueado`. Vale em qualquer modo da conversa; no modo observação só registra; o simulador mostra o transbordo. Ação de desconto sem teto aceita "Bloqueado" (não executa). Leitura em "Bloqueado" nunca entra no laço.
+- **Assuntos com nível próprio** (não são ferramentas, mesma tabela e mesmo histórico): `informar_preco` ("Faz sozinho", o padrão, segue a política de preço de cada item do catálogo; "Bloqueado") e `aplicar_desconto` ("Faz sozinho", "Pede minha aprovação", "Bloqueado", "Nunca faz"). Sem escolha, tudo vale como antes do S3-A07 (desconto só até o teto do dono; sem teto, nada sai sozinho e a tela mostra "Pede minha aprovação"). "Faz sozinho" no desconto exige teto (400). Fora de "Faz sozinho", o teto do texto vira nenhum; o orçamento com desconto (`montar_orcamento`, via `assuntos(entrada)` da definição) vira sugestão ("Pede"), é recusado (`ferramenta_nao_liberada`, "Nunca faz") ou bloqueado. Com o assunto em "Bloqueado", a mensagem do cliente que pede preço ou desconto transborda ANTES da IA (custo zero); a resposta que citaria valor em reais ou desconto também.
+- **GET** ganha por item `tipo` (`ferramenta` | `assunto`) e `niveis` (os níveis aceitos); os assuntos vêm no fim de `itens` com `padrao` (o dono ainda não escolheu) e `semTetoParaFazerSozinho`. No histórico, o `de` de um assunto sem escolha anterior é `padrao`, e a primeira escolha sempre grava.
+
 - **Histórico (append-only):** cada troca grava `ferramentas_config_historico` (`ferramenta`, `autonomia_anterior` — `null` = nunca configurada —, `autonomia`, `usuario_id`, `created_at`) na mesma transação da troca, com trava por (tenant, ferramenta). Troca para o mesmo nível não grava. O `app_tenant` só lê e insere; um gatilho recusa UPDATE (só zerar `usuario_id` do usuário excluído passa). **GET `/atendimento/configuracao/ferramentas/historico?limite=20`** (DONO, MASTER; até 100): `{ itens: [{ id, ferramenta, de, para, por: { id, nome } | null, em }] }`.
 
 ### Modo observação (SOM-09)
@@ -1963,7 +1973,7 @@ O v0 é o embrião do C15. No F01 (automações), a regra passa ao módulo de au
 
 - **Entrada na etapa** como no v0 (criado, mudou de etapa, trocou de funil), de **qualquer autor**.
 - **Idempotência (teste 10):** `modulo_automacoes.execucoes` tem `UNIQUE (tenant_id, evento_id, gatilho_id, acao_indice)`. A linha nasce `processando` antes da ação: o mesmo evento entregue de novo não dispara nada; queda no meio não repete a ação (no máximo uma vez). A tarefa ainda usa `chave = automacao:<execucaoId>` no `criarTarefa` do C3.
-- **Travas no código (o dono não desliga):** anti-laço (o mesmo gatilho no mesmo negócio no máximo 1 vez a cada 30 min: `pulada: laco`), cascata (mais de 12 ações no negócio na última hora: `pulada: cascata`), e para mensagem: **opt-out de qualquer categoria** (mensagem automática nunca vai para quem pediu para sair; também arquivada e anonimizada, por `podeReceberMarketing`) e **limite de mensagens automáticas por pessoa em 24 h** (`pulada: limite_diario`).
+- **Travas no código (o dono não desliga):** contato bloqueado pela equipe (qualquer contato da pessoa bloqueado: nenhuma ação, nem tarefa, `pulada: contato_bloqueado`; a equipe segue à mão), anti-laço (o mesmo gatilho no mesmo negócio no máximo 1 vez a cada 30 min: `pulada: laco`), cascata (mais de 12 ações no negócio na última hora: `pulada: cascata`), e para mensagem: **opt-out de qualquer categoria** (mensagem automática nunca vai para quem pediu para sair; também arquivada e anonimizada, por `podeReceberMarketing`) e **limite de mensagens automáticas por pessoa em 24 h** (`pulada: limite_diario`).
 - **Janela de 24 h:** a automação só manda **template aprovado** (a saída permitida fora da janela), pela API pública nova do atendimento `enviarTemplateAutomatico(ator, { pessoaId, templateId })`: conversa da pessoa no canal do template, preparo do C10 (aprovação, canal, variáveis, T4) e envio do C9 como `automacao`. Texto livre não existe como ação. O resultado grava `janelaAberta`.
 - Recusa de outro módulo (4xx) vira `pulada` com o motivo dele (`sem_conversa`, `template_nao_aprovado`, `variavel_sem_valor`...); erro inesperado vira `falhou` com o código (nunca a mensagem).
 
@@ -2010,11 +2020,34 @@ O v0 é o embrião do C15. No F01 (automações), a regra passa ao módulo de au
 
 - Follow-up `pulada` (limite diário, opt-out...) não é tentado de novo para a mesma mensagem sem resposta; tenta na próxima.
 - Só conversa aberta (não pausada nem resolvida): conversa com atendente humano não recebe follow-up automático.
-- Não respeita horário de atendimento; a espera é em horas corridas.
+- A espera é em horas corridas; desde o C15 v3 a mensagem que vence fora do horário é adiada.
 
 ### Testes de aceite
 
 `automacoes/services/{regras,motor.service}.test.js` (espera e máximo no esquema, agenda e vencimento, reabrir, gatilho desligado, opt-out, aprovação com prazo contado do vencimento, duplicidade, máximo de follow-ups e zerar na resposta, cliente que responde antes da aprovação) e `automacoes/automacoes.db.test.js` (`CRM_DB_TESTS=1`: gravação conferida, agenda e vencimento com dois workers em paralelo, reabrir, opt-out, janela aberta e fechada, máximo por lead, resposta zera a sequência, aprovação com cliente que respondeu, negócio que saiu da etapa).
+
+## C15 v3 — Régua, data do cliente e reativação (S3-D01 a S3-D03)
+
+> Migration **`0212_automacoes_data_e_reativacao`** (aditiva: `quando` ganha `data_do_campo` e `sem_interacao`; dois índices parciais). Mesma chave `automacoes.gatilhos`, mesmas ações e travas.
+
+### Régua e regras que passam a valer para todo gatilho por tempo
+
+- **Régua D+0, D+3, D+7:** atalho da tela que cria três gatilhos `ganho`, desligados. O motor não tem tipo novo.
+- **Qualquer resposta do cliente cancela** os passos pendentes (`agendada` e `aguardando_aprovacao`) criados antes dela, inclusive os do pós-venda: a varredura descarta (`descartada: cliente_respondeu`) e a ação confere de novo na hora de sair ou de ser aprovada (`pulada: cliente_respondeu`). Gatilho `entrou_na_etapa` não é passo de régua e não entra.
+- **Horário de atendimento:** `enviar_template` por tempo que vence fora dele volta a `agendada` (`motivo: fora_do_horario`, `executar_em` = próxima abertura). Nada é descartado por horário. Sem horário cadastrado, sai a qualquer hora. Não vale para `entrou_na_etapa`, para `criar_tarefa` nem para a aprovação na mão.
+
+### Gatilhos novos
+
+Nascem **desligados** (`ativo` omitido = `false`). `etapa` é opcional (`''` = quem tem negócio aberto ou ganho no funil; preenchida = quem tem negócio nela). `espera` sempre em `dias`.
+
+- `data_do_campo`: `campo` (`proximo_followup`, `data_conversao` ou id de campo personalizado do tipo data), `direcao` (`antes` ou `depois`), `espera` de 0 a 365 dias. Varredura a partir das 9 h no fuso do tenant; data de calendário (`AAAA-MM-DD`), sem repetição anual. Idempotência: `evento_id = dt:<pessoa>:<campo>:<AAAAMMDD>` por gatilho. Data mudada antes de sair: `pulada: data_mudou`. Um dia inteiro de worker parado perde as datas daquele dia.
+- `sem_interacao`: `espera` de 7 a 730 dias, `intervaloMinimoDias` de 7 a 365 (padrão 30). Pessoa que já escreveu pelo WhatsApp, sem mensagem em nenhuma conversa e sem atividade no CRM há N dias. Idempotência: `evento_id = re:<última mensagem>`. No máximo 50 por gatilho em 24 h. Outra reativação dentro do intervalo: não cria (ou `pulada: intervalo_de_reativacao`).
+
+### API pública
+
+- CRM: `listarCamposDeData`, `listarPessoasPorData`, `dataDoCampoDaPessoa`, `filtrarPessoasSemInteracao`.
+- Atendimento: `ultimasMensagensDoCliente`, `proximaAberturaDoAtendimento`, `listarPessoasSemInteracao`.
+- `GET /automacoes/gatilhos` devolve também `opcoes.camposDeData` e `opcoes.travas.reativacoesPorDia`.
 
 ## Testes do bot: casos com resposta esperada e publicação (S2-A16, TST-02, TST-03)
 
@@ -2237,6 +2270,13 @@ O transbordo **não altera a etapa**, a menos que o dono configure. Hoje a únic
 
 `pessoaVisivelParaOPapel(tenantId, pessoaId, papel) -> boolean`: `true` se a pessoa existe no tenant e o papel a vê (funil oculto, D4, vira `false`). A agenda a usa para devolver 404 nas reservas pela equipe. Sem ator e sem efeito colateral. O C14 não mudou: as rotas `GET /agenda/pessoas/:pessoaId/reservas`, `POST /agenda/reservas` e `/:id/cancelar|remarcar` são camada fina sobre as funções que já existiam (ver [Agenda](../produto/agenda.md)).
 
+### Funções aditivas do C3 v3: vínculo da reserva com o negócio (S3-A02)
+
+- `oportunidadeAbertaUnicaDaPessoa(tenantId, pessoaId) -> string | null`: o id do único negócio em aberto (não arquivado, fora da lixeira) da pessoa. Nenhum, vários (contando funil oculto) ou CRM não contratado: `null`. Quem chama nunca escolhe entre vários.
+- `oportunidadeVisivelParaOPapel(tenantId, oportunidadeId, papel) -> boolean`: o negócio existe, fora da lixeira, e o papel vê o funil. A agenda a usa em `GET /agenda/oportunidades/:oportunidadeId/reservas` (404 se `false`).
+
+No C14 (aditivo, migration `0204`): `reservarHorario` aceita `oportunidadeId?` e `Reserva` traz `oportunidadeId` (só o id, sem FK; quem chama garante que o negócio é da pessoa). Remarcar e cancelar não mexem no vínculo. O `agendar_horario` do bot o preenche com a primeira função; falha na leitura não impede o agendamento. Nada move o negócio (decisão 7). `POST /agenda/reservas` (equipe) usa a mesma regra; aceita `oportunidadeId?` (o negócio escolhido em "mover ao agendar"), que tem de ser da pessoa e visível ao papel, senão 404.
+
 ### Teto de desconto lido pelo CRM (decisão)
 
 A chave `atendimento.vendas.teto_desconto` é declarada pelo atendimento. O CRM a lê **pelo id**, por `#core/configuracao-tenant` (`lerTetoDeDesconto` em `orcamentos.service.js`), como já faz com os gatilhos de etapa (C15 v0): sem import do atendimento e sem chamar a API do atendimento, que já depende do CRM (seria dependência circular). Sem a chave registrada no processo, vale "sem teto" (nenhum desconto passa). A conta é uma só, em `#shared/dinheiro/teto-de-desconto.js`: o `valores.js` do motor passou a reexportar `tetoDoProduto` e `tetoDefinido` dali e a usar `descontoCabeNoTeto` (comportamento igual; `valores.test.js` passa).
@@ -2276,7 +2316,7 @@ expirarReservasPendentes(tenantId, { agora? })                   // -> { expirad
 
 - **Nomes do plano** (sprint-2_1, seção 7): `listarHorariosLivres` = `consultarDisponibilidade`; `reservar` = `reservarHorario`; `cancelar` = `cancelarReserva`; `remarcar` = `remarcarReserva`; `obterAgendamento` = `obterReserva`. `profissionalId` não existe à parte: profissional, sala e unidade são `recursoId`.
 - **Consulta:** com `recursoId`, só ele (ativo e, com serviço, que o atende); só com `servicoId`, todos os recursos ativos que atendem o serviço (até 50), juntos e ordenados por início e nome. Sem serviço, `duracaoMinutos` (5 a 1440, sem intervalo). Janela até 62 dias; `limite` padrão 50, até 500. Desconta as reservas ativas (confirmadas e pendentes não vencidas). A rota `GET /agenda/recursos/:id/horarios-livres` do S2-B01 passou a descontar as reservas também.
-- **Reserva:** com serviço, `fim` = início + duração (o `fim` informado tem de bater) e o recurso fica ocupado até `ocupadoAte` = fim + o intervalo do serviço; sem serviço, `fim` ou `duracaoMinutos`. O início pode ser qualquer minuto cheio dentro do expediente (não precisa cair na grade da consulta). `origem`: `bot` | `equipe` | `automacao`. `estado` inicial: `confirmada` (padrão) ou `pendente_confirmacao` (segura o horário por `expiraEmMinutos`, 1 a 10080, padrão 30). `pessoaId` é a pessoa do CRM, só o id (sem FK). `criadoPorId`: usuário do tenant (pessoa ou o BOT).
+- **Reserva:** com serviço, `fim` = início + duração (o `fim` informado tem de bater) e o recurso fica ocupado até `ocupadoAte` = fim + o intervalo do serviço; sem serviço, `fim` ou `duracaoMinutos`. O início pode ser qualquer minuto cheio dentro do expediente (não precisa cair na grade da consulta). `origem`: `bot` | `equipe` | `automacao` | `link` (S3-B01, migration 0208: a página pública do link de autoagendamento, que grava pendente e confirma no mesmo pedido). `estado` inicial: `confirmada` (padrão) ou `pendente_confirmacao` (segura o horário por `expiraEmMinutos`, 1 a 10080, padrão 30). `pessoaId` é a pessoa do CRM, só o id (sem FK). `criadoPorId`: usuário do tenant (pessoa ou o BOT).
 - **Estados:** `pendente_confirmacao` → `confirmada` (`confirmarReserva`) ou `cancelada` (`cancelarReserva`, ou `expirada` quando vence); `confirmada` → `cancelada`. Cancelar é idempotente (`mudou: false`); confirmar a confirmada também. Pendente vencida não confirma nem remarca (409 `expirada`). Não há exclusão: o `app_tenant` não tem DELETE na tabela.
 - **Remarcar:** muda só o início, no mesmo recurso, mantendo a duração e o intervalo gravados; confere tudo como uma reserva nova (a própria não conta como ocupação). Mesmo início: `mudou: false`. Trocar de recurso = cancelar e reservar.
 - **Expiração:** a linha pendente vencida é cancelada (motivo `expirada`, com evento) pela próxima reserva ou remarcação do mesmo recurso, dentro da trava, e por `expirarReservasPendentes` (varredura idempotente, para um worker). As leituras já tratam a vencida como livre.
@@ -2507,6 +2547,47 @@ Sem linha em `lembretes_config`, o tenant usa o **padrão do código: lembrete `
 ### Testes
 
 `lembretes/regras.test.js` (22 unitários), `lembretes/entrada-do-botao.test.js` (mapeamento do webhook) e `lembretes/lembretes.db.test.js` (`CRM_DB_TESTS=1`, 27 casos): horário certo, idempotência em paralelo, cancelada/remarcada, janela fechada sem template e depois aberta, template com variáveis e botões, opt-out, anonimizada, sem pessoa/conversa, reserva passada, falha até `falhou`, "Confirmo" e "Quero remarcar", id de outra conversa, anamnese (uma vez, preenchida, por serviço, template), isolamento entre tenants, tenant sem o módulo, grants e rotas.
+
+## C14 v1.4 — Escolha determinística de serviço, unidade e profissional (S3-A05, AG-07)
+
+> **Implementado e testado.** Dono: Agenda (`services/escolha-da-agenda.js`, puro; `escolha-da-agenda.service.js`; adapter `agenda-escolha.repository.js`). Sem migration. Mudança só aditiva no C14.
+
+- `resolverEscolhaDaAgenda(tenantId, { servico?, unidade?, profissional?, avulso?, qualquerProfissional? })` → `{ escolha, servico, unidade, profissional, recursoIds }`. Nome casa sem maiúscula, sem acento e por trecho (cada palavra do pedido é o começo de uma palavra do nome); nome igual ganha do trecho; dois casamentos é ambíguo. Ordem: serviço, unidade, profissional. Com uma só opção relevante, vale sem pergunta. Com mais de uma (ou nome ambíguo, inexistente, ou que não atende o serviço/a unidade), `escolha = { campo: 'servico'|'unidade'|'profissional', motivo: 'escolher'|'ambiguo'|'nao_encontrado'|'nao_atende', opcoes: string[] (até 5 nomes do cadastro), maisOpcoes }` e nada mais. Unidade relevante é a unidade ativa de quem atende o serviço; escolhida a unidade, só os profissionais dela. Profissional nomeado de forma única dispensa a pergunta da unidade. Sem profissional e com vários: pergunta, salvo `qualquerProfissional`. Nome de unidade no campo do profissional vale como unidade (compatível com o pedido antigo).
+- `consultarDisponibilidade` aceita `recursoIds?: string[]` (só esses, os ativos que atendem o serviço; id de outro tenant ou inativo fica de fora; lista vazia, nenhum horário).
+- Bot (C13): `consultar_disponibilidade` ganhou `unidade?` e `qualquerProfissional?` na entrada e `unidade`, `escolha` na saída; com `escolha`, não consulta horário e a `mensagem` manda perguntar só aquelas opções. `agendar_horario` ganhou `unidade?` e, com `escolha`, não reserva (`agendado: false`, `motivo: null`); sem profissional, o primeiro livre entre os da unidade. As opções nunca levam id nem o texto do cliente.
+- Testes: `agenda/services/escolha-da-agenda.test.js` (adversariais: homônimos por trecho, unidade inexistente ou que não oferece o serviço, profissional que não atende, uma única opção, injeção no nome, teto de 5) e `agenda/escolha-da-agenda.db.test.js` (`CRM_DB_TESTS=1`: catálogo real, inativo nunca vira opção, nomes de outro tenant não vazam, `recursoIds`).
+
+## C14 v1.5 — Lista de espera (S3-B02, AG-05) e entrada pela página do link (S3-B01)
+
+> **Implementado e testado.** Donos: Agenda (`services/lista-de-espera.service.js`, `services/lista-de-espera-pelo-link.service.js`, adapter `agenda-lista-de-espera.repository.js`) e Atendimento (`atendimento/lista-de-espera`: avisos, configuração e consumidor do C1). Migration `0209` (`modulo_agenda.lista_de_espera`, `modulo_atendimento.lista_de_espera_config`, `lista_de_espera_vagas`, `lista_de_espera_avisos`); a entrada pela página não criou migration. Mudança só aditiva no C14, no C13 e no C1. Nada aqui reserva horário nem move o negócio (decisão 7).
+
+### Funções novas da API pública da agenda (C14)
+
+- `entrarNaListaDeEspera(tenantId, { pessoaId, conversaId?, servicoId?, recursoId?, unidadeId?, dataDe, dataAte?, periodo?, origem, criadoPorId?, chaveDeIdempotencia, validadeDias? }, { agora? })` → `{ entrada, criada }`. `origem`: `bot` | `equipe` | `link`. `periodo`: `manha` (antes das 12 h) | `tarde` (12 h às 18 h) | `noite` | `qualquer` (padrão), no relógio do negócio. Serviço, profissional (ou sala) e unidade têm de estar ativos e coerentes (profissional da unidade, que atende o serviço), senão 400. Dias `AAAA-MM-DD` reais; último dia antes do primeiro ou período acima de 62 dias: 400 no campo. Primeiro dia que já passou vira hoje; período todo no passado: 409 `periodo_passado`. Idempotente pela chave (até 200 caracteres) e pelo pedido: o mesmo pedido ativo da mesma pessoa devolve a entrada existente com `criada: false` (índice único parcial). No máximo 5 entradas ativas por pessoa (409 `limite_da_pessoa`). Expira no fim do último dia ou na validade (padrão 30, teto 90 dias), o que vier antes.
+- `interessadosNaVaga(tenantId, { recursoId, servicoId?, inicio, fim, excluirPessoaId?, limite? }, { agora? })` → `{ fuso, livre, itens: [{ entradaId, pessoaId, conversaId, servicoId, servicoNome, recursoNome, inicio, data, hora, criadaEm }] }`: o horário liberado ainda está livre e as entradas ativas compatíveis (serviço, profissional ou unidade, dia e parte do dia), na ordem de entrada, cada uma com o primeiro início livre para o serviço dela. Expira as vencidas antes; a dona da reserva que liberou não entra; até 50.
+- `registrarAvisoDaListaDeEspera(tenantId, { entradaId, em? })`: conta um aviso enviado (a tela mostra).
+- `concluirEsperaPelaReserva(tenantId, { reservaId }, { agora? })` → `{ atendidas }`: a reserva confirmada dá como `atendida` as entradas ativas da mesma pessoa que pediam aquilo. Idempotente.
+- `expirarListaDeEspera(tenantId, { agora? })` → `{ expiradas }`. Idempotente.
+
+### Avisos (atendimento) e equipe
+
+- Consumidor do C1 `atendimento_lista_de_espera` (fonte `agenda`): `agenda.reserva_cancelada` e `agenda.reserva_remarcada` viram vaga (horário futuro; o mesmo evento não cria duas); `agenda.reserva_confirmada` chama `concluirEsperaPelaReserva`. A rodada (worker da agenda, a cada minuto) avisa um lote (1 a 5) por vez e espera a janela de resposta (15 a 1440 min) antes do próximo; ninguém é avisado duas vezes da mesma vaga; vaga ocupada, sem interessados ou a menos de 30 min encerra; só dentro do horário de atendimento.
+- O aviso sai pela conversa de WhatsApp da pessoa: sem conversa num canal de WhatsApp ativo, `nao_enviado: sem_conversa` (o canal oficial não começa conversa com número que nunca falou com a empresa); janela de 24 h aberta, texto livre; fechada, só com o template de utilidade gravado pelo dono (sem ele, `nao_enviado: janela_fechada`). Opt-out, pessoa arquivada ou anonimizada e contato bloqueado não recebem. Nada é reservado: quem quiser responde na conversa.
+- Rotas: `GET /agenda/lista-de-espera?estado=&pagina=&porPagina=` (leitura da agenda) e `POST /agenda/lista-de-espera/:id/remover` (equipe); `GET` e `PUT /atendimento/lista-de-espera/configuracao` (DONO, flag `atendimento.inbox`: avisos ligados, lote, janela, validade, template).
+- Bot (C13): `entrar_na_lista_de_espera` (`{ servico?, unidade?, profissional?, dia, ateDia?, periodo? }`, nasce em sombra, reversível, chave `bot:<chamada>`), com a mesma escolha determinística do C14 v1.4.
+
+### Entrada pela página pública do link (S3-B01 com S3-B02)
+
+- Atendimento (aditivo na `apiPublica`): `situacaoDaListaDeEsperaParaOLink(tenantId)` → `{ avisosPodemSair, comTemplate, validadeDias }`. `avisosPodemSair` exige atendimento e agenda contratados, flags `atendimento.canal_whatsapp` e `agenda.base`, um canal de WhatsApp ativo e os avisos ligados pelo dono. Só fatos do tenant, nunca da pessoa.
+- `GET /public/agendar/:token` ganhou `listaDeEspera`: `null` quando nenhum aviso sairia (ou o atendimento não respondeu); senão `{ periodos, diasMaximo: 62, profissionais: [{ id, nome, servicoIds }], comoFunciona, aviso: { versao, texto } }`. `profissionais` são os do escopo do link, sem unidades (vazio no link de um profissional). `comoFunciona` é o texto honesto do tenant: com template, "o aviso só chega se este número já tiver conversado com a gente pelo WhatsApp"; sem template, "só chega se este número tiver mandado mensagem nas 24 horas antes dele, então não há garantia de aviso". Os dois dizem que é por ordem de chegada, no horário de atendimento, e que entrar não reserva horário.
+- `POST /public/agendar/:token/lista-de-espera`, corpo estrito `{ servicoId, recursoId?, dataDe, dataAte, periodo, nome, telefone, aceite: true, chave: uuid, site? }` → 201 `{ naLista: true }`, sempre a mesma resposta (entrada nova, repetida, igual a uma ativa, pessoa existente, contato bloqueado ou opt-out, campo-isca). Chave a mais (`tenantId`, `origem`, `pessoaId`, `unidadeId`...) é 400.
+- Escopo conferido no back: serviço do catálogo do link; profissional do escopo que atende o serviço; no link de unidade, a unidade é a do link; no de profissional, é sempre ele (outro é 409). A unidade nunca vem do corpo.
+- Pessoa: a mesma resolução da reserva pela página (`identificarOuCriarPessoaPeloAgendamento` do C3 com o usuário técnico do Assistente; pessoa nova com origem `formulario`; o nome digitado não muda a pessoa existente; telefone com mais de uma pessoa ou trava ocupada vira a recusa genérica).
+- Entrada: `entrarNaListaDeEspera` com `origem: 'link'`, `conversaId: null`, `criadoPorId: null`, a validade do dono e a chave `link:<linkId>:a<versão do aviso>:<chave da página>` (o aceite e o link ficam registrados sem coluna nova). A chave repetida responde antes de tocar o CRM.
+- Limites: o de leitura por link (120/min) e, só para esta rota, 5 por IP em 15 min e 30 por link por hora (429 com `Retry-After`, à parte dos da reserva); no máximo 2 entradas ativas pela página por pessoa, contadas sob trava da pessoa (`pg_try_advisory_xact_lock`), então pedidos em paralelo não furam o limite. Limite por telefone, o limite geral da pessoa e telefone ambíguo: 409 com a mesma mensagem genérica.
+- Erros: link que não abre, 404 igual ao da página (desligar ou revogar o link desliga a lista por ele); lista indisponível no tenant, 409 genérico; serviço ou profissional fora do escopo, 409 no campo `servicoId`; período passado ou datas inválidas, 400 no campo (`dataDe`, `dataAte`), que depende só do que foi digitado. O log leva só ids.
+- Front: na página, quando a semana não tem horário livre e `listaDeEspera` veio, o botão "Entrar na lista de espera" abre o formulário (serviço da página, profissional opcional, dias, parte do dia, nome, WhatsApp, aceite) com o texto de `comoFunciona`.
+- Testes: `agenda/lista-de-espera-pelo-link.db.test.js` (`CRM_DB_TESTS=1`: oferta só com aviso possível e texto com e sem template; avisos desligados e canal inativo; tenant sem atendimento; origem, aceite na chave e pessoa nova; repetição e pedido igual; pessoa existente com a mesma resposta; limite por telefone em paralelo; campo-isca; corpos hostis; escopo de profissional e de unidade; link desligado e revogado; 429 por IP; contato bloqueado; e a auditoria: quem nunca conversou entra, mas o aviso fica `nao_enviado: sem_conversa`) e `agenda/services/lista-de-espera-pelo-link.test.js` (o alvo pelo escopo). Os da lista em si: `atendimento/lista-de-espera/lista-de-espera.db.test.js`.
 
 ## C13 v1.2 e C9: biblioteca de arquivos enviáveis e a ferramenta `enviar_arquivo` (S2-D01)
 
@@ -2965,3 +3046,77 @@ O catálogo entra pelos pontos de extensão que já existem, sem extrator novo:
 Resultado testado: catálogo diz "incluso" e o documento diz "não incluso" → vale o catálogo (sem
 transbordo) e o trecho do documento sai do prompt; "frete grátis" com frete "não incluso" e valor
 fora do catálogo são barrados pela trava.
+
+## C16 — Equipes, presença e roteamento por carteira (S3-C01 a S3-C03, TRA-08, EQP-04)
+
+> **Implementado e testado.** Dono: Atendimento (`atendimento/roteamento`: regras puras, adapter `roteamento.repository.js`, services `roteamento.service.js` e `equipes.service.js`, porta interna `roteamento.publico.js`). O CRM entrega a carteira pelo C3 (`responsavelDaCarteira`). Migration `0210` (aditiva). **Desligado por padrão:** sem ligar, nenhuma conversa ganha dono, fila ou evento, e as rotas antigas respondem como antes.
+
+### Decisões
+
+- **Ausente** (D3-7): marca manual de cada atendente (sem linha = disponível) E horário de atendimento da empresa (`horario_atendimento`; sem horário cadastrado, sempre aberto). Fora do horário todos contam como ausentes. Sem detecção por inatividade. Ficar ausente não tira nenhuma conversa de ninguém.
+- **Quando roteia:** (1) conversa que nasce na entrada e que o bot não vai atender (flag `atendimento.ia` desligada, bot desligado no geral ou no canal, ou modo observação); se o bot atende, a conversa só entra na fila; (2) transbordo (`registrarTransbordo`, ferramenta `transferir_para_equipe` e etapa que para o bot), só quando a conversa passou a aguardar humano agora.
+- **Para quem:** o responsável do cliente (carteira) se ele pode receber agora (ativo, DONO ou OPERADOR, disponível, dentro do horário e abaixo do limite), mesmo que não seja da fila; senão, entre os MEMBROS da fila, o de menos conversas abertas (empate: quem recebeu pelo roteamento há mais tempo; depois o menor id); ninguém apto: fica na fila sem dono, visível a todo OPERADOR (a visibilidade do EQP-06 não mudou).
+- **Fila da conversa:** a já posta na conversa, senão a do canal (`canais.fila_id`, cadastro no S3-C06), senão a padrão. Ligar o roteamento pela primeira vez cria a fila padrão "Atendimento" com os DONOs e OPERADORes ativos (ou promove a fila que já tenha esse nome).
+- **Limite (EQP-04):** conversas não resolvidas atribuídas à pessoa. Vale o limite próprio (`atendentes.limite_simultaneo`) ou o padrão do tenant (`roteamento_config.limite_padrao`); `null` nos dois = sem limite (padrão). O roteamento respeita; a atribuição e a transferência manuais passam do limite e devolvem `aviso: { codigo: 'acima_do_limite', abertas, limite }`.
+- **Segurança:** a decisão roda numa transação com `pg_advisory_xact_lock` por tenant e a conversa `FOR UPDATE`; a troca é `UPDATE ... WHERE usuario_atribuido_id IS NULL AND status <> 'resolvida'`. Duas conversas ao mesmo tempo não estouram o limite; a mesma conversa roteada em paralelo ganha um dono e um evento só; conversa com dono nunca muda.
+- **Rastro:** `conversa_eventos.tipo = 'roteamento'` (sem autor, nota "Responsável pelo cliente" ou "Distribuída pela fila X"), o `conversa.atribuida` do C1 com `modo: 'roteamento'` e sem `autorId`, o aviso `atribuicao` do C12 e o sino `conversa_roteada` (`dados.conversaId`) para quem recebeu.
+
+### Banco (0210)
+
+`roteamento_config` (chave e limite padrão), `filas` (uma `padrao` por tenant; nome único sem diferenciar maiúsculas), `fila_membros`, `atendentes` (presença, `presenca_em`, limite próprio, `ultima_atribuicao_em`), `conversas.fila_id` e `canais.fila_id` (FK com `SET NULL` da coluna: apagar a fila deixa conversas e canais sem fila) e o CHECK de `conversa_eventos.tipo` com `roteamento`. Todas com `tenant_id`, RLS com `WITH CHECK` e FKs compostas.
+
+### C3 (CRM, aditivo na `apiPublica`)
+
+- `responsavelDaCarteira(tenantId, pessoaId)` → `{ usuarioId, origem: 'negocio' | 'pessoa' } | null`: o dono do negócio aberto mais recente (não arquivado, fora da lixeira, com dono); sem ele, o responsável da pessoa. Pessoa inexistente, na lixeira, anonimizada ou de outro tenant, ou CRM não contratado: `null`. Não confere papel nem se o usuário está ativo (quem chama decide).
+
+### Rotas (flag `atendimento.inbox`)
+
+- `GET /atendimento/roteamento` (DONO, MASTER) → `{ ativo, limitePadrao, dentroDoHorario, filas: [{ id, nome, padrao, membros, semDono }], atendentes: [{ usuarioId, nome, papel, disponivel, disponivelAgora, presencaEm, limite, limiteEfetivo, abertas, noLimite }], limites }`; `PUT` (DONO) `{ ativo, limitePadrao? }`.
+- `POST /atendimento/filas` (DONO, 201) `{ nome, membros? }`; `PATCH /atendimento/filas/:filaId` `{ nome?, membros? }`; `DELETE` (a padrão é 409). Nome repetido: 409; membro inativo, de outro papel ou de outro tenant: 400; fila de outro tenant: 404. No máximo 30 filas e 200 membros por fila.
+- `PUT /atendimento/atendentes/:usuarioId/limite` (DONO) `{ limite: 1..200 | null }`.
+- `GET /atendimento/filas` (equipe do inbox) → `{ itens: [{ id, nome, padrao }] }`, para o filtro.
+- `GET /atendimento/presenca` (equipe) → `{ roteamentoAtivo, podeMarcar, disponivel, disponivelAgora, dentroDoHorario, presencaEm, abertas, limite }`; `PUT` (DONO, OPERADOR) `{ disponivel }`, sempre de quem chama.
+- Aditivo: `GET /atendimento/conversas?fila=<id>` filtra pela fila e cada conversa traz `fila: { id, nome } | null`; `GET /atendimento/usuarios-para-transferencia` traz `roteamentoAtivo` e, com ele ligado, `disponivelAgora`, `abertas` e `limite` por pessoa. Todo corpo é estrito.
+
+### Para o S3-C04 a S3-C06 (porta `roteamento/roteamento.publico.js`)
+
+- `rotearConversa({ tenantId, conversaId, origem, deveAtribuir?, excluir?, agora? })` → `{ conversaId, ignorado? } | { conversaId, filaId, responsavelId, motivo }`. `ignorado`: `desligado`, `ja_tem_dono`, `conversa_inexistente`, `conversa_resolvida`, `bot_atende`. `motivo`: `carteira`, `fila`, `sem_disponivel`. Lança em erro de banco; `rotearSemFalhar` (mesma assinatura) loga só ids e devolve `null`. `rotearConversaNova` e `rotearAposTransbordo` são os atalhos da entrada e do transbordo.
+- **S3-C05 (reencaminhar sem resposta):** o roteamento nunca tira conversa de quem tem dono. Para reencaminhar, o C05 deve, numa transação própria, devolver a conversa à fila de forma condicional (`usuario_atribuido_id = <dono lido>`) com evento no histórico e o `conversa.atribuida` do C1, e então chamar `rotearConversa({ ..., excluir: [donoAnterior] })`. A origem nova vai em `ORIGENS_DO_ROTEAMENTO` (só log).
+- **S3-C04 (SLA):** `dentroDoHorarioDeAtendimento(tenantId, agora)` (o prazo só corre no horário), `situacaoDosAtendentes(tenantId)` (presença e carga por usuário, com o roteamento ligado) e `conversas.fila_id` (selo por fila). As regras puras `disponivelAgora`, `limiteEfetivo` e `temVaga` estão exportadas.
+- **S3-C06 (números por fila, implementado):** `PUT /atendimento/canais/:id/fila` `{ filaId: uuid | null }` (só DONO, flags `atendimento.canal_whatsapp` e `atendimento.inbox`) grava `canais.fila_id` e devolve o canal; fila inexistente ou de outro tenant: 400 em `filaId`; canal de outro tenant: 404. O canal das rotas de cadastro traz `filaId`. Vale para conversas novas (a conversa que já tem fila não muda). O bot padrão por número segue no cadastro do bot por canal (`PUT /atendimento/configuracao/bot/canais/:canalId`), e a tela de canais mostra o estado dele.
+- **Telas (S3-C06):** o inbox filtra por fila (`?fila=` na URL); "Atribuir a mim" e as ações do rascunho que assumem a conversa (aprovar, editar e assumir, que agora repassam o `aviso`) mostram o limite ultrapassado; a transferência mostra antes de confirmar.
+
+### Testes
+
+`roteamento/regras.test.js` (escolha justa, presença, horário e limite), `roteamento/services/roteamento.service.test.js` (regra de ouro, ordem carteira → fila → sem dono, bot, corrida, erros do CRM), `roteamento/controllers/roteamento.routes.test.js` (papéis e corpos hostis), `inbox/services/atribuicao.service.test.js` (aviso de limite) e `roteamento/roteamento.db.test.js` (`CRM_DB_TESTS=1`: regra de ouro, fila padrão em paralelo, carteira de verdade pela API do CRM, presença, horário, 8 conversas em paralelo contra limite 2, idempotência em paralelo, transbordo de ponta a ponta, filtro por fila, rotas e isolamento por RLS).
+
+## C17 — Prazo de primeira resposta e reencaminhamento (S3-C04 e S3-C05, EQP-05, TRA-11)
+
+> **Implementado e testado.** Dono: Atendimento (`atendimento/sla`). Migration `0211` (aditiva). **Desligado por padrão:** sem prazo gravado não há selo, aviso nem troca de dono.
+
+### Regras
+
+- **Quem está esperando:** conversa não resolvida, não adiada, contato não bloqueado, sem nenhuma resposta de uma pessoa (desde o transbordo pendente ou a devolução ao bot, quando houve) e com transbordo pendente ou mensagem do cliente sem resposta. A resposta do bot atende a mensagem (fora do transbordo); automação (lembrete, follow-up) e envio que falhou não contam. Depois da primeira resposta de uma pessoa o prazo não reabre.
+- **Começo:** o transbordo pendente ou, sem ele, a primeira mensagem do cliente sem resposta. Só vale o que começou depois de o prazo ser ligado.
+- **Contagem:** minutos dentro de `horario_atendimento` (com feriados e fuso; sem horário cadastrado, corridos). "Perto" é 80% do prazo.
+- **Sino:** `sla_perto` para o dono da conversa (sem dono, os DONOs); `sla_estourado` para o dono e os DONOs; uma vez por pessoa em cada espera. Só conversas com atividade nos últimos 30 dias.
+- **Reencaminhar** (exige o roteamento ligado): com dono, o prazo inteiro vencido desde o mais recente entre o começo da espera, a entrega ao dono atual e o momento em que o dono ligou a chave; só dentro do horário. A devolução trava a conversa (`FOR UPDATE`), relê a espera e só grava se o dono, a entrega e a falta de resposta forem os mesmos; grava o evento `reencaminhamento` e o `conversa.atribuida` sem responsável, e então `rotearConversa({ excluir })` com todos os que já perderam a conversa nesta espera. No máximo `maxReencaminhamentos` (1 a 5, padrão 1) por espera. Sem ninguém apto, fica na fila sem dono. O dono anterior recebe o sino `conversa_reencaminhada`.
+- **Worker:** `worker:atendimento`, a cada minuto.
+
+### Rotas (flag `atendimento.inbox`)
+
+- `GET /atendimento/sla` (DONO, MASTER) → `{ prazoMinutos, reencaminhar, maxReencaminhamentos, roteamentoAtivo }`.
+- `PUT /atendimento/sla` (DONO) `{ prazoMinutos: 5..10080 | null, reencaminhar?, maxReencaminhamentos? }`, corpo estrito; reencaminhar sem prazo: 400; sem roteamento ligado: 409.
+- Aditivo: cada conversa do inbox traz `sla: { desde, pertoEm, prazoEm } | null`; a tela compara com o relógio. O histórico ganha o tipo `reencaminhamento` (`de` preenchido, sem `para`).
+
+### Testes
+
+`sla/regras.test.js` (contagem no horário e quando reencaminhar) e `sla/sla.db.test.js` (`CRM_DB_TESTS=1`: desligado, quem espera, sino sem repetir, três varreduras juntas, sem ping-pong, resposta gravando junto, fora do horário, rotas e isolamento).
+
+## C3 e C13: status do pedido pelo bot (S3-D05, CRM-09)
+
+> **Implementado e testado.** Migration `0214` (aditiva): `modulo_crm.crm_option.public_status_text` (até 500, só em etapa). **Nasce vazio e a ferramenta nasce desligada.**
+
+- Escrita: `PUT /crm/configuracoes/pipelines/:id/status/:opcaoId` com `textoPublico` (vazio ou `null` apaga); a listagem de funis devolve o campo por etapa. Duplicar o funil não copia o texto.
+- C3: `statusPublicoDaPessoa(tenantId, { pessoaId, telefone })` → `{ situacao, texto }`, com `situacao` em `informado | sem_negocio | sem_texto | varios_negocios`. O telefone tem de ser o da pessoa. `informado` só quando todos os negócios abertos têm o mesmo texto.
+- C13: `consultar_status_do_pedido` (leitura, sem entrada). Se o modelo a pede e a rodada não obtém `informado` (inclusive em "Pede minha aprovação"), o texto do modelo não sai: aviso fixo e transbordo por `sem_informacao`.

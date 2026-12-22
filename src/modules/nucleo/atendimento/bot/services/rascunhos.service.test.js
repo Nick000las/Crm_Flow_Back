@@ -314,6 +314,18 @@ describe('editar', () => {
 });
 
 describe('assumir', () => {
+  it('repassa o aviso de limite quando assumir a conversa passa dele (EQP-04)', async () => {
+    const aviso = { codigo: 'acima_do_limite' };
+
+    mocks.assumirRascunho.mockResolvedValue(true);
+    mocks.atribuirConversa.mockResolvedValue({ responsavelId: EU, aviso });
+
+    await expect(assumirRascunhoDaConversa(OPERADOR, CONVERSA, RASCUNHO)).resolves.toMatchObject({
+      responsavelId: EU,
+      aviso,
+    });
+  });
+
   it('descarta sem enviar, assume a sem dono e avisa', async () => {
     mocks.assumirRascunho.mockResolvedValue(true);
     mocks.lerRascunho.mockResolvedValue(linha({ estado: 'assumido', decididoPorId: EU }));

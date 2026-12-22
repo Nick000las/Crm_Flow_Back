@@ -9,7 +9,9 @@ import { ATENDIMENTO_FEATURES, MODULO_ATENDIMENTO } from '#modules/nucleo/atendi
 
 import {
   buscarUltimaMensagem,
+  buscarUltimasEntradas,
   listarConversasSemResposta as listarConversasGravadas,
+  listarPessoasEmSilencio,
 } from '../adapters/sem-resposta.repository.js';
 
 /** Como a conversa está em relação à mensagem que o gatilho viu. */
@@ -62,4 +64,28 @@ export async function situacaoDaConversaSemResposta(tenantId, { conversaId, ulti
   return ultima?.direcao === 'entrada'
     ? SITUACOES_DA_CONVERSA.CLIENTE_RESPONDEU
     : SITUACOES_DA_CONVERSA.CONVERSA_ANDOU;
+}
+
+/**
+ * Quando cada pessoa escreveu pela última vez (S3-D01: a resposta para a régua).
+ *
+ * @param {string} tenantId
+ * @param {string[]} pessoaIds
+ */
+export function ultimasMensagensDoCliente(tenantId, pessoaIds) {
+  return buscarUltimasEntradas(tenantId, pessoaIds);
+}
+
+/**
+ * Quem está sem interação desde `ate` (S3-D03). Sem atendimento ou sem WhatsApp: ninguém.
+ *
+ * @param {string} tenantId
+ * @param {{ ate: Date, apos: { pessoaId: string, ultimaMensagemEm: string } | null, limite: number }} consulta
+ */
+export async function listarPessoasSemInteracao(tenantId, consulta) {
+  if (!(await atendimentoLigado(tenantId))) {
+    return [];
+  }
+
+  return listarPessoasEmSilencio(tenantId, consulta);
 }

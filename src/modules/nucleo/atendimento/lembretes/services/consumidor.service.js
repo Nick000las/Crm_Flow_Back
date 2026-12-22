@@ -1,6 +1,6 @@
 /**
  * @file O consumidor do C1 dos lembretes (S2-B06): lê `agenda.reserva_confirmada`, `_remarcada` e
- * `_cancelada` pelo cursor próprio. A confirmada manda a confirmação ao cliente; a remarcada e a
+ * `_cancelada` pelo cursor próprio. A confirmada manda a confirmação e a anamnese ao cliente; a remarcada e a
  * cancelada cancelam o que ainda não saiu. Roda no worker da agenda.
  * @layer service
  */
@@ -10,9 +10,15 @@ import {
   registrarConsumidor,
 } from '#core/eventos/eventos.js';
 
-import { CONSUMIDOR_DOS_LEMBRETES, MOTIVOS_DO_LEMBRETE } from '../constants.js';
+import {
+  CONSUMIDOR_DA_ANAMNESE_RESPONDIDA,
+  CONSUMIDOR_DOS_LEMBRETES,
+  MOTIVOS_DO_LEMBRETE,
+} from '../constants.js';
+import { registrarConsumidorDaAnamnese } from './anamnese-respondida.service.js';
 import {
   cancelarLembretesDaReservaMudada,
+  enviarAnamneseDaReserva,
   enviarConfirmacaoDaReserva,
 } from './lembretes.service.js';
 
@@ -28,6 +34,7 @@ export function criarTratadorDeEventos(opcoes = {}) {
 
     if (evento.tipo === 'agenda.reserva_confirmada') {
       await enviarConfirmacaoDaReserva(tenantId, reservaId, opcoes);
+      await enviarAnamneseDaReserva(tenantId, reservaId, opcoes);
 
       return;
     }
@@ -64,12 +71,17 @@ export function registrarConsumidorDosLembretes() {
 }
 
 /**
- * Uma rodada do consumidor (o worker chama a cada `INTERVALO_MS`).
+ * Uma rodada dos dois consumidores dos lembretes: as reservas (agenda) e a anamnese respondida
+ * (CRM). O worker chama a cada `INTERVALO_MS`.
  *
- * @returns {ReturnType<typeof processarConsumidor>}
+ * @returns {Promise<{ falhas: number, falhos: number }>}
  */
-export function processarEventosDosLembretes() {
+export async function processarEventosDosLembretes() {
   registrarConsumidorDosLembretes();
+  registrarConsumidorDaAnamnese();
 
-  return processarConsumidor(CONSUMIDOR_DOS_LEMBRETES.NOME);
+  const daAgenda = await processarConsumidor(CONSUMIDOR_DOS_LEMBRETES.NOME);
+  const doCrm = await processarConsumidor(CONSUMIDOR_DA_ANAMNESE_RESPONDIDA.NOME);
+
+  return { falhas: daAgenda.falhas + doCrm.falhas, falhos: daAgenda.falhos + doCrm.falhos };
 }

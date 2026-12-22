@@ -77,6 +77,7 @@ export async function estadoDosLembretesPorReserva(tenantId, reservaIds) {
       reservaId: reserva.id,
       confirmacao: resumo(doTipo(T.CONFIRMACAO)),
       lembrete: resumo(doTipo(T.LEMBRETE)),
+      lembreteDuasHoras: resumo(doTipo(T.LEMBRETE_2H)),
       confirmadaPeloClienteEm: reserva.confirmadaPeloClienteEm,
       anamnese: {
         situacao: situacaoDaAnamnese({

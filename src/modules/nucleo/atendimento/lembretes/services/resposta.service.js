@@ -60,7 +60,7 @@ export async function tratarRespostaDoLembrete(tenantId, pedido) {
 
   if (
     !linha ||
-    linha.tipo !== TIPOS_DE_LEMBRETE.LEMBRETE ||
+    ![TIPOS_DE_LEMBRETE.LEMBRETE, TIPOS_DE_LEMBRETE.LEMBRETE_2H].includes(linha.tipo) ||
     linha.estado !== ESTADOS_DO_LEMBRETE.ENVIADO ||
     linha.conversa_id !== pedido.conversaId
   ) {

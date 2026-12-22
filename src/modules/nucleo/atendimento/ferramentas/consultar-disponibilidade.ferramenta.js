@@ -6,6 +6,12 @@
  * leitura (S2-B05, extensão do C13): liberada em "Faz sozinho", ela é `leitura` e o resultado
  * volta ao modelo na mesma rodada em qualquer modo da conversa (só lê e alimenta a resposta, que
  * no modo sombra continua rascunho para a equipe aprovar).
+ *
+ * S3-A05 (AG-07): serviço, unidade e profissional saem de `resolverEscolhaDaAgenda` (nome sem
+ * acento e por trecho). Com mais de uma opção relevante, ambiguidade, nome que não existe ou
+ * profissional que não atende, a saída traz `escolha` (até cinco nomes do cadastro) e nenhum
+ * horário: a agenda só é consultada depois que o cliente escolhe. Com uma única opção, não
+ * pergunta. Escolhida a unidade, só os profissionais dela.
  */
 import { z } from 'zod';
 
@@ -22,6 +28,7 @@ import {
   NOMES_DAS_FERRAMENTAS_DA_AGENDA,
   TEXTOS_DA_AGENDA_NO_BOT as T,
 } from './agenda/constants.js';
+import { esquemaDaEscolha, textoDaEscolha } from './agenda/escolha-do-bot.js';
 import { AUTONOMIAS, CODIGOS_DA_FERRAMENTA } from './constants.js';
 import { ErroDeFerramenta } from './erros.js';
 
@@ -29,9 +36,12 @@ const nome = z.string().trim().min(1).max(L.NOME);
 
 const entrada = z.object({
   servico: nome.optional().describe('o serviço, pelo nome que o cliente usou (ex.: "Consulta")'),
-  profissional: nome
+  profissional: nome.optional().describe('o profissional ou a sala, pelo nome que o cliente usou'),
+  unidade: nome.optional().describe('a unidade (endereço/filial), pelo nome que o cliente usou'),
+  qualquerProfissional: z
+    .boolean()
     .optional()
-    .describe('o profissional, a sala ou a unidade, pelo nome; sem ele, qualquer um que atenda'),
+    .describe('true só quando o cliente disse que tanto faz o profissional'),
   duracaoMinutos: z
     .number()
     .int()
@@ -66,8 +76,10 @@ const opcao = z.object({
 const saida = z.object({
   servico: z.string().nullable(),
   profissional: z.string().nullable(),
+  unidade: z.string().nullable(),
   fuso: z.string(),
   opcoes: z.array(opcao),
+  escolha: esquemaDaEscolha,
   mensagem: z.string(),
 });
 
@@ -90,7 +102,8 @@ const consultarDisponibilidade = {
   descricao:
     'Consulta os próximos horários livres na agenda do negócio para um serviço e/ou ' +
     'profissional. Use antes de oferecer horários: ofereça duas ou três opções concretas, ' +
-    'nunca invente horário.',
+    'nunca invente horário. Se a saída trouxer "escolha", não há horário ainda: faça ao ' +
+    'cliente a pergunta da mensagem, só com aquelas opções, e consulte de novo com a resposta.',
   entrada,
   saida,
   modulo: DEPENDENCIAS_DA_AGENDA.MODULO,
@@ -108,20 +121,37 @@ const consultarDisponibilidade = {
 
   async executar(ctx) {
     const e = /** @type {Record<string, any>} */ (ctx.entrada);
-
-    if (!e.servico && !e.duracaoMinutos) {
-      throw new ErroDeFerramenta(CODIGOS_DA_FERRAMENTA.ENTRADA_INVALIDA, { campos: ['servico'] });
-    }
-
     const api = apiDaAgenda();
 
     try {
-      const { recurso, servico } = await api.encontrarRecursoEServico(ctx.tenantId, {
-        recurso: e.profissional ?? null,
+      const escolhido = await api.resolverEscolhaDaAgenda(ctx.tenantId, {
         servico: e.servico ?? null,
+        unidade: e.unidade ?? null,
+        profissional: e.profissional ?? null,
+        avulso: !e.servico && Boolean(e.duracaoMinutos),
+        qualquerProfissional: e.qualquerProfissional === true,
       });
+
+      if (escolhido.escolha) {
+        return {
+          servico: null,
+          profissional: null,
+          unidade: null,
+          fuso: '',
+          opcoes: [],
+          escolha: escolhido.escolha,
+          mensagem: textoDaEscolha(escolhido.escolha),
+        };
+      }
+
+      const { servico, profissional, unidade } = escolhido;
+
+      if (!servico && !e.duracaoMinutos) {
+        throw new ErroDeFerramenta(CODIGOS_DA_FERRAMENTA.ENTRADA_INVALIDA, { campos: ['servico'] });
+      }
+
       const { fuso, horarios } = await api.consultarDisponibilidade(ctx.tenantId, {
-        recursoId: recurso?.id,
+        ...(profissional ? { recursoId: profissional.id } : { recursoIds: escolhido.recursoIds }),
         servicoId: servico?.id,
         duracaoMinutos: servico ? undefined : e.duracaoMinutos,
         ...janelaDaConsulta(e),
@@ -132,7 +162,8 @@ const consultarDisponibilidade = {
         data: horario.data,
         hora: horario.hora,
         profissional: horario.recursoNome,
-        rotulo: rotuloDoHorario(horario, { comProfissional: !recurso }),
+        // Com quem: sempre que o cliente não disse o profissional (mesmo com um só).
+        rotulo: rotuloDoHorario(horario, { comProfissional: !e.profissional }),
       }));
       const mensagem =
         opcoes.length > 0
@@ -141,9 +172,11 @@ const consultarDisponibilidade = {
 
       return {
         servico: servico?.nome ?? null,
-        profissional: recurso?.nome ?? null,
+        profissional: profissional?.nome ?? null,
+        unidade: unidade?.nome ?? null,
         fuso,
         opcoes,
+        escolha: null,
         mensagem,
       };
     } catch (erro) {
@@ -152,7 +185,11 @@ const consultarDisponibilidade = {
   },
 
   resumoParaHumano(e) {
-    const alvo = [e.servico && `"${e.servico}"`, e.profissional && `com ${e.profissional}`]
+    const alvo = [
+      e.servico && `"${e.servico}"`,
+      e.profissional && `com ${e.profissional}`,
+      e.unidade && `na unidade ${e.unidade}`,
+    ]
       .filter(Boolean)
       .join(' ');
 

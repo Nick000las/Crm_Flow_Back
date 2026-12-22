@@ -7,11 +7,17 @@ import { ROLES } from '#shared/constants/index.js';
 
 /**
  * Autonomia de uma ferramenta (`ferramentas_config.autonomia`). Na tela: "Nunca faz",
- * "Pede minha aprovação" e "Faz sozinho" (sprint-2, seção 8).
+ * "Bloqueado", "Pede minha aprovação" e "Faz sozinho" (sprint-2, seção 8; S3-A07, SOM-04).
  */
 export const AUTONOMIAS = Object.freeze({
   /** Não liberada: o modelo nem a vê; pedido recusado. É o padrão (sem linha). */
   DESLIGADO: 'desligado',
+  /**
+   * S3-A07 (SOM-04): o modelo vê a ação, mas quando ela é pedida o bot NÃO executa e passa a
+   * conversa para a equipe (transbordo com o motivo `acao_bloqueada`, auditado). Diferente de
+   * `desligado`, em que o bot só não usa a ação e segue conversando.
+   */
+  BLOQUEADO: 'bloqueado',
   /** Vira sugestão: só executa quando uma pessoa aprova. */
   SOMBRA: 'sombra',
   /** Executa sozinha, e só em conversa no `autopilot`. */
@@ -21,6 +27,7 @@ export const AUTONOMIAS = Object.freeze({
 /** Ordem das autonomias, da mais restrita para a mais livre. */
 export const ORDEM_DAS_AUTONOMIAS = Object.freeze([
   AUTONOMIAS.DESLIGADO,
+  AUTONOMIAS.BLOQUEADO,
   AUTONOMIAS.SOMBRA,
   AUTONOMIAS.AUTONOMO,
 ]);
@@ -74,6 +81,8 @@ export const CODIGOS_DA_FERRAMENTA = Object.freeze({
   FEATURE_DESLIGADA: 'feature_desligada',
   /** O tenant não liberou a ferramenta (autonomia `desligado`). */
   NAO_LIBERADA: 'ferramenta_nao_liberada',
+  /** S3-A07: a ação (ou o assunto do pedido, ex.: desconto) está em "Bloqueado": transborda. */
+  ACAO_BLOQUEADA: 'acao_bloqueada',
   /** O BOT não tem a ação do C2 que a ferramenta exige. */
   SEM_PERMISSAO: 'sem_permissao',
   /** O tenant não tem o usuário técnico do BOT (C2). */

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
   AUTONOMIAS,
   CHAVE_DOS_GATILHOS,
+  DIRECOES_DA_DATA,
   ESTADOS_DA_EXECUCAO,
   LIMITES,
   MENSAGENS,
@@ -17,6 +18,8 @@ import {
   TRAVAS,
   UNIDADES_DE_ESPERA,
 } from '../constants.js';
+
+const HORAS_POR_DIA = TEMPO.MS_POR_DIA / TEMPO.MS_POR_HORA;
 
 const autonomia = z
   .enum([AUTONOMIAS.AUTONOMO, AUTONOMIAS.APROVACAO, AUTONOMIAS.DESLIGADO], {
@@ -68,7 +71,7 @@ export const esperaSchema = z
       .number({ invalid_type_error: MENSAGENS.ESPERA_OBRIGATORIA })
       .int('Informe um número inteiro')
       .min(0, 'A espera não pode ser negativa')
-      .max(LIMITES.ESPERA_DO_GANHO_MAXIMA_HORAS, 'Espera grande demais'),
+      .max(LIMITES.SEM_INTERACAO_MAXIMO_DIAS * HORAS_POR_DIA, 'Espera grande demais'),
     unidade: z.enum([UNIDADES_DE_ESPERA.HORAS, UNIDADES_DE_ESPERA.DIAS], {
       errorMap: () => ({ message: 'Escolha horas ou dias' }),
     }),
@@ -86,17 +89,14 @@ const gatilhoBase = z
   .object({
     id: z.string({ required_error: 'Gatilho sem id' }).uuid('Gatilho sem id'),
     pipelineId: z.string({ required_error: 'Informe o funil' }).uuid('Funil inválido'),
-    etapa: z
-      .string({ required_error: 'Informe a etapa' })
-      .trim()
-      .min(1, 'Informe a etapa')
-      .max(LIMITES.CHAVE_DA_ETAPA, 'Etapa inválida'),
+    /** Obrigatória, menos em `data_do_campo` e `sem_interacao` ('' = o funil inteiro). */
+    etapa: z.string().trim().max(LIMITES.CHAVE_DA_ETAPA, 'Etapa inválida').default(''),
     quando: z
-      .enum([QUANDO.ENTROU_NA_ETAPA, QUANDO.GANHO, QUANDO.SEM_RESPOSTA], {
+      .enum(Object.values(QUANDO), {
         errorMap: () => ({ message: 'Escolha quando o gatilho dispara' }),
       })
       .default(QUANDO.ENTROU_NA_ETAPA),
-    /** Só `ganho` (X depois do ganho) e `sem_resposta` (silêncio de X) usam. */
+    /** Os gatilhos por tempo usam; em `data_do_campo` e `sem_interacao`, sempre em dias. */
     espera: esperaSchema.nullable().default(null),
     /** Só `sem_resposta`: máximo de follow-ups por lead, até o cliente responder. */
     maximoDeFollowUps: z.coerce
@@ -105,8 +105,30 @@ const gatilhoBase = z
       .min(1, 'Use ao menos 1 follow-up')
       .max(LIMITES.FOLLOW_UPS_TETO, `O máximo é ${LIMITES.FOLLOW_UPS_TETO}`)
       .default(LIMITES.FOLLOW_UPS_PADRAO),
+    /** Só `data_do_campo`: o campo de data da pessoa e se é antes ou depois dela. */
+    campo: z.string().trim().max(LIMITES.CAMPO_DE_DATA).nullable().default(null),
+    direcao: z
+      .enum(Object.values(DIRECOES_DA_DATA), {
+        errorMap: () => ({ message: MENSAGENS.DIRECAO_DA_DATA }),
+      })
+      .nullable()
+      .default(null),
+    /** Só `sem_interacao`: intervalo mínimo entre duas reativações da mesma pessoa. */
+    intervaloMinimoDias: z.coerce
+      .number()
+      .int('Informe um número inteiro')
+      .min(
+        LIMITES.INTERVALO_DE_REATIVACAO_MINIMO_DIAS,
+        `Use ao menos ${LIMITES.INTERVALO_DE_REATIVACAO_MINIMO_DIAS} dias`,
+      )
+      .max(
+        LIMITES.INTERVALO_DE_REATIVACAO_MAXIMO_DIAS,
+        `O máximo é ${LIMITES.INTERVALO_DE_REATIVACAO_MAXIMO_DIAS} dias`,
+      )
+      .default(LIMITES.INTERVALO_DE_REATIVACAO_PADRAO_DIAS),
     nome: z.string().trim().max(LIMITES.NOME).nullable().default(null),
-    ativo: z.boolean().default(true),
+    /** Sem informar: os por data e de reativação nascem desligados. */
+    ativo: z.boolean().optional(),
     acoes: z
       .array(acaoSchema)
       .min(1, MENSAGENS.SEM_ACAO)
@@ -114,31 +136,74 @@ const gatilhoBase = z
   })
   .strict();
 
-/** A espera combina com o tipo do gatilho (ganho: 0 a 60 dias; sem resposta: 1 hora a 30 dias). */
-export const gatilhoSchema = gatilhoBase.superRefine((gatilho, ctx) => {
-  if (gatilho.quando === QUANDO.ENTROU_NA_ETAPA) {
-    return;
-  }
+/** Os gatilhos do C15 v3: nascem desligados e a etapa é opcional. */
+const SEM_ETAPA_OBRIGATORIA = new Set([QUANDO.DATA_DO_CAMPO, QUANDO.SEM_INTERACAO]);
 
-  if (!gatilho.espera) {
-    ctx.addIssue({ code: 'custom', path: ['espera'], message: MENSAGENS.ESPERA_OBRIGATORIA });
+/** Os limites da espera (em horas) e a mensagem de cada gatilho por tempo. */
+const ESPERAS = {
+  [QUANDO.GANHO]: [0, LIMITES.ESPERA_DO_GANHO_MAXIMA_HORAS, MENSAGENS.ESPERA_DO_GANHO],
+  [QUANDO.SEM_RESPOSTA]: [
+    LIMITES.SILENCIO_MINIMO_HORAS,
+    LIMITES.SILENCIO_MAXIMO_HORAS,
+    MENSAGENS.ESPERA_DO_SILENCIO,
+  ],
+  [QUANDO.DATA_DO_CAMPO]: [
+    0,
+    LIMITES.DIAS_DA_DATA_MAXIMO * HORAS_POR_DIA,
+    MENSAGENS.ESPERA_DA_DATA,
+  ],
+  [QUANDO.SEM_INTERACAO]: [
+    LIMITES.SEM_INTERACAO_MINIMO_DIAS * HORAS_POR_DIA,
+    LIMITES.SEM_INTERACAO_MAXIMO_DIAS * HORAS_POR_DIA,
+    MENSAGENS.ESPERA_SEM_INTERACAO,
+  ],
+};
 
-    return;
-  }
+/** A etapa, a espera e os campos combinam com o tipo do gatilho. */
+export const gatilhoSchema = gatilhoBase
+  .superRefine((gatilho, ctx) => {
+    const erro = (campo, message) => ctx.addIssue({ code: 'custom', path: [campo], message });
+    const novo = SEM_ETAPA_OBRIGATORIA.has(gatilho.quando);
 
-  const horas = esperaEmHoras(gatilho.espera);
-  const ehGanho = gatilho.quando === QUANDO.GANHO;
-  const minimo = ehGanho ? 0 : LIMITES.SILENCIO_MINIMO_HORAS;
-  const maximo = ehGanho ? LIMITES.ESPERA_DO_GANHO_MAXIMA_HORAS : LIMITES.SILENCIO_MAXIMO_HORAS;
+    if (!novo && !gatilho.etapa) {
+      erro('etapa', MENSAGENS.ETAPA_OBRIGATORIA);
+    }
 
-  if (horas < minimo || horas > maximo) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['espera'],
-      message: ehGanho ? MENSAGENS.ESPERA_DO_GANHO : MENSAGENS.ESPERA_DO_SILENCIO,
-    });
-  }
-});
+    if (gatilho.quando === QUANDO.ENTROU_NA_ETAPA) {
+      return;
+    }
+
+    if (gatilho.quando === QUANDO.DATA_DO_CAMPO) {
+      if (!gatilho.campo) {
+        erro('campo', MENSAGENS.CAMPO_DE_DATA);
+      }
+
+      if (!gatilho.direcao) {
+        erro('direcao', MENSAGENS.DIRECAO_DA_DATA);
+      }
+    }
+
+    if (!gatilho.espera) {
+      erro('espera', MENSAGENS.ESPERA_OBRIGATORIA);
+
+      return;
+    }
+
+    const horas = esperaEmHoras(gatilho.espera);
+    const [minimo, maximo, mensagem] = ESPERAS[gatilho.quando];
+
+    if (
+      horas < minimo ||
+      horas > maximo ||
+      (novo && gatilho.espera.unidade !== UNIDADES_DE_ESPERA.DIAS)
+    ) {
+      erro('espera', mensagem);
+    }
+  })
+  .transform((gatilho) => ({
+    ...gatilho,
+    ativo: gatilho.ativo ?? !SEM_ETAPA_OBRIGATORIA.has(gatilho.quando),
+  }));
 
 /** Ids únicos e no máximo `GATILHOS_POR_ETAPA` por (funil, etapa). */
 function conferirLista(gatilhos, ctx) {

@@ -68,7 +68,7 @@ const anamnesePorServico = anamnese
 export const configuracaoBodySchema = z
   .object({
     lembrete: z.enum(Object.values(ANTECEDENCIAS_DO_LEMBRETE), {
-      errorMap: () => ({ message: 'Escolha 24 horas antes, 2 horas antes ou desligado' }),
+      errorMap: () => ({ message: 'Escolha 24 horas antes, 2 horas antes, as duas ou desligado' }),
     }),
     confirmacaoAtiva: z.boolean({ required_error: 'Informe se a confirmação fica ligada' }),
     templates: z

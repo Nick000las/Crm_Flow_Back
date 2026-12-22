@@ -7,6 +7,8 @@
 export const TIPOS_DE_LEMBRETE = Object.freeze({
   CONFIRMACAO: 'confirmacao',
   LEMBRETE: 'lembrete',
+  /** O de 2 h quando o dono liga as duas antecedências (S3-A04). Usa o template do lembrete. */
+  LEMBRETE_2H: 'lembrete_2h',
   ANAMNESE: 'anamnese',
 });
 
@@ -24,6 +26,7 @@ export const MOTIVOS_DO_LEMBRETE = Object.freeze({
   DESLIGADO: 'desligado',
   JANELA_FECHADA: 'janela_fechada',
   OPT_OUT: 'opt_out',
+  CONTATO_BLOQUEADO: 'contato_bloqueado',
   ANONIMIZADA: 'anonimizada',
   ARQUIVADA: 'arquivada',
   SEM_PESSOA: 'sem_pessoa',
@@ -36,10 +39,15 @@ export const MOTIVOS_DO_LEMBRETE = Object.freeze({
   RESERVA_JA_PASSOU: 'reserva_ja_passou',
   REJEITADO_PELO_CANAL: 'rejeitado_pelo_canal',
   ENVIO_FALHOU: 'envio_falhou',
+  /** S3-D04: número em vermelho; o template fora da janela espera e tenta de novo. */
+  NUMERO_PAUSADO: 'numero_pausado',
 });
 
 /** Motivos de `nao_enviado` que voltam a tentar até o horário da reserva. */
-export const MOTIVOS_COM_NOVA_TENTATIVA = Object.freeze([MOTIVOS_DO_LEMBRETE.JANELA_FECHADA]);
+export const MOTIVOS_COM_NOVA_TENTATIVA = Object.freeze([
+  MOTIVOS_DO_LEMBRETE.JANELA_FECHADA,
+  MOTIVOS_DO_LEMBRETE.NUMERO_PAUSADO,
+]);
 
 /** `lembretes_enviados.forma`. */
 export const FORMAS_DO_ENVIO = Object.freeze({
@@ -58,6 +66,8 @@ export const RESPOSTAS_DO_LEMBRETE = Object.freeze({
 export const ANTECEDENCIAS_DO_LEMBRETE = Object.freeze({
   UM_DIA: '24h',
   DUAS_HORAS: '2h',
+  /** As duas: o de 24 h e, depois, o de 2 h. */
+  AS_DUAS: '24h_2h',
   DESLIGADO: 'desligado',
 });
 
@@ -68,6 +78,8 @@ export const ANTECEDENCIA_PADRAO = ANTECEDENCIAS_DO_LEMBRETE.UM_DIA;
 export const HORAS_DA_ANTECEDENCIA = Object.freeze({
   [ANTECEDENCIAS_DO_LEMBRETE.UM_DIA]: 24,
   [ANTECEDENCIAS_DO_LEMBRETE.DUAS_HORAS]: 2,
+  /** Nas duas, esta é a do primeiro lembrete; o segundo é o LEMBRETE_2H. */
+  [ANTECEDENCIAS_DO_LEMBRETE.AS_DUAS]: 24,
 });
 
 /** Os dois botões do lembrete (o texto é o do botão, o `acao` vai no id). */
@@ -132,6 +144,12 @@ export const LIMITES_DOS_LEMBRETES = Object.freeze({
   PAGINAS: 10,
   /** Linhas retomadas por tenant e rodada. */
   RETOMADAS: 100,
+  /** Horas do segundo lembrete (S3-A04). */
+  HORAS_DO_SEGUNDO_LEMBRETE: 2,
+  /** Com as duas ligadas, o segundo não sai a menos disto do primeiro. */
+  INTERVALO_MINIMO_ENTRE_LEMBRETES_H: 2,
+  /** Na confirmação, a anamnese enviada há menos disto não sai de novo (várias reservas seguidas). */
+  HORAS_SEM_REPETIR_A_ANAMNESE: 24,
   /** Antecedência da anamnese: de 1 h a 30 dias. */
   HORAS_MINIMAS_DA_ANAMNESE: 1,
   HORAS_MAXIMAS_DA_ANAMNESE: 720,
@@ -147,6 +165,16 @@ export const LIMITES_DOS_LEMBRETES = Object.freeze({
 
 /** Horário de envio quando o tenant não cadastrou o horário de atendimento (nunca de madrugada). */
 export const HORARIO_PADRAO_DE_ENVIO = Object.freeze({ inicio: '08:00', fim: '20:00' });
+
+/** Consumidor do C1 (fonte `crm`): avisa o profissional quando o cliente preenche a anamnese. */
+export const CONSUMIDOR_DA_ANAMNESE_RESPONDIDA = Object.freeze({
+  NOME: 'atendimento_anamnese_respondida',
+  FONTE: 'crm',
+  TIPOS: Object.freeze(['form.submitted']),
+});
+
+/** Aviso do sino (S3-A06). Sem nome, resposta nem dado de saúde. */
+export const TIPO_DE_NOTIFICACAO_DA_ANAMNESE = 'anamnese_preenchida';
 
 /** Consumidor do C1 (fonte `agenda`): a confirmação e o cancelamento por evento. */
 export const CONSUMIDOR_DOS_LEMBRETES = Object.freeze({

@@ -196,3 +196,6 @@ export const OPCOES_SUGERIDAS = Object.freeze({
     { key: 'visita', label: 'Visita' },
   ],
 });
+
+/** S3-D05 (CRM-09): tamanho do texto público da etapa (o mesmo da coluna, migration 0214). */
+export const TEXTO_PUBLICO_DA_ETAPA_MAXIMO = 500;

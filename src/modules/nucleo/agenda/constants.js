@@ -33,6 +33,10 @@ export const TIPOS_BLOQUEIO = Object.freeze({
 export const LIMITES_AGENDA = Object.freeze({
   NOME_MAXIMO: 120,
   DESCRICAO_MAXIMA: 2000,
+  /** Endereço e link do mapa da unidade e preparo do serviço (migration 0207). */
+  ENDERECO_MAXIMO: 300,
+  LINK_DO_MAPA_MAXIMO: 500,
+  INSTRUCOES_DE_PREPARO_MAXIMAS: 1000,
   MOTIVO_MAXIMO: 200,
   DURACAO_MINIMA_MINUTOS: 5,
   DURACAO_MAXIMA_MINUTOS: 1440,
@@ -78,6 +82,8 @@ export const ORIGENS_DA_RESERVA = Object.freeze({
   BOT: 'bot',
   EQUIPE: 'equipe',
   AUTOMACAO: 'automacao',
+  /** S3-B01: o cliente reservou pela página pública do link de autoagendamento (0208). */
+  LINK: 'link',
 });
 
 /** Por que a reserva foi cancelada (CHECK da 0143). `expirada`: pendente que venceu. */

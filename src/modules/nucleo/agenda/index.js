@@ -5,9 +5,12 @@
  * Google Calendar (rotas autenticadas e o callback público do OAuth).
  */
 import { AGENDA_FEATURES, MODULO_AGENDA } from './constants.js';
+import { registrarRotasPublicasDoAgendamento } from './controllers/agendamento-publico.controller.js';
 import { registrarRotasBloqueios } from './controllers/bloqueios.controller.js';
 import { registrarRotasExpediente } from './controllers/expediente.controller.js';
 import { registrarRotasHorarios } from './controllers/horarios.controller.js';
+import { registrarRotasLinksDeAgendamento } from './controllers/links-de-agendamento.controller.js';
+import { registrarRotasDaListaDeEspera } from './controllers/lista-de-espera.controller.js';
 import { registrarRotasDoQuadro } from './controllers/quadro.controller.js';
 import { registrarRotasRecursos } from './controllers/recursos.controller.js';
 import { registrarRotasRegras } from './controllers/regras.controller.js';
@@ -37,10 +40,14 @@ export const agendaModule = {
     registrarRotasHorarios(app);
     registrarRotasReservas(app);
     registrarRotasDoQuadro(app);
+    registrarRotasDaListaDeEspera(app);
+    registrarRotasLinksDeAgendamento(app);
     registrarRotasDoGoogle(app);
   },
   // Sem login, sob `/public` (S2-B04): o retorno do Google, autenticado pelo `state` assinado.
+  // S3-B01: a página do link de autoagendamento, autenticada só pelo token do link.
   async registerPublicRoutes(app) {
     registrarRotasPublicasDoGoogle(app);
+    registrarRotasPublicasDoAgendamento(app);
   },
 };

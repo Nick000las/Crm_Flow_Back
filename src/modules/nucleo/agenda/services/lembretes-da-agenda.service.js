@@ -9,6 +9,7 @@ import { publicarEventosDaAgenda } from '../adapters/agenda-eventos.repository.j
 import {
   buscarReservasComNomes,
   carimbarConfirmacaoDoCliente,
+  listarConfirmadasDaPessoa,
   listarConfirmadasNaJanela,
   tenantsComReservaNaJanela,
 } from '../adapters/agenda-lembretes.repository.js';
@@ -63,6 +64,10 @@ function umInstante(valor, campo) {
  * @property {string | null} servicoId
  * @property {string | null} servicoNome
  * @property {string} recursoNome
+ * @property {string | null} endereco  da unidade (o próprio recurso ou a unidade dele)
+ * @property {string | null} linkDoMapa
+ * @property {string | null} instrucoesDePreparo  do serviço
+ * @property {string | null} profissionalUsuarioId  usuário ligado ao recurso, se houver
  * @property {string} inicio  ISO em UTC
  * @property {string} fim  ISO em UTC
  * @property {string} data  `AAAA-MM-DD` no relógio do negócio
@@ -87,6 +92,10 @@ function paraOLembrete(linha, fuso) {
     servicoId: linha.servico_id,
     servicoNome: linha.servico_nome,
     recursoNome: linha.recurso_nome,
+    endereco: linha.endereco,
+    linkDoMapa: linha.link_do_mapa,
+    instrucoesDePreparo: linha.instrucoes_preparo,
+    profissionalUsuarioId: linha.profissional_usuario_id,
     inicio: inicio.toISOString(),
     fim: new Date(linha.fim).toISOString(),
     data: `${ano}-${dois(mes)}-${dois(dia)}`,
@@ -148,6 +157,23 @@ export async function reservasPorId(tenantId, pedido) {
   const ids = pedido.ids.map((id) => umId(id, 'ids'));
   const fuso = await fusoDoTenant(tenantId);
   const linhas = await buscarReservasComNomes(tenantId, ids);
+
+  return { fuso, itens: linhas.map((linha) => paraOLembrete(linha, fuso)) };
+}
+
+/**
+ * C14 `reservasDaPessoaParaLembrar` (S3-A06): as reservas CONFIRMADAS da pessoa que ainda não
+ * terminaram, com os mesmos campos de `reservasParaLembrar`.
+ *
+ * @param {string} tenantId
+ * @param {{ pessoaId: string, de: Date | string }} pedido
+ * @returns {Promise<{ fuso: string, itens: ReservaDoLembrete[] }>}
+ */
+export async function reservasDaPessoaParaLembrar(tenantId, pedido) {
+  const pessoaId = umId(pedido?.pessoaId, 'pessoaId');
+  const de = umInstante(pedido?.de, 'de');
+  const fuso = await fusoDoTenant(tenantId);
+  const linhas = await listarConfirmadasDaPessoa(tenantId, { pessoaId, de, limite: LIMITE_PADRAO });
 
   return { fuso, itens: linhas.map((linha) => paraOLembrete(linha, fuso)) };
 }
