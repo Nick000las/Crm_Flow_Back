@@ -3181,3 +3181,64 @@ Regras:
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 400  | `{ codigo: 'FLUXO_INVALIDO', erros: [{ codigo, mensagem, noId, arestaId, campo }] }`                                                                                                                                      |
 | 409  | `codigo`: `RASCUNHO_DESATUALIZADO` (revisão), `versao_desatualizada` (mudou desde a base), `FLUXO_INCOMPLETO` (+ `pendencias`), `titulo_repetido`, `CONFERENCIA_BLOQUEIA`, `AVISOS_NAO_CONFIRMADOS` (+ `inconsistencias`) |
+
+## Métricas: receita influenciada e funil da conversa (MET-07, MET-13)
+
+> **Implementado e testado** (`metricas/receita-e-funil.db.test.js`). Sem migration. Código ainda sem commit.
+
+- Rota: `GET /atendimento/metricas` (DONO e MASTER). A resposta ganha `receitaInfluenciada` e `funil`.
+- `receitaInfluenciada`: `{ valor, negocios, semValor, janelaDias }`. Conta os negócios **ganhos no período** em que o bot falou com a pessoa até 30 dias antes do ganho (`JANELA_DE_INFLUENCIA_DIAS = 30`). `semValor` conta os ganhos sem valor.
+- `funil`: lista em ordem `iniciada → qualificada → agendada_ou_orcada → ganha`, cada item `{ etapa, conversas, taxa }`. Cada etapa exige a anterior. A `taxa` é sobre as conversas iniciadas no período.
+
+## Expurgo que anonimiza, em vez de apagar (SEG-08, S3-F03)
+
+> Migration `0216`. Código ainda sem commit.
+
+- O worker deixou de apagar a conversa vencida: agora **anonimiza**. A conversa, as datas e as contagens ficam; o conteúdo das mensagens sai; `conversas.anonimizada_em` é preenchido. A pessoa do CRM não é tocada. A mídia vencida sai antes, pelo core.
+- Tabelas: `modulo_atendimento.config_expurgo` (um registro por empresa; `ligado`, `meses_conversa`, `meses_midia`, dados da última simulação) e `expurgo_execucoes` (só contagens e código de erro).
+- **Ligação inicial:** a migration liga o expurgo só para quem já tinha o módulo `atendimento`, com o prazo que já valia (vazio ou inválido: 18 meses). **Empresa nova nasce desligada**: sem linha, não roda.
+- Rotas (`expurgo/`): `GET /atendimento/expurgo` e `GET /atendimento/expurgo/execucoes` (DONO e MASTER); `PUT /atendimento/expurgo` com `{ ligado, mesesConversa, mesesMidia }` (só DONO; **409** ao ligar ou encurtar um prazo sem simulação dos mesmos prazos); `POST /atendimento/expurgo/simular` com `{ mesesConversa, mesesMidia }` (só DONO).
+- Rodada: uma vez por dia, em lotes de 100, só nas empresas com `ligado`. Texto que antes saía com a conversa e agora sai por coluna: o motivo da rejeição de ferramenta e o trecho e o comentário da avaliação de resposta.
+
+## Leitura de PDF que o cliente manda (ENT-05, S3-F04)
+
+> Migration `0217`. Código ainda sem commit.
+
+- Liga em `config_bot.entender_documentos` (nasce `false`; só o DONO liga, na rota `/atendimento/configuracao/entender-documentos`).
+- A leitura fica em `leituras_de_imagem`, com `origem`: `imagem` (modelo de visão, exige `modelo`) ou `documento` (texto extraído do PDF no próprio servidor, sem IA). `texto_do_bot` passa a aceitar até 2000 caracteres, já mascarado e cortado pelo service.
+- PDF com senha, corrompido, só de imagem ou acima dos tetos: `estado = 'nao_lida'` com `motivo`. A extração é feita no servidor, sem IA.
+
+## Validade por trecho e auditoria da base (S3-F07)
+
+> Migration `0218`. Código ainda sem commit. Só DONO.
+
+- `documentos_conhecimento_auditoria.trecho_id`: diz que a linha é da validade de **um trecho** (nulo = do documento). Sem FK, porque reprocessar recria os trechos e a trilha precisa sobreviver.
+- Rotas: `GET /atendimento/conhecimento/documentos/:id/trechos`; `PUT /atendimento/conhecimento/documentos/:id/trechos/:trechoId` (define ou limpa a validade); `GET /atendimento/conhecimento/documentos/auditoria` (do mais novo ao mais antigo, paginada por cursor).
+- Trecho vencido sai da busca do bot. Reprocessar recria os trechos e **zera a validade de cada um** (a tela avisa); a trilha permanece.
+
+## Nota interna editável pelo autor e documento a partir de lacuna (S3-F08)
+
+> Migration `0219`. Código ainda sem commit.
+
+- `notas_internas.editada_em`: nulo = nunca editada. É também a trava de concorrência.
+- `notas_internas_versoes`: o texto e as menções de antes de cada edição. Append-only para o `app_tenant`; sai junto com a nota (inclusive na anonimização).
+- `PATCH /atendimento/conversas/:conversaId/notas/:notaId` com `{ texto, mencoes, editadaEm }`: **só o autor** edita (nem o DONO). Se `editadaEm` não bate com o da nota, **409** (`editadaEm`).
+- `GET /atendimento/conversas/:conversaId/notas/:notaId/versoes`: versões anteriores, para quem vê a conversa.
+- Lacuna: `POST /atendimento/conhecimento/lacunas/:id/documento` com `{ titulo, texto, validoAte? }` vira um TXT da base (mesmo caminho do envio) e marca a pergunta como resolvida. Se o documento falhar (recusado, duplicado ou sem fila), a pergunta continua aberta.
+
+## Oferta de remarcação antes de cancelar (VEN-12, S3-F05)
+
+> Migration `0220` (só cria `ofertas_de_retencao`; nada existente muda). Código ainda sem commit. Produto em [agenda.md](../produto/agenda.md).
+
+- Na **primeira** tentativa de cancelar uma reserva na conversa, o bot oferece remarcar e o cancelamento não sai. Se o cliente recusa ou insiste, o cancelamento segue.
+- Trava no executor de ferramentas (`ferramentas/services/retencao.service.js`), antes de o pedido virar sugestão de aprovação. Só vale com `cancelar_agendamento` e `remarcar_agendamento` em uso (não desligadas nem bloqueadas). Simulador: mesma resposta, sem gravar. Modo observação: sem roteiro.
+- `ofertas_de_retencao`: `UNIQUE (tenant_id, conversa_id, reserva_id)`, append-only (o `app_tenant` só lê e insere). `rodada_id` repetido (job repetido) continua sendo o primeiro pedido.
+- Sem dado pessoal na tabela; `reserva_id` é só o id, sem FK para o módulo de agenda.
+
+## Novas tentativas de follow-up (automações)
+
+> Código ainda sem commit. Sem migration. Constante `NOVA_TENTATIVA` em `automacoes/constants.js`.
+
+- Só quando o motivo é passageiro: `limite_diario`, `numero_pausado` ou `template_nao_aprovado`. A execução volta a `agendada` após **24 h**.
+- **Máximo de 3 tentativas no total**, contando a primeira. A contagem fica em `execucoes.resultado.tentativas`, na mesma linha (a chave de idempotência não cria outra).
+- Fora da nova tentativa: gatilho por etapa (`entrou_na_etapa`) e aprovação manual (responde na hora). Opt-out, bloqueio e resposta do cliente não estão entre os motivos, então continuam definitivos.

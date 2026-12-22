@@ -41,6 +41,7 @@ import {
   MENSAGENS,
   MODULO_AUTOMACOES,
   MOTIVOS,
+  NOVA_TENTATIVA,
   PREFIXO_DO_LOG,
   QUANDO,
   TEMPO,
@@ -304,6 +305,44 @@ async function executarAcao(ator, linha, agora) {
 }
 
 /**
+ * As travas, a ação e a nova tentativa de uma linha já reservada (`processando`).
+ *
+ * Gatilho por tempo esbarrando num impedimento passageiro volta a `agendada` (a mesma linha: a
+ * chave de idempotência não deixa nascer outra), até `NOVA_TENTATIVA.MAXIMO` tentativas. Quem
+ * aprovou na mão recebe a resposta na hora, sem reagendar.
+ *
+ * @param {string} tenantId
+ * @param {Linha} linha
+ * @param {{ ator: Ator | null, limite: number, agora: Date, aprovada: boolean }} contexto
+ * @returns {Promise<Desfecho>}
+ */
+export async function decidir(tenantId, linha, contexto) {
+  const desfecho = await avaliar(tenantId, linha, contexto);
+  const anteriores = Number(/** @type {any} */ (linha.resultado)?.tentativas ?? 0);
+  const passageiro =
+    !contexto.aprovada &&
+    linha.quando !== QUANDO.ENTROU_NA_ETAPA &&
+    desfecho.estado === E.PULADA &&
+    NOVA_TENTATIVA.MOTIVOS.includes(desfecho.motivo ?? '');
+  const tentativas = passageiro ? anteriores + 1 : anteriores;
+
+  if (tentativas === 0) {
+    return desfecho;
+  }
+
+  const resultado = { ...desfecho.resultado, tentativas };
+
+  return passageiro && tentativas < NOVA_TENTATIVA.MAXIMO
+    ? {
+        estado: E.AGENDADA,
+        motivo: desfecho.motivo,
+        resultado,
+        executarEm: new Date(contexto.agora.getTime() + NOVA_TENTATIVA.ESPERA_MS),
+      }
+    : { ...desfecho, resultado };
+}
+
+/**
  * As travas e a ação de uma linha já reservada (`processando`). Nunca lança: o erro vira o
  * desfecho (a linha já existe, e repetir o evento não repete a ação).
  *
@@ -312,7 +351,7 @@ async function executarAcao(ator, linha, agora) {
  * @param {{ ator: Ator | null, limite: number, agora: Date, aprovada: boolean }} contexto
  * @returns {Promise<Desfecho>}
  */
-export async function decidir(tenantId, linha, { ator, limite, agora, aprovada }) {
+async function avaliar(tenantId, linha, { ator, limite, agora, aprovada }) {
   try {
     if (!ator) {
       return { estado: E.PULADA, motivo: MOTIVOS.SEM_RESPONSAVEL };

@@ -17,6 +17,8 @@ const SRC = join(RAIZ_DO_MODULO, '..', '..', '..');
 const PERMITIDOS = [
   /^modules\/nucleo\/atendimento\/notas-internas\//,
   /^modules\/nucleo\/atendimento\/adapters\/anonimizacao\.repository\.js$/,
+  // O teste da retenção (S3) semeia e confere a nota apagada.
+  /^modules\/nucleo\/atendimento\/retencao\.db\.test\.js$/,
 ];
 
 /** @param {string} dir @returns {string[]} */

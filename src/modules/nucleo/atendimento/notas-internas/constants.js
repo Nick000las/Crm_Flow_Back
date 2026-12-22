@@ -20,6 +20,9 @@ export const TIPO_DE_NOTIFICACAO_DA_MENCAO = 'mencao_na_nota';
 /** Mensagens públicas (a tela mostra como vêm). */
 export const MENSAGENS_DAS_NOTAS = Object.freeze({
   CONVERSA_NAO_ENCONTRADA: 'Conversa não encontrada',
+  NOTA_NAO_ENCONTRADA: 'Nota não encontrada',
+  SO_O_AUTOR: 'Só quem escreveu a nota pode editá-la',
+  NOTA_MUDOU: 'A nota mudou desde que você a abriu. Confira o texto atual',
   MENCAO_INVALIDA: 'Só dá para mencionar colegas ativos que veem esta conversa',
   TITULO_DA_MENCAO: (autor) => `${autor} mencionou você em uma nota`,
   AUTOR_SEM_NOME: 'Um colega',

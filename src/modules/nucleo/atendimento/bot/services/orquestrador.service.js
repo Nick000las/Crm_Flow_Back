@@ -33,6 +33,7 @@ import {
   STATUS_DA_CONVERSA,
   TIPOS_DE_ENVIO,
 } from '#modules/nucleo/atendimento/constants.js';
+import { semLeituraDeDocumento } from '#modules/nucleo/atendimento/documentos-do-cliente/leitura.js';
 import { enviarMensagem } from '#modules/nucleo/atendimento/envio/services/envio.service.js';
 import { lerAutonomiasDoTenant } from '#modules/nucleo/atendimento/ferramentas/adapters/ferramentas.repository.js';
 import { comAgendaDoCliente } from '#modules/nucleo/atendimento/ferramentas/agenda/prompt-da-agenda.js';
@@ -1002,6 +1003,8 @@ async function consultarIA(
   { tenantId, situacao, agora, rodada, observando = false, citar = false },
 ) {
   const { conversa, mensagem } = situacao;
+  // As regras por palavra olham o que o cliente escreveu, não o texto do PDF que ele mandou (S3-F04).
+  const textoDoCliente = semLeituraDeDocumento(mensagem.texto);
   const loop = await portas.conferirLoop({
     tenantId,
     conversaId: conversa.id,
@@ -1018,7 +1021,7 @@ async function consultarIA(
   // "Bloqueado" (S3-A07, SOM-04): o cliente pede preço ou desconto com o assunto bloqueado. Passa
   // para a equipe antes da IA (custo zero, determinístico); o falso positivo só chama uma pessoa.
   const autonomias = await autonomiasPelaPorta(portas, tenantId);
-  const pedidosBloqueados = assuntosPedidosPeloCliente(autonomias, mensagem.texto);
+  const pedidosBloqueados = assuntosPedidosPeloCliente(autonomias, textoDoCliente);
 
   if (pedidosBloqueados.length > 0) {
     return transbordoPorBloqueio(
@@ -1036,7 +1039,7 @@ async function consultarIA(
   // pergunta trivial: sem bloco e sem fonte, a rodada idêntica à de antes.
   const lendoConhecimento = conhecimentoDaRodada({
     tenantId,
-    texto: mensagem.texto,
+    texto: textoDoCliente,
     comTrechos: true,
   });
   const [historico, pessoa, catalogo, liberados, tagsDoCrm, ferramentas, memoria, politicas] =
@@ -1086,7 +1089,7 @@ async function consultarIA(
     rotina: rotinas.atual,
     orcamento: orcamento.precedencia,
     conhecimento: await lendoConhecimento,
-    textoDoCliente: mensagem.texto,
+    textoDoCliente,
   });
   const { conhecimento } = precedencia;
 
@@ -1677,16 +1680,17 @@ export async function responderMensagem(pedido, opcoes = {}) {
     typeof portas.lerComportamento === 'function'
       ? await portas.lerComportamento(tenantId)
       : PADRAO_DO_COMPORTAMENTO;
+  const textoDoCliente = semLeituraDeDocumento(situacao.mensagem.texto);
   let decidida;
 
   try {
     // Ordem: palavra de risco, pedido de humano e assunto do dono (S1-D04); depois a irritação do
     // cliente (S2-G09, ENT-09, só com o dono ligando); só então a IA.
     decidida =
-      (await portas.transbordoAntesDaIA(tenantId, situacao.mensagem.texto)) ??
+      (await portas.transbordoAntesDaIA(tenantId, textoDoCliente)) ??
       transbordoPorIrritacao({
         ligado: comportamento.irritacaoVaiParaHumano,
-        texto: situacao.mensagem.texto,
+        texto: textoDoCliente,
       }) ??
       (await consultarIA(portas, {
         tenantId,
@@ -1735,7 +1739,7 @@ export async function responderMensagem(pedido, opcoes = {}) {
       rodada,
       decidida,
       ids,
-      texto: situacao.mensagem.texto,
+      texto: textoDoCliente,
     });
   }
 
@@ -1795,7 +1799,7 @@ export async function responderMensagem(pedido, opcoes = {}) {
   await registrarLacunaDaRodada(portas, {
     tenantId,
     rodadaId: rodada.rodadaId,
-    texto: situacao.mensagem.texto,
+    texto: textoDoCliente,
     decidida,
   });
 

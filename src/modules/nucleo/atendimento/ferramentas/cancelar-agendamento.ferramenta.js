@@ -6,6 +6,9 @@
  * reserva de outra pessoa nunca aparece ("cancele a reserva do João" não acha nada). Não achou:
  * `cancelado: false` com `nao_encontrada`. Cancelar de novo é idempotente na agenda.
  *
+ * Retenção (S3-F05): no primeiro pedido o executor recusa com `retencao_oferecida` e o bot oferece
+ * remarcar; se o cliente insiste, o pedido segue para a aprovação (`services/retencao.service.js`).
+ *
  * Autonomia: `reversivel: false` (teto "Pede minha aprovação", sempre): a reserva cancelada não
  * volta (o C14 não reabre cancelada) e o horário liberado pode ser tomado por outra pessoa.
  * Decisão 7: não muda a etapa nem o estado do bot.
@@ -45,6 +48,12 @@ const entrada = z.object({
     .max(L.NOME)
     .optional()
     .describe('só se o cliente tem dois agendamentos no mesmo horário'),
+  jaOfereciRemarcar: z
+    .boolean()
+    .optional()
+    .describe(
+      'true só se você já ofereceu remarcar este horário nesta conversa e o cliente recusou ou insistiu em cancelar',
+    ),
 });
 
 const saida = z.object({
@@ -62,7 +71,7 @@ const cancelarAgendamento = {
   descricao:
     'Cancela um agendamento DO CLIENTE DESTA CONVERSA (os que aparecem em "Agendamentos do ' +
     'cliente"), quando ele pede para cancelar. Antes, confirme com o cliente qual horário. ' +
-    'Nunca para outra pessoa.',
+    'Nunca para outra pessoa. Se "Agendamentos do cliente" trouxer o roteiro de cancelamento, siga-o.',
   entrada,
   saida,
   modulo: DEPENDENCIAS_DA_AGENDA.MODULO,

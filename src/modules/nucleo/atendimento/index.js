@@ -22,6 +22,7 @@ import { registrarEnvio } from './envio/registro.js';
 import { registrarEtiquetas } from './etiquetas/registro.js';
 import { fonteDeEventosDoAtendimento } from './eventos/services/eventos-fonte.service.js';
 import { registrarExportacaoDoTitular } from './exportacao-do-titular/registro.js';
+import { registrarExpurgo } from './expurgo/registro.js';
 import { CONFIGURACOES_DO_MOTOR } from './ferramentas/configuracoes.js';
 import { registrarFerramentas } from './ferramentas/registro.js';
 import { registrarFormulariosDaConversa } from './formularios/registro.js';
@@ -138,6 +139,8 @@ export const atendimentoModule = {
     // S3-C04 e S3-C05: prazo de primeira resposta e reencaminhamento.
     registrarSla(app);
     registrarQualidade(app);
+    // S3-F03: expurgo (anonimização) das conversas antigas, desligado por padrão.
+    registrarExpurgo(app);
   },
   // Rotas da equipe da plataforma (MASTER), sob `/admin`: uso de IA e teto.
   async registerAdminRoutes(app) {

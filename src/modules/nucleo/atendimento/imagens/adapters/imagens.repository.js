@@ -1,11 +1,12 @@
 /**
  * @file ADAPTER: leituras de imagem (`modulo_atendimento.leituras_de_imagem`, migration 0167) e a
- * chave por tenant `config_bot.entender_imagens` (0168). Tudo pelo tenant (RLS).
+ * chave por tenant `config_bot.entender_imagens` (0168). As leituras de documento (S3-F04, 0217) usam
+ * a mesma tabela, com `origem = 'documento'` e a chave delas. Tudo pelo tenant (RLS).
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
 import { ERROS_DA_MENSAGEM } from '#modules/nucleo/atendimento/constants.js';
 
-import { ESTADOS_DA_LEITURA } from '../constants.js';
+import { ESTADOS_DA_LEITURA, ORIGENS_DA_LEITURA } from '../constants.js';
 
 /**
  * @typedef {{
@@ -15,11 +16,14 @@ import { ESTADOS_DA_LEITURA } from '../constants.js';
  */
 
 /**
+ * `ligado` é a chave da `origem`: a das imagens ou a dos documentos.
+ *
  * @param {string} tenantId
  * @param {string} mensagemId
+ * @param {string} [origem]
  * @returns {Promise<MensagemParaLer | null>}
  */
-export function buscarMensagemParaLer(tenantId, mensagemId) {
+export function buscarMensagemParaLer(tenantId, mensagemId, origem = ORIGENS_DA_LEITURA.IMAGEM) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
       SELECT
@@ -40,7 +44,10 @@ export function buscarMensagemParaLer(tenantId, mensagemId) {
         COALESCE(
           (
             SELECT
-              cb.entender_imagens
+              CASE
+                WHEN ${origem} = ${ORIGENS_DA_LEITURA.DOCUMENTO} THEN cb.entender_documentos
+                ELSE cb.entender_imagens
+              END
             FROM
               modulo_atendimento.config_bot cb
             WHERE
@@ -60,13 +67,15 @@ export function buscarMensagemParaLer(tenantId, mensagemId) {
 }
 
 /**
- * Leituras feitas (que custaram): na conversa, na última hora, e no tenant, nas últimas 24 horas.
+ * Leituras feitas de uma origem: na conversa, na última hora, e no tenant, nas últimas 24 horas. Foto
+ * e documento têm limites separados.
  *
  * @param {string} tenantId
  * @param {string} conversaId
+ * @param {string} [origem]
  * @returns {Promise<{ naConversaNaHora: number, noTenantNoDia: number }>}
  */
-export function contarLeituras(tenantId, conversaId) {
+export function contarLeituras(tenantId, conversaId, origem = ORIGENS_DA_LEITURA.IMAGEM) {
   return getTenantClient(tenantId, async (tx) => {
     const linhas = await tx.$queryRaw`
       SELECT
@@ -81,6 +90,7 @@ export function contarLeituras(tenantId, conversaId) {
       WHERE
         tenant_id = ${tenantId}::uuid
         AND estado = ${ESTADOS_DA_LEITURA.LIDA}
+        AND origem = ${origem}
         AND created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
     `;
 
@@ -89,14 +99,15 @@ export function contarLeituras(tenantId, conversaId) {
 }
 
 /**
- * Grava a leitura se a imagem ainda está disponível: a anonimização do titular (C4) limpa a mídia
+ * Grava a leitura se a mídia ainda está disponível: a anonimização do titular (C4) limpa a mídia
  * e marca `midia_indisponivel`, e a descrição não pode voltar depois disso.
  *
  * @param {string} tenantId
- * @param {{ conversaId: string, mensagemId: string, tipo: string, resumo: string | null,
- *   textoLido: string | null, valorCentavos: number | null, data: string | null,
- *   visivel: string | null, textoDoBot: string, nota: string, modelo: string,
- *   tokensEntrada: number, tokensSaida: number }} leitura
+ * @param {{ conversaId: string, mensagemId: string, tipo: string, textoDoBot: string, nota: string,
+ *   origem?: string, resumo?: string | null, textoLido?: string | null,
+ *   valorCentavos?: number | null, data?: string | null, visivel?: string | null,
+ *   modelo?: string | null, tokensEntrada?: number, tokensSaida?: number }} leitura  o documento não
+ *   tem modelo nem tokens (não passa por IA)
  * @returns {Promise<boolean>} se gravou
  */
 export function gravarLeitura(tenantId, leitura) {
@@ -107,6 +118,7 @@ export function gravarLeitura(tenantId, leitura) {
           tenant_id,
           conversa_id,
           mensagem_id,
+          origem,
           estado,
           tipo,
           resumo,
@@ -124,18 +136,19 @@ export function gravarLeitura(tenantId, leitura) {
         ${tenantId}::uuid,
         ${leitura.conversaId}::uuid,
         ${leitura.mensagemId}::uuid,
+        ${leitura.origem ?? ORIGENS_DA_LEITURA.IMAGEM},
         ${ESTADOS_DA_LEITURA.LIDA},
         ${leitura.tipo},
-        ${leitura.resumo},
-        ${leitura.textoLido},
-        ${leitura.valorCentavos}::bigint,
-        ${leitura.data},
-        ${leitura.visivel},
+        ${leitura.resumo ?? null},
+        ${leitura.textoLido ?? null},
+        ${leitura.valorCentavos ?? null}::bigint,
+        ${leitura.data ?? null},
+        ${leitura.visivel ?? null},
         ${leitura.textoDoBot},
         ${leitura.nota},
-        ${leitura.modelo},
-        ${leitura.tokensEntrada}::int,
-        ${leitura.tokensSaida}::int
+        ${leitura.modelo ?? null},
+        ${leitura.tokensEntrada ?? 0}::int,
+        ${leitura.tokensSaida ?? 0}::int
       WHERE
         EXISTS (
           SELECT
@@ -156,19 +169,22 @@ export function gravarLeitura(tenantId, leitura) {
 }
 
 /**
- * Marca que esta imagem não será lida (e por quê): a rodada do bot para de esperar por ela.
+ * Marca que esta mídia não será lida (e por quê): a rodada do bot para de esperar por ela.
  *
  * @param {string} tenantId
- * @param {{ conversaId: string, mensagemId: string, motivo: string }} dados
+ * @param {{ conversaId: string, mensagemId: string, motivo: string, origem?: string }} dados
  */
-export function gravarNaoLida(tenantId, { conversaId, mensagemId, motivo }) {
+export function gravarNaoLida(
+  tenantId,
+  { conversaId, mensagemId, motivo, origem = ORIGENS_DA_LEITURA.IMAGEM },
+) {
   return getTenantClient(
     tenantId,
     (tx) => tx.$executeRaw`
       INSERT INTO
-        modulo_atendimento.leituras_de_imagem (tenant_id, conversa_id, mensagem_id, estado, motivo)
+        modulo_atendimento.leituras_de_imagem (tenant_id, conversa_id, mensagem_id, origem, estado, motivo)
       VALUES
-        (${tenantId}::uuid, ${conversaId}::uuid, ${mensagemId}::uuid, ${ESTADOS_DA_LEITURA.NAO_LIDA}, ${motivo})
+        (${tenantId}::uuid, ${conversaId}::uuid, ${mensagemId}::uuid, ${origem}, ${ESTADOS_DA_LEITURA.NAO_LIDA}, ${motivo})
       ON CONFLICT (tenant_id, mensagem_id) DO NOTHING
     `,
   );

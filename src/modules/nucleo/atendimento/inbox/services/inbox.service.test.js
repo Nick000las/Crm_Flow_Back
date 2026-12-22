@@ -771,6 +771,7 @@ describe('listarMensagens', () => {
     expect(itens[0].leituraDaImagem).toEqual({
       tipo: 'comprovante_de_pagamento',
       nota: 'Comprovante de pagamento detectado: R$ 150,00 em 11/12',
+      origem: 'imagem',
     });
 
     expect(itens[1].leituraDaImagem).toBeNull();

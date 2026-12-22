@@ -54,6 +54,9 @@ export const ROTULOS_DO_TIPO_DA_IMAGEM = Object.freeze({
   [TIPOS_DA_IMAGEM.OUTRO]: 'Imagem',
 });
 
+/** `leituras_de_imagem.origem` (0217): foto lida por IA ou PDF com o texto extraído (S3-F04). */
+export const ORIGENS_DA_LEITURA = Object.freeze({ IMAGEM: 'imagem', DOCUMENTO: 'documento' });
+
 /** `leituras_de_imagem.estado`. */
 export const ESTADOS_DA_LEITURA = Object.freeze({ LIDA: 'lida', NAO_LIDA: 'nao_lida' });
 

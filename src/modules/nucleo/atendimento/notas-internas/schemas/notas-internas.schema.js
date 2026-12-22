@@ -3,6 +3,12 @@ import { z } from 'zod';
 
 import { LIMITES_DAS_NOTAS } from '../constants.js';
 
+/** `:conversaId` e `:notaId` das rotas de uma nota. */
+export const notaParamSchema = z.object({
+  conversaId: z.string().uuid('Conversa inválida'),
+  notaId: z.string().uuid('Nota inválida'),
+});
+
 /** Corpo de `POST /atendimento/conversas/:conversaId/notas`. */
 export const criarNotaBodySchema = z
   .object({
@@ -24,3 +30,8 @@ export const criarNotaBodySchema = z
       .transform((ids) => [...new Set(ids)]),
   })
   .strict();
+
+/** Corpo do PATCH: a nota inteira e o `editadaEm` que o autor leu (`null` se nunca editada). */
+export const editarNotaBodySchema = criarNotaBodySchema.extend({
+  editadaEm: z.string().datetime('Data da edição inválida').nullable(),
+});

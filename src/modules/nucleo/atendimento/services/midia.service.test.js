@@ -19,11 +19,13 @@ const mocks = vi.hoisted(() => ({
   excluirArquivo: vi.fn(),
   enfileirarTranscricao: vi.fn(),
   enfileirarLeituraDeImagem: vi.fn(),
+  enfileirarLeituraDeDocumento: vi.fn(),
 }));
 
 vi.mock('../adapters/filas.repository.js', () => ({
   enfileirarTranscricao: mocks.enfileirarTranscricao,
   enfileirarLeituraDeImagem: mocks.enfileirarLeituraDeImagem,
+  enfileirarLeituraDeDocumento: mocks.enfileirarLeituraDeDocumento,
 }));
 
 vi.mock('../adapters/canais.repository.js', () => ({
@@ -203,6 +205,23 @@ describe('baixarMidia', () => {
     await baixarMidia(JOB, { graphUrl: GRAPH });
 
     expect(mocks.enfileirarTranscricao).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      mensagemId: MENSAGEM,
+    });
+
+    expect(mocks.enfileirarLeituraDeImagem).not.toHaveBeenCalled();
+  });
+
+  it('documento guardado: enfileira a leitura do documento, na fila dele (S3-F04)', async () => {
+    mocks.buscarMidiaDaMensagem.mockResolvedValue({
+      tipo: 'documento',
+      arquivoId: ARQUIVO,
+      erroCodigo: null,
+    });
+
+    await baixarMidia(JOB, { graphUrl: GRAPH });
+
+    expect(mocks.enfileirarLeituraDeDocumento).toHaveBeenCalledWith({
       tenantId: TENANT,
       mensagemId: MENSAGEM,
     });

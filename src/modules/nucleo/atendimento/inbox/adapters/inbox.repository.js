@@ -520,6 +520,7 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
         m.seq::text AS seq,
         li.tipo AS "leituraTipo",
         li.nota AS "leituraNota",
+        li.origem AS "leituraOrigem",
         ob.numero AS "orcamentoNumero"
       FROM
         modulo_atendimento.mensagens m

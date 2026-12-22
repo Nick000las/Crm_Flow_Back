@@ -13,11 +13,17 @@ import { conversaParamSchema } from '#modules/nucleo/atendimento/inbox/schemas/v
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
-import { criarNotaBodySchema } from '../schemas/notas-internas.schema.js';
+import {
+  criarNotaBodySchema,
+  editarNotaBodySchema,
+  notaParamSchema,
+} from '../schemas/notas-internas.schema.js';
 import {
   colegasParaMencao,
   criarNotaNaConversa,
+  editarNotaDaConversa,
   listarNotasDaConversa,
+  listarVersoesDaNota,
 } from '../services/notas-internas.service.js';
 
 /**
@@ -26,7 +32,9 @@ import {
  * - `GET /atendimento/conversas/:conversaId/notas` e `.../colegas-para-mencao`: a equipe que vê a
  *   conversa (MASTER, DONO, OPERADOR);
  * - `POST /atendimento/conversas/:conversaId/notas` `{ texto, mencoes? }`: DONO e OPERADOR (o
- *   MASTER só lê, como no resto do inbox).
+ *   MASTER só lê, como no resto do inbox);
+ * - `PATCH .../notas/:notaId` `{ texto, mencoes, editadaEm }`: só o autor (409 se a nota mudou);
+ * - `GET .../notas/:notaId/versoes`: a equipe que vê a conversa. Nota não se exclui.
  *
  * @param {import('fastify').FastifyInstance} app
  */
@@ -57,6 +65,29 @@ export function registrarRotasDasNotasInternas(app) {
       HTTP_STATUS.CREATED,
     );
   });
+
+  app.patch('/atendimento/conversas/:conversaId/notas/:notaId', escrita, async (req, reply) => {
+    const ids = notaParamSchema.parse(req.params);
+    const entrada = editarNotaBodySchema.parse(req.body);
+
+    return sendSuccess(
+      reply,
+      await editarNotaDaConversa(leitorDaRequisicao(req), { ...ids, ...entrada }),
+    );
+  });
+
+  app.get(
+    '/atendimento/conversas/:conversaId/notas/:notaId/versoes',
+    leitura,
+    async (req, reply) => {
+      const { conversaId, notaId } = notaParamSchema.parse(req.params);
+
+      return sendSuccess(
+        reply,
+        await listarVersoesDaNota(leitorDaRequisicao(req), conversaId, notaId),
+      );
+    },
+  );
 }
 
 /** @param {import('fastify').FastifyRequest} req */

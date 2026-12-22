@@ -47,7 +47,8 @@ const ISENTOS = Object.freeze({
     'marca interna `resumo_ate` do resumo da conversa',
   'adapters/transcricao.repository.js': 'transcrição do áudio na mensagem já publicada',
   'adapters/midia.repository.js': 'mídia baixada da mensagem já publicada',
-  'adapters/retencao.repository.js': 'purga por retenção: o dado deixa de existir',
+  'adapters/retencao.repository.js':
+    'expurgo por prazo: tira a mídia e o id da Meta; a conversa resolvida sai por `limparConversas`',
   'adapters/origem-da-conversa.repository.js':
     'atributo da abertura (link ou anúncio, S2-E05), gravado uma vez; não é mudança de estado',
   'moderacao/adapters/moderacao.repository.js':

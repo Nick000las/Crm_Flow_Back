@@ -610,9 +610,13 @@ function mensagemDaResposta(linha) {
     tipoExterno: linha.tipoExterno ?? null,
     conteudo: linha.conteudo ?? null,
     transcricao: linha.transcricao ?? null,
-    // S2-D05: o que o bot leu na imagem, para a nota 'lido por IA, confira' abaixo da foto.
+    // S2-D05 e S3-F04: o que o bot leu na foto (`imagem`) ou no PDF (`documento`), para a nota abaixo.
     leituraDaImagem: linha.leituraNota
-      ? { tipo: linha.leituraTipo, nota: linha.leituraNota }
+      ? {
+          tipo: linha.leituraTipo,
+          nota: linha.leituraNota,
+          origem: linha.leituraOrigem ?? 'imagem',
+        }
       : null,
     template:
       linha.tipo === TIPOS_DA_MENSAGEM.TEMPLATE && linha.nomeDoTemplate

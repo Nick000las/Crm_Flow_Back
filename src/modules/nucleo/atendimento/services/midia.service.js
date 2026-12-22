@@ -10,7 +10,11 @@ import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { buscarTokenCifradoDoCanal } from '../adapters/canais.repository.js';
-import { enfileirarLeituraDeImagem, enfileirarTranscricao } from '../adapters/filas.repository.js';
+import {
+  enfileirarLeituraDeDocumento,
+  enfileirarLeituraDeImagem,
+  enfileirarTranscricao,
+} from '../adapters/filas.repository.js';
 import {
   abrirDownloadDaMidia,
   buscarMetadadosDaMidia,
@@ -45,6 +49,7 @@ import { decifrarTokenDoCanal } from './canal-token.service.js';
 const PREFIXO_DO_LOG = '[atendimento]';
 const TIPO_AUDIO = 'audio';
 const TIPO_IMAGEM = 'imagem';
+const TIPO_DOCUMENTO = 'documento';
 
 /** Falha que não melhora tentando de novo. */
 class FalhaFinal extends Error {
@@ -171,15 +176,15 @@ async function buscarEGuardar({ tenantId, canalId, mensagemId, mediaId, mime }, 
 }
 
 /**
- * Áudio guardado: enfileira a transcrição (S1-C05); imagem guardada: a leitura (S2-D05). Idempotente pelo `jobId`
- * e pelo próprio job (que não refaz o que já tem texto). Falhar em enfileirar
+ * Áudio guardado: enfileira a transcrição (S1-C05); imagem (S2-D05) e documento (S3-F04): a leitura.
+ * Idempotente pelo `jobId` e pelo próprio job (que não refaz o que já tem texto). Falhar em enfileirar
  * relança: o job de mídia repete e cai em `ja_resolvida`, que enfileira de novo.
  *
  * @param {string} tenantId
  * @param {string} mensagemId
  * @param {string | undefined} tipo
  */
-async function enfileirarSeForAudio(tenantId, mensagemId, tipo) {
+async function enfileirarLeituraDaMidia(tenantId, mensagemId, tipo) {
   if (tipo === TIPO_AUDIO) {
     await enfileirarTranscricao({ tenantId, mensagemId });
   }
@@ -187,6 +192,11 @@ async function enfileirarSeForAudio(tenantId, mensagemId, tipo) {
   // Imagem guardada (S2-D05): o job confere a chave do tenant (padrão desligada) e os limites.
   if (tipo === TIPO_IMAGEM) {
     await enfileirarLeituraDeImagem({ tenantId, mensagemId });
+  }
+
+  // Documento guardado (S3-F04): idem, com a chave dos documentos.
+  if (tipo === TIPO_DOCUMENTO) {
+    await enfileirarLeituraDeDocumento({ tenantId, mensagemId });
   }
 }
 
@@ -207,7 +217,7 @@ export async function baixarMidia(dados, { graphUrl, tentativaFinal = false }) {
 
   if (atual.arquivoId || atual.erroCodigo === ERROS_DA_MENSAGEM.MIDIA_INDISPONIVEL) {
     if (atual.arquivoId) {
-      await enfileirarSeForAudio(tenantId, mensagemId, atual.tipo);
+      await enfileirarLeituraDaMidia(tenantId, mensagemId, atual.tipo);
     }
 
     return { resultado: 'ja_resolvida' };
@@ -224,7 +234,7 @@ export async function baixarMidia(dados, { graphUrl, tentativaFinal = false }) {
       return { resultado: 'ja_resolvida' };
     }
 
-    await enfileirarSeForAudio(tenantId, mensagemId, atual.tipo);
+    await enfileirarLeituraDaMidia(tenantId, mensagemId, atual.tipo);
 
     return { resultado: 'baixada', arquivoId };
   } catch (erro) {

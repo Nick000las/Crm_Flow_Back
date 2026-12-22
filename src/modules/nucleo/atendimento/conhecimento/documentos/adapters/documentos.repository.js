@@ -102,15 +102,27 @@ export function buscarIdPorHash(tenantId, hash) {
  *
  * @param {string} tenantId
  * @param {{ nome: string, tipo: string, tamanhoBytes: number, hash: string, arquivoId: string,
- *   enviadoPor: string | null }} dados
+ *   enviadoPor: string | null, validoAte?: Date | null, validoAteTexto?: string | null }} dados
+ *   com `validoAte`, a validade já nasce gravada e auditada
  * @returns {Promise<DocumentoSalvo | null>}
  */
 export function inserirDocumento(tenantId, dados) {
+  const validoAte = dados.validoAte ?? null;
+
   return getTenantClient(tenantId, async (tx) => {
     const linhas = /** @type {DocumentoSalvo[]} */ (
       await tx.$queryRaw`
         INSERT INTO
-          modulo_atendimento.documentos_conhecimento (tenant_id, nome, tipo, tamanho_bytes, hash_sha256, arquivo_id, enviado_por)
+          modulo_atendimento.documentos_conhecimento (
+            tenant_id,
+            nome,
+            tipo,
+            tamanho_bytes,
+            hash_sha256,
+            arquivo_id,
+            enviado_por,
+            valido_ate
+          )
         VALUES
           (
             ${tenantId}::uuid,
@@ -119,7 +131,8 @@ export function inserirDocumento(tenantId, dados) {
             ${dados.tamanhoBytes}::int,
             ${dados.hash},
             ${dados.arquivoId}::uuid,
-            ${dados.enviadoPor}::uuid
+            ${dados.enviadoPor}::uuid,
+            ${validoAte}::timestamptz
           )
         ON CONFLICT (tenant_id, hash_sha256) DO NOTHING
         RETURNING
@@ -127,7 +140,26 @@ export function inserirDocumento(tenantId, dados) {
       `
     );
 
-    return linhas[0] ?? null;
+    const inserido = linhas[0] ?? null;
+
+    if (inserido && validoAte) {
+      await tx.$executeRaw`
+        INSERT INTO
+          modulo_atendimento.documentos_conhecimento_auditoria (tenant_id, documento_id, nome, campo, antes, depois, usuario_id)
+        VALUES
+          (
+            ${tenantId}::uuid,
+            ${inserido.id}::uuid,
+            ${inserido.nome},
+            'validade',
+            NULL,
+            ${dados.validoAteTexto},
+            ${dados.enviadoPor}::uuid
+          )
+      `;
+    }
+
+    return inserido;
   });
 }
 

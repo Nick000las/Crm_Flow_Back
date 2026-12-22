@@ -68,8 +68,8 @@ Fonte: `src/modules/nucleo/atendimento/bot/comportamento/` (`configuracao.js`, `
 
 - [ ] **Gravador de áudio.** Gravar 2 a 3 segundos na conversa e enviar. Conferir no celular do cliente se o áudio toca.
   - O navegador grava em OGG/Opus (Firefox) ou MP4/AAC (Safari e Chrome 126 ou mais novo).
-  - Chrome antigo grava WebM/Opus, que a Meta não aceita. Por isso esse formato não é oferecido: se o navegador não tiver OGG ou MP4, o gravador não inicia e mostra "formato não suportado".
-  - Se aparecer esse aviso, atualizar o navegador ou usar Safari ou Chrome recente.
+  - Chrome antigo grava WebM/Opus, que a Meta não aceita. Desde a Sprint 3 essa gravação é convertida para OGG no navegador antes de virar anexo (ver a seção Sprint 3: gravação de áudio, abaixo).
+  - Se o navegador não gravar nem OGG nem MP4, o gravador não inicia e mostra "formato não suportado". Nesse caso, atualizar o navegador ou usar Safari ou Chrome recente.
 - [ ] **Inbox responsivo.** No celular, abrir a lista de conversas, uma conversa, o compositor e o gravador. Conferir se os botões são tocáveis e se o teclado não esconde o campo de texto.
 
 Fonte: `src/modules/atendimento/inbox/gravacao-constants.js` (`MIMES_DE_GRAVACAO`) e `src/modules/atendimento/inbox/lib/gravacao-textos.js`.
@@ -87,3 +87,10 @@ Fonte: `src/modules/atendimento/inbox/gravacao-constants.js` (`MIMES_DE_GRAVACAO
 - [ ] **Assinar o webhook de qualidade:** no app da Meta, WhatsApp, Configuração, Webhooks, assinar o campo `phone_number_quality_update` (vale para cada WABA inscrita no app). Sem isso, a mudança só é percebida pela varredura do worker.
 - [ ] **Conferir o worker:** ele precisa estar no ar com a chave que decifra o token dos canais (`WHATSAPP_GRAPH_URL` só se não for a Graph padrão); é ele que relê a qualidade e retoma os envios.
 - [ ] **Saber:** se a Meta não informar nota (`NA`), um número pausado continua pausado. O dono pode retomar em Atendimento, Canais.
+
+## Sprint 3: gravação de áudio (S3-F09)
+
+- [ ] **Testar envio real à Meta.** Em uma conversa com a janela de 24 h aberta, gravar 2 a 3 segundos e enviar, uma vez em cada navegador: Firefox (OGG/Opus), Safari ou Chrome 126+ (MP4/AAC) e Chrome antigo (WebM convertido para OGG). Conferir no celular do cliente se o áudio toca em cada um.
+- [ ] **Só vale com o envio real.** O teste no navegador mostra a gravação, mas não prova que a Meta aceita o arquivo. Se algum não tocar no celular, registrar o navegador e o formato antes de seguir.
+
+Fonte: `src/modules/atendimento/inbox/gravacao-constants.js` (`MIME_A_CONVERTER`) e `src/modules/atendimento/inbox/lib/webm-para-ogg.js`, no front (`Crm_Flow_Front`).

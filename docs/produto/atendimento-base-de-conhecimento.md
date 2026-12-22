@@ -151,6 +151,14 @@ buscarPorPergunta({ tenantId, pergunta, limite?, pontuacaoMinima? }, opcoes?)
 - **C5** (`src/core/armazenamento`): `TIPOS_SOB_PEDIDO` (DOCX e TXT), aceitos só quando o chamador passa `tiposSobPedido` em `guardarArquivo`. A mídia do WhatsApp continua recusando DOCX e TXT. A assinatura `TEXTO` quer dizer "sem byte nulo".
 - **C6** (`atendimento/services/ia.service.js`): `gerarEmbeddingsIA({ tenantId, textos, modulo })`, que passa por `podeUsarIA` e registra o uso em tokens. O adapter ganhou `gerarEmbeddings` (POST `/embeddings`).
 
+## Validade por trecho e auditoria (S3-F07, migration 0218)
+
+Código ainda sem commit. Só o DONO.
+
+- **Validade por trecho:** cada trecho pode ter a sua data de validade (`PUT /atendimento/conhecimento/documentos/:id/trechos/:trechoId`). Trecho vencido sai da busca do bot. Trechos: `GET /atendimento/conhecimento/documentos/:id/trechos`.
+- **Reprocessar** recria os trechos e **zera a validade de cada um**; a tela avisa antes.
+- **Auditoria:** `GET /atendimento/conhecimento/documentos/auditoria` lista, do mais novo ao mais antigo, o que foi feito com a validade de documentos e trechos, paginada por cursor. Linhas de validade de trecho trazem `trecho_id`; a coluna não tem FK, para a trilha sobreviver ao reprocessamento.
+
 ## Fica de fora
 
 OCR de PDF escaneado, antivírus, tela, uso da busca pelo bot (S2-C02), outros formatos (planilha, PPTX, HTML) e versão histórica do documento.

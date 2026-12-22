@@ -11,10 +11,12 @@ import {
   canalExiste,
   hojeNoFuso,
   lerConversasPorDiaEHora,
+  lerFunilDasConversas,
   lerGeradosNoCrm,
   lerMensagensRecebidasPorDiaEHora,
   lerMotivosDoTransbordo,
   lerNomesDosCanais,
+  lerReceitaInfluenciada,
   lerResumoDasConversas,
 } from '../adapters/metricas.repository.js';
 import {
@@ -25,6 +27,7 @@ import {
   taxa,
   tempoMedido,
 } from '../calculo.js';
+import { ETAPAS_DO_FUNIL, JANELA_DE_INFLUENCIA_DIAS } from '../constants.js';
 
 /**
  * SERVICE: monta os números do período. As conversas contadas são as ABERTAS no período (no fuso da
@@ -37,6 +40,9 @@ import {
  *   atendente); a humana conta só a de um atendente.
  * - "Resolução": do primeiro recado do cliente à última mensagem da conversa resolvida.
  * - Tempos em segundos (mediana e média, com a amostra); taxas de 0 a 1, ou `null` sem base.
+ *
+ * - Receita influenciada (MET-07) e funil (MET-13): as regras estão no repositório. A receita é dos
+ *   negócios GANHOS no período; o funil é das conversas abertas nele, com taxa sobre as iniciadas.
  *
  * Nada de texto de conversa, nome ou telefone na resposta.
  *
@@ -69,13 +75,16 @@ export async function obterMetricasDoAtendimento(tenantId, consulta = {}) {
       : periodoPadrao(await hojeNoFuso(fuso));
   const janela = { de, ate, fuso, canalId };
 
-  const [resumo, motivos, gerados, conversasPorQuando, mensagensPorQuando] = await Promise.all([
-    lerResumoDasConversas(tenantId, janela),
-    lerMotivosDoTransbordo(tenantId, janela),
-    lerGeradosNoCrm(tenantId, janela),
-    lerConversasPorDiaEHora(tenantId, janela),
-    lerMensagensRecebidasPorDiaEHora(tenantId, janela),
-  ]);
+  const [resumo, motivos, gerados, conversasPorQuando, mensagensPorQuando, receita, funil] =
+    await Promise.all([
+      lerResumoDasConversas(tenantId, janela),
+      lerMotivosDoTransbordo(tenantId, janela),
+      lerGeradosNoCrm(tenantId, janela),
+      lerConversasPorDiaEHora(tenantId, janela),
+      lerMensagensRecebidasPorDiaEHora(tenantId, janela),
+      lerReceitaInfluenciada(tenantId, janela),
+      lerFunilDasConversas(tenantId, janela),
+    ]);
 
   const geral = resumo.find((linha) => linha.total);
   const porCanalBruto = resumo.filter((linha) => !linha.total);
@@ -104,6 +113,17 @@ export async function obterMetricasDoAtendimento(tenantId, consulta = {}) {
       oportunidadesGeradas: gerados.oportunidades,
       oportunidadesGanhas: gerados.ganhas,
     },
+    receitaInfluenciada: {
+      valor: receita.valor,
+      negocios: receita.negocios,
+      semValor: receita.sem_valor,
+      janelaDias: JANELA_DE_INFLUENCIA_DIAS,
+    },
+    funil: ETAPAS_DO_FUNIL.map((etapa) => ({
+      etapa,
+      conversas: funil[etapa],
+      taxa: taxa(funil[etapa], funil.iniciada),
+    })),
     tempos: {
       primeiraResposta: tempoMedido(
         geral && {

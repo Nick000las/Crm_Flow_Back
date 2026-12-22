@@ -33,6 +33,7 @@ import { menorAutonomia } from '../definicao.js';
 import { codigoDoErroDeFerramenta, ErroDeFerramenta } from '../erros.js';
 import { lerPedidosDeFerramenta } from '../pedidos.js';
 import { bytesDoJson, nomeParaAuditoria, sanearParaAuditoria } from '../saneamento.js';
+import { conferirRetencaoDoPedido } from './retencao.service.js';
 import { conferirValoresDoPedido } from './valores.service.js';
 
 /**
@@ -43,6 +44,8 @@ import { conferirValoresDoPedido } from './valores.service.js';
  *   ação do C2 → valores em dinheiro (S2-A10: moeda, centavos, desconto até o teto do tenant).
  *   A primeira que falha recusa com o código dela; nada executa. Os valores são conferidos de
  *   novo logo antes de executar (o teto pode ter baixado entre a sugestão e a aprovação).
+ * - Roteiro de retenção (S3-F05): o primeiro `cancelar_agendamento` de uma reserva na conversa é
+ *   recusado com `retencao_oferecida`, antes de virar sugestão; o seguinte passa.
  * - Modo observação (S2-A08, SOM-09): as mesmas checagens, e a chamada é gravada como
  *   `observada` com a autonomia que valeria. Nada executa nem pode ser aprovado.
  * - "Bloqueado" (S3-A07, SOM-04): a ferramenta (ou um assunto que o pedido toca, ex.: o desconto
@@ -402,8 +405,10 @@ export async function executarChamada(pedido) {
  *   tenantId: string, conversa: ConversaDaChamada, rodadaId: string | null,
  *   pedido: import('../pedidos.js').PedidoDeFerramenta, teste?: boolean,
  *   recusa?: string | null, tetoDaRotina?: string | null, observacao?: boolean,
+ *   oferecidas?: readonly string[],
  * }} entrada  `tetoDaRotina`: a autonomia que a rotina em andamento dá à ferramenta (S2-A02);
- *   só restringe. `observacao` (S2-A08): grava como `observada`, nunca executa
+ *   só restringe. `observacao` (S2-A08): grava como `observada`, nunca executa.
+ *   `oferecidas`: o que o modelo recebeu na rodada (S3-F05: sem remarcar, não há retenção)
  * @returns {Promise<ResultadoDoPedido>}
  */
 export async function pedirFerramenta({
@@ -415,6 +420,7 @@ export async function pedirFerramenta({
   recusa = null,
   tetoDaRotina = null,
   observacao = false,
+  oferecidas = [],
 }) {
   const ferramenta = obterFerramenta(pedido.nome);
   const nome = ferramenta?.nome ?? nomeParaAuditoria(pedido.nome);
@@ -449,6 +455,20 @@ export async function pedirFerramenta({
 
     // Valores em dinheiro (S2-A10): recusa antes de virar sugestão; a aprovação não conserta.
     await conferirValoresDoPedido(tenantId, ferramenta, entrada);
+
+    // Retenção (S3-F05): o 1º pedido de cancelamento não chega à aprovação; o bot oferece remarcar.
+    if (!observacao) {
+      await conferirRetencaoDoPedido({
+        tenantId,
+        conversa,
+        rodadaId,
+        ferramenta,
+        entrada,
+        autonomias: liberacao.autonomias,
+        oferecidas,
+        gravar: !teste,
+      });
+    }
 
     const efetiva = autonomiaEfetiva({
       doTenant,
@@ -620,6 +640,7 @@ export async function processarPedidosDaRodada({
             recusaDaRotina(daRotina, pedido),
           tetoDaRotina: daRotina ? (daRotina[/** @type {any} */ (pedido).nome] ?? null) : null,
           observacao,
+          oferecidas,
         }),
       );
     } catch (erro) {

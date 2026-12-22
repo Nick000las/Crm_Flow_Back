@@ -4,8 +4,12 @@
  * (ignorar, já respondido, reabrir). Nunca guarda pessoa, telefone, conversa nem texto sem
  * máscara. Quem registra nunca derruba a rodada do bot.
  */
+import { Buffer } from 'node:buffer';
+
 import { erroNaoEncontrado } from '#core/errors/app-error.js';
 import { listarTenantsDoModulo } from '#core/tenant/module-access.js';
+import { ESTADOS_DO_DOCUMENTO } from '#modules/nucleo/atendimento/conhecimento/documentos/constants.js';
+import { enviarDocumento } from '#modules/nucleo/atendimento/conhecimento/documentos/services/documentos.service.js';
 import { MODULO_ATENDIMENTO } from '#modules/nucleo/atendimento/constants.js';
 
 import {
@@ -14,6 +18,7 @@ import {
   comTransacaoDasLacunas,
   contarPorSituacao,
   decidirGrupo,
+  existeGrupo,
   gruposParaComparar,
   inserirGrupo,
   inserirOcorrencia,
@@ -173,6 +178,44 @@ export function decidirLacunaDoDono(
 
     return { id, situacao };
   });
+}
+
+/**
+ * S3-F08: a resposta da pergunta vira um documento TXT da base (mesmo caminho do envio) e a
+ * pergunta é marcada como respondida. Falha no documento (recusado, duplicado ou sem fila para
+ * processar) deixa a pergunta aberta.
+ *
+ * @param {string} tenantId
+ * @param {string} id
+ * @param {{ titulo: string, texto: string, validoAte?: string | null,
+ *   usuarioId?: string | null }} conteudo
+ */
+export async function criarDocumentoDaLacuna(
+  tenantId,
+  id,
+  { titulo, texto, validoAte = null, usuarioId = null },
+) {
+  if (!(await comTransacaoDasLacunas(tenantId, (tx) => existeGrupo(tx, tenantId, id)))) {
+    throw erroNaoEncontrado(MENSAGEM_NAO_ENCONTRADA);
+  }
+
+  const documento = await enviarDocumento({
+    tenantId,
+    usuarioId,
+    arquivo: { buffer: Buffer.from(`${titulo}\n\n${texto}\n`, 'utf8'), nome: `${titulo}.txt` },
+    validoAte,
+  });
+
+  if (documento.estado === ESTADOS_DO_DOCUMENTO.ERRO) {
+    return { documento, lacuna: { id, situacao: SITUACOES.ABERTA } };
+  }
+
+  const lacuna = await decidirLacunaDoDono(tenantId, id, {
+    situacao: SITUACOES.RESOLVIDA,
+    usuarioId,
+  });
+
+  return { documento, lacuna };
 }
 
 /**

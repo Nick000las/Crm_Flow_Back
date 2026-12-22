@@ -94,6 +94,30 @@ describe('rotas dos documentos da base de conhecimento', () => {
     expect(arquivo.buffer.toString()).toBe('Preços');
   });
 
+  it.each([['2026-02-30'], ['31/12/2026']])(
+    'validade inválida no envio (%s): 400 sem chegar ao service',
+    async (data) => {
+      const campo = `--${FRONTEIRA}\r\nContent-Disposition: form-data; name="validoAte"\r\n\r\n${data}\r\n`;
+      const resposta = await enviar(Buffer.concat([Buffer.from(campo), multipart('arquivo', 'x')]));
+
+      expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+      expect(resposta.json().error.fields).toHaveProperty('validoAte');
+      expect(enviarDocumento).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a validade do envio chega ao service; sem o campo, é nula', async () => {
+    const campo = `--${FRONTEIRA}\r\nContent-Disposition: form-data; name="validoAte"\r\n\r\n2030-12-31\r\n`;
+
+    await enviar(Buffer.concat([Buffer.from(campo), multipart('arquivo', 'x')]));
+    await enviar(multipart('arquivo', 'x'));
+
+    expect(vi.mocked(enviarDocumento).mock.calls.map(([envio]) => envio.validoAte)).toEqual([
+      '2030-12-31',
+      null,
+    ]);
+  });
+
   it.each(['OPERADOR', 'BOT'])('%s não usa: 403', async (papel) => {
     expect((await enviar(multipart('arquivo', 'x'), papel)).statusCode).toBe(HTTP_STATUS.FORBIDDEN);
 

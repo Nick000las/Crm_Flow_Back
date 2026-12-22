@@ -8,6 +8,7 @@ import {
   AUTONOMIAS,
   ESTADOS_DA_EXECUCAO as E,
   MOTIVOS,
+  NOVA_TENTATIVA,
   TIPOS_DE_ACAO,
   TRAVAS,
 } from '../constants.js';
@@ -141,7 +142,7 @@ vi.mock('#core/tenant/module-access.js', () => ({
   moduloAtivo: vi.fn(async () => configuracao.ativo),
 }));
 
-const { aprovarExecucao, descartarExecucao, tratarEventoDoCrm } =
+const { aprovarExecucao, decidir, descartarExecucao, tratarEventoDoCrm } =
   await import('./motor.service.js');
 const { executarAgendadas, seguirLeadsSemResposta } = await import('./tempo.service.js');
 
@@ -788,5 +789,98 @@ describe('follow-up de lead que parou de responder (S2-F03)', () => {
 
     expect(await seguirLeadsSemResposta(tenantId, { agora })).toBe(0);
     expect(atendimento.listarConversasSemResposta).not.toHaveBeenCalled();
+  });
+});
+
+describe('nova tentativa dos gatilhos por tempo (S3-F06)', () => {
+  const HORA = 3_600_000;
+  const DIA = NOVA_TENTATIVA.ESPERA_MS;
+  const GATILHO = randomUUID();
+  const LIMITE = TRAVAS.MENSAGENS_POR_PESSOA_PADRAO;
+  const ULTIMA = NOVA_TENTATIVA.MAXIMO;
+  const PENULTIMA = ULTIMA - 1;
+  const linha = (extra = {}) => ({
+    id: randomUUID(),
+    quando: 'ganho',
+    gatilhoId: GATILHO,
+    pessoaId,
+    acaoTipo: TIPOS_DE_ACAO.ENVIAR_TEMPLATE,
+    acao: mensagem(),
+    contexto: {},
+    resultado: {},
+    criadaEm: new Date(),
+    ...extra,
+  });
+  const agora = new Date();
+  const ator = { tenantId, usuarioId: dono, papel: 'DONO', origem: 'sistema' };
+  const rodar = (alvo, aprovada = false) =>
+    decidir(tenantId, alvo, { ator, limite: LIMITE, agora, aprovada });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    banco.linhas = [];
+
+    configurar([
+      {
+        ...gatilho([mensagem()]),
+        id: GATILHO,
+        ativo: true,
+        quando: 'ganho',
+        espera: { quantidade: 1, unidade: 'dias' },
+      },
+    ]);
+
+    crm.podeReceberMarketing.mockResolvedValue({ permitido: true, motivo: null });
+    crm.etapasAbertasDaPessoa.mockResolvedValue([]);
+    atendimento.pessoaComContatoBloqueado.mockResolvedValue(false);
+    atendimento.proximaAberturaDoAtendimento.mockResolvedValue(null);
+  });
+
+  it.each(['numero_pausado', 'template_nao_aprovado'])(
+    '%s: volta a agendada para o dia seguinte',
+    async (motivo) => {
+      atendimento.enviarTemplateAutomatico.mockResolvedValue({ enviado: false, motivo });
+
+      expect(await rodar(linha())).toMatchObject({
+        estado: E.AGENDADA,
+        motivo,
+        executarEm: new Date(agora.getTime() + DIA),
+        resultado: { tentativas: 1 },
+      });
+    },
+  );
+
+  it('na terceira tentativa fica pulada; aprovada à mão e gatilho de etapa não reagendam', async () => {
+    atendimento.enviarTemplateAutomatico.mockResolvedValue({
+      enviado: false,
+      motivo: 'numero_pausado',
+    });
+
+    expect(await rodar(linha({ resultado: { tentativas: PENULTIMA } }))).toMatchObject({
+      estado: E.PULADA,
+      resultado: { tentativas: ULTIMA },
+    });
+
+    expect(await rodar(linha(), true)).toMatchObject({ estado: E.PULADA });
+    expect(await rodar(linha({ quando: 'entrou_na_etapa' }))).toMatchObject({ estado: E.PULADA });
+  });
+
+  it('opt-out é definitivo; adiar por horário não perde a contagem', async () => {
+    crm.podeReceberMarketing.mockResolvedValue({ permitido: false, motivo: 'opt_out' });
+
+    expect(await rodar(linha())).toEqual({ estado: E.PULADA, motivo: MOTIVOS.OPT_OUT });
+
+    crm.podeReceberMarketing.mockResolvedValue({ permitido: true, motivo: null });
+
+    const abre = new Date(agora.getTime() + HORA);
+
+    atendimento.proximaAberturaDoAtendimento.mockResolvedValue(abre);
+
+    expect(await rodar(linha({ resultado: { tentativas: 1 } }))).toMatchObject({
+      estado: E.AGENDADA,
+      motivo: MOTIVOS.FORA_DO_HORARIO,
+      executarEm: abre,
+      resultado: { tentativas: 1 },
+    });
   });
 });

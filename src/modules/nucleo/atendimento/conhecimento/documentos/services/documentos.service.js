@@ -149,9 +149,10 @@ export async function enfileirarOuMarcar(tenantId, documento) {
  * Envio (multipart já lido pelo controller).
  *
  * @param {{ tenantId: string, usuarioId: string | null,
- *   arquivo: { buffer: Buffer, nome: string | undefined } }} envio
+ *   arquivo: { buffer: Buffer, nome: string | undefined }, validoAte?: string | null }} envio
+ *   `validoAte` (AAAA-MM-DD, já validado) é a validade com que o documento nasce (S3-F07)
  */
-export async function enviarDocumento({ tenantId, usuarioId, arquivo }) {
+export async function enviarDocumento({ tenantId, usuarioId, arquivo, validoAte = null }) {
   validarTamanho(arquivo.buffer);
 
   const { tipo, bytes } = detectarTipo(arquivo.buffer);
@@ -198,6 +199,8 @@ export async function enviarDocumento({ tenantId, usuarioId, arquivo }) {
     hash,
     arquivoId,
     enviadoPor: usuarioId,
+    validoAte: validoAteDaData(validoAte),
+    validoAteTexto: validoAte,
   });
 
   if (!documento) {

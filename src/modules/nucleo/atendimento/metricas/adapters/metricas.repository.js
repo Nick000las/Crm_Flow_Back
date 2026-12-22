@@ -8,7 +8,7 @@ import { Prisma } from '@prisma/client';
 
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
 
-import { LIMITES_DAS_METRICAS } from '../constants.js';
+import { JANELA_DE_INFLUENCIA_DIAS, LIMITES_DAS_METRICAS } from '../constants.js';
 
 /**
  * REPOSITORY: leitura agregada, sem texto de conversa, nome nem telefone.
@@ -364,6 +364,139 @@ export function lerGeradosNoCrm(tenantId, janela) {
             AND d.created_at < j.fim
             AND d.status_category = 'ganho'
         ) AS ganhas
+    `;
+
+    return linhas[0];
+  });
+}
+
+/**
+ * Receita influenciada (MET-07): os negócios ganhos no período em que o bot (`tipo_envio = 'ia'`,
+ * não falhada) falou com a pessoa nos 30 dias até o ganho (as duas pontas contam). Um negócio conta
+ * uma vez, por mais conversas que a pessoa tenha. Com canal, a mensagem do bot tem que ser dele.
+ *
+ * @param {string} tenantId
+ * @param {Janela} janela
+ */
+export function lerReceitaInfluenciada(tenantId, janela) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = await tx.$queryRaw`
+      WITH
+        ${faixa(janela)}
+      SELECT
+        COALESCE(sum(d.amount), 0)::float8 AS valor,
+        count(*)::int AS negocios,
+        count(*) FILTER (
+          WHERE
+            d.amount IS NULL
+        )::int AS sem_valor
+      FROM
+        modulo_crm.crm_deal d,
+        janela j
+      WHERE
+        d.tenant_id = ${tenantId}::uuid
+        AND d.deleted_at IS NULL
+        AND d.won_at >= j.ini
+        AND d.won_at < j.fim
+        AND EXISTS (
+          SELECT
+            1
+          FROM
+            modulo_atendimento.conversas c
+            JOIN modulo_atendimento.mensagens m ON m.tenant_id = c.tenant_id
+            AND m.conversa_id = c.id
+          WHERE
+            c.tenant_id = ${tenantId}::uuid
+            AND c.lead_id = d.lead_id
+            AND m.direcao = 'saida'
+            AND m.tipo_envio = 'ia'
+            AND m.status_entrega IS DISTINCT FROM 'falhou'
+            AND m.created_at <= d.won_at
+            AND m.created_at >= d.won_at - make_interval(days => ${JANELA_DE_INFLUENCIA_DIAS}::int) ${janela.canalId ? Prisma.sql`AND m.canal_id = ${janela.canalId}::uuid` : Prisma.empty}
+        )
+    `;
+
+    return linhas[0];
+  });
+}
+
+/**
+ * Funil da conversa (MET-13), sobre as conversas abertas no período. Cada etapa exige a anterior:
+ * qualificada = a pessoa tem oportunidade não excluída (de qualquer data); agendada ou orçada = o
+ * BOT registrou agendamento ou orçamento na conversa (o que a equipe fez à mão não aparece); ganha =
+ * a pessoa ganhou um negócio depois do início da conversa.
+ *
+ * @param {string} tenantId
+ * @param {Janela} janela
+ */
+export function lerFunilDasConversas(tenantId, janela) {
+  return getTenantClient(tenantId, async (tx) => {
+    const linhas = await tx.$queryRaw`
+      WITH
+        ${coorte(tenantId, janela)},
+        passos AS (
+          SELECT
+            EXISTS (
+              SELECT
+                1
+              FROM
+                modulo_crm.crm_deal d
+              WHERE
+                d.tenant_id = ${tenantId}::uuid
+                AND d.lead_id = k.lead_id
+                AND d.deleted_at IS NULL
+            ) AS qualificada,
+            EXISTS (
+              SELECT
+                1
+              FROM
+                modulo_atendimento.agendamentos_do_bot a
+              WHERE
+                a.tenant_id = ${tenantId}::uuid
+                AND a.conversa_id = k.id
+            )
+            OR EXISTS (
+              SELECT
+                1
+              FROM
+                modulo_atendimento.orcamentos_do_bot o
+              WHERE
+                o.tenant_id = ${tenantId}::uuid
+                AND o.conversa_id = k.id
+            ) AS agendada,
+            EXISTS (
+              SELECT
+                1
+              FROM
+                modulo_crm.crm_deal d
+              WHERE
+                d.tenant_id = ${tenantId}::uuid
+                AND d.lead_id = k.lead_id
+                AND d.deleted_at IS NULL
+                AND d.won_at >= k.created_at
+            ) AS ganha
+          FROM
+            coorte k
+        )
+      SELECT
+        count(*)::int AS iniciada,
+        count(*) FILTER (
+          WHERE
+            qualificada
+        )::int AS qualificada,
+        count(*) FILTER (
+          WHERE
+            qualificada
+            AND agendada
+        )::int AS agendada_ou_orcada,
+        count(*) FILTER (
+          WHERE
+            qualificada
+            AND agendada
+            AND ganha
+        )::int AS ganha
+      FROM
+        passos
     `;
 
     return linhas[0];

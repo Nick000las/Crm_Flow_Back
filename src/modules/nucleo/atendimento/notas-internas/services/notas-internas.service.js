@@ -5,7 +5,12 @@
  * quem é do mesmo tenant, está ativo e vê a conversa pode ser mencionado.
  * @layer service
  */
-import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
+import {
+  AppError,
+  erroDeConflito,
+  erroDeValidacao,
+  erroNaoEncontrado,
+} from '#core/errors/app-error.js';
 import { criarNotificacoes } from '#core/notificacoes/notificacoes.js';
 import { MODULO_ATENDIMENTO } from '#modules/nucleo/atendimento/constants.js';
 import { listarDestinosPossiveis } from '#modules/nucleo/atendimento/inbox/adapters/atribuicao.repository.js';
@@ -14,11 +19,16 @@ import { PAPEIS_QUE_RECEBEM_CONVERSA } from '#modules/nucleo/atendimento/inbox/a
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/constants.js';
 import { podeVerConversa } from '#modules/nucleo/atendimento/inbox/visibilidade.js';
 import { avisarSemFalhar } from '#modules/nucleo/atendimento/services/avisar-conversa.service.js';
+import { HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import {
   buscarColegasAtivos,
+  buscarNota,
+  editarTextoDaNota,
   gravarNota,
   listarNotas,
+  listarVersoes,
 } from '../adapters/notas-internas.repository.js';
 import {
   LIMITES_DAS_NOTAS,
@@ -27,6 +37,15 @@ import {
 } from '../constants.js';
 
 /** @typedef {{ tenantId: string, userId: string, role: string }} Leitor */
+
+const erroDeNotaQueMudou = () => erroDeConflito('editadaEm', MENSAGENS_DAS_NOTAS.NOTA_MUDOU);
+
+const erroDeNaoAutor = () =>
+  new AppError({
+    statusCode: HTTP_STATUS.FORBIDDEN,
+    code: ERROR_CODES.FORBIDDEN,
+    message: MENSAGENS_DAS_NOTAS.SO_O_AUTOR,
+  });
 
 /**
  * A conversa existe no tenant e o leitor pode vê-la; fora disso 404 (não se revela a conversa
@@ -99,14 +118,17 @@ async function conferirMencoes(leitor, conversa, ids) {
 }
 
 /**
- * Notifica cada colega mencionado (menos o autor). A nota já está gravada: falha do sino não a
- * desfaz.
+ * Notifica cada colega mencionado (menos o autor e quem já estava mencionado). A nota já está
+ * gravada: falha do sino não a desfaz.
  *
  * @param {Leitor} leitor
  * @param {import('../adapters/notas-internas.repository.js').NotaInterna} nota
+ * @param {string[]} [jaMencionados]
  */
-async function notificarMencoes(leitor, nota) {
-  const destinatarios = nota.mencoes.filter((id) => id !== leitor.userId);
+async function notificarMencoes(leitor, nota, jaMencionados = []) {
+  const destinatarios = nota.mencoes.filter(
+    (id) => id !== leitor.userId && !jaMencionados.includes(id),
+  );
 
   if (destinatarios.length === 0) {
     return;
@@ -161,4 +183,84 @@ export async function criarNotaNaConversa(leitor, conversaId, { texto, mencoes }
   await avisarSemFalhar(leitor.tenantId, conversaId, TIPOS_DE_AVISO.CONVERSA);
 
   return nota;
+}
+
+/** A nota da conversa que o leitor vê; fora disso 404. */
+async function notaVisivel(leitor, conversaId, notaId) {
+  const conversa = await conversaVisivel(leitor, conversaId);
+  const nota = await buscarNota(leitor.tenantId, conversaId, notaId);
+
+  if (!nota) {
+    throw erroNaoEncontrado(MENSAGENS_DAS_NOTAS.NOTA_NAO_ENCONTRADA);
+  }
+
+  return { conversa, nota };
+}
+
+/**
+ * PATCH /atendimento/conversas/:conversaId/notas/:notaId: só o autor edita (nem o dono edita a
+ * nota de outro) e nada é excluído. 409 se a nota mudou desde a leitura. Só quem passou a ser
+ * mencionado é notificado.
+ *
+ * @param {Leitor} leitor
+ * @param {{ conversaId: string, notaId: string, texto: string, mencoes: string[],
+ *   editadaEm: string | null }} entrada
+ */
+export async function editarNotaDaConversa(leitor, entrada) {
+  const { conversaId, notaId, texto, mencoes, editadaEm } = entrada;
+  const { conversa, nota } = await notaVisivel(leitor, conversaId, notaId);
+
+  if (nota.autor?.id !== leitor.userId) {
+    throw erroDeNaoAutor();
+  }
+
+  if (nota.editadaEm !== (editadaEm ? new Date(editadaEm).toISOString() : null)) {
+    throw erroDeNotaQueMudou();
+  }
+
+  const mesmasMencoes =
+    mencoes.length === nota.mencoes.length && mencoes.every((id) => nota.mencoes.includes(id));
+
+  if (texto === nota.texto && mesmasMencoes) {
+    return nota;
+  }
+
+  // Quem já estava mencionado não é conferido de novo: sair da equipe não trava a edição.
+  await conferirMencoes(
+    leitor,
+    conversa,
+    mencoes.filter((id) => !nota.mencoes.includes(id)),
+  );
+
+  const gravada = await editarTextoDaNota(leitor.tenantId, {
+    notaId,
+    autorId: leitor.userId,
+    editadaEm,
+    texto,
+    mencoes,
+  });
+
+  if (!gravada) {
+    throw erroDeNotaQueMudou();
+  }
+
+  const atualizada = await buscarNota(leitor.tenantId, conversaId, notaId);
+
+  await notificarMencoes(leitor, atualizada, nota.mencoes);
+  await avisarSemFalhar(leitor.tenantId, conversaId, TIPOS_DE_AVISO.CONVERSA);
+
+  return atualizada;
+}
+
+/**
+ * GET /atendimento/conversas/:conversaId/notas/:notaId/versoes: quem vê a conversa vê o histórico.
+ *
+ * @param {Leitor} leitor
+ * @param {string} conversaId
+ * @param {string} notaId
+ */
+export async function listarVersoesDaNota(leitor, conversaId, notaId) {
+  await notaVisivel(leitor, conversaId, notaId);
+
+  return { itens: await listarVersoes(leitor.tenantId, notaId) };
 }

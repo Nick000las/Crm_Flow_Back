@@ -10,6 +10,7 @@ import { criarConexaoRedis } from '#core/queue/connection.js';
 
 import { FILA_DO_BOT } from '../bot/constants.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '../constants.js';
+import { FILA_DE_LEITURA_DE_DOCUMENTO } from '../documentos-do-cliente/constants.js';
 import { FILA_DE_ENVIO } from '../envio/constants.js';
 import { FILA_DE_LEITURA_DE_IMAGEM } from '../imagens/constants.js';
 import { JOB_DA_QUALIDADE_DO_NUMERO } from '../qualidade/constants.js';
@@ -233,6 +234,30 @@ export async function enfileirarLeituraDeImagem({ tenantId, mensagemId }) {
         backoff: { type: 'exponential', delay: FILA_DE_LEITURA_DE_IMAGEM.ESPERA_INICIAL_MS },
         removeOnComplete: { count: FILA_DE_LEITURA_DE_IMAGEM.MANTER_CONCLUIDOS },
         removeOnFail: { count: FILA_DE_LEITURA_DE_IMAGEM.MANTER_FALHOS },
+      },
+    ),
+    FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,
+  );
+}
+
+/**
+ * Leitura do documento de uma mensagem recebida (S3-F04), em fila própria. `jobId` = tenant_mensagem: a mesma mensagem
+ * não entra duas vezes enquanto o job existe; se já tem leitura, o job não refaz. O job confere a
+ * chave do tenant (padrão desligada).
+ *
+ * @param {{ tenantId: string, mensagemId: string }} dados
+ */
+export async function enfileirarLeituraDeDocumento({ tenantId, mensagemId }) {
+  await comLimite(
+    obterFila(FILA_DE_LEITURA_DE_DOCUMENTO.NOME).add(
+      FILA_DE_LEITURA_DE_DOCUMENTO.JOB,
+      { tenantId, mensagemId },
+      {
+        jobId: `${tenantId}_${mensagemId}`,
+        attempts: FILA_DE_LEITURA_DE_DOCUMENTO.TENTATIVAS,
+        backoff: { type: 'exponential', delay: FILA_DE_LEITURA_DE_DOCUMENTO.ESPERA_INICIAL_MS },
+        removeOnComplete: { count: FILA_DE_LEITURA_DE_DOCUMENTO.MANTER_CONCLUIDOS },
+        removeOnFail: { count: FILA_DE_LEITURA_DE_DOCUMENTO.MANTER_FALHOS },
       },
     ),
     FILA_DE_ENTRADA.TIMEOUT_ENFILEIRAR_MS,

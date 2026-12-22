@@ -186,6 +186,15 @@ Exemplos para o formulário da Meta: nome `Maria`, serviço `Consulta`, data `qu
 
 Pendências humanas: (1) cadastrar e obter a aprovação dos três templates na Meta; (2) ligar o lembrete em cada tenant, e a confirmação nos tenants criados antes da migration 0207, depois de cadastrar os templates. Sem configuração salva, o lembrete é desligado; a confirmação imediata é ligada só em tenant criado depois da migration 0207 (`tenants.confirmacao_agenda_padrao`) e desligada nos demais.
 
+## Oferta de remarcação antes de cancelar (VEN-12, S3-F05)
+
+Migration `0220` (só cria `ofertas_de_retencao`). Código ainda sem commit. Contrato em `docs/bot/contratos.md`.
+
+- **O que faz:** quando o cliente pede para cancelar uma reserva pela conversa, o bot **oferece remarcar antes**. O cancelamento não sai na primeira vez.
+- **Quando o cancelamento segue:** se o cliente recusa a remarcação, insiste no cancelamento, ou se não há como oferecer (remarcar desligada ou bloqueada, sem pessoa ou reserva encontrada, erro de leitura ou de gravação). O cliente nunca fica barrado.
+- **Uma oferta por conversa e reserva:** a mesma rodada repetida (job repetido) continua sendo o primeiro pedido; qualquer outra rodada é o cliente insistindo.
+- **Só com as duas ferramentas em uso:** `cancelar_agendamento` e `remarcar_agendamento` precisam estar ligadas (não desligadas nem bloqueadas). No simulador, a resposta é a mesma, sem gravar. Em modo observação, não há roteiro.
+
 ## Testes
 
 - `agenda/services/horarios-livres.test.js`: unitário (fusos, viradas de dia, horário de verão, limite por dia, antecedência).

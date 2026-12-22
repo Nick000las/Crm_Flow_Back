@@ -120,6 +120,18 @@ export const IMPEDIMENTOS_DO_TEMPLATE = Object.freeze([
 ]);
 
 /**
+ * Impedimentos passageiros de um gatilho por tempo: a ação volta a `agendada` e tenta de novo, em
+ * vez de ficar `pulada`. Opt-out, bloqueio e resposta do cliente continuam definitivos.
+ */
+export const NOVA_TENTATIVA = Object.freeze({
+  MOTIVOS: Object.freeze(['limite_diario', 'numero_pausado', 'template_nao_aprovado']),
+  /** Contando a primeira; a contagem fica em `execucoes.resultado.tentativas`. */
+  MAXIMO: 3,
+  /** Um dia: a janela do limite diário. */
+  ESPERA_MS: 24 * 60 * 60 * 1000,
+});
+
+/**
  * Travas de segurança no CÓDIGO (seção 9 do plano): o dono não desliga. O limite diário de
  * mensagens é configuração, mas nunca passa do teto.
  */

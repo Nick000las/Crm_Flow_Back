@@ -16,8 +16,8 @@ import {
 
 /**
  * O texto da mensagem para o bot (alias `m`): a legenda, ou a transcrição do áudio, ou, na imagem
- * que o bot entendeu (S2-D05), a leitura (já mascarada, entre marcas de dado) depois da legenda.
- * Imagem sem leitura (recurso desligado, limite, falha) fica como sempre: só a legenda.
+ * ou no PDF (S3-F04) que o bot entendeu (S2-D05), a leitura (já mascarada, entre marcas de dado) depois
+ * da legenda. Mídia sem leitura (recurso desligado, limite, falha) fica como sempre: só a legenda.
  */
 const LEITURA_DA_IMAGEM = Prisma.sql`(
   SELECT
@@ -33,7 +33,7 @@ const TEXTO_DA_MENSAGEM = Prisma.sql`COALESCE(
   NULLIF(btrim(concat_ws(chr(10), NULLIF(btrim(m.conteudo), ''), ${LEITURA_DA_IMAGEM})), ''),
   NULLIF(btrim(m.transcricao), '')
 )`;
-/** A mensagem tem leitura de imagem entrando no prompt (a fonte `imagem` da auditoria). */
+/** A mensagem tem leitura (de imagem ou de documento) entrando no prompt (a fonte `imagem` da auditoria). */
 const TEM_LEITURA_DE_IMAGEM = Prisma.sql`(${LEITURA_DA_IMAGEM} IS NOT NULL)`;
 
 /**
@@ -163,6 +163,28 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
                         cb.tenant_id = a.tenant_id
                     ),
                     FALSE
+                  )
+                  AND NOT EXISTS (
+                    SELECT
+                      1
+                    FROM
+                      modulo_atendimento.leituras_de_imagem li
+                    WHERE
+                      li.tenant_id = a.tenant_id
+                      AND li.mensagem_id = a.id
+                  )
+                )
+                -- PDF à espera da leitura (S3-F04): a mesma regra, com a chave dos documentos.
+                OR (
+                  a.tipo = 'documento'
+                  AND EXISTS (
+                    SELECT
+                      1
+                    FROM
+                      modulo_atendimento.config_bot cb
+                    WHERE
+                      cb.tenant_id = a.tenant_id
+                      AND cb.entender_documentos
                   )
                   AND NOT EXISTS (
                     SELECT

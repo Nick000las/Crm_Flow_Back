@@ -24,6 +24,14 @@ export const FERRAMENTAS_COM_AGENDA_DO_CLIENTE = Object.freeze([
 const MARCAS = /[<>]/gu;
 const PENDENTE = 'pendente_confirmacao';
 
+/** S3-F05: o que fazer quando o cliente pede para cancelar. Vale só com a remarcação à mão. */
+const ROTEIRO_DE_CANCELAMENTO = Object.freeze([
+  `Roteiro de cancelamento (só se você tem a ferramenta ${N.REMARCAR}; sem ela, peça ${N.CANCELAR} direto, sem oferecer remarcar):`,
+  `- Primeiro pedido para cancelar um horário: peça ${N.CANCELAR} e, na mesma resposta, pergunte uma única vez se o cliente prefere remarcar. O sistema segura esse primeiro pedido: não diga que cancelou nem que pediu o cancelamento.`,
+  `- O cliente recusou remarcar, insistiu, ou o horário diz que você JÁ ofereceu: peça ${N.CANCELAR} com "jaOfereciRemarcar": true e não ofereça de novo.`,
+  '- Nunca pressione, não peça justificativa e não dificulte o cancelamento.',
+]);
+
 /** @param {string | null | undefined} texto */
 const limpo = (texto) =>
   String(texto ?? '')
@@ -46,10 +54,22 @@ function horaNoFuso(iso, fuso) {
  * `pediramRemarcar` (S2-B06): reservas que o cliente pediu para remarcar tocando "Quero remarcar"
  * no lembrete; a linha diz isso e manda oferecer novos horários.
  *
- * @param {{ fuso: string, itens: any[], doBotNestaConversa: Set<string>, pediramRemarcar?: Set<string> }} agenda
+ * `roteiroDeRetencao` (S3-F05): o tenant liberou cancelar e remarcar; o primeiro pedido para
+ * cancelar vira oferta de remarcar. `jaOferecidas`: reservas em que a oferta já foi feita nesta
+ * conversa; a linha manda cancelar sem oferecer de novo.
+ *
+ * @param {{ fuso: string, itens: any[], doBotNestaConversa: Set<string>,
+ *   pediramRemarcar?: Set<string>, roteiroDeRetencao?: boolean, jaOferecidas?: Set<string> }} agenda
  * @returns {string}
  */
-export function blocoDaAgendaDoCliente({ fuso, itens, doBotNestaConversa, pediramRemarcar }) {
+export function blocoDaAgendaDoCliente({
+  fuso,
+  itens,
+  doBotNestaConversa,
+  pediramRemarcar,
+  roteiroDeRetencao = false,
+  jaOferecidas,
+}) {
   const linhas = itens.slice(0, L.RESERVAS_NO_PROMPT).map((item) => {
     const servico = item.servicoNome ? `${limpo(item.servicoNome)} ` : '';
     const situacao =
@@ -60,8 +80,11 @@ export function blocoDaAgendaDoCliente({ fuso, itens, doBotNestaConversa, pedira
     const remarcar = pediramRemarcar?.has(item.id)
       ? '; o cliente pediu para REMARCAR este horário (respondeu ao lembrete)'
       : '';
+    const oferecida = jaOferecidas?.has(item.id)
+      ? '; você JÁ ofereceu remarcar no lugar de cancelar (o cancelamento ainda não foi pedido)'
+      : '';
 
-    return `- ${item.data}T${item.hora} (${rotuloDoHorario(item)}): ${servico}com ${limpo(item.recursoNome)}; ${situacao}${remarcar}`;
+    return `- ${item.data}T${item.hora} (${rotuloDoHorario(item)}): ${servico}com ${limpo(item.recursoNome)}; ${situacao}${remarcar}${oferecida}`;
   });
   const instrucaoDeRemarcar =
     (pediramRemarcar?.size ?? 0) > 0
@@ -77,6 +100,7 @@ export function blocoDaAgendaDoCliente({ fuso, itens, doBotNestaConversa, pedira
     '</agenda_do_cliente>',
     'Sem horário "aguardando o sim" aqui, não há o que confirmar: se o cliente disse sim, consulte e ofereça de novo.',
     ...instrucaoDeRemarcar,
+    ...(roteiroDeRetencao && linhas.length > 0 ? ROTEIRO_DE_CANCELAMENTO : []),
   ].join('\n');
 }
 

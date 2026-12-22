@@ -5,11 +5,20 @@
 import { requireRole } from '#core/auth/rbac.js';
 import { exigirFeature } from '#core/tenant/feature-flags.js';
 import { ATENDIMENTO_FEATURES } from '#modules/nucleo/atendimento/constants.js';
+import { HTTP_STATUS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
 import { PAPEIS_DAS_LACUNAS, SITUACOES_DA_LACUNA, URL_BASE_DAS_LACUNAS } from '../constants.js';
-import { lacunaParamSchema, listaDeLacunasSchema } from '../schemas/lacunas.schema.js';
-import { decidirLacunaDoDono, listarLacunas } from '../services/lacunas.service.js';
+import {
+  documentoDaLacunaSchema,
+  lacunaParamSchema,
+  listaDeLacunasSchema,
+} from '../schemas/lacunas.schema.js';
+import {
+  criarDocumentoDaLacuna,
+  decidirLacunaDoDono,
+  listarLacunas,
+} from '../services/lacunas.service.js';
 
 /**
  * CONTROLLER (base `/atendimento/conhecimento/lacunas`):
@@ -18,6 +27,7 @@ import { decidirLacunaDoDono, listarLacunas } from '../services/lacunas.service.
  * - `POST /:id/ignorar`: some da lista e não volta para aquele assunto
  * - `POST /:id/resolver`: "já respondido" (volta à lista se o assunto reaparecer)
  * - `POST /:id/reabrir`: desfaz uma das duas
+ * - `POST /:id/documento` `{ titulo, texto, validoAte? }`: a resposta vira documento (S3-F08)
  *
  * @param {import('fastify').FastifyInstance} app
  */
@@ -31,6 +41,18 @@ export function registrarRotasDasLacunas(app) {
     const { situacao } = listaDeLacunasSchema.parse(req.query);
 
     return sendSuccess(reply, await listarLacunas(req.tenantContext.tenantId, { situacao }));
+  });
+
+  app.post(`${base}/:id/documento`, doDono, async (req, reply) => {
+    const { id } = lacunaParamSchema.parse(req.params);
+    const conteudo = documentoDaLacunaSchema.parse(req.body);
+    const { tenantId, userId } = req.tenantContext;
+
+    return sendSuccess(
+      reply,
+      await criarDocumentoDaLacuna(tenantId, id, { ...conteudo, usuarioId: userId ?? null }),
+      HTTP_STATUS.CREATED,
+    );
   });
 
   /** @type {[string, string][]} */

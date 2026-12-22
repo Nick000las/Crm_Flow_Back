@@ -787,4 +787,26 @@ describe('bloco "Agendamentos do cliente"', () => {
     expect(bloco).toContain('- nenhum');
     expect(bloco).toContain('não há o que confirmar');
   });
+
+  it('S3-F05: o roteiro de cancelamento só entra com reserva e remarcação; a oferta feita aparece', () => {
+    const marcada = reserva('2026-12-20', '10:00');
+    const base = { fuso: 'UTC', itens: [marcada], doBotNestaConversa: new Set() };
+
+    expect(blocoDaAgendaDoCliente(base)).not.toContain('Roteiro de cancelamento');
+
+    expect(blocoDaAgendaDoCliente({ ...base, itens: [], roteiroDeRetencao: true })).not.toContain(
+      'Roteiro de cancelamento',
+    );
+
+    const semOferta = blocoDaAgendaDoCliente({ ...base, roteiroDeRetencao: true });
+    const comOferta = blocoDaAgendaDoCliente({
+      ...base,
+      roteiroDeRetencao: true,
+      jaOferecidas: new Set([marcada.id]),
+    });
+
+    expect(semOferta).toContain('Roteiro de cancelamento');
+    expect(semOferta).not.toContain('confirmado; você JÁ ofereceu remarcar');
+    expect(comOferta).toContain('confirmado; você JÁ ofereceu remarcar');
+  });
 });

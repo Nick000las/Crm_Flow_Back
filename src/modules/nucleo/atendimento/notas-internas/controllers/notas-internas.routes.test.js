@@ -13,6 +13,7 @@ import { registrarNotasInternas } from '../registro.js';
 import {
   colegasParaMencao,
   criarNotaNaConversa,
+  editarNotaDaConversa,
   listarNotasDaConversa,
 } from '../services/notas-internas.service.js';
 
@@ -23,6 +24,8 @@ vi.mock('#core/tenant/feature-flags.js', () => ({
 vi.mock('../services/notas-internas.service.js', () => ({
   colegasParaMencao: vi.fn(),
   criarNotaNaConversa: vi.fn(),
+  editarNotaDaConversa: vi.fn(),
+  listarVersoesDaNota: vi.fn(),
   listarNotasDaConversa: vi.fn(),
 }));
 
@@ -112,6 +115,30 @@ describe('papel', () => {
       texto: 'Confere o valor, @Ana',
       mencoes: [COLEGA],
     });
+  });
+});
+
+describe('editar a nota', () => {
+  const url = `${URL_NOTAS}/${COLEGA}`;
+  const payload = { texto: 'Nova', mencoes: [], editadaEm: null };
+
+  it.each(['MASTER', 'BOT'])('%s não edita (403)', async (papel) => {
+    const resposta = await pedir(papel, { method: 'PATCH', url, payload });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(editarNotaDaConversa).not.toHaveBeenCalled();
+  });
+
+  it('OPERADOR edita; sem editadaEm é 400; não há rota de exclusão', async () => {
+    expect((await pedir('OPERADOR', { method: 'PATCH', url, payload })).statusCode).toBe(
+      HTTP_STATUS.OK,
+    );
+
+    expect(
+      (await pedir('OPERADOR', { method: 'PATCH', url, payload: { texto: 'Nova' } })).statusCode,
+    ).toBe(HTTP_STATUS.BAD_REQUEST);
+
+    expect((await pedir('DONO', { method: 'DELETE', url })).statusCode).toBe(HTTP_STATUS.NOT_FOUND);
   });
 });
 

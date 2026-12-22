@@ -129,7 +129,7 @@
 
 - `modulo_assessor.base_conhecimento_global` — origem: `0001_init`
 
-### `modulo_atendimento` (76)
+### `modulo_atendimento` (80)
 
 - `modulo_atendimento.agendamentos_do_bot` — origem: `0153_atendimento_agendamentos_do_bot`
 - `modulo_atendimento.arquivos_enviaveis` — origem: `0164_atendimento_arquivos_enviaveis`
@@ -150,6 +150,7 @@
 - `modulo_atendimento.config_assinatura_atendente` — origem: `0200_atendimento_bloqueio_assinatura_ofensiva`
 - `modulo_atendimento.config_bot` — origem: `0092_atendimento_config_bot`
 - `modulo_atendimento.config_bot_canal` — origem: `0092_atendimento_config_bot`
+- `modulo_atendimento.config_expurgo` — origem: `0216_atendimento_expurgo`
 - `modulo_atendimento.config_ia` — origem: `0073_atendimento_uso_ia`
 - `modulo_atendimento.config_prazo_aprovacao` — origem: `0081_atendimento_prazo_aprovacao`
 - `modulo_atendimento.config_transbordo` — origem: `0082_atendimento_transbordo`
@@ -164,6 +165,7 @@
 - `modulo_atendimento.documentos_conhecimento_auditoria` — origem: `0172_atendimento_documentos_conhecimento_auditoria`
 - `modulo_atendimento.etiquetas` — origem: `0125_atendimento_etiquetas`
 - `modulo_atendimento.exportacoes_do_titular` — origem: `0202_atendimento_exportacao_do_titular`
+- `modulo_atendimento.expurgo_execucoes` — origem: `0216_atendimento_expurgo`
 - `modulo_atendimento.faq` — origem: `0091_atendimento_conhecimento`
 - `modulo_atendimento.feriados` — origem: `0099_atendimento_horario`
 - `modulo_atendimento.ferramentas_auditoria` — origem: `0113_atendimento_ferramentas`
@@ -186,6 +188,8 @@
 - `modulo_atendimento.lista_de_espera_vagas` — origem: `0209_agenda_lista_de_espera`
 - `modulo_atendimento.mensagens` — origem: `0070_atendimento_base`
 - `modulo_atendimento.notas_internas` — origem: `0196_atendimento_respostas_rapidas_e_notas_internas`
+- `modulo_atendimento.notas_internas_versoes` — origem: `0219_atendimento_edicao_de_nota_interna`
+- `modulo_atendimento.ofertas_de_retencao` — origem: `0220_atendimento_ofertas_de_retencao`
 - `modulo_atendimento.orcamentos_do_bot` — origem: `0181_atendimento_orcamentos_do_bot`
 - `modulo_atendimento.pausas_bot` — origem: `0086_atendimento_pausas_bot`
 - `modulo_atendimento.persona` — origem: `0098_atendimento_persona`

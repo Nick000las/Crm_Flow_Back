@@ -1,6 +1,7 @@
 /**
  * @file Registro das rotas de configuração do atendimento, chamado pelo `index.js` do módulo.
  */
+import { registrarRotasDeEntenderDocumentos } from '../documentos-do-cliente/controllers/entender-documentos.controller.js';
 import { registrarRotasDeEntenderImagens } from '../imagens/controllers/entender-imagens.controller.js';
 import { registrarRotasDoBot } from './controllers/bot.controller.js';
 import { registrarRotasDosCampos } from './controllers/campos.controller.js';
@@ -30,4 +31,6 @@ export function registrarConfiguracao(app) {
   registrarRotasDasPromessas(app);
   // Entender imagens (S2-D05): a chave por tenant, só o DONO liga.
   registrarRotasDeEntenderImagens(app);
+  // Entender documentos (S3-F04): o PDF do cliente, também desligado por padrão.
+  registrarRotasDeEntenderDocumentos(app);
 }

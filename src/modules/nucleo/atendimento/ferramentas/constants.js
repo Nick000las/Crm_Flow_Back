@@ -107,6 +107,8 @@ export const CODIGOS_DA_FERRAMENTA = Object.freeze({
   SEM_TETO_DE_DESCONTO: 'sem_teto_de_desconto',
   /** Janela de 24 h fechada: só template sai (S2-D01, enviar_arquivo). */
   FORA_DA_JANELA: 'fora_da_janela',
+  /** S3-F05: primeiro pedido para cancelar a reserva; o bot oferece remarcar antes. */
+  RETENCAO_OFERECIDA: 'retencao_oferecida',
 });
 
 /** Limites do motor. */

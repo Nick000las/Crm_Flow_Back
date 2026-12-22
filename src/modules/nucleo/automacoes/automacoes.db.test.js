@@ -18,6 +18,7 @@ import {
   ESTADOS_DA_EXECUCAO as E,
   LIMITES,
   MOTIVOS,
+  NOVA_TENTATIVA,
   TIPOS_DE_ACAO,
 } from './constants.js';
 import { obterGatilhos, salvarGatilhosDoFunil } from './services/configuracao.service.js';
@@ -604,9 +605,12 @@ rodar(
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       enviados.length = 0;
 
-      // Cada teste olha só as conversas que ele cria: as dos anteriores já estão resolvidas.
+      // Cada teste olha só as conversas que ele cria: as dos anteriores ficam com a equipe
+      // (pausadas com transbordo pendente, que o follow-up não toca).
       await prisma.$executeRaw`
-        UPDATE modulo_atendimento.conversas SET status = 'resolvida'
+        UPDATE modulo_atendimento.conversas
+        SET status = 'pausada', aguardando_humano_desde = now(),
+            transbordo_gatilho = 'pedido_do_cliente', transbordo_motivo = 'pedido_do_cliente'
         WHERE tenant_id = ${tenant}::uuid`;
 
       await processarEventosDasAutomacoes();
@@ -890,6 +894,97 @@ rodar(
       expect(await seguirLeadsSemResposta(tenant, { agora })).toBe(0);
       expect(await execucoesDa(moveu.pessoaId)).toEqual([]);
       expect((await listarExecucoes(randomUUID(), { limite: LIMITES.PAGINA })).itens).toEqual([]);
+    });
+
+    it('follow-up: conversa resolvida ou pausada entra (a mais recente da pessoa); transbordo pendente não', async () => {
+      await salvar([followUp()], { mensagensPorPessoaPorDia: LIMITE_FOLGADO });
+
+      const agora = new Date();
+      const ha = (horas) => new Date(agora.getTime() - horas * HORA_MS);
+      const silencio = async (status, extra = {}) => {
+        const pessoa = await pessoaComConversa();
+
+        await mensagem(pessoa.conversaId, 'entrada', ha(VINTE_HORAS));
+        await mensagem(pessoa.conversaId, 'saida', ha(QUATRO_HORAS));
+
+        await prisma.$executeRaw`
+          UPDATE modulo_atendimento.conversas
+          SET status = ${status}, aguardando_humano_desde = ${extra.aguardando ?? null}::timestamptz,
+            transbordo_gatilho = ${extra.aguardando ? 'pedido_do_cliente' : null},
+            transbordo_motivo = ${extra.aguardando ? 'pedido_do_cliente' : null}
+          WHERE id = ${pessoa.conversaId}::uuid`;
+
+        return pessoa;
+      };
+
+      const resolvida = await silencio('resolvida');
+      const pausada = await silencio('pausada');
+      const comTransbordo = await silencio('pausada', { aguardando: ha(QUATRO_HORAS) });
+      // Escreveu depois em outra conversa: a mais recente é a dele, sem follow-up.
+      const voltou = await silencio('resolvida');
+      const [{ id: outra }] = await prisma.$queryRaw`
+        WITH contato AS (
+          INSERT INTO modulo_atendimento.contatos_canal (tenant_id, canal_id, identificador_externo)
+          VALUES (${tenant}::uuid, ${canal}::uuid, ${`55119${randomInt(LIMITE_ALEATORIO)}`})
+          RETURNING id
+        )
+        INSERT INTO modulo_atendimento.conversas (tenant_id, canal_id, contato_id, lead_id, status)
+        SELECT ${tenant}::uuid, ${canal}::uuid, id, ${voltou.pessoaId}::uuid, 'aberta' FROM contato
+        RETURNING id::text`;
+
+      await mensagem(outra, 'entrada', ha(1));
+
+      expect(await seguirLeadsSemResposta(tenant, { agora })).toBe(DOIS_FOLLOW_UPS);
+      expect(await enviosDe(resolvida.pessoaId)).toBe(1);
+      expect(await enviosDe(pausada.pessoaId)).toBe(1);
+      expect(await execucoesDa(comTransbordo.pessoaId)).toEqual([]);
+      expect(await execucoesDa(voltou.pessoaId)).toEqual([]);
+    });
+
+    it('follow-up: o limite do dia reagenda a mesma linha e desiste na 3ª tentativa', async () => {
+      await salvar([followUp()], { mensagensPorPessoaPorDia: 1 });
+
+      const agora = new Date();
+      const { pessoaId, conversaId } = await pessoaComConversa();
+
+      await mensagem(conversaId, 'entrada', new Date(agora.getTime() - VINTE_HORAS * HORA_MS));
+      await mensagem(conversaId, 'saida', new Date(agora.getTime() - QUATRO_HORAS * HORA_MS));
+
+      // O limite já foi gasto por outra automação, "agora" em cada tentativa.
+      const gastar = (quando) => prisma.$executeRaw`
+        INSERT INTO modulo_automacoes.execucoes
+          (tenant_id, evento_id, gatilho_id, acao_indice, acao_tipo, acao, pipeline_id, etapa,
+           pessoa_id, quando, estado, executar_em)
+        VALUES (${tenant}::uuid, ${randomUUID()}, ${randomUUID()}::uuid, 0, 'enviar_template',
+          '{}'::jsonb, ${pipeline}::uuid, ${inicial}, ${pessoaId}::uuid, 'entrou_na_etapa',
+          'executada', ${quando}::timestamptz)`;
+      const doFollowUp = async () =>
+        (await execucoesDa(pessoaId)).filter(({ quando }) => quando === 'sem_resposta');
+
+      await gastar(agora);
+      await seguirLeadsSemResposta(tenant, { agora });
+      await seguirLeadsSemResposta(tenant, { agora });
+
+      expect(await doFollowUp()).toMatchObject([
+        { estado: E.AGENDADA, motivo: MOTIVOS.LIMITE_DIARIO, resultado: { tentativas: 1 } },
+      ]);
+
+      for (const dias of [1, DOIS_FOLLOW_UPS]) {
+        const depois = new Date(agora.getTime() + dias * DIA_MS + DEZ_MINUTOS);
+
+        await gastar(depois);
+        await executarAgendadas(tenant, { agora: depois });
+      }
+
+      expect(await doFollowUp()).toMatchObject([
+        {
+          estado: E.PULADA,
+          motivo: MOTIVOS.LIMITE_DIARIO,
+          resultado: { tentativas: NOVA_TENTATIVA.MAXIMO },
+        },
+      ]);
+
+      expect(enviados).toHaveLength(0);
     });
 
     const enviosDe = async (pessoaId) =>

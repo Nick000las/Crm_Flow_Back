@@ -141,7 +141,12 @@ export const VALIDADE_DO_DOCUMENTO = Object.freeze({
   ANO_MAXIMO: 2100,
 });
 
+/** Linhas por página da trilha de auditoria (S3-F07). */
+export const PAGINA_DA_TRILHA = 30;
+
 export const MENSAGENS_DOS_DOCUMENTOS = Object.freeze({
+  TRECHO_NAO_ENCONTRADO: 'Trecho não encontrado: o documento pode ter sido reprocessado',
+  CURSOR_INVALIDO: 'Página inválida: recarregue a lista',
   NAO_MULTIPART: 'Envie o documento como multipart/form-data (campo "arquivo")',
   SEM_ARQUIVO: 'Envie o documento no campo "arquivo"',
   VAZIO: 'O documento está vazio',

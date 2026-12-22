@@ -29,6 +29,8 @@ import { FILA_DE_DOCUMENTOS } from '#modules/nucleo/atendimento/conhecimento/doc
 import { processarDocumento } from '#modules/nucleo/atendimento/conhecimento/documentos/services/processamento.service.js';
 import { aplicarRetencaoDasLacunas } from '#modules/nucleo/atendimento/conhecimento/lacunas/lacunas.publico.js';
 import { FILA_DE_ENTRADA, FILA_DE_MIDIA } from '#modules/nucleo/atendimento/constants.js';
+import { FILA_DE_LEITURA_DE_DOCUMENTO } from '#modules/nucleo/atendimento/documentos-do-cliente/constants.js';
+import { lerDocumentoDaMensagem } from '#modules/nucleo/atendimento/documentos-do-cliente/services/leitura-de-documento.service.js';
 import { FILA_DE_ENVIO } from '#modules/nucleo/atendimento/envio/constants.js';
 import {
   criarProcessadorDoEnvio,
@@ -97,6 +99,8 @@ import { varrerGatilhosPorTempo } from '#modules/nucleo/automacoes/services/temp
  *   arquivo foi guardado (S1-C05); ator `sistema`, uso em minutos (C6 v2).
  * - `atendimento-leitura-de-imagem`: o que o cliente mostrou na imagem recebida (S2-D05), só
  *   com a chave "entender imagens" do tenant ligada; uso em tokens (C6).
+ * - `atendimento-leitura-de-documento`: o texto do PDF recebido (S3-F04), só com a chave "entender
+ *   documentos" do tenant ligada; sem IA.
  * - `atendimento-bot`: a rodada do bot de cada mensagem recebida (S1-C01), um job por
  *   mensagem (`jobId` = `bot_<tenant>_<mensagem>`). Idempotente pela rodada no banco
  *   (`rodadas_bot`): uma resposta por mensagem.
@@ -113,7 +117,8 @@ import { varrerGatilhosPorTempo } from '#modules/nucleo/automacoes/services/temp
  *   (S2-A09, C15 v0).
  * - A cada intervalo, tenta de novo apagar no provedor os arquivos com
  *   exclusão pendente (C5).
- * - Uma vez por dia (e ao subir), a retenção das conversas vencidas (S0-12).
+ * - Uma vez por dia (e ao subir), o expurgo (anonimização) das conversas vencidas, só no tenant que o
+ *   ligou (S0-12, S3-F03).
  * - A cada 5 minutos, encerra as conversas paradas por inatividade (S1-C09).
  * - A cada 2 minutos, o "ainda está aí?" (S2-G09, RESP-15): uma mensagem só, na janela de 24 h,
  *   para quem parou no meio de uma rotina (só com o dono ligando).
@@ -188,7 +193,7 @@ async function rodarRetencao() {
     const relatorio = await aplicarRetencao({ agora: new Date() });
 
     console.info(
-      `[atendimento] retenção: ${relatorio.conversas} conversa(s), ${relatorio.mensagens} mensagem(ns), ${relatorio.midias} mídia(s), ${relatorio.contatos} contato(s) em ${relatorio.tenants} tenant(s); ${relatorio.falhas.length} falha(s)`,
+      `[atendimento] expurgo: ${relatorio.conversas} conversa(s), ${relatorio.mensagens} mensagem(ns), ${relatorio.midias} mídia(s), ${relatorio.contatos} contato(s) em ${relatorio.tenants} tenant(s); ${relatorio.falhas.length} falha(s)`,
     );
 
     // Perguntas sem resposta (S2-C06): 90 dias sem nova ocorrência e o grupo sai.
@@ -670,6 +675,31 @@ async function main() {
     console.error('[atendimento-leitura-de-imagem] erro de conexão:', codigoDoErro(erro)),
   );
 
+  // S3-F04: leitura dos PDFs recebidos (só com a chave do tenant ligada).
+  const leituraDeDocumento = new Worker(
+    FILA_DE_LEITURA_DE_DOCUMENTO.NOME,
+    (job) => lerDocumentoDaMensagem(job.data, { tentativaFinal: ultimaTentativa(job) }),
+    { connection: conexao(), concurrency: FILA_DE_LEITURA_DE_DOCUMENTO.CONCORRENCIA },
+  );
+
+  leituraDeDocumento.on('completed', (job, relatorio) => {
+    if (relatorio?.resultado !== 'ja_resolvida' && relatorio?.resultado !== 'desligado') {
+      console.info(
+        `[atendimento-leitura-de-documento] mensagem ${job.data.mensagemId}: ${relatorio?.resultado}${relatorio?.motivo ? ` (${relatorio.motivo})` : ''}`,
+      );
+    }
+  });
+
+  leituraDeDocumento.on('failed', (job, erro) =>
+    console.error(
+      `[atendimento-leitura-de-documento] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou: ${codigoDoErro(erro)}`,
+    ),
+  );
+
+  leituraDeDocumento.on('error', (erro) =>
+    console.error('[atendimento-leitura-de-documento] erro de conexão:', codigoDoErro(erro)),
+  );
+
   // S2-C01: extração, trechos e embeddings dos documentos da base de conhecimento.
   const documentos = new Worker(
     FILA_DE_DOCUMENTOS.NOME,
@@ -812,6 +842,7 @@ async function main() {
       envio.close(),
       transcricao.close(),
       leituraDeImagem.close(),
+      leituraDeDocumento.close(),
       bot.close(),
       documentos.close(),
     ]);

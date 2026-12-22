@@ -72,4 +72,10 @@ export const CODIGOS_DAS_LACUNAS = Object.freeze({
   NAO_ENCONTRADA: 'lacuna_nao_encontrada',
 });
 
+/** S3-F08: limites do documento criado a partir de uma pergunta. */
+export const LIMITES_DO_DOCUMENTO_DA_LACUNA = Object.freeze({
+  TITULO_MAXIMO: 120,
+  TEXTO_MAXIMO: 20_000,
+});
+
 export const MENSAGEM_NAO_ENCONTRADA = 'Esta pergunta não está mais na lista.';

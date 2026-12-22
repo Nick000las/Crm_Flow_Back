@@ -286,6 +286,28 @@ export async function decidirGrupo(tx, tenantId, id, { situacao, usuarioId, agor
 }
 
 /**
+ * @param {Transacao} tx
+ * @param {string} tenantId
+ * @param {string} id
+ * @returns {Promise<boolean>}
+ */
+export async function existeGrupo(tx, tenantId, id) {
+  const linhas = /** @type {{ id: string }[]} */ (
+    await tx.$queryRaw`
+      SELECT
+        g.id::TEXT
+      FROM
+        modulo_atendimento.lacunas_de_conhecimento g
+      WHERE
+        g.tenant_id = ${tenantId}::UUID
+        AND g.id = ${id}::UUID
+    `
+  );
+
+  return linhas.length > 0;
+}
+
+/**
  * Retenção do tenant: apaga as ocorrências e os grupos sem nova ocorrência desde `corte`.
  *
  * @param {Transacao} tx

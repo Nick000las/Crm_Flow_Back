@@ -84,7 +84,8 @@ export const DIRECAO_NO_ARQUIVO = Object.freeze({
  *   cada conversa as mensagens (texto, transcrição de áudio, tipo, direção, data) e os metadados
  *   do arquivo de mídia (tipo e tamanho), sem o conteúdo binário.
  * - Fica de fora: notas internas da equipe (são da empresa, não do titular), quem atendeu
- *   (equipe), rodadas e rascunhos do bot, chamadas de ferramentas, leitura de imagem, uso de IA,
+ *   (equipe), rodadas e rascunhos do bot, chamadas de ferramentas, leitura de imagem e de
+ *   documento (derivadas do arquivo, que o titular já tem), uso de IA,
  *   transbordos, tokens e segredos de canal, e qualquer dado de outro titular.
  */
 export const ESCOPO_DA_EXPORTACAO = Object.freeze({
@@ -103,6 +104,7 @@ export const ESCOPO_DA_EXPORTACAO = Object.freeze({
     'rascunhos_do_bot',
     'chamadas_de_ferramentas',
     'leitura_de_imagem',
+    'leitura_de_documento',
     'uso_de_ia',
     'transbordos',
     'segredos_do_canal',

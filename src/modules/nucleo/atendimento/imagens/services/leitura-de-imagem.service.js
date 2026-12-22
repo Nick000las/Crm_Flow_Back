@@ -3,7 +3,6 @@
  */
 import { UnrecoverableError } from 'bullmq';
 
-import { AppError } from '#core/errors/app-error.js';
 import { pedirRespostaDoBot } from '#modules/nucleo/atendimento/bot/services/pedido.service.js';
 import { lerArquivoDeSaida } from '#modules/nucleo/atendimento/canais/arquivo-de-saida.js';
 import { TIPOS_DE_AVISO } from '#modules/nucleo/atendimento/inbox/tempo-real.publico.js';
@@ -17,6 +16,7 @@ import {
   gravarNaoLida,
 } from '../adapters/imagens.repository.js';
 import { LIMITES_DA_LEITURA_DE_IMAGEM, MOTIVOS_DA_LEITURA } from '../constants.js';
+import { codigoDoErro, ehDefinitivo } from '../erros-da-leitura.js';
 import { INSTRUCAO_DA_VISAO, lerRespostaDaVisao, tipoPelaAssinatura } from '../leitura.js';
 
 /**
@@ -45,34 +45,6 @@ import { INSTRUCAO_DA_VISAO, lerRespostaDaVisao, tipoPelaAssinatura } from '../l
 const PREFIXO_DO_LOG = '[atendimento]';
 const TIPO_IMAGEM = 'imagem';
 const DIRECAO_ENTRADA = 'entrada';
-
-/** @param {unknown} erro */
-function codigoDoErro(erro) {
-  if (erro instanceof AppError) {
-    return erro.code;
-  }
-
-  const { codigo, name } = /** @type {{ codigo?: unknown, name?: unknown }} */ (erro ?? {});
-
-  if (typeof codigo === 'string' && codigo) {
-    return codigo;
-  }
-
-  return typeof name === 'string' && name ? name : 'erro';
-}
-
-/** @param {unknown} erro */
-function ehDefinitivo(erro) {
-  const { transitorio, classe } = /** @type {{ transitorio?: unknown, classe?: unknown }} */ (
-    erro ?? {}
-  );
-
-  if (typeof transitorio === 'boolean') {
-    return !transitorio;
-  }
-
-  return classe === 'definitivo';
-}
 
 /**
  * @param {{ tenantId: string, mensagemId: string }} dados o job da fila

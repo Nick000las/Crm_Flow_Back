@@ -9,12 +9,15 @@ import { listarRemarcacoesPedidas } from '#modules/nucleo/atendimento/lembretes/
 import { LIMITES_DOS_LEMBRETES } from '#modules/nucleo/atendimento/lembretes/constants.js';
 
 import { listarAgendamentosDaConversa } from '../adapters/agendamentos-do-bot.repository.js';
+import { lerAutonomiasDoTenant } from '../adapters/ferramentas.repository.js';
+import { listarOfertas } from '../adapters/ofertas-de-retencao.repository.js';
 import { apiDaAgenda } from '../agenda/api-da-agenda.js';
 import { LIMITES_DA_AGENDA_NO_BOT as L } from '../agenda/constants.js';
 import {
   blocoDaAgendaDoCliente,
   FERRAMENTAS_COM_AGENDA_DO_CLIENTE,
 } from '../agenda/prompt-da-agenda.js';
+import { haRoteiroDeRetencao } from './retencao.service.js';
 
 /**
  * Alguma das ferramentas oferecidas mexe em reserva? (só então o bloco entra no prompt).
@@ -38,7 +41,7 @@ export async function lerAgendaDoCliente(tenantId, { conversaId, pessoaId }) {
     return null;
   }
 
-  const [{ fuso, itens }, vinculos, remarcacoes] = await Promise.all([
+  const [{ fuso, itens }, vinculos, remarcacoes, autonomias] = await Promise.all([
     apiDaAgenda().reservasAtivasDaPessoa(tenantId, { pessoaId, limite: L.RESERVAS_NO_PROMPT }),
     listarAgendamentosDaConversa(tenantId, { conversaId, limite: L.AGENDAMENTOS_DA_CONVERSA }),
     // S2-B06: reservas que o cliente pediu para remarcar pelo botão do lembrete (últimas 48 h).
@@ -46,12 +49,21 @@ export async function lerAgendaDoCliente(tenantId, { conversaId, pessoaId }) {
       conversaId,
       desde: new Date(Date.now() - LIMITES_DOS_LEMBRETES.VALIDADE_DO_PEDIDO_DE_REMARCAR_MS),
     }),
+    lerAutonomiasDoTenant(tenantId),
   ]);
+  const daPessoa = itens.filter((item) => item.pessoaId === pessoaId);
+  const roteiroDeRetencao = haRoteiroDeRetencao(autonomias);
+  // S3-F05: em quais destas reservas o bot já ofereceu remarcar no lugar de cancelar.
+  const ofertas = roteiroDeRetencao
+    ? await listarOfertas(tenantId, { conversaId, reservaIds: daPessoa.map((item) => item.id) })
+    : [];
 
   return blocoDaAgendaDoCliente({
     fuso,
-    itens: itens.filter((item) => item.pessoaId === pessoaId),
+    itens: daPessoa,
     doBotNestaConversa: new Set(vinculos.map((vinculo) => vinculo.reservaId)),
     pediramRemarcar: new Set(remarcacoes),
+    roteiroDeRetencao,
+    jaOferecidas: new Set(ofertas.map((oferta) => oferta.reservaId)),
   });
 }

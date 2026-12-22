@@ -13,7 +13,7 @@ import { obterMetricasDoAtendimento } from '../services/metricas.service.js';
 /**
  * CONTROLLER: `GET /atendimento/metricas?de=AAAA-MM-DD&ate=AAAA-MM-DD&canalId=` (DONO e MASTER, com
  * a flag `atendimento.inbox`). Sem datas, os últimos 30 dias no fuso da empresa; no máximo 366 dias.
- * Resposta: `periodo`, `resumo`, `tempos`, `motivosDoTransbordo`, `porDia`, `porHora`, `porCanal`.
+ * Resposta: `periodo`, `resumo`, `receitaInfluenciada`, `funil`, `tempos`, `motivosDoTransbordo`, `porDia`, `porHora`, `porCanal`.
  *
  * @param {import('fastify').FastifyInstance} app
  */
