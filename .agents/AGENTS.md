@@ -12,6 +12,7 @@ Use a tabela abaixo para carregar apenas a skill, a referência e os docs necess
 - **Documentação**: toda mudança de comportamento, padrão, comando ou deploy atualiza `.agents/` na mesma entrega.
 - **Dados pessoais**: nada de telefone, e-mail, documento, nome ou conteúdo de mensagem em log ou monitoramento (redação única em `src/core/observabilidade/`).
 - **Fonte de verdade**: [eslint.config.js](../eslint.config.js), [eslint.rules.js](../eslint.rules.js) e [package.json](../package.json) prevalecem sobre exemplos antigos em documentação.
+- **Agentes**: use o máximo em paralelo que a tarefa permitir (Haiku, Sonnet e Opus), seguindo [agentes-em-paralelo.md](references/agentes-em-paralelo.md).
 
 ## Roteamento por tarefa (o que ler e rodar)
 
