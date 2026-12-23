@@ -47,6 +47,8 @@ services:
       args:
         # Tem de ser absoluta: o tempo real do front não aceita só "/api".
         VITE_API_URL: https://${DOMINIO:?}/api
+        # Opcional: erros do front no Sentry. Vazia, nada é enviado.
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
     environment:
       DOMINIO: ${DOMINIO:?}
     ports:
