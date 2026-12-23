@@ -134,4 +134,4 @@ Os testes dos casos de uso acompanham a camada `services/`; integrações de per
 
 `pnpm check` reúne lint, testes das regras e testes da aplicação. Testes de banco usam uma instância descartável; jamais use o banco de produção para validar uma refatoração. O workflow de PR verifica também formatação, isolamento de tenant e integridade das FKs.
 
-O contrato completo está em [MODULE_CONTRACT.md](../MODULE_CONTRACT.md). As orientações para agentes ficam em [.agents/AGENTS.md](../.agents/AGENTS.md) e na [skill do backend](../.agents/skills/flow-backend/SKILL.md).
+O contrato completo está em [MODULE_CONTRACT.md](../MODULE_CONTRACT.md). As orientações para agentes ficam em [.agents/AGENTS.md](../.agents/AGENTS.md) e na [skill do backend](../.agents/skills/backend/SKILL.md).

@@ -1,4 +1,4 @@
-/** @file Valida integridade da documentação de IA em .agents/ (índice, frontmatter, limites e links). */
+/** @file Valida as instruções de IA: limites, seções, órfãos, links, caminhos e comandos citados. */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
@@ -6,179 +6,133 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, URL } from 'node:url';
 
-import { buildCodebaseIndex } from '../generate-codebase-index.js';
-import { buildDbIndex } from '../generate-db-index.js';
-
 const ROOT_DIR = fileURLToPath(new URL('../..', import.meta.url));
-const AGENTS_DIR = path.join(ROOT_DIR, '.agents');
-const AGENTS_INDEX = path.join(AGENTS_DIR, 'AGENTS.md');
-const CODEBASE_INDEX = path.join(AGENTS_DIR, 'references', 'codebase-index.md');
-const DB_INDEX = path.join(AGENTS_DIR, 'references', 'db-index.md');
-const SKILLS_DIR = path.join(AGENTS_DIR, 'skills');
-const REFERENCES_DIR = path.join(AGENTS_DIR, 'references');
+const ENTRADA = 'CLAUDE.md';
+const INDICE = '.agents/AGENTS.md';
 
-const MAX_INDEX_LINES = 100;
-const MAX_SKILL_LINES = 180;
-const LINK_REGEX = /\[[^\]]+\]\(([^)]+)\)/g;
-const FRONTMATTER_REGEX = /^---\n([\s\S]*?)\n---\n/;
+/** Só estes lugares existem; o primeiro padrão que casa define o limite de linhas. */
+const LIMITES = [
+  { padrao: /^CLAUDE\.md$/, linhas: 30 },
+  { padrao: /^\.agents\/AGENTS\.md$/, linhas: 60 },
+  { padrao: /^\.agents\/skills\/[^/]+\/SKILL\.md$/, linhas: 80, secoes: true },
+  { padrao: /^\.agents\/patterns\/[^/]+\.md$/, linhas: 60, secoes: true },
+  { padrao: /^\.agents\/references\/[^/]+\.md$/, linhas: 100 },
+];
+const SECOES = ['Regras', 'Exemplar', 'Armadilhas', 'Validar'];
 
-async function collectMarkdownFiles(directory) {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const files = [];
+const LINK = /\[[^\]]+\]\(([^)\s]+)\)/g;
+/** Caminho do repositório entre crases, sem curinga nem marcador (`*`, `<area>`, `NNNN`). */
+const CAMINHO =
+  /`((?:src|docs|prisma|scripts|tooling|deploy|\.agents|\.github)\/[^\s`*<>{}]+|[\w.-]+\.yaml)`/g;
+const COMANDO = /\bpnpm ([a-z][\w:-]*)/g;
+const COMANDOS_DO_PNPM = new Set(['exec', 'install']);
 
-  for (const entry of entries) {
-    const fullPath = path.join(directory, entry.name);
+async function listarMarkdown(pasta) {
+  const entradas = await readdir(path.join(ROOT_DIR, pasta), {
+    recursive: true,
+    withFileTypes: true,
+  });
 
-    if (entry.isDirectory()) {
-      files.push(...(await collectMarkdownFiles(fullPath)));
-    } else if (entry.name.endsWith('.md')) {
-      files.push(fullPath);
-    }
-  }
-
-  return files;
+  return entradas
+    .filter((entrada) => entrada.isFile() && entrada.name.endsWith('.md'))
+    .map((entrada) =>
+      path
+        .relative(ROOT_DIR, path.join(entrada.parentPath, entrada.name))
+        .split(path.sep)
+        .join('/'),
+    );
 }
 
-function parseFrontmatter(content) {
-  const match = content.match(FRONTMATTER_REGEX);
+const arquivos = [ENTRADA, ...(await listarMarkdown('.agents'))];
+const conteudos = new Map(
+  await Promise.all(
+    arquivos.map(async (arquivo) => [
+      arquivo,
+      await readFile(path.join(ROOT_DIR, arquivo), 'utf8'),
+    ]),
+  ),
+);
 
-  if (!match) {
-    return null;
-  }
-
-  const fields = {};
-
-  for (const line of match[1].split('\n')) {
-    const separatorIndex = line.indexOf(':');
-
-    if (separatorIndex > 0) {
-      const key = line.slice(0, separatorIndex).trim();
-      const value = line.slice(separatorIndex + 1).trim();
-
-      fields[key] = value;
-    }
-  }
-
-  return fields;
+/** Destinos locais dos links, relativos à raiz do repositório. */
+function destinos(arquivo) {
+  return [...conteudos.get(arquivo).matchAll(LINK)]
+    .map(([, href]) => href.split('#')[0])
+    .filter((href) => href && !/^[a-z]+:/i.test(href))
+    .map((href) => path.posix.normalize(path.posix.join(path.posix.dirname(arquivo), href)));
 }
 
-test('.agents/AGENTS.md existe e respeita o limite de linhas do índice', async () => {
-  assert.equal(existsSync(AGENTS_INDEX), true, 'Esperado .agents/AGENTS.md na raiz de .agents/');
+test('cada arquivo está num lugar previsto, dentro do limite e com as seções', () => {
+  for (const [arquivo, conteudo] of conteudos) {
+    const regra = LIMITES.find(({ padrao }) => padrao.test(arquivo));
 
-  const content = await readFile(AGENTS_INDEX, 'utf8');
-  const lineCount = content.split('\n').length;
+    assert.ok(regra, `${arquivo}: fora da estrutura (skills, patterns ou references)`);
 
-  assert.ok(
-    lineCount <= MAX_INDEX_LINES,
-    `.agents/AGENTS.md excedeu o limite de ${MAX_INDEX_LINES} linhas (atual: ${lineCount}).`,
+    const linhas = conteudo.trimEnd().split('\n').length;
+
+    assert.ok(linhas <= regra.linhas, `${arquivo}: ${linhas} linhas (limite ${regra.linhas})`);
+
+    if (regra.secoes) {
+      const titulos = [...conteudo.matchAll(/^## (.+)$/gm)].map(([, titulo]) => titulo);
+
+      assert.deepEqual(titulos, SECOES, `${arquivo}: seções devem ser ${SECOES.join(', ')}`);
+    }
+  }
+});
+
+test('toda skill tem name igual à pasta e description', () => {
+  for (const [arquivo, conteudo] of conteudos) {
+    const pasta = arquivo.match(/^\.agents\/skills\/([^/]+)\//)?.[1];
+
+    if (pasta) {
+      const cabecalho = conteudo.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
+
+      assert.match(cabecalho, new RegExp(`^name: ${pasta}$`, 'm'), `${arquivo}: name`);
+      assert.match(cabecalho, /^description: \S.+$/m, `${arquivo}: description`);
+    }
+  }
+});
+
+test('links locais existem', () => {
+  for (const arquivo of arquivos) {
+    for (const destino of destinos(arquivo)) {
+      assert.ok(existsSync(path.join(ROOT_DIR, destino)), `${arquivo}: link quebrado ${destino}`);
+    }
+  }
+});
+
+test('nenhum arquivo é órfão: todos se alcançam a partir do CLAUDE.md', () => {
+  const alcancados = new Set([ENTRADA]);
+
+  for (const arquivo of alcancados) {
+    destinos(arquivo)
+      .filter((destino) => conteudos.has(destino))
+      .forEach((destino) => alcancados.add(destino));
+  }
+
+  assert.ok(alcancados.has(INDICE), `${ENTRADA} precisa apontar para ${INDICE}`);
+
+  assert.deepEqual(
+    arquivos.filter((arquivo) => !alcancados.has(arquivo)),
+    [],
+    'arquivos sem link',
   );
 });
 
-test('toda skill em .agents/skills/ tem frontmatter válido, tamanho controlado e consta no índice', async () => {
-  const indexContent = await readFile(AGENTS_INDEX, 'utf8');
-  const skillDirs = (await readdir(SKILLS_DIR, { withFileTypes: true })).filter((entry) =>
-    entry.isDirectory(),
-  );
+test('caminhos e comandos citados existem', async () => {
+  const { scripts } = JSON.parse(await readFile(path.join(ROOT_DIR, 'package.json'), 'utf8'));
 
-  assert.ok(skillDirs.length > 0, 'Nenhuma skill encontrada em .agents/skills/');
-
-  for (const dir of skillDirs) {
-    const skillPath = path.join(SKILLS_DIR, dir.name, 'SKILL.md');
-
-    assert.equal(existsSync(skillPath), true, `Falta SKILL.md em .agents/skills/${dir.name}`);
-
-    const content = await readFile(skillPath, 'utf8');
-    const frontmatter = parseFrontmatter(content);
-    const lineCount = content.split('\n').length;
-
-    assert.ok(frontmatter, `Frontmatter YAML ausente em ${skillPath}`);
-
-    assert.equal(
-      frontmatter.name,
-      dir.name,
-      `Frontmatter name deve coincidir com a pasta (${dir.name}) em ${skillPath}`,
-    );
-
-    assert.ok(
-      frontmatter.description && frontmatter.description.length > 0,
-      `Frontmatter description obrigatório em ${skillPath}`,
-    );
-
-    assert.ok(
-      lineCount <= MAX_SKILL_LINES,
-      `${skillPath} excedeu o limite de ${MAX_SKILL_LINES} linhas (atual: ${lineCount}).`,
-    );
-
-    assert.ok(
-      indexContent.includes(`skills/${dir.name}/SKILL.md`),
-      `Skill "${dir.name}" não está linkada em .agents/AGENTS.md`,
-    );
-  }
-});
-
-test('toda referência em .agents/references/ está referenciada em .agents/AGENTS.md ou em uma skill', async () => {
-  const referenceFiles = (await readdir(REFERENCES_DIR)).filter((name) => name.endsWith('.md'));
-  const allDocs = await collectMarkdownFiles(AGENTS_DIR);
-  const nonReferenceDocs = allDocs.filter((file) => !file.startsWith(REFERENCES_DIR));
-  const combinedContent = (
-    await Promise.all(nonReferenceDocs.map((file) => readFile(file, 'utf8')))
-  ).join('\n');
-
-  for (const refName of referenceFiles) {
-    assert.ok(
-      combinedContent.includes(`references/${refName}`),
-      `Referência órfã em .agents/references/${refName}: adicione link em AGENTS.md ou em uma skill.`,
-    );
-  }
-});
-
-test('todos os links relativos em .agents/**/*.md apontam para arquivos existentes', async () => {
-  const markdownFiles = await collectMarkdownFiles(AGENTS_DIR);
-
-  for (const file of markdownFiles) {
-    const content = await readFile(file, 'utf8');
-
-    for (const match of content.matchAll(LINK_REGEX)) {
-      const href = match[1];
-
-      if (href.startsWith('http://') || href.startsWith('https://') || href.startsWith('#')) {
-        continue;
+  for (const [arquivo, conteudo] of conteudos) {
+    for (const [, caminho] of conteudo.matchAll(CAMINHO)) {
+      if (!caminho.includes('NNNN')) {
+        assert.ok(existsSync(path.join(ROOT_DIR, caminho)), `${arquivo}: não existe ${caminho}`);
       }
+    }
 
-      const [relativeTarget] = href.split('#');
-      const resolvedTarget = path.resolve(path.dirname(file), relativeTarget);
-
-      assert.equal(
-        existsSync(resolvedTarget),
-        true,
-        `Link quebrado em ${path.relative(ROOT_DIR, file)}: "${href}"`,
+    for (const [, comando] of conteudo.matchAll(COMANDO)) {
+      assert.ok(
+        COMANDOS_DO_PNPM.has(comando) || Object.hasOwn(scripts, comando),
+        `${arquivo}: comando inexistente "pnpm ${comando}"`,
       );
     }
   }
-});
-
-test('.agents/references/codebase-index.md está sincronizado com src/ e scripts/', async () => {
-  const [current, expected] = await Promise.all([
-    readFile(CODEBASE_INDEX, 'utf8'),
-    buildCodebaseIndex(ROOT_DIR),
-  ]);
-
-  assert.equal(
-    current,
-    expected,
-    'Índice .agents/references/codebase-index.md desatualizado. Execute `pnpm index:agents`.',
-  );
-});
-
-test('.agents/references/db-index.md está sincronizado com prisma/', async () => {
-  const [current, expected] = await Promise.all([
-    readFile(DB_INDEX, 'utf8'),
-    buildDbIndex(ROOT_DIR),
-  ]);
-
-  assert.equal(
-    current,
-    expected,
-    'Índice .agents/references/db-index.md desatualizado. Execute `pnpm index:agents`.',
-  );
 });
