@@ -99,7 +99,10 @@ export function autonomiasDaRotina(rotina) {
 
 /** @param {RotinaComCodigo} rotina */
 const linhaDaLista = (rotina) =>
-  `- ${rotina.codigo} "${textoDoDono(rotina.titulo, { umaLinha: true })}": use quando ${textoDoDono(rotina.quandoUsar, { umaLinha: true })}`;
+  `- ${rotina.codigo} "${textoDoDono(rotina.titulo, { umaLinha: true })}": use quando ${semQuando(textoDoDono(rotina.quandoUsar, { umaLinha: true }))}`;
+
+/** O dono costuma começar por "Quando…": sem isto a linha sai "use quando quando…". */
+const semQuando = (texto) => texto.replace(/^quando\s+/iu, '');
 
 /**
  * A lista curta (vai em toda rodada com rotina ativa): código, título e quando usar.

@@ -65,3 +65,18 @@ describe('query da lista de oportunidades (S2-012)', () => {
     expect(schema.safeParse({ [chave]: valor }).success).toBe(false);
   });
 });
+
+describe('filtros', () => {
+  it('vem como JSON e vira objeto; vazio some', () => {
+    expect(schema.parse({ filtros: '{"categoriaDaEtapa":["aberto"]}' }).filtros).toEqual({
+      categoriaDaEtapa: ['aberto'],
+    });
+
+    expect(schema.parse({ filtros: '' }).filtros).toBeUndefined();
+  });
+
+  it('recusa o que não é objeto', () => {
+    expect(schema.safeParse({ filtros: 'abc' }).success).toBe(false);
+    expect(schema.safeParse({ filtros: '[1]' }).success).toBe(false);
+  });
+});

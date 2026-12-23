@@ -20,9 +20,23 @@ const vazioVira = (valor) => (typeof valor === 'string' && valor.trim() === '' ?
 
 const opcional = (schema) => z.preprocess(vazioVira, schema.optional());
 
+/** `filtros` chega como JSON na query; o que não é objeto é recusado pelo schema. */
+const deJson = (valor) => {
+  if (typeof valor !== 'string' || valor.trim() === '') {
+    return vazioVira(valor);
+  }
+
+  try {
+    return JSON.parse(valor);
+  } catch {
+    return valor;
+  }
+};
+
 /**
  * GET /crm/oportunidades — paginada por página (como `/crm/leads`), com os filtros da tela
  * Negócios › Lista. `etapa` é a chave do status; `categoria` é aberto, ganho ou perdido.
+ * `filtros` é o JSON do filtro do quadro comercial.
  */
 export const listarOportunidadesDaListaQuerySchema = z.object({
   pipelineId: opcional(z.string().uuid('Id de funil inválido')),
@@ -37,6 +51,11 @@ export const listarOportunidadesDaListaQuerySchema = z.object({
     z.string().trim().max(LIMITES_DA_LISTA.FAIXA_PONTUACAO, 'Faixa de pontuação inválida'),
   ),
   responsavelId: opcional(z.string().uuid('Informe um responsável válido')),
+  // O mesmo filtro do quadro (inclusive `categoriaDaEtapa`); o conteúdo é validado no service.
+  filtros: z.preprocess(
+    deJson,
+    z.record(z.unknown(), { invalid_type_error: 'Filtro inválido' }).optional(),
+  ),
   busca: opcional(z.string().trim().max(LIMITES_DA_LISTA.BUSCA, 'Busca muito longa')),
   situacao: z.preprocess(
     vazioVira,

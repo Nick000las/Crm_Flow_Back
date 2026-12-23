@@ -114,6 +114,33 @@ async function condicoesDePessoas(tenantId, papel, { busca, responsavelId }) {
 }
 
 /**
+ * O filtro da tela (o mesmo do quadro). A `busca` dele fica de fora: a da lista, à parte, também
+ * procura no título.
+ *
+ * @param {string} tenantId
+ * @param {string | undefined} papel
+ * @param {Record<string, unknown> | undefined} filtros
+ * @returns {Promise<Prisma.Sql[]>}
+ */
+async function condicoesDaTela(tenantId, papel, filtros) {
+  if (!filtros) {
+    return [];
+  }
+
+  const { categoriaDaEtapa, ...daTabela } = filtroDoQuadroSchema.parse(filtros);
+
+  delete daTabela.busca;
+
+  const { condicoes } = await prepararFiltro(tenantId, daTabela, papel, {
+    colunaResponsavel: RESPONSAVEL_DO_CARD,
+  });
+
+  return categoriaDaEtapa
+    ? [...condicoes, Prisma.sql`l.status_category = ANY(${categoriaDaEtapa}::text[])`]
+    : condicoes;
+}
+
+/**
  * @param {string} tenantId
  * @param {string | undefined} papel
  * @param {ConsultaDaLista} consulta
@@ -147,6 +174,7 @@ async function condicoesDaLista(tenantId, papel, consulta, faixas) {
     ...(categoria ? [Prisma.sql`l.status_category = ${categoria}`] : []),
     ...condicaoDaFaixa(faixaPontuacao, faixas),
     ...daPessoa,
+    ...(await condicoesDaTela(tenantId, papel, consulta.filtros)),
   ];
 }
 

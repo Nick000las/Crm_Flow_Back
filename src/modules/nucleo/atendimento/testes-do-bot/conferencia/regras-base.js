@@ -131,6 +131,10 @@ registrarRegra({
           comoCorrigir:
             'Em "O que o bot pode fazer", libere a ação de orçamento ("Pede minha aprovação" é o mais seguro) ou desative a rotina.',
           onde: ondeDaRotina(rotina),
+          // Os nomes das ações a liberar: a tela junta por rotina.
+          acoes: (nomes.length > 0 ? nomes : [acao]).map((nome) =>
+            tituloDaFerramenta(retrato, nome),
+          ),
         },
       ];
     });
@@ -224,6 +228,7 @@ registrarRegra({
           comoCorrigir:
             'Em "O que o bot pode fazer", libere a ação ("Pede minha aprovação" é o mais seguro) ou tire-a da rotina.',
           onde: ondeDaRotina(rotina),
+          acoes: [tituloDaFerramenta(retrato, item.nome)],
         })),
     );
   },

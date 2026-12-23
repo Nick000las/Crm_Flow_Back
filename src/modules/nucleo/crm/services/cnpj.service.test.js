@@ -21,6 +21,7 @@ import {
   salvarConfigCnpj,
   sugestaoParaLead,
 } from './cnpj.service.js';
+import { obterSchemaCampos } from './field-schema.service.js';
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: vi.fn() }));
 
@@ -184,6 +185,16 @@ describe('sugestaoParaLead', () => {
 });
 
 describe('configuração', () => {
+  it('sem linha e sem campo que receba os dados, a padrão vem desligada', async () => {
+    vi.mocked(obterSchemaCampos).mockResolvedValueOnce({ campos: [] });
+
+    await expect(obterConfigCnpj(TENANT)).resolves.toMatchObject({
+      ativo: false,
+      mapeamento: {},
+      configurado: false,
+    });
+  });
+
   it('sem linha: padrão (manual, sem sobrescrever), mapeando pros campos do sistema ativos', async () => {
     const config = await obterConfigCnpj(TENANT);
 

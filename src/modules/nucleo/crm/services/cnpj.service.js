@@ -146,6 +146,7 @@ export async function consultarParaLupa(tenantId, entrada, { papel } = {}) {
 /**
  * A gravada, ou a padrão (mapeamento pros campos do sistema que o tenant
  * tem ativos). Mapeamento pra campo que sumiu (excluído/oculto) cai fora.
+ * Sem nenhum campo que receba, a padrão vem desligada: ligada não faria nada.
  *
  * @param {string} tenantId
  * @returns {Promise<ConfigCnpj & { configurado: boolean }>}
@@ -170,7 +171,13 @@ export async function obterConfigCnpj(tenantId) {
     );
     const { ativo, modo, sobrescrever } = CONFIG_CNPJ_PADRAO;
 
-    return { ativo, modo, sobrescrever, mapeamento, configurado: false };
+    return {
+      ativo: ativo && Object.keys(mapeamento).length > 0,
+      modo,
+      sobrescrever,
+      mapeamento,
+      configurado: false,
+    };
   }
 
   const mapeamento = Object.fromEntries(

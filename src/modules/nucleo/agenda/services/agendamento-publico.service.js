@@ -260,6 +260,7 @@ export async function horariosDoLinkPublico(token, consulta, opcoes = {}) {
     return { linkId: link.id, resposta: { fuso: await fusoDoTenant(tenantId), horarios: [] } };
   }
 
+  const tipos = new Map(catalogo.recursos.map((recurso) => [recurso.id, recurso.tipo]));
   const { fuso, horarios } = await consultarDisponibilidade(
     tenantId,
     {
@@ -282,6 +283,8 @@ export async function horariosDoLinkPublico(token, consulta, opcoes = {}) {
         hora: horario.hora,
         recursoId: horario.recursoId,
         recursoNome: horario.recursoNome,
+        // A página diz "com Marina" para pessoa e "na Sala 2" para lugar.
+        recursoTipo: tipos.get(horario.recursoId),
       })),
     },
   };

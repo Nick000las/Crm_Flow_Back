@@ -16,6 +16,7 @@ const ID_DA_REGRA = /^[a-z][a-z0-9_]{2,79}$/;
  * @property {string} oQue  o que está em conflito
  * @property {string} porQue  por que isso é um problema
  * @property {string} comoCorrigir  o que fazer
+ * @property {string[]} [acoes]  os nomes das ações a liberar, quando o conserto é liberar ação
  * @property {{ tela: string, itemId: string | null, itemNome: string | null }} onde  a tela e o
  *   item em conflito (rotina, ferramenta, etapa ou política)
  *

@@ -322,7 +322,7 @@ rodar('link público de autoagendamento (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS
     expect(horarios.status).toBe(HTTP_STATUS.OK);
 
     expect(Object.keys(horarios.dados.horarios[0]).sort()).toEqual(
-      ['data', 'hora', 'inicio', 'recursoId', 'recursoNome'].sort(),
+      ['data', 'hora', 'inicio', 'recursoId', 'recursoNome', 'recursoTipo'].sort(),
     );
 
     expect(

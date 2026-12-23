@@ -1,7 +1,7 @@
 /**
- * @file Configuração de tenant que nunca salvou: ligado, modo manual (só a lupa), sem
- * sobrescrever. O mapeamento padrão é por `systemKey` — o service troca pelo `id` do campo no
- * tenant (campo oculto fica de fora).
+ * @file Configuração de tenant que nunca salvou: ligado (desligado sem campo que receba), modo
+ * manual (só a lupa), sem sobrescrever. O mapeamento padrão é por `systemKey` — o service troca
+ * pelo `id` do campo no tenant (campo oculto fica de fora).
  */
 /**
  * Enriquecimento por CNPJ (M11b, `docs/produto/crm-qualidade-e-produtividade.md`).
@@ -63,9 +63,9 @@ export const CAMPOS_RECEITA = Object.freeze({
 export const CHAVES_RECEITA = Object.freeze(Object.keys(CAMPOS_RECEITA));
 
 /**
- * Configuração de tenant que nunca salvou: ligado, modo manual (só a
- * lupa), sem sobrescrever. O mapeamento padrão é por `systemKey` — o
- * service troca pelo `id` do campo no tenant (campo oculto fica de fora).
+ * Configuração de tenant que nunca salvou: ligado (desligado sem campo que receba), modo manual
+ * (só a lupa), sem sobrescrever. O mapeamento padrão é por `systemKey` — o service troca pelo
+ * `id` do campo no tenant (campo oculto fica de fora).
  */
 export const CONFIG_CNPJ_PADRAO = Object.freeze({
   ativo: true,

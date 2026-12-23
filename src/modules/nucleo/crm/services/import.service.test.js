@@ -33,6 +33,10 @@ import { gerarPlanilha } from './planilha.service.js';
 import { garantirScoreNaoEditado } from './score.service.js';
 
 // Flags desligadas por padrão (M14: o Lead score é mapeável); o bloco do M14 liga.
+vi.mock('./entrada-funil.service.js', () => ({
+  etapaDeNascimentoDoFunilPadrao: vi.fn(async () => null),
+}));
+
 vi.mock('#core/tenant/feature-flags.js', () => ({
   featureAtiva: vi.fn().mockResolvedValue(false),
   garantirFeature: vi.fn(),
