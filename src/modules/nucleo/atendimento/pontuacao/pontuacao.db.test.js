@@ -282,6 +282,24 @@ rodar('pontuação do lead pela conversa (S2-E06) no banco', { timeout: TIMEOUT_
     await encerrarCache();
   });
 
+  it('sem permissão de ler a pessoa, o evento é consumido sem nota nem nova tentativa', async () => {
+    const { pessoaId, conversaId, ultima } = await conversaDeCompra(tenantA, {});
+
+    await salvarAcoesDoAssistente(tenantA, { [ACOES_CRM.PESSOA_LER]: false });
+
+    try {
+      await publicarMensagemRecebida(tenantA, conversaId, ultima);
+
+      const { entregues, falhas } = await processarEventosDaPontuacao();
+
+      expect(entregues).toBeGreaterThanOrEqual(1);
+      expect(falhas).toBe(0);
+      expect(await notaDe(humano(tenantA, donoA), pessoaId)).toBeNull();
+    } finally {
+      await salvarAcoesDoAssistente(tenantA, { [ACOES_CRM.PESSOA_LER]: true });
+    }
+  });
+
   it('um evento da conversa pelo consumidor do C1 vira nota com explicação, sem IA', async () => {
     const { pessoaId, conversaId, ultima } = await conversaDeCompra(tenantA, {
       intencao: 'compra',

@@ -56,7 +56,12 @@ rodar('Receita influenciada e funil (S3-F01/F02)', { timeout: TIMEOUT_MS }, () =
       VALUES (${tenant}::uuid, 'Funil', 'sales')
       RETURNING id::text`;
 
-    base[tenant] = { canais, pipeline };
+    const [{ id: posVenda }] = await prisma.$queryRaw`
+      INSERT INTO modulo_crm.crm_pipeline (tenant_id, name, type)
+      VALUES (${tenant}::uuid, 'Pós-venda', 'service')
+      RETURNING id::text`;
+
+    base[tenant] = { canais, pipeline, posVenda };
   };
 
   /** @param {string} [tenant] */
@@ -68,11 +73,14 @@ rodar('Receita influenciada e funil (S3-F01/F02)', { timeout: TIMEOUT_MS }, () =
         RETURNING id::text`
     )[0].id;
 
-  const negocio = (lead, { tenant = tenantA, valor = null, ganhoEm = GANHO, excluido = false }) =>
+  const negocio = (
+    lead,
+    { tenant = tenantA, valor = null, ganhoEm = GANHO, excluido = false, funil = 'pipeline' },
+  ) =>
     prisma.$executeRaw`
       INSERT INTO modulo_crm.crm_deal
         (tenant_id, lead_id, pipeline_id, status, status_category, won_at, amount, deleted_at)
-      VALUES (${tenant}::uuid, ${lead}::uuid, ${base[tenant].pipeline}::uuid,
+      VALUES (${tenant}::uuid, ${lead}::uuid, ${base[tenant][funil]}::uuid,
         ${ganhoEm ? 'ganho' : 'novo'}, ${ganhoEm ? 'ganho' : 'aberto'}, ${ganhoEm}::timestamp,
         ${valor}::numeric, ${excluido ? GANHO : null}::timestamp)`;
 
@@ -140,6 +148,9 @@ rodar('Receita influenciada e funil (S3-F01/F02)', { timeout: TIMEOUT_MS }, () =
     await negocio(duas, { valor: 50 });
     await conversa(duas, {});
     await conversa(duas, { canal: 1 });
+
+    // O card do Pós-venda concluído não é outro negócio ganho.
+    await negocio(duas, { valor: 6400, funil: 'posVenda' });
 
     // Excluído, ganho fora do período e mensagem depois do ganho não contam.
     for (const extra of [

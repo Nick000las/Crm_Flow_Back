@@ -154,6 +154,19 @@ rodar(
       VALUES (${tenantA}::uuid, ${lead}::uuid, ${pipeline}::uuid, 'novo', 'aberto', '2026-05-11 15:05:00')
     `;
 
+      // Card do Pós-venda (criado ao ganhar a venda): não é outra oportunidade.
+      await prisma.$executeRaw`
+        WITH
+          pos_venda AS (
+            INSERT INTO modulo_crm.crm_pipeline (tenant_id, name, type)
+            VALUES (${tenantA}::uuid, 'Pós-venda', 'service')
+            RETURNING id
+          )
+        INSERT INTO modulo_crm.crm_deal (tenant_id, lead_id, pipeline_id, status, status_category, won_at, created_at)
+        SELECT ${tenantA}::uuid, ${lead}::uuid, id, 'concluido', 'ganho', '2026-05-11 15:07:00', '2026-05-11 15:06:00'
+        FROM pos_venda
+      `;
+
       // 02:30 UTC = 23:30 de 09/05 em São Paulo: FORA do período.
       await criarConversa({
         canal: canalA,

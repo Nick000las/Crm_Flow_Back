@@ -62,6 +62,23 @@ export function canalExiste(tenantId, canalId) {
   });
 }
 
+/**
+ * O negócio `d` é de funil de vendas, como no forecast do CRM: ganhar uma venda cria um card no
+ * Pós-venda, que não é outra oportunidade nem outro negócio ganho.
+ */
+const NEGOCIO_DE_VENDA = Prisma.sql`
+  EXISTS (
+    SELECT
+      1
+    FROM
+      modulo_crm.crm_pipeline p
+    WHERE
+      p.tenant_id = d.tenant_id
+      AND p.id = d.pipeline_id
+      AND p.type = 'sales'
+  )
+`;
+
 /** `[ini, fim)` do período, em `TIMESTAMP` UTC. @param {Janela} janela */
 const faixa = ({ de, ate, fuso }) => Prisma.sql`
   janela AS (
@@ -347,6 +364,7 @@ export function lerGeradosNoCrm(tenantId, janela) {
             CROSS JOIN janela j
           WHERE
             d.deleted_at IS NULL
+            AND ${NEGOCIO_DE_VENDA}
             AND d.created_at >= j.ini
             AND d.created_at < j.fim
         ) AS oportunidades,
@@ -360,6 +378,7 @@ export function lerGeradosNoCrm(tenantId, janela) {
             CROSS JOIN janela j
           WHERE
             d.deleted_at IS NULL
+            AND ${NEGOCIO_DE_VENDA}
             AND d.created_at >= j.ini
             AND d.created_at < j.fim
             AND d.status_category = 'ganho'
@@ -396,6 +415,7 @@ export function lerReceitaInfluenciada(tenantId, janela) {
       WHERE
         d.tenant_id = ${tenantId}::uuid
         AND d.deleted_at IS NULL
+        AND ${NEGOCIO_DE_VENDA}
         AND d.won_at >= j.ini
         AND d.won_at < j.fim
         AND EXISTS (
@@ -445,6 +465,7 @@ export function lerFunilDasConversas(tenantId, janela) {
                 d.tenant_id = ${tenantId}::uuid
                 AND d.lead_id = k.lead_id
                 AND d.deleted_at IS NULL
+                AND ${NEGOCIO_DE_VENDA}
             ) AS qualificada,
             EXISTS (
               SELECT
@@ -473,6 +494,7 @@ export function lerFunilDasConversas(tenantId, janela) {
                 d.tenant_id = ${tenantId}::uuid
                 AND d.lead_id = k.lead_id
                 AND d.deleted_at IS NULL
+                AND ${NEGOCIO_DE_VENDA}
                 AND d.won_at >= k.created_at
             ) AS ganha
           FROM

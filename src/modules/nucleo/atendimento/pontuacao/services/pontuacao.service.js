@@ -162,8 +162,8 @@ async function gravarNota(api, ator, pessoaId, sinais, configuracao, agora) {
 
 /**
  * Handler do consumidor do C1 (eventos da conversa): recalcula a nota da pessoa da conversa.
- * Conversa sem pessoa: nada. Pessoa arquivada, na lixeira ou anonimizada (409 ou 404 do CRM): nada.
- * Idempotente. Outro erro sobe para o C1 tentar de novo.
+ * Conversa sem pessoa: nada. Pessoa arquivada, na lixeira ou anonimizada (409 ou 404 do CRM), ou
+ * assistente sem permissão de ler a pessoa (403): nada. Idempotente. Outro erro sobe para o C1 tentar de novo.
  *
  * @param {import('#core/types/module.js').EventoCRM} evento
  * @param {{ tenantId: string }} ctx
@@ -188,15 +188,16 @@ export async function tratarEventoDaConversa(evento, { tenantId }) {
 }
 
 /**
- * O CRM recusou por a pessoa não aceitar escrita (409 arquivada ou anonimizada) ou não existir ou
- * estar oculta (404): não é falha a repetir.
+ * O CRM recusou por a pessoa não aceitar escrita (409 arquivada ou anonimizada), não existir ou
+ * estar oculta (404), ou por o dono não ter liberado a ação ao assistente (403, o padrão de empresa
+ * nova): não é falha a repetir.
  *
  * @param {unknown} erro
  */
 function ehRecusaDoCrm(erro) {
   const status = /** @type {any} */ (erro)?.statusCode;
 
-  return status === HTTP_STATUS.CONFLICT || status === HTTP_STATUS.NOT_FOUND;
+  return [HTTP_STATUS.FORBIDDEN, HTTP_STATUS.NOT_FOUND, HTTP_STATUS.CONFLICT].includes(status);
 }
 
 /**
