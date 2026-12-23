@@ -9,6 +9,7 @@
 
 ## Quando e como evoluir uma skill
 
+- Regra do dono: skills e padrões acompanham o código. Toda mudança de comportamento, padrão, comando ou deploy atualiza `.agents/` na mesma entrega.
 - As skills são documentos versionados e evolutivos. Quando o usuário definir um padrão novo ou um padrão reutilizável for incorporado ao código, atualize o código de referência, o enforcement (ESLint/testes) e a skill correspondente **na mesma tarefa**, sem pedir autorização separada apenas para manter a documentação.
 - Diferencie requisitos de produto (vão em `docs/produto/`), regras de arquitetura/engenharia (vão na skill ou reference) e preferências pontuais de uma tela (não viram regra global).
 - **Substitua, não acumule**: ao atualizar um padrão, remova ou corrija orientações antigas que conflitem com o novo padrão.

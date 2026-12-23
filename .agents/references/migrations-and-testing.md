@@ -15,6 +15,9 @@ paths:
 - Mantenha o Prisma do núcleo e o DDL dos módulos coerentes com [MODULE_CONTRACT.md](../../MODULE_CONTRACT.md).
 - Nunca aplique migrations em ambientes ou destinos adicionais por iniciativa própria, nem declare uma migration aplicada sem conferir a execução.
 
+- Produção é uma VM com Postgres próprio ([deploy-vm.md](../../docs/deploy-vm.md)), não um banco gerenciado. O dono do banco continua `neondb_owner` (as migrations dependem do nome) e os papéis são provisionados antes (`deploy/postgres/provisionar.sql`).
+- O deploy migra antes de trocar os serviços: toda migration precisa funcionar com a versão anterior do código.
+
 ## Isolamento de banco e ambiente em testes
 
 - Testes que gravam dados exigem **banco isolado de teste**. Nunca use o `.env` da aplicação para executar fixtures ou testes destrutivos.
@@ -36,5 +39,7 @@ paths:
 | Cobertura de RLS / FK / isolamento          | `pnpm test:rls-coverage` / `pnpm test:fk-coverage` / `pnpm test:tenant-isolation` | Obrigatório ao alterar schema, tabelas ou policies; requer banco de teste + `TENANT_DATABASE_URL`. |
 | Integração CRM com banco                    | `CRM_DB_TESTS=1 pnpm test:crm:db`                                                 | Sem `CRM_DB_TESTS=1`, os testes de banco do CRM são pulados; requer banco isolado.                 |
 | Integração Kanban com banco e Redis         | `pnpm test:kanban:integration`                                                    | Opt-in (`RUN_KANBAN_INTEGRATION=1`); testes de realtime usam `KANBAN_TEST_REDIS_URL`.              |
+
+O pré-commit (`.githooks/`, ativado por `pnpm install`) roda ESLint e Prettier nos arquivos em stage; o CI (`.github/workflows/pr-checks.yml`) confere tudo. O ponta a ponta com o back real fica no repositório do front (`pnpm test:e2e:real`): mudança de contrato pode quebrá-lo.
 
 Ao encerrar uma tarefa, informe sempre o que mudou, quais verificações passaram e qualquer verificação que não pôde ser executada (ex.: testes de banco sem ambiente isolado disponível).

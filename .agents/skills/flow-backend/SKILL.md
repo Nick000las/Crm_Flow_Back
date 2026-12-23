@@ -40,6 +40,11 @@ Antes de planejar uma mudança de produto, consulte o índice em [docs/produto/R
 - `Promise.all` rejeita na primeira falha sem cancelar as demais. Quando resultados parciais forem válidos, trate por item ou use `Promise.allSettled`. Evite disparar arrays sem limite que possam esgotar o pool.
 - Referência oficial: [transações no Prisma 6](https://www.prisma.io/docs/orm/v6/prisma-client/queries/transactions).
 
+## Logs, monitoramento e arquivos de terceiros
+
+- Log e Sentry (`SENTRY_DSN`; vazio não envia) passam pela redação de `src/core/observabilidade/` (`redacao.js`, `logger.js`, `monitoramento.js`). Não escreva nome de pessoa no meio da mensagem (a redação não o reconhece) nem crie outro logger ou redator. Worker novo usa `processo.js`.
+- PDF de terceiro só é lido em processo filho com prazo e teto de CPU e memória ([pdf-isolado.js](../../../src/modules/nucleo/atendimento/conhecimento/documentos/extracao/pdf-isolado.js)); nunca no processo da API ou do worker, nem em thread.
+
 ## Legibilidade, lint e validação
 
 - Arquivos de produção em `src/` começam com `@file` descrevendo finalidade e limites. Imports ficam no topo em grupos ordenados; separe preparação, validação, execução e retorno com linhas em branco.
@@ -54,7 +59,8 @@ Antes de planejar uma mudança de produto, consulte o índice em [docs/produto/R
 1. Rodar `pnpm lint:fix` nos arquivos alterados e revisar o diff.
 2. Rodar `pnpm index:agents` se algum arquivo de `src/`, `scripts/` ou migration foi criado, removido ou renomeado.
 3. Validar com `pnpm check` (ou `pnpm lint && pnpm test:lint && pnpm test:unit` quando não houver banco de teste ativo).
-4. Relatar o que mudou, o que passou e qualquer teste de DB/integração não executado.
+4. Atualizar `.agents/` (e `docs/`) se a mudança alterou comportamento, padrão, comando ou deploy.
+5. Relatar o que mudou, o que passou e qualquer teste de DB/integração não executado.
 
 ## Arquivos-modelo (Golden Files)
 

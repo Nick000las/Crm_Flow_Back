@@ -30,6 +30,7 @@ Use este checklist ao revisar diffs ou pull requests antes do merge. Combine com
 
 ## 4. Vazamento de Dados e Contratos com o Frontend
 
+- Log e monitoramento usam a redação de `src/core/observabilidade/`; arquivo de terceiro é lido isolado.
 - Nenhum log, resposta de erro ou e-mail expõe senhas, tokens, credenciais SMTP, stack traces ou SQL cru.
 - Envelopes `sendSuccess`/`sendError`, códigos de erro públicos e formatos de datas/`dados_extras` seguem [api-contracts.md](../../references/api-contracts.md).
 - Mudanças de arquivo/schema foram refletidas nos índices (`pnpm index:agents`) e validadas com `pnpm check` (mais testes de DB/RLS quando aplicável).
