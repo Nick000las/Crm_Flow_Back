@@ -181,7 +181,7 @@ registrarRegra({
 registrarRegra({
   id: 'mover_etapa_sozinho_com_etapa_que_para',
   severidade: SEVERIDADES.AVISA,
-  titulo: '"Mover de etapa" em "Faz sozinho" com etapa que para o bot',
+  titulo: '"Mover de etapa" liberado com etapa que para o bot',
   avaliar(/** @type {Retrato} */ retrato) {
     const quePara = retrato.etapas.filter((etapa) => etapa.pararBot && etapa.existe);
 
@@ -192,9 +192,9 @@ registrarRegra({
     return [
       {
         chaveDoItem: FERRAMENTA_DE_MOVER,
-        oQue: `"${tituloDaFerramenta(retrato, FERRAMENTA_DE_MOVER)}" está em "Faz sozinho" e ${quePara.length === 1 ? 'há uma etapa que para' : `há ${quePara.length} etapas que param`} o bot ao entrar.`,
+        oQue: `"${tituloDaFerramenta(retrato, FERRAMENTA_DE_MOVER)}" está liberada e ${quePara.length === 1 ? 'há uma etapa que para' : `há ${quePara.length} etapas que param`} o bot ao entrar.`,
         porQue:
-          'Mover para uma etapa que para o bot, Ganho ou Perdido sempre pede aprovação humana, mesmo em "Faz sozinho". Esses movimentos vão esperar você.',
+          'Mover para uma etapa que para o bot, Ganho ou Perdido sempre pede aprovação humana. Esses movimentos vão esperar você.',
         comoCorrigir:
           'Está tudo certo se for isso que você quer. Para o bot mover sem esperar, a etapa não pode parar o bot.',
         onde: ondeDaFerramenta(
@@ -268,13 +268,13 @@ registrarRegra({
           return [
             {
               chaveDoItem: `${rotina.id}:${item.nome}`,
-              oQue: `A rotina "${aprox(rotina.titulo)}" deixa "${definicao.titulo}" em "Faz sozinho", mas o limite dessa ação é "Pede minha aprovação".`,
+              oQue: `A rotina "${aprox(rotina.titulo)}" deixa "${definicao.titulo}" rodar sem aprovação, mas o limite dessa ação é "Pede minha aprovação".`,
               porQue: doTipo
                 ? 'Essa ação sempre pede aprovação, em qualquer rotina. A rotina nunca a fará sozinha.'
                 : 'A rotina só pode restringir a autonomia, nunca liberar mais do que está em "O que o bot pode fazer". A ação continuará pedindo aprovação.',
               comoCorrigir: doTipo
-                ? 'Troque a autonomia dessa ação na rotina para "Pede minha aprovação".'
-                : 'Em "O que o bot pode fazer", escolha "Faz sozinho" para a ação, ou troque na rotina para "Pede minha aprovação".',
+                ? 'Na rotina, desmarque essa ação, marque de novo e salve.'
+                : 'Na rotina, desmarque essa ação, marque de novo e salve. Se for uma consulta, você também pode escolher "Faz sozinho" em "O que o bot pode fazer".',
               onde: ondeDaRotina(rotina),
             },
           ];

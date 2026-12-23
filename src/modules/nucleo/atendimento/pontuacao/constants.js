@@ -200,7 +200,7 @@ export const MENSAGENS_DA_PONTUACAO = Object.freeze({
   FAIXA_CHAVE_REPETIDA: 'Cada faixa precisa de um nome diferente.',
   DEGRAU_INICIAL: 'O primeiro degrau começa em 0 dias.',
   DEGRAU_ORDEM: 'Os degraus devem estar em ordem crescente de dias.',
-  SO_DA_EMPRESA: 'A pontuação é da empresa: entre com um usuário da empresa.',
+  SO_DA_EMPRESA: 'O interesse é da empresa: entre com um usuário da empresa.',
 });
 
 /** Os pesos e as faixas de fábrica, por segmento (a tela mostra e restaura). */

@@ -34,8 +34,7 @@ import {
 import { tetoDefinido } from '../valores.js';
 
 /** Texto padrão quando a ferramenta tem `confirmacaoObrigatoria` e nenhum texto próprio. */
-const CASOS_QUE_PEDEM_APROVACAO =
-  'Alguns pedidos desta ação sempre pedem sua aprovação, mesmo em "Faz sozinho".';
+const CASOS_QUE_PEDEM_APROVACAO = 'Alguns pedidos desta ação sempre pedem sua aprovação.';
 
 export const MENSAGENS_DA_AUTONOMIA = Object.freeze({
   ACIMA_DO_TETO:

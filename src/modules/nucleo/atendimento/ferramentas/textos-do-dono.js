@@ -26,7 +26,7 @@ export const TEXTOS_PARA_O_DONO = Object.freeze({
     explicacao:
       'Leva o negócio do cliente para outra etapa do funil quando a conversa avança (ex.: de "Contato" para "Proposta").',
     casosQuePedemAprovacao:
-      'Marcar Ganho ou Perdido, ou levar para uma etapa que para o bot, sempre pede sua aprovação, mesmo em "Faz sozinho".',
+      'Marcar Ganho ou Perdido, ou levar para uma etapa que para o bot, sempre pede sua aprovação.',
   },
   criar_tarefa: {
     titulo: 'Criar tarefa para a equipe',
@@ -117,7 +117,7 @@ export const TEXTOS_PARA_O_DONO = Object.freeze({
   aplicar_desconto: {
     titulo: 'Dar desconto',
     explicacao:
-      'Oferece desconto na conversa ou no orçamento. Em "Faz sozinho", só até o teto de desconto que você definiu. Em "Pede minha aprovação", todo desconto do orçamento espera você aprovar e o bot não promete desconto na conversa. Em "Passa para a equipe", quando o cliente pede desconto, o bot passa a conversa para a equipe.',
+      'Oferece desconto na conversa ou no orçamento, só até o teto de desconto que você definiu, e o que ele propõe passa pela aprovação da equipe. Em "Passa para a equipe", quando o cliente pede desconto, o bot passa a conversa para a equipe.',
     casosQuePedemAprovacao:
       'Desconto acima do teto (ou sem teto definido) sempre pede aprovação, e só o dono pode aprovar.',
   },

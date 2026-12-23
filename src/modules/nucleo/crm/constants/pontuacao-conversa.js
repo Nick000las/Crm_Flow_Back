@@ -28,14 +28,14 @@ export const PONTUACAO_DA_CONVERSA = Object.freeze({
 });
 
 export const MENSAGENS_DA_PONTUACAO_DA_CONVERSA = Object.freeze({
-  SOMENTE_BOT: 'A pontuação da conversa só é gravada pelo atendimento.',
+  SOMENTE_BOT: 'O interesse do lead só é gravado pelo atendimento.',
   PEDIR_PESSOA_OU_OPORTUNIDADE: 'Informe a pessoa ou o negócio.',
   MUITOS_IDS: `Consulte no máximo ${PONTUACAO_DA_CONVERSA.CONSULTA_EM_LOTE} pessoas por vez.`,
   IDS_INVALIDOS: 'Envie ids de pessoa válidos, separados por vírgula.',
 });
 
 /** Faixa pedida na lista de Negócios. */
-export const MENSAGEM_FAIXA_INVALIDA = 'Faixa de pontuação inválida';
+export const MENSAGEM_FAIXA_INVALIDA = 'Faixa de interesse inválida';
 
 /** Faixas de quem nunca configurou (o mesmo padrão do atendimento, `PADRAO_GENERICO`). */
 export const FAIXAS_DE_FABRICA_DA_PONTUACAO = Object.freeze([

@@ -155,7 +155,7 @@ export { PADRAO_GENERICO };
 export const CONFIGURACAO_DA_PONTUACAO = {
   id: CHAVE_DA_PONTUACAO,
   descricao:
-    'Pontuação do lead pela conversa (0 a 100): pesos de cada sinal, faixas (Frio, Morno, Quente) e liga/desliga. Só informação para a equipe.',
+    'Interesse do lead pela conversa (0 a 100): pesos de cada sinal, faixas (Frio, Morno, Quente) e liga/desliga. Só informação para a equipe.',
   esquema: pontuacaoSchema,
   versaoEsquema: 1,
   padroes: { generico: PADRAO_GENERICO, clinica: PADRAO_CLINICA, tatuagem: PADRAO_TATUAGEM },

@@ -48,7 +48,7 @@ export const listarOportunidadesDaListaQuerySchema = z.object({
   ),
   // S2-E06: a chave da faixa da pontuação da conversa (Frio, Morno, Quente...; é do tenant).
   faixaPontuacao: opcional(
-    z.string().trim().max(LIMITES_DA_LISTA.FAIXA_PONTUACAO, 'Faixa de pontuação inválida'),
+    z.string().trim().max(LIMITES_DA_LISTA.FAIXA_PONTUACAO, 'Faixa de interesse inválida'),
   ),
   responsavelId: opcional(z.string().uuid('Informe um responsável válido')),
   // O mesmo filtro do quadro (inclusive `categoriaDaEtapa`); o conteúdo é validado no service.

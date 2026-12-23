@@ -186,7 +186,7 @@ export async function garantirScoreNaoEditado(tenantId, input) {
   if (await featureAtiva(tenantId, CRM_FEATURES.SCORE)) {
     throw erroDeValidacao(
       CHAVE_CAMPO_SCORE,
-      'O Lead score é calculado pelas regras de pontuação e não pode ser editado',
+      'O Perfil é calculado pelas regras do CRM e não pode ser editado',
     );
   }
 }
@@ -242,7 +242,7 @@ export async function limitesDaFaixa(tenantId, chave) {
   const faixa = (await obterFaixas(tenantId)).find((item) => item.chave === chave);
 
   if (!faixa) {
-    throw erroDeFiltro('faixaScore', `"${chave}" não é uma faixa de score`);
+    throw erroDeFiltro('faixaScore', `"${chave}" não é uma faixa de perfil`);
   }
 
   return { minimo: faixa.minimo, maximo: faixa.maximo };
