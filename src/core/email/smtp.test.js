@@ -8,6 +8,7 @@ import {
   sendLoginMfaCode,
   sendPasswordActivationCode,
   sendPasswordRecoveryCode,
+  sendPlatformEmail,
 } from './smtp.js';
 
 vi.mock('nodemailer', () => ({ default: { createTransport: vi.fn() } }));
@@ -77,17 +78,17 @@ describe('e-mails de verificação', () => {
   it.each([
     [
       sendPasswordActivationCode,
-      'Código para criar sua senha',
+      '012345 é seu código para criar sua senha',
       PASSWORD_ACTIVATION.EXPIRATION_MINUTES,
     ],
     [
       sendPasswordRecoveryCode,
-      'Código para recuperar sua conta',
+      '012345 é seu código para recuperar sua conta',
       PASSWORD_ACTIVATION.EXPIRATION_MINUTES,
     ],
-    [sendLoginMfaCode, 'Código de verificação de login', LOGIN_MFA.EXPIRATION_MINUTES],
+    [sendLoginMfaCode, '012345 é seu código de verificação de login', LOGIN_MFA.EXPIRATION_MINUTES],
   ])(
-    'envia HTML e texto para o destinatário com prazo e assunto originais: %s',
+    'envia HTML e texto com o código no assunto para notificação e preenchimento rápido: %s',
     async (send, subject, minutes) => {
       await send(config, { to: 'user@example.invalid', code: '012345' });
 
@@ -124,5 +125,40 @@ describe('e-mails de verificação', () => {
     ).rejects.toMatchObject({ code: 'EMAIL_UNAVAILABLE' });
 
     expect(nodemailer.createTransport).not.toHaveBeenCalled();
+  });
+});
+
+describe('e-mail da plataforma', () => {
+  it('envia HTML e texto no padrão Matiz com escape e modo escuro', async () => {
+    await sendPlatformEmail(config, {
+      to: 'master@example.invalid',
+      subject: 'Matiz: armazenamento em 80% da cota',
+      text: 'Uso em 80%.\n\nRevise <script>alerta</script> & anexos.',
+    });
+
+    const message = transport.sendMail.mock.calls[0][0];
+
+    expect(message.to).toBe('master@example.invalid');
+    expect(message.from).toEqual({ name: 'Matiz', address: config.SMTP_USER });
+    expect(message.html).toContain('cid:matiz-logo@matiz');
+    expect(message.html).toContain('@media (prefers-color-scheme: dark)');
+    expect(message.html).toContain('&lt;script&gt;alerta&lt;/script&gt; &amp; anexos.');
+    expect(message.html).not.toContain('<script>alerta</script>');
+    expect(message.attachments).toEqual([expect.objectContaining({ cid: 'matiz-logo@matiz' })]);
+    expect(transport.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('lança EMAIL_UNAVAILABLE quando o envio falha e fecha o transporte', async () => {
+    transport.sendMail.mockRejectedValue(new Error('SMTP down'));
+
+    await expect(
+      sendPlatformEmail(config, {
+        to: 'master@example.invalid',
+        subject: 'Alerta',
+        text: 'Corpo do alerta',
+      }),
+    ).rejects.toMatchObject({ code: 'EMAIL_UNAVAILABLE' });
+
+    expect(transport.close).toHaveBeenCalledTimes(1);
   });
 });

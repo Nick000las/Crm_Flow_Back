@@ -559,7 +559,7 @@ describe('alerta de cota', () => {
 
     expect(smtp.sendPlatformEmail).toHaveBeenCalledWith(SMTP, {
       to: 'm1@plataforma.test',
-      subject: 'CRMFlow: armazenamento em 80% da cota',
+      subject: 'Matiz: armazenamento em 80% da cota',
       text: 'O armazenamento de arquivos está em 85% da cota (8,5 GB de 10 GB). Ao chegar a 100%, arquivos novos ficam indisponíveis e as conversas seguem só em texto.',
     });
   });
@@ -580,7 +580,7 @@ describe('alerta de cota', () => {
 
     expect(smtp.sendPlatformEmail).toHaveBeenCalledWith(
       SMTP,
-      expect.objectContaining({ subject: 'CRMFlow: armazenamento em 100% da cota' }),
+      expect.objectContaining({ subject: 'Matiz: armazenamento em 100% da cota' }),
     );
   });
 

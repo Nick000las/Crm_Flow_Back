@@ -17,6 +17,9 @@ describe('template de códigos do Matiz', () => {
 
       expect(message.html).toContain('<html lang="pt-BR">');
       expect(message.html).toContain(CODE);
+      expect(message.html).toContain(`Válido por ${EXPIRATION_MINUTES} minutos.`);
+      expect(message.html).toContain('@media only screen and (max-width: 600px)');
+      expect(message.html).toContain('name="format-detection"');
       expect(message.text).toContain(`Seu código de verificação é ${CODE}.`);
       expect(message.html).toContain('10 minutos');
       expect(message.text).toContain('10 minutos');

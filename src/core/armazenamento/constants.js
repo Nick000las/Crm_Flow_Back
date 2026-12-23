@@ -166,7 +166,7 @@ export const ALERTA_DE_COTA = Object.freeze({
   CASAS_DO_GB: 2,
   CASAS_DO_PERCENTUAL: 2,
   /** @param {number} nivel */
-  assunto: (nivel) => `CRMFlow: armazenamento em ${nivel}% da cota`,
+  assunto: (nivel) => `Matiz: armazenamento em ${nivel}% da cota`,
   /** @param {{ percentual: string, usadoGb: string, cotaGb: string }} valores */
   corpo: ({ percentual, usadoGb, cotaGb }) =>
     `O armazenamento de arquivos está em ${percentual}% da cota (${usadoGb} GB de ${cotaGb} GB). Ao chegar a 100%, arquivos novos ficam indisponíveis e as conversas seguem só em texto.`,

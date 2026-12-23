@@ -426,7 +426,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
       expect.anything(),
       expect.objectContaining({
         to: `${masterSmoke}@smoke.test`,
-        subject: 'CRMFlow: armazenamento em 80% da cota',
+        subject: 'Matiz: armazenamento em 80% da cota',
       }),
     );
 
@@ -439,7 +439,7 @@ rodar('Armazenamento (B5) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, (
 
     expect(sendPlatformEmail).toHaveBeenLastCalledWith(
       expect.anything(),
-      expect.objectContaining({ subject: 'CRMFlow: armazenamento em 100% da cota' }),
+      expect.objectContaining({ subject: 'Matiz: armazenamento em 100% da cota' }),
     );
   });
 
