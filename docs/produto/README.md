@@ -2,6 +2,8 @@
 
 > Estado em 30/11/2026. Resumo dos arquivos desta pasta, que descrevem o que está no código do back. Em caso de dúvida, vale o arquivo da área, e acima dele o código.
 
+Para o usuário final (dono, gestor, operador), o passo a passo de uso está no [Tutorial das telas](tutorial-telas.md).
+
 ## O que é o CRMFlow hoje
 
 O CRMFlow é um SaaS B2B multi-tenant: cada empresa cliente (tenant) tem seus dados isolados pelo próprio banco de dados e usa apenas os módulos contratados. Hoje estão entregues quatro blocos. O primeiro é a **plataforma**: login por convite, limite de tentativas no login, MFA por e-mail, papéis, isolamento entre empresas, módulos e flags por empresa, painel MASTER, notificações, páginas públicas, filas e tempo real. O segundo é o **CRM**: pessoas e campos configuráveis, oportunidades em até 5 pipelines, busca e dados em massa, qualidade de dados, histórico e LGPD, quadro comercial, formulários e forecast. O terceiro é o **Kanban Universal**, mantido por outro desenvolvedor, com quadros de equipe e quadros de entidade, que é onde aparece o quadro comercial do CRM. O quarto é o **atendimento**, entregue com telas: conversas no WhatsApp com resposta do bot e de atendentes, configurações do bot e das rotinas, métricas, base de conhecimento, medição de uso de IA com teto mensal, anonimização em todos os módulos e expurgo de conversas. Falta o piloto com a Meta e a IA reais. A agenda já tem link público de agendamento e lista de espera; pagamento in-chat e as verticais existem só como esqueleto. A cobrança da mensalidade ainda não existe: o status da empresa é só um registro. A visão de longo prazo (atendimento omnichannel, IA, n8n, verticais) está em [MASTER_DOCUMENT](../MASTER_DOCUMENT.md), que é roadmap e não descreve o estado atual.
