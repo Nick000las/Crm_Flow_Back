@@ -28,6 +28,8 @@ import { formatarReserva } from './reservas.service.js';
 
 /** Tipo da atividade que o agendamento deixa na linha do tempo (lista "Tipo de atividade"). */
 const TIPO_DA_ATIVIDADE = 'reuniao';
+/** Marca a atividade como da agenda: a ficha não a repete na aba Atividades. */
+const ORIGEM_DA_ATIVIDADE = 'agenda';
 const MENSAGEM_PESSOA = 'Pessoa não encontrada';
 
 /**
@@ -154,7 +156,7 @@ async function registrarNaLinhaDoTempo(tenantId, autor, pessoaId, atividade) {
     await apiDoCrm().registrarAtividade(
       { tenantId, usuarioId: autor.usuarioId, papel: autor.papel, origem: 'usuario' },
       pessoaId,
-      { tipoKey: TIPO_DA_ATIVIDADE, ...atividade },
+      { tipoKey: TIPO_DA_ATIVIDADE, origem: ORIGEM_DA_ATIVIDADE, ...atividade },
     );
 
     return true;

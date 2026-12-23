@@ -95,6 +95,7 @@ Registro de ligações, reuniões, tarefas e afins dentro do lead. O tipo vem da
 
 - Pode nascer em aberto ou já concluída (para registrar algo que já aconteceu). Concluir leva a "última interação" do lead para a data da conclusão, nunca para trás; reabrir limpa a conclusão mas não devolve a data do lead.
 - A lista do lead mostra primeiro as atividades em aberto, pela data agendada, e depois as concluídas.
+- Cada atividade tem `origem`: `agenda` (registro deixado pelo agendamento, cancelamento ou remarcação) ou `null`. Só a API pública interna grava; as rotas HTTP não aceitam o campo e editar não muda. Com a agenda disponível, a ficha esconde as de origem `agenda` na aba Atividades (aparecem em Agendamentos).
 - Só tipo ativo da lista é aceito; uma atividade antiga com tipo depois desativado continua válida. O tipo em uso não pode ser excluído da lista (conflito).
 - Qualquer papel lê, cria, edita e exclui atividades (a exclusão é definitiva). Lead na lixeira não tem atividades acessíveis.
 - As atividades não geram evento no histórico do lead; elas têm lista própria.

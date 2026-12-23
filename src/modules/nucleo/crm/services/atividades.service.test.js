@@ -79,6 +79,35 @@ describe('listarTiposDeAtividade', () => {
 });
 
 describe('registrarAtividade', () => {
+  it('grava a origem quando vem e devolve `null` sem ela', async () => {
+    const entrada = { tipo: 'ligacao', titulo: 'Agendamento: Corte' };
+
+    criarAtividade.mockResolvedValueOnce(linha({ origem: 'agenda' }));
+
+    await expect(
+      registrarAtividade(TENANT, LEAD, { ...entrada, origem: 'agenda' }),
+    ).resolves.toMatchObject({ origem: 'agenda' });
+
+    expect(criarAtividade).toHaveBeenLastCalledWith(
+      TENANT,
+      LEAD,
+      expect.objectContaining({ origem: 'agenda' }),
+    );
+
+    // Mesmo título, registrada à mão (ou antiga, sem a coluna): sem origem.
+    criarAtividade.mockResolvedValueOnce(linha());
+
+    await expect(registrarAtividade(TENANT, LEAD, entrada)).resolves.toMatchObject({
+      origem: null,
+    });
+
+    expect(criarAtividade).toHaveBeenLastCalledWith(
+      TENANT,
+      LEAD,
+      expect.objectContaining({ origem: null }),
+    );
+  });
+
   it('em aberto por padrão; `concluida: true` grava a conclusão agora', async () => {
     criarAtividade.mockResolvedValue(linha());
     await registrarAtividade(TENANT, LEAD, { tipo: 'ligacao', titulo: 'Ligar' }, 'u-1');

@@ -1122,7 +1122,7 @@ export async function moverOportunidade(ator, oportunidadeId, entrada) {
  *
  * @param {Ator} ator
  * @param {string} pessoaId
- * @param {{ tipoKey: string, titulo: string, notas?: string | null, agendadaPara?: Date | null, concluida?: boolean }} entrada
+ * @param {{ tipoKey: string, titulo: string, notas?: string | null, agendadaPara?: Date | null, concluida?: boolean, origem?: 'agenda' }} entrada
  */
 export async function registrarAtividade(ator, pessoaId, entrada) {
   const { tenantId, usuarioId } = await validarAtor(ator);

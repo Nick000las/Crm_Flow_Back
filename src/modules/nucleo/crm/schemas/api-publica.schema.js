@@ -16,6 +16,7 @@ import {
   MENSAGENS_API_PUBLICA,
   MENSAGENS_CAMPOS_DO_BOT,
   ORIGENS_ATOR,
+  ORIGENS_DA_ATIVIDADE,
   RESUMO_DA_CONVERSA,
 } from '../constants.js';
 import { criarAtividadeBodySchema } from './atividades.schema.js';
@@ -183,7 +184,11 @@ export const moverOportunidadeSchema = z
 
 export const registrarAtividadeSchema = criarAtividadeBodySchema
   .omit({ tipo: true })
-  .extend({ tipoKey: criarAtividadeBodySchema.shape.tipo })
+  .extend({
+    tipoKey: criarAtividadeBodySchema.shape.tipo,
+    // Só pela API pública: quem registra em nome da agenda. A rota HTTP não aceita.
+    origem: z.enum([ORIGENS_DA_ATIVIDADE.AGENDA]).optional(),
+  })
   .strict();
 
 export const gerarLinkSchema = z

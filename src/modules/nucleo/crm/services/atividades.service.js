@@ -24,8 +24,11 @@ import { obterSchemaCampos } from './field-schema.service.js';
  * última interação do lead; reabrir (`false`) limpa a conclusão, mas não
  * volta a data do lead.
  *
+ * `origem` diz de onde veio o registro (`agenda`, ou `null`). Só a API pública (C3) grava; as
+ * rotas HTTP não aceitam o campo, e a edição não muda.
+ *
  * @typedef {import('../adapters/crm-activities.repository.js').AtividadeLinha} AtividadeLinha
- * @typedef {{ tipo: string, titulo: string, notas?: string | null, agendadaPara?: Date | null, concluida?: boolean }} NovaAtividade
+ * @typedef {{ tipo: string, titulo: string, notas?: string | null, agendadaPara?: Date | null, concluida?: boolean, origem?: 'agenda' }} NovaAtividade
  * @typedef {Partial<NovaAtividade>} EdicaoAtividade
  */
 
@@ -37,6 +40,7 @@ function formatarAtividade(linha) {
     tipo: linha.tipo,
     titulo: linha.titulo,
     notas: linha.notas,
+    origem: linha.origem ?? null,
     agendadaPara: linha.agendada_para,
     concluidaEm: linha.concluida_em,
     autor: linha.autor_id
@@ -114,6 +118,7 @@ export async function registrarAtividade(tenantId, leadId, input, usuarioId) {
     agendadaPara: input.agendadaPara ?? null,
     concluidaEm: input.concluida ? new Date() : null,
     autorId: usuarioId ?? null,
+    origem: input.origem ?? null,
   });
 
   if (!criada) {

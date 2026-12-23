@@ -159,6 +159,12 @@ describe('agendarPelaEquipe', () => {
 
     expect(resultado).toMatchObject({ criada: true, atividadeRegistrada: false });
 
+    expect(crm.registrarAtividade).toHaveBeenCalledWith(
+      expect.anything(),
+      PESSOA,
+      expect.objectContaining({ tipoKey: 'reuniao', origem: 'agenda' }),
+    );
+
     expect(apiPublicaDaAgenda.reservarHorario).toHaveBeenCalledWith(
       TENANT,
       expect.objectContaining({

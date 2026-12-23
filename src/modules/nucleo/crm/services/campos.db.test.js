@@ -488,6 +488,22 @@ rodar('campos do CRM no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_TESTE_LONGO_
       'Liguei',
     ]);
 
+    // 0222: sem origem é `null`; a da agenda volta marcada, também depois de editada.
+    expect(atividades.map((atividade) => atividade.origem)).toEqual([null, null]);
+
+    const daAgenda = await registrarAtividade(
+      tenantId,
+      leadId,
+      { tipo: 'reuniao', titulo: 'Agendamento: Corte', origem: 'agenda' },
+      autorId,
+    );
+
+    expect(daAgenda.origem).toBe('agenda');
+
+    await expect(
+      editarAtividade(tenantId, leadId, daAgenda.id, { titulo: 'Outro' }),
+    ).resolves.toMatchObject({ origem: 'agenda' });
+
     expect(atividades[0].autor).toEqual({
       id: autorId,
       nome: 'Smoke operador',

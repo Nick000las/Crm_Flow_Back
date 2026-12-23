@@ -21,12 +21,16 @@ const FIRST_RESULT_INDEX = 0;
  *   id: string, lead_id: string, tipo: string, titulo: string, notas: string | null,
  *   agendada_para: Date | null, concluida_em: Date | null, autor_id: string | null,
  *   autor_nome: string | null, autor_papel: string | null, created_at: Date, updated_at: Date,
+ *   origem: string | null,
  * }} AtividadeLinha
  */
 
+// `origem` (0222) é lida pelo JSON da linha: num banco ainda sem a coluna vem NULL, e a lista
+// continua abrindo entre a subida do código e a migration.
 const COLUNAS = Prisma.sql`
   a.id, a.lead_id, a.tipo, a.titulo, a.notas, a.agendada_para, a.concluida_em,
-  a.autor_id, u.nome AS autor_nome, u.role AS autor_papel, a.created_at, a.updated_at
+  a.autor_id, u.nome AS autor_nome, u.role AS autor_papel, a.created_at, a.updated_at,
+  to_jsonb(a) ->> 'origem' AS origem
 `;
 
 /** Campos editáveis → coluna (texto fixo; nunca chave vinda do cliente). */
@@ -147,7 +151,7 @@ export function buscarAtividade(tenantId, leadId, atividadeId) {
 /**
  * @param {string} tenantId
  * @param {string} leadId
- * @param {{ tipo: string, titulo: string, notas?: string | null, agendadaPara?: Date | null, concluidaEm?: Date | null, autorId?: string | null }} dados
+ * @param {{ tipo: string, titulo: string, notas?: string | null, agendadaPara?: Date | null, concluidaEm?: Date | null, autorId?: string | null, origem?: string | null }} dados
  * @returns {Promise<AtividadeLinha | undefined>}
  */
 export function criarAtividade(tenantId, leadId, dados) {
@@ -156,9 +160,22 @@ export function criarAtividade(tenantId, leadId, dados) {
       return undefined;
     }
 
+    // A coluna só entra no INSERT quando há origem: registrar à mão não depende da 0222.
+    const colunaOrigem = dados.origem ? Prisma.sql`, origem` : Prisma.empty;
+    const valorOrigem = dados.origem ? Prisma.sql`, ${dados.origem}` : Prisma.empty;
+
     const [{ id }] = await tx.$queryRaw`
       INSERT INTO
-        modulo_crm.crm_activity (tenant_id, lead_id, tipo, titulo, notas, agendada_para, concluida_em, autor_id)
+        modulo_crm.crm_activity (
+          tenant_id,
+          lead_id,
+          tipo,
+          titulo,
+          notas,
+          agendada_para,
+          concluida_em,
+          autor_id ${colunaOrigem}
+        )
       VALUES
         (
           ${tenantId}::uuid,
@@ -168,7 +185,7 @@ export function criarAtividade(tenantId, leadId, dados) {
           ${dados.notas ?? null},
           ${dados.agendadaPara ?? null},
           ${dados.concluidaEm ?? null},
-          ${dados.autorId ?? null}::uuid
+          ${dados.autorId ?? null}::uuid ${valorOrigem}
         )
       RETURNING
         id

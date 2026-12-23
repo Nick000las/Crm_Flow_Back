@@ -95,6 +95,11 @@ export const PROPRIEDADES_NO_HISTORICO = Object.freeze([
 /** `campo` das entradas do diff de personalizado (o `campoId` diz qual). */
 export const CAMPO_PERSONALIZADO_NO_DIFF = 'customFields';
 
+/** `crm_activity.origem` (0222): de onde veio a atividade. Sem origem = `null`. */
+export const ORIGENS_DA_ATIVIDADE = Object.freeze({
+  AGENDA: 'agenda',
+});
+
 export const LIMITES_ATIVIDADE = Object.freeze({
   TITULO: 200,
   NOTAS: 5000,
