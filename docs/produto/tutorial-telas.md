@@ -125,9 +125,12 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
   2. Nas áreas com várias telas, abra o grupo e escolha a tela.
 - Ganhar espaço
   1. Clique no botão do topo para **Recolher menu** ou **Expandir menu**.
-  2. No computador, você também pode arrastar a borda do menu para mudar a largura.
-- No celular
-  1. Toque no nome da área, no topo da tela, para abrir o menu.
+  2. Com o menu fixo ao lado da tela, você também pode arrastar a borda dele para mudar a largura.
+- No celular e no tablet em pé
+  1. O menu fica escondido. Toque no nome da área, no topo da tela, para abrir.
+  2. Para fechar, toque no **X** ou escolha uma tela.
+
+**Fique atento:** o menu também fica escondido em qualquer tela estreita ou muito baixa (celular deitado, zoom alto ou janela pequena).
 
 ### Buscar ou ir para…
 
@@ -151,7 +154,7 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
 
 **Como fazer**
 
-1. Clique em **Notificações**, no menu (no celular, no sino do topo).
+1. Clique em **Notificações**, no menu (com o menu escondido, use o sino do topo).
 2. Clique em um aviso para marcá-lo como lido e, quando houver destino, abri-lo.
 3. Para limpar os não lidos, clique em **Marcar todas**.
 
@@ -164,7 +167,7 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
 **Como fazer**
 
 1. Abra a tela sobre a qual tem dúvida.
-2. Clique em **Ajuda e tutorial**, no menu (no celular, há também o botão no topo).
+2. Clique em **Ajuda e tutorial**, no menu (com o menu escondido, há também o botão no topo).
 
 **Fique atento**
 
@@ -182,7 +185,7 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
 2. Os principais:
    - **Ctrl+K** (⌘K): busca.
    - **/**: ir para o campo de busca da tela.
-   - **[**: recolher ou expandir o menu.
+   - **[**: recolher ou expandir o menu (só com o menu fixo ao lado).
    - **Alt + ↑ ou ↓**: passar pelas telas da área atual.
    - **G** e depois **D** (Início), **C** (CRM), **K** (Kanban) ou **S** (Minha conta).
 
@@ -275,6 +278,7 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
 - Filtrar
   1. Use **Buscar cards…**, **Meus cards**, **Atrasados**, **Prioridade alta** ou **Mais filtros**.
   2. Para repetir a combinação depois, abra **Filtros salvos**.
+  3. No celular, toque em **Filtros** para ver **Meus cards**, **Atrasados**, **Prioridade alta** e **Mais filtros**.
 - Alterar vários cards
   1. Clique em **Selecionar vários cards** e marque os cards.
   2. Escolha a **Ação** (mover, definir responsável, adicionar etiqueta ou arquivar) e aplique.
@@ -304,7 +308,7 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
 - Buscar um lead
   1. No menu **CRM**, abra **Leads**.
   2. Digite no campo de busca.
-  3. Clique na linha do lead para abrir a ficha.
+  3. Clique na linha do lead para abrir a ficha. No celular, no tablet e em janelas estreitas, cada lead é um cartão: toque nele.
 - Filtrar
   1. Para um filtro rápido, use **Meus leads**, **Sem responsável** ou **Esfriando** (este, se a sua empresa tiver esse recurso).
   2. Para combinar critérios, clique em **Filtros** e preencha os campos ou use **Adicionar filtro**.
@@ -316,13 +320,14 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
   4. Depois, escolha a visão em **Visões**. Para apagar, clique na lixeira ao lado do nome.
 - Escolher as colunas
   1. Clique em **Colunas** e marque o que quer ver.
+  2. Nos cartões cabe só um resumo (até três informações); o resto está na ficha.
 - Cadastrar um lead
   1. Clique em **Novo lead**.
   2. Preencha os dados e, se quiser, escolha o **Responsável**.
   3. Clique em **Criar lead**.
   4. Se aparecer um aviso de lead parecido, confira com **Abrir**. Depois use **Voltar ao formulário** ou **Salvar mesmo assim**.
 - Editar, arquivar ou excluir pela lista
-  1. Abra o menu de três pontos da linha.
+  1. Abra o menu de três pontos da linha (ou do cartão).
   2. Escolha **Editar**, **Arquivar** ou **Excluir**.
 - Restaurar um lead excluído (se a sua empresa tiver arquivamento)
   1. Abra a aba **Lixeira**.
@@ -446,6 +451,7 @@ _Escolher o que ver_
 3. Alterne entre **Quadro** e **Lista**.
 4. Use a busca, **Filtros** e **Ganhos / Perdidos** (mostra os negócios encerrados).
 5. Para guardar a busca e os filtros, abra **Visões** e clique em **Salvar visão atual…**. A visão salva fica só para você.
+6. No celular, toque em **Mais opções** para ver **Visões**, **Ganhos / Perdidos** e, no quadro, a ordem.
 
 _Criar um negócio_
 
@@ -528,7 +534,7 @@ _Enviar e registrar a resposta_
 
 _Alterar_
 
-- Rascunho: use **Editar**.
+- Rascunho: use **Editar**. Para apagar, abra o menu de três pontos do orçamento e escolha **Excluir**.
 - Já enviado: use **Nova versão**, que cria um rascunho a partir dele.
 - **Histórico** mostra o que foi feito e por quem.
 
@@ -650,6 +656,7 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
   3. Clique em **Criar campo**.
 - Renomear um campo do sistema: clique no lápis, altere o **Nome do campo** e clique em **Salvar nome**.
 - Mudar a ordem: arraste o campo ou use as setas.
+- Excluir um campo personalizado: abra o menu de três pontos do campo e escolha **Excluir**.
 
 **Fique atento**
 
@@ -672,6 +679,7 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
   4. Clique em **Criar opção**.
 - Editar ou reordenar: use o lápis, as setas ou arraste.
 - Parar de usar uma opção: desligue a chave **Ativa**.
+- Excluir uma opção: abra o menu de três pontos dela e escolha **Excluir**.
 
 **Fique atento:** prefira desativar em vez de excluir, para manter o histórico. As etapas de venda são configuradas em **Funis**.
 
@@ -739,7 +747,7 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
 - Ajustar etapas:
   1. Clique em **Editar** no funil.
   2. Na aba **Etapas**, insira, renomeie, reordene, edite ou desative etapas.
-  3. Na edição da etapa, ajuste nome, cor e probabilidade e clique em **Salvar etapa**.
+  3. Na edição da etapa, ajuste nome, cor e probabilidade e clique em **Salvar etapa**. Se a sua empresa tiver esse recurso, defina também em **Esfria após** quantos dias sem contato fazem o lead esfriar.
 - Triagem de negócios novos: na aba **Etapas**, use a chave **Etapa Entrada**.
 - Enviar vendas ganhas para o pós-venda: na aba **Automações** do funil de vendas, ligue **Ao ganhar, criar negócio no pós-venda**, escolha as opções e clique em **Salvar automação**.
 - Ações automáticas, se a sua empresa tiver esse recurso:
@@ -894,6 +902,7 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
 - Responder
   1. Abra a conversa e escreva em **Escreva uma resposta…**.
   2. Clique em **Enviar** (ou Ctrl + Enter; no Mac, ⌘ + Enter).
+  3. No celular, ou quando a coluna da conversa está estreita, o botão **+** ao lado do campo mostra o clipe, o áudio, a biblioteca, a nota interna e a ajuda da IA.
 - Usar uma resposta pronta
   1. No campo de resposta, digite **/**.
   2. Escolha a resposta, revise o texto e envie.
@@ -906,7 +915,7 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
   3. Para mandar um arquivo já guardado pela empresa, use **Biblioteca de arquivos**.
 - Assumir ou transferir
   1. Em uma conversa sem responsável, clique em **Atribuir a mim**.
-  2. Para passar a outra pessoa, clique em **Transferir**, escolha em **Transferir para**, escreva a **Nota (opcional)** e clique em **Transferir conversa**.
+  2. Para passar a outra pessoa, clique em **Transferir** (em telas estreitas, **Atribuir a mim** e **Transferir** mostram só o ícone), escolha em **Transferir para**, escreva a **Nota (opcional)** e clique em **Transferir conversa**.
 - Deixar um recado só para a equipe
   1. Clique em **Nota interna**.
   2. Escreva a nota; use **@** para avisar um colega.
@@ -1073,6 +1082,9 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 - Cadastrar endereço, pagamento e similares: em **Informações da empresa**, clique em **Nova informação**.
 - Enviar um documento: escolha o **Arquivo (PDF, DOCX ou TXT)**, informe a validade se quiser e clique em **Enviar documento**.
 - Aproveitar o site: em **Páginas do site**, cole o **Endereço da página** e clique em **Importar página**.
+- Cuidar do que já entrou: os arquivos e as páginas ficam na mesma lista, em **Documentos e páginas**.
+  1. Clique em **Editar** para mudar a validade ou a categoria.
+  2. No menu de três pontos, use **Arquivar**. Nas páginas há também **Reimportar** e **Excluir**.
 - Responder o que o bot não soube: em **Perguntas sem resposta**, clique em **Responder**, ou use **Já respondida** ou **Ignorar** no menu da pergunta.
 
 **Fique atento**
@@ -1197,7 +1209,8 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 
 1. Marque os campos desejados.
 2. Defina cada um como **Obrigatório** ou **Opcional** e salve.
-3. Se aparecer **Liberar agora**, clique para permitir que o bot grave os dados.
+3. Se o dado que procura estiver em **Outros dados do CRM**, marque-o: ele é liberado para o bot na hora. Depois salve.
+4. Se aparecer **Liberar agora**, clique para permitir que o bot grave os dados.
 
 ### Etapas do funil (grupo Como o bot age)
 
@@ -1256,7 +1269,7 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 
 **Como fazer**
 
-- Em **Horário semanal**, use **Usar seg a sex, 9h às 18h** ou **Adicionar intervalo** em cada dia e salve.
+- Em **Horário semanal**, use **Usar seg a sex, 9h às 18h** ou **Adicionar intervalo** em cada dia e salve. Para repetir um dia nos demais, use **Copiar para os outros dias**.
 - Em **Feriados**, clique em **Adicionar feriado**, informe data e nome e salve.
 - Escreva a mensagem **Fora do horário**, se quiser avisar o cliente.
 
@@ -1353,7 +1366,7 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 
 - Ligue **Enviar a confirmação ao agendar**.
 - Marque o lembrete **24 horas antes**, **2 horas antes** ou os dois.
-- Em **Mensagem para quem não escreve há mais de 24 horas**, informe a mensagem aprovada pela Meta.
+- Em **Mensagem para quem não escreve há mais de 24 horas**, escolha a **Mensagem aprovada** pela Meta. Se ainda não houver, abra o texto sugerido e use **Criar com o texto sugerido**.
 - Em **Anamnese antes da consulta**, escolha um formulário publicado para enviar ao cliente.
 - Salve.
 
@@ -1409,8 +1422,9 @@ As telas abaixo aparecem se a sua empresa tiver esse recurso.
 
 - Consultar
   1. Escolha **Dia** ou **Semana**.
-  2. Navegue com as setas, **Hoje** ou **Ir para a data**.
+  2. Navegue com as setas, **Hoje** ou o campo de data.
   3. Em **Quem atende**, filtre por profissional ou sala.
+  4. No celular, toque em **Filtros** para ver **Quem atende** e **Mostrar cancelados**.
 - Agendar
   1. Clique em **Novo agendamento** ou em um horário livre.
   2. Busque o cliente por nome, telefone ou e-mail. Se não existir, use **Cadastrar novo cliente** e **Cadastrar e usar**.
