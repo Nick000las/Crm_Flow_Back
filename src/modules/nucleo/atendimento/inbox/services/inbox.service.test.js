@@ -800,6 +800,7 @@ describe('listarMensagens', () => {
       template: null,
       midia: null,
       orcamentoEnviado: null,
+      temFonte: false,
       ofensiva: false,
       ofensivaEm: null,
       autor: { tipo: 'atendente', usuarioId: EU, nome: 'Bia' },
@@ -823,6 +824,17 @@ describe('listarMensagens', () => {
     const [mensagem] = (await listarMensagens(DONO, CONVERSA, { limite: LIMITE })).itens;
 
     expect(mensagem.orcamentoEnviado).toEqual({ numero: NUMERO_DO_ORCAMENTO });
+  });
+
+  it('diz se a mensagem tem fonte registrada, para a bolha oferecer "Ver fonte"', async () => {
+    listarMensagensDaConversa.mockResolvedValue([
+      linhaDaMensagem({ tipoEnvio: 'ia', usuarioId: null, temFonte: true }),
+      linhaDaMensagem({ tipoEnvio: 'ia', usuarioId: null, temFonte: false }),
+    ]);
+
+    const { itens } = await listarMensagens(DONO, CONVERSA, { limite: LIMITE });
+
+    expect(itens.map((item) => item.temFonte)).toEqual([true, false]);
   });
 
   it('S2-G08: a marca de ofensiva volta na listagem, para não sumir ao recarregar', async () => {

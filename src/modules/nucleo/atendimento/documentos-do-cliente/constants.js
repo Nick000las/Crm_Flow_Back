@@ -30,8 +30,13 @@ export const LIMITES_DA_LEITURA_DE_DOCUMENTO = Object.freeze({
   POR_TENANT_NO_DIA: 200,
 });
 
-/** A extração roda numa thread à parte, com prazo e memória próprios: o arquivo é de um estranho. */
-export const ISOLAMENTO_DA_EXTRACAO = Object.freeze({ PRAZO_MS: 20_000, MEMORIA_MB: 256 });
+/** A extração roda num processo à parte, com prazo e memória próprios: o arquivo é de um estranho. */
+export const ISOLAMENTO_DA_EXTRACAO = Object.freeze({
+  PRAZO_MS: 20_000,
+  /** Teto do processo inteiro (o Node parado já ocupa cerca de 170 MB dele), imposto pelo kernel. */
+  MEMORIA_MB: 512,
+  HEAP_MB: 192,
+});
 
 /** `leituras_de_imagem.motivo` de um documento que não foi lido. */
 export const MOTIVOS_DO_DOCUMENTO = Object.freeze({

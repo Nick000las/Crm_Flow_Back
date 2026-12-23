@@ -115,7 +115,7 @@ marca, { pessoa, fuso, agora })` (`Promise<Buffer>`; função pura, sem banco, d
 ## Orçamento pelo bot (S2-D04)
 
 O bot do atendimento monta e envia o orçamento pela conversa, com duas ações que o dono libera na
-tela de Autonomia (nascem desligadas):
+tela "O que o bot pode fazer" (nascem desligadas):
 
 - **Montar orçamento** (`montar_orcamento`): o bot escolhe itens do catálogo por id, de uma lista
   curta que ele vê no prompt (só itens ativos com preço fixo; "a partir de" e sem preço ficam fora),
@@ -149,7 +149,7 @@ tela de Autonomia (nascem desligadas):
   nem upload que o preencha; sem logo o cabeçalho leva só o nome e a cor.
 - Aceitar o orçamento na tela do negócio (por uma pessoa) não muda valor nem etapa; só o aceite pela
   conversa (S2-D04) move o card. Gatilhos de etapa ficam com as automações (S2-F01).
-- O teto só é configurável na tela de Autonomia do atendimento; tenant sem o módulo de atendimento
+- O teto só é configurável na tela "O que o bot pode fazer" do atendimento; tenant sem o módulo de atendimento
   não tem teto e, portanto, só o dono dá desconto (pela exceção).
 - Item avulso aceita qualquer preço (o teto vale para o desconto, não para o preço avulso).
 - Quantidade só inteira.

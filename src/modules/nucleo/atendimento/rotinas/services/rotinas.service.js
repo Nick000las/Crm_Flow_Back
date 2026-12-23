@@ -127,6 +127,8 @@ export function paraResposta(linha) {
     ferramentas: listaDeFerramentas(linha.ferramentas),
     interativas: lerInterativas(linha.interativas),
     ativa: linha.ativa,
+    // A tela abre o desenho em vez do texto quando a rotina tem um.
+    temFluxo: Boolean(linha.grafo),
     versao: linha.versao,
     criadaEm: linha.criadaEm,
     atualizadaEm: linha.atualizadaEm,

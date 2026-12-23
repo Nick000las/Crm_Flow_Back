@@ -121,7 +121,7 @@ export async function listarReservasDaPessoa(tenantId, pessoaId, acesso, opcoes 
  */
 export async function listarReservasDaOportunidade(tenantId, oportunidadeId, acesso, opcoes = {}) {
   if (!(await apiDoCrm().oportunidadeVisivelParaOPapel(tenantId, oportunidadeId, acesso.papel))) {
-    throw erroNaoEncontrado('Oportunidade não encontrada');
+    throw erroNaoEncontrado('Negócio não encontrado');
   }
 
   const agora = opcoes.agora ?? new Date();
@@ -204,7 +204,7 @@ async function negocioDoAgendamento(tenantId, { pessoaId, oportunidadeId }, pape
     );
 
     if (!daPessoa) {
-      throw erroNaoEncontrado('Oportunidade não encontrada');
+      throw erroNaoEncontrado('Negócio não encontrado');
     }
 
     return oportunidadeId;

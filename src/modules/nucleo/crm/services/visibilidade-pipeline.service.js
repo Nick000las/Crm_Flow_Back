@@ -84,6 +84,6 @@ export async function garantirOportunidadeVisivel(tenantId, id, papel) {
   const deal = await buscarOportunidade(tenantId, id, { incluirExcluidas: true });
 
   if (deal && ocultos.includes(deal.pipeline_id)) {
-    throw erroNaoEncontrado('Oportunidade não encontrada');
+    throw erroNaoEncontrado('Negócio não encontrado');
   }
 }

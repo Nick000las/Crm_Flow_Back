@@ -11,7 +11,7 @@ import {
   buscarOportunidade,
   listarIdsDeOportunidadesAbertas,
 } from '../adapters/crm-oportunidades.repository.js';
-import { buscarLeadPorId } from '../adapters/leads.repository.js';
+import { buscarLeadPorId, buscarPessoasForaDaLixeira } from '../adapters/leads.repository.js';
 import { MODULO_CRM } from '../constants/acesso.js';
 import { idDaPessoaSchema } from '../schemas/api-publica.schema.js';
 import { validar } from './api-publica.service.js';
@@ -38,6 +38,24 @@ export async function pessoaVisivelParaOPapel(tenantId, pessoaId, papel) {
   }
 
   return (await pessoasVisiveis(tenantId, [id], papel)).has(id);
+}
+
+/**
+ * A mesma regra para uma lista (a página de quem lista): só as pessoas que o papel enxerga.
+ *
+ * @param {string} tenantId
+ * @param {string[]} pessoaIds
+ * @param {string} [papel]
+ * @returns {Promise<Set<string>>}
+ */
+export async function pessoasVisiveisParaOPapel(tenantId, pessoaIds, papel) {
+  const ids = [...new Set(pessoaIds)].map((id) => validar(idDaPessoaSchema, id));
+
+  if (ids.length === 0) {
+    return new Set();
+  }
+
+  return pessoasVisiveis(tenantId, await buscarPessoasForaDaLixeira(tenantId, ids), papel);
 }
 
 /**

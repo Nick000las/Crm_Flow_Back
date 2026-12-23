@@ -24,7 +24,7 @@ const chaveDaChamada = z
 /** `resolverMovimentoDeEtapa` e `moverEtapaDaOportunidade`. */
 export const moverEtapaSchema = z
   .object({
-    oportunidadeId: uuid('Id de oportunidade inválido').optional(),
+    oportunidadeId: uuid('Id de negócio inválido').optional(),
     /** A pessoa da conversa: sem `oportunidadeId`, vale a oportunidade aberta dela. */
     pessoaId: uuid('Id de pessoa inválido').optional(),
     etapa: texto('Informe a etapa de destino', LIMITES_DO_PEDIDO_DO_BOT.ETAPA),
@@ -35,7 +35,7 @@ export const moverEtapaSchema = z
   })
   .strict()
   .refine((entrada) => entrada.oportunidadeId || entrada.pessoaId, {
-    message: 'Informe a oportunidade ou a pessoa',
+    message: 'Informe o negócio ou a pessoa',
     path: ['oportunidadeId'],
   });
 
@@ -52,7 +52,7 @@ export const criarTarefaSchema = z
     prazo: z.coerce.date({ invalid_type_error: 'Informe um prazo válido' }),
     notas: texto('Notas inválidas', TAREFA_DO_BOT.NOTAS_MAXIMAS).nullish(),
     responsavelId: uuid('Id de responsável inválido').nullish(),
-    oportunidadeId: uuid('Id de oportunidade inválido').nullish(),
+    oportunidadeId: uuid('Id de negócio inválido').nullish(),
     chave: chaveDaChamada,
   })
   .strict();
@@ -64,7 +64,7 @@ export const atribuirResponsavelSchema = z
     alvo: z
       .enum([ALVOS_DO_RESPONSAVEL.OPORTUNIDADE, ALVOS_DO_RESPONSAVEL.PESSOA])
       .default(ALVOS_DO_RESPONSAVEL.OPORTUNIDADE),
-    oportunidadeId: uuid('Id de oportunidade inválido').nullish(),
+    oportunidadeId: uuid('Id de negócio inválido').nullish(),
   })
   .strict();
 

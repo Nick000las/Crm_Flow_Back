@@ -66,6 +66,7 @@ import { statusPublicoDaPessoa } from './services/api-publica-status.service.js'
 import {
   oportunidadeAbertaUnicaDaPessoa,
   oportunidadeVisivelParaOPapel,
+  pessoasVisiveisParaOPapel,
   pessoaVisivelParaOPapel,
 } from './services/api-publica-visibilidade.service.js';
 import { listarEventosDaPessoaNoCrm } from './services/historico-da-pessoa.service.js';
@@ -147,6 +148,8 @@ export const apiPublicaDoCrm = Object.freeze({
   // C3 v3 (S2-B08): a pessoa existe e o papel a enxerga? Recebe o tenant, como
   // `podeReceberMarketing`: só um booleano, para a agenda conferir antes de ler ou mudar reservas.
   pessoaVisivelParaOPapel,
+  // A mesma regra para uma lista (a lista de espera da agenda): só ids.
+  pessoasVisiveisParaOPapel,
   // S3-A02: o vínculo da reserva com o negócio. Só metadado: o id do único negócio em aberto da
   // pessoa (ou nada) e se o papel vê um negócio.
   oportunidadeAbertaUnicaDaPessoa,

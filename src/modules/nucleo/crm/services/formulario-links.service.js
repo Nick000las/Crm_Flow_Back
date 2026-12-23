@@ -36,7 +36,7 @@ const IMPEDIMENTOS = Object.freeze({
   arquivada: () => erroDeConflito('lead', 'Desarquive a pessoa para enviar o formulário'),
   formulario: () => erroNaoEncontrado('Formulário não encontrado, inativo ou sem versão publicada'),
   oportunidade: () =>
-    erroDeValidacao('oportunidadeId', 'A oportunidade não é desta pessoa ou está na lixeira'),
+    erroDeValidacao('oportunidadeId', 'O negócio não é desta pessoa ou está na lixeira'),
 });
 
 /**

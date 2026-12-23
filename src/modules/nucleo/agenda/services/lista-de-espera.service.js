@@ -6,6 +6,7 @@
  * e é dada como atendida quando a pessoa agenda algo que ela pedia. Nada aqui envia mensagem.
  */
 import { AppError } from '#core/errors/app-error.js';
+import { obterApiPublica } from '#core/registry/modules.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 import { ERROR_CODES } from '#shared/http/error-codes.js';
 
@@ -21,6 +22,7 @@ import {
   listarAtendidasPelaReserva,
   listarCompativeis,
   listarEntradas,
+  listarPessoasDasEntradas,
 } from '../adapters/agenda-lista-de-espera.repository.js';
 import { buscarRecurso } from '../adapters/agenda-recursos.repository.js';
 import { buscarReserva } from '../adapters/agenda-reservas.repository.js';
@@ -46,6 +48,9 @@ import {
 } from './erros.js';
 import { chaveDoDia, chaveDoDiaLocal, diaSeguinte, instanteLocal, partesLocais } from './fuso.js';
 import { nomesDasPessoas } from './quadro.service.js';
+
+/** @returns {any} */
+const apiDoCrm = () => obterApiPublica('crm');
 
 const DIA = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const CASAS = 2;
@@ -328,7 +333,8 @@ export async function entrarNaListaDeEspera(tenantId, pedido, opcoes = {}) {
 
 /**
  * A tela da equipe: as entradas (as ativas por padrão), as mais novas primeiro, com o nome da
- * pessoa pelo CRM (campo oculto ao papel sai sem nome).
+ * pessoa pelo CRM (campo oculto ao papel sai sem nome). Entrada de pessoa oculta ao papel (funil
+ * oculto, D4) ou na lixeira não aparece nem conta no total.
  *
  * @param {string} tenantId
  * @param {{ estado?: string | null, pagina?: number, porPagina?: number }} filtro
@@ -340,8 +346,15 @@ export async function listarListaDeEspera(tenantId, filtro, autor, opcoes = {}) 
 
   const porPagina = filtro.porPagina ?? L.POR_PAGINA_PADRAO;
   const pagina = filtro.pagina ?? 1;
+  const estado = filtro.estado ?? null;
+  const visiveis = await apiDoCrm().pessoasVisiveisParaOPapel(
+    tenantId,
+    await listarPessoasDasEntradas(tenantId, estado),
+    autor.papel,
+  );
   const { itens, total } = await listarEntradas(tenantId, {
-    estado: filtro.estado ?? null,
+    estado,
+    pessoaIds: [...visiveis],
     limite: porPagina,
     deslocamento: (pagina - 1) * porPagina,
   });
@@ -364,10 +377,11 @@ export async function listarListaDeEspera(tenantId, filtro, autor, opcoes = {}) 
 }
 
 /**
- * Tira a entrada da lista (equipe). Já encerrada: `mudou: false`. Outro tenant ou inexistente: 404.
+ * Tira a entrada da lista (equipe). Já encerrada: `mudou: false`. Outro tenant,
+ * inexistente ou de pessoa oculta ao papel (D4): o mesmo 404.
  *
  * @param {string} tenantId
- * @param {{ entradaId: string, removidaPorId?: string | null }} pedido
+ * @param {{ entradaId: string, removidaPorId?: string | null, papel: string }} pedido
  * @param {{ agora?: Date }} [opcoes]
  * @returns {Promise<{ entrada: EntradaDaEspera, mudou: boolean }>}
  */
@@ -375,7 +389,10 @@ export async function removerDaListaDeEspera(tenantId, pedido, opcoes = {}) {
   const entradaId = idOuNulo(pedido?.entradaId, 'entradaId');
   const atual = entradaId ? await buscarEntrada(tenantId, entradaId) : null;
 
-  if (!atual) {
+  if (
+    !atual ||
+    !(await apiDoCrm().pessoaVisivelParaOPapel(tenantId, atual.pessoa_id, pedido.papel))
+  ) {
     throw erroEntradaNaoEncontrada();
   }
 

@@ -220,7 +220,7 @@ export async function notificarOportunidadeAtribuida(tenantId, dados, autorId = 
         usuarioId: dados.responsavelId,
         modulo: MODULO,
         tipo: OPORTUNIDADE_ATRIBUIDA,
-        titulo: ehAtendimento ? 'Atendimento atribuído a você' : 'Oportunidade atribuída a você',
+        titulo: ehAtendimento ? 'Atendimento atribuído a você' : 'Negócio atribuído a você',
         corpo: `"${nomeDoLead(dados.leadNome)}" em ${nomeDoPipeline(dados.pipelineNome)}`,
         dados: {
           rota: ROTA,
@@ -270,7 +270,7 @@ export async function notificarOportunidadeMovida(tenantId, dados, autorId = nul
         usuarioId: dados.responsavelId,
         modulo: MODULO,
         tipo: OPORTUNIDADE_MOVIDA,
-        titulo: ehAtendimento ? 'Atendimento mudou de etapa' : 'Oportunidade mudou de etapa',
+        titulo: ehAtendimento ? 'Atendimento mudou de etapa' : 'Negócio mudou de etapa',
         corpo: `"${nomeDoLead(dados.leadNome)}" foi para "${etapa}" (${nomeDoPipeline(dados.pipelineNome)})`,
         dados: {
           rota: ROTA,

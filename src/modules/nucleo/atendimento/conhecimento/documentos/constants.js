@@ -71,6 +71,22 @@ export const LIMITES_DOS_DOCUMENTOS = Object.freeze({
   PROCESSAMENTO_TRAVADO_MS: 15 * 60 * 1_000,
 });
 
+/**
+ * O PDF é extraído num processo à parte (`extracao/pdf-isolado.js`), com prazo e memória próprios: um
+ * arquivo feito para travar ou encher a memória não derruba o worker.
+ */
+export const ISOLAMENTO_DO_PDF = Object.freeze({
+  PRAZO_MS: 90_000,
+  /** Teto do processo inteiro (o Node parado já ocupa cerca de 170 MB dele), imposto pelo kernel. */
+  MEMORIA_MB: 768,
+  HEAP_MB: 384,
+  /** Descritor por onde o texto volta: a saída padrão não é usada, uma biblioteca pode escrever nela. */
+  DESCRITOR_DA_SAIDA: 3,
+  MARCA_DE_INICIO: '>',
+  /** Acima do `CARACTERES_MAXIMOS` com folga para o escape do JSON. */
+  SAIDA_MAXIMA: 5_000_000,
+});
+
 /** Divisão em trechos (tokens estimados por `CARACTERES_POR_TOKEN`). */
 export const DIVISAO = Object.freeze({
   ALVO_TOKENS: 400,

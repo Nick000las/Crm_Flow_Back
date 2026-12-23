@@ -31,7 +31,7 @@ import { lerDocumento } from '../leitura.js';
  *
  * - Desligado por padrão: sem a chave do tenant (`config_bot.entender_documentos`), não faz nada e não
  *   grava (a rodada do bot não espera).
- * - Sem IA: o texto é extraído aqui mesmo, numa thread com prazo e memória próprios. Nada sai para
+ * - Sem IA: o texto é extraído aqui mesmo, num processo com prazo e memória próprios. Nada sai para
  *   provedor nenhum nesta etapa.
  * - Só PDF, pela assinatura dos bytes. Senha, corrompido, só imagem, acima dos tetos ou dos limites
  *   por conversa e por dia: `nao_lida` com o motivo, e o bot segue sem o documento.

@@ -180,7 +180,7 @@ describe('configuração', () => {
 
     expect(resposta.liberaveis[0]).toEqual({
       acao: ACOES_CRM.PESSOA_LER,
-      label: 'Ler pessoas',
+      label: 'Ler leads',
       permitido: true,
     });
 

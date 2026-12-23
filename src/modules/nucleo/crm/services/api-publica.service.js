@@ -1100,7 +1100,7 @@ export async function moverOportunidade(ator, oportunidadeId, entrada) {
   const deal = await buscarOportunidade(tenantId, id);
 
   if (!deal) {
-    throw erroNaoEncontrado('Oportunidade não encontrada');
+    throw erroNaoEncontrado('Negócio não encontrado');
   }
 
   await exigirAcaoDaCategoria(ator, tenantId, deal.pipeline_id, statusKey);
@@ -1842,7 +1842,7 @@ async function atualizarAbertaDaAcao(ator, pessoaId, aberta, destino, dados) {
   );
 
   if (!atual) {
-    throw erroNaoEncontrado('Oportunidade não encontrada');
+    throw erroNaoEncontrado('Negócio não encontrado');
   }
 
   return { oportunidade: resumoDaOportunidade(atual), criada: false, conflito, avisos };

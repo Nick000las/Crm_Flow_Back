@@ -370,7 +370,7 @@ async function mover(
   const deal = await buscarOportunidade(tenantId, entidadeId);
 
   if (!deal) {
-    throw erroNaoEncontrado('Oportunidade não encontrada');
+    throw erroNaoEncontrado('Negócio não encontrado');
   }
 
   if (deal.pipeline_id !== quadroRef) {

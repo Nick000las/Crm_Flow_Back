@@ -33,7 +33,7 @@ export const LIMITES_DA_CONFERENCIA = Object.freeze({
 /** Nomes que o dono vê nos textos (as telas se chamam assim). */
 export const NOMES_DAS_TELAS = Object.freeze({
   [TELAS_DA_CONFERENCIA.ROTINAS]: 'Rotinas',
-  [TELAS_DA_CONFERENCIA.AUTONOMIA]: 'Autonomia',
+  [TELAS_DA_CONFERENCIA.AUTONOMIA]: 'O que o bot pode fazer',
   [TELAS_DA_CONFERENCIA.ETAPAS]: 'Etapas do funil',
-  [TELAS_DA_CONFERENCIA.POLITICAS]: 'Políticas',
+  [TELAS_DA_CONFERENCIA.POLITICAS]: 'Sobre a empresa',
 });

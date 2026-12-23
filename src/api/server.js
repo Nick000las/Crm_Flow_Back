@@ -5,14 +5,17 @@
 import { pathToFileURL } from 'node:url';
 
 import { loadEnv } from '#core/config/env.js';
+import { encerrarComErro, iniciarObservabilidade } from '#core/observabilidade/processo.js';
 
 import { listenOptions } from './listen-options.js';
 
 const ENTRY_SCRIPT_ARGUMENT_INDEX = 1;
-const FAILURE_EXIT_CODE = 1;
 
 async function main() {
   const config = loadEnv();
+
+  await iniciarObservabilidade('api', config);
+
   // Import only after dotenv has been loaded and configuration validated.
   // The app imports Prisma clients at module evaluation time.
   const { buildApp } = await import('#api/app.js');
@@ -32,8 +35,5 @@ if (
   process.argv[ENTRY_SCRIPT_ARGUMENT_INDEX] &&
   import.meta.url === pathToFileURL(process.argv[ENTRY_SCRIPT_ARGUMENT_INDEX]).href
 ) {
-  main().catch((err) => {
-    console.error(err);
-    process.exit(FAILURE_EXIT_CODE);
-  });
+  main().catch(encerrarComErro);
 }

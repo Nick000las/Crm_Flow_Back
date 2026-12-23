@@ -4,3 +4,10 @@ allowBuilds:
   esbuild: true
   msgpackr-extract: false
   prisma: true
+# Correções de segurança em dependência transitiva cujo pacote de cima não lançou versão nova.
+# Tire cada linha quando o pacote de cima (exceljs, @prisma/config) passar a pedir a corrigida.
+overrides:
+  '@prisma/config>deepmerge-ts': ^8.0.0
+  '@prisma/config>effect': ^3.22.1
+  'exceljs>unzipper': ^0.12.5
+  'exceljs>uuid': ^11.1.1

@@ -1,0 +1,12 @@
+.git
+.github
+.githooks
+.agents
+.env
+.env.*
+node_modules
+coverage
+docs
+deploy
+**/*.test.js
+*.log

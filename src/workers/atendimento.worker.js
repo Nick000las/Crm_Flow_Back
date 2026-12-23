@@ -11,8 +11,15 @@ import {
   reprocessarExclusoesPendentes,
 } from '#core/armazenamento/armazenamento.js';
 import { EXCLUSAO_PENDENTE } from '#core/armazenamento/constants.js';
+import { encerrarCache } from '#core/cache/cache.js';
+import { encerrarContadores } from '#core/cache/contador-janela.js';
 import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
+import {
+  encerrarComErro,
+  iniciarObservabilidade,
+  relatarFalha,
+} from '#core/observabilidade/processo.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { RETOMADA_DAS_PAUSAS } from '#modules/nucleo/atendimento/bot/bot-na-conversa.constants.js';
@@ -129,8 +136,6 @@ import { varrerGatilhosPorTempo } from '#modules/nucleo/automacoes/services/temp
  * Meta tem telefone, nome e texto).
  */
 
-const FAILURE_EXIT_CODE = 1;
-
 /** Uma rodada por vez nesta instância; entre instâncias, apagar de novo é inofensivo. */
 let rodando = false;
 
@@ -148,7 +153,10 @@ async function reprocessarExclusoes() {
       console.info(`[atendimento] exclusões pendentes: ${concluidos} de ${tentados} concluída(s)`);
     }
   } catch (erro) {
-    console.error('[atendimento] reprocessar exclusões pendentes falhou:', codigoDoErro(erro));
+    relatarFalha(
+      `[atendimento] reprocessar exclusões pendentes falhou: ${codigoDoErro(erro)}`,
+      erro,
+    );
   } finally {
     rodando = false;
   }
@@ -173,7 +181,7 @@ async function rodarDevolucaoDasAdiadas() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] devolver adiadas falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] devolver adiadas falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     devolvendoAdiadas = false;
   }
@@ -203,7 +211,7 @@ async function rodarRetencao() {
       `[atendimento] retenção das lacunas: ${lacunas.grupos} grupo(s), ${lacunas.ocorrencias} ocorrência(s); ${lacunas.falhas} falha(s)`,
     );
   } catch (erro) {
-    console.error('[atendimento] retenção falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] retenção falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     retendo = false;
   }
@@ -228,7 +236,7 @@ async function rodarResumoDeFimDeCiclo() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] resumo da conversa falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] resumo da conversa falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     resumindo = false;
   }
@@ -251,7 +259,7 @@ async function rodarInatividade() {
       console.info(`[atendimento] inatividade: ${encerradas} encerrada(s), ${falhas} falha(s)`);
     }
   } catch (erro) {
-    console.error('[atendimento] inatividade falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] inatividade falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     encerrando = false;
   }
@@ -274,7 +282,7 @@ async function rodarAindaEstaAi() {
       console.info(`[atendimento] ainda está aí: ${enviadas} enviada(s), ${falhas} falha(s)`);
     }
   } catch (erro) {
-    console.error('[atendimento] ainda está aí falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] ainda está aí falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     reengajando = false;
   }
@@ -297,7 +305,7 @@ async function rodarRetomadaDasPausas() {
       console.info(`[atendimento] pausas do bot: ${retomadas} retomada(s), ${falhas} falha(s)`);
     }
   } catch (erro) {
-    console.error('[atendimento] retomada das pausas falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] retomada das pausas falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     retomandoPausas = false;
   }
@@ -322,7 +330,7 @@ async function rodarEventosDasEtapas() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] etapas do funil falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] etapas do funil falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     lendoEtapas = false;
   }
@@ -347,7 +355,7 @@ async function rodarEventosDasAutomacoes() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] automações falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] automações falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     lendoAutomacoes = false;
   }
@@ -372,7 +380,7 @@ async function rodarVarreduraDasAutomacoes() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] automações por tempo falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] automações por tempo falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     varrendoAutomacoes = false;
   }
@@ -397,7 +405,7 @@ async function rodarEventosDaPontuacao() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] pontuação do lead falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] pontuação do lead falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     lendoPontuacao = false;
   }
@@ -422,7 +430,7 @@ async function rodarEventosDaPesquisa() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] pesquisa de satisfação falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] pesquisa de satisfação falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     lendoPesquisa = false;
   }
@@ -445,7 +453,7 @@ async function rodarVarreduraDaPontuacao() {
       console.info(`[atendimento] pontuação pelo tempo: ${gravadas} nota(s), ${falhas} falha(s)`);
     }
   } catch (erro) {
-    console.error('[atendimento] varredura da pontuação falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] varredura da pontuação falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     varrendoPontuacao = false;
   }
@@ -471,7 +479,7 @@ async function rodarVarreduraDaQualidade() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] qualidade do número falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] qualidade do número falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     varrendoQualidade = false;
   }
@@ -495,7 +503,7 @@ async function rodarSla() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] prazo de resposta falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] prazo de resposta falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     varrendoSla = false;
   }
@@ -521,7 +529,7 @@ async function rodarPrazosDeAprovacao() {
       );
     }
   } catch (erro) {
-    console.error('[atendimento] prazo de aprovação falhou:', codigoDoErro(erro));
+    relatarFalha(`[atendimento] prazo de aprovação falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     tratandoPrazos = false;
   }
@@ -542,13 +550,23 @@ function ultimaTentativa(job) {
 async function main() {
   const config = loadEnv();
 
+  await iniciarObservabilidade('worker-atendimento', config);
+
   // O atendimento chama o CRM pela API pública (`obterApiPublica`).
   registrarModulos(MODULES);
   configurarArmazenamento({ config });
   // S2-A09: a pausa aprovada por uma pessoa quando a ferramenta move o card (decisão 7).
   ligarGanchoDasEtapas();
 
-  const conexao = () => criarConexaoRedis({ paraWorker: true, redisUrl: config.REDIS_URL });
+  // O BullMQ não fecha a conexão que recebe pronta: quem cria é quem desliga no encerramento.
+  const conexoes = [];
+  const conexao = () => {
+    const nova = criarConexaoRedis({ paraWorker: true, redisUrl: config.REDIS_URL });
+
+    conexoes.push(nova);
+
+    return nova;
+  };
 
   const entrada = new Worker(
     FILA_DE_ENTRADA.NOME,
@@ -562,13 +580,14 @@ async function main() {
   );
 
   entrada.on('failed', (job, erro) =>
-    console.error(
+    relatarFalha(
       `[atendimento-entrada] job ${job?.id} falhou (tentativa ${job?.attemptsMade}): ${codigoDoErro(erro)}`,
+      erro,
     ),
   );
 
   entrada.on('error', (erro) =>
-    console.error('[atendimento-entrada] erro de conexão:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-entrada] erro de conexão: ${codigoDoErro(erro)}`, erro),
   );
 
   const midia = new Worker(
@@ -590,20 +609,21 @@ async function main() {
   });
 
   midia.on('failed', (job, erro) =>
-    console.error(
+    relatarFalha(
       `[atendimento-midia] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou: ${codigoDoErro(erro)}`,
+      erro,
     ),
   );
 
   midia.on('error', (erro) =>
-    console.error('[atendimento-midia] erro de conexão:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-midia] erro de conexão: ${codigoDoErro(erro)}`, erro),
   );
 
   // Uma conexão própria para o limite por número (a do Worker é bloqueante).
   const redisDoLimite = conexao();
 
   redisDoLimite.on('error', (erro) =>
-    console.error('[atendimento-envio] erro de conexão do limite:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-envio] erro de conexão do limite: ${codigoDoErro(erro)}`, erro),
   );
 
   const envio = new Worker(
@@ -617,13 +637,14 @@ async function main() {
   );
 
   envio.on('failed', (job, erro) =>
-    console.error(
+    relatarFalha(
       `[atendimento-envio] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou (tentativa ${job?.attemptsMade}): ${codigoDoErro(erro)}`,
+      erro,
     ),
   );
 
   envio.on('error', (erro) =>
-    console.error('[atendimento-envio] erro de conexão:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-envio] erro de conexão: ${codigoDoErro(erro)}`, erro),
   );
 
   const transcricao = new Worker(
@@ -641,13 +662,14 @@ async function main() {
   });
 
   transcricao.on('failed', (job, erro) =>
-    console.error(
+    relatarFalha(
       `[atendimento-transcricao] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou: ${codigoDoErro(erro)}`,
+      erro,
     ),
   );
 
   transcricao.on('error', (erro) =>
-    console.error('[atendimento-transcricao] erro de conexão:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-transcricao] erro de conexão: ${codigoDoErro(erro)}`, erro),
   );
 
   // S2-D05: leitura das imagens recebidas (só com a chave do tenant ligada).
@@ -666,13 +688,14 @@ async function main() {
   });
 
   leituraDeImagem.on('failed', (job, erro) =>
-    console.error(
+    relatarFalha(
       `[atendimento-leitura-de-imagem] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou: ${codigoDoErro(erro)}`,
+      erro,
     ),
   );
 
   leituraDeImagem.on('error', (erro) =>
-    console.error('[atendimento-leitura-de-imagem] erro de conexão:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-leitura-de-imagem] erro de conexão: ${codigoDoErro(erro)}`, erro),
   );
 
   // S3-F04: leitura dos PDFs recebidos (só com a chave do tenant ligada).
@@ -691,13 +714,14 @@ async function main() {
   });
 
   leituraDeDocumento.on('failed', (job, erro) =>
-    console.error(
+    relatarFalha(
       `[atendimento-leitura-de-documento] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou: ${codigoDoErro(erro)}`,
+      erro,
     ),
   );
 
   leituraDeDocumento.on('error', (erro) =>
-    console.error('[atendimento-leitura-de-documento] erro de conexão:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-leitura-de-documento] erro de conexão: ${codigoDoErro(erro)}`, erro),
   );
 
   // S2-C01: extração, trechos e embeddings dos documentos da base de conhecimento.
@@ -718,13 +742,14 @@ async function main() {
   );
 
   documentos.on('failed', (job, erro) =>
-    console.error(
+    relatarFalha(
       `[atendimento-documentos] documento ${job?.data.documentoId} (tenant ${job?.data.tenantId}) falhou (tentativa ${job?.attemptsMade}): ${codigoDoErro(erro)}`,
+      erro,
     ),
   );
 
   documentos.on('error', (erro) =>
-    console.error('[atendimento-documentos] erro de conexão:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-documentos] erro de conexão: ${codigoDoErro(erro)}`, erro),
   );
 
   const bot = new Worker(
@@ -742,13 +767,14 @@ async function main() {
   });
 
   bot.on('failed', (job, erro) =>
-    console.error(
+    relatarFalha(
       `[atendimento-bot] mensagem ${job?.data.mensagemId} (tenant ${job?.data.tenantId}) falhou (tentativa ${job?.attemptsMade}): ${codigoDoErro(erro)}`,
+      erro,
     ),
   );
 
   bot.on('error', (erro) =>
-    console.error('[atendimento-bot] erro de conexão:', codigoDoErro(erro)),
+    relatarFalha(`[atendimento-bot] erro de conexão: ${codigoDoErro(erro)}`, erro),
   );
 
   const exclusoes = setInterval(() => void reprocessarExclusoes(), EXCLUSAO_PENDENTE.INTERVALO_MS);
@@ -847,7 +873,10 @@ async function main() {
       documentos.close(),
     ]);
 
-    redisDoLimite.disconnect();
+    conexoes.forEach((aberta) => aberta.disconnect());
+    // Cache e contadores abrem a própria conexão no primeiro uso.
+    await encerrarCache();
+    await encerrarContadores();
     // O produtor da fila de mídia (usado pelo processamento da entrada).
     await encerrarFilasDoAtendimento();
     // A conexão que publica os avisos da conversa (C12), se algum foi enviado.
@@ -863,7 +892,4 @@ async function main() {
   );
 }
 
-main().catch((erro) => {
-  console.error(erro);
-  process.exit(FAILURE_EXIT_CODE);
-});
+main().catch(encerrarComErro);

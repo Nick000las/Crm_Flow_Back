@@ -1,6 +1,6 @@
 /**
- * @file Textos das ações do bot para a tela do dono (S2-A08, Atendimento → Configurações →
- * Autonomia): nome curto e explicação em linguagem simples, e os casos que sempre pedem
+ * @file Textos das ações do bot para a tela do dono (S2-A08, Atendimento → Configurações → O que
+ * o bot pode fazer): nome curto e explicação em linguagem simples, e os casos que sempre pedem
  * aprovação. A `descricao` da definição é para o modelo; esta é para a pessoa. Ferramenta nova
  * sem texto aqui aparece com o nome técnico e a descrição do modelo (funciona, mas fica feio).
  */
@@ -11,6 +11,11 @@
 
 /** @type {Readonly<Record<string, TextoDoDono>>} */
 export const TEXTOS_PARA_O_DONO = Object.freeze({
+  transferir_para_equipe: {
+    titulo: 'Passar a conversa para a equipe',
+    explicacao:
+      'Quando o cliente está pronto para fechar ou precisa de uma pessoa, passa a conversa para a equipe com um resumo.',
+  },
   etiquetar: {
     titulo: 'Pôr etiqueta na conversa',
     explicacao:
@@ -73,7 +78,7 @@ export const TEXTOS_PARA_O_DONO = Object.freeze({
   enviar_arquivo: {
     titulo: 'Enviar arquivo da biblioteca',
     explicacao:
-      'Manda ao cliente um dos arquivos que você marcou como enviáveis em Atendimento > Configurações > Arquivos (cardápio, tabela, catálogo, fotos). O bot só escolhe entre os arquivos ativos da lista e nunca envia outro.',
+      'Manda ao cliente um dos arquivos que você marcou como enviáveis nas Configurações do atendimento > Arquivos (cardápio, tabela, catálogo, fotos). O bot só escolhe entre os arquivos ativos da lista e nunca envia outro.',
     casosQuePedemAprovacao:
       'Sempre pede sua aprovação: uma mensagem enviada ao cliente não se desfaz. Se o cliente não escreve há mais de 24 horas, o WhatsApp não deixa enviar.',
   },
@@ -107,12 +112,12 @@ export const TEXTOS_PARA_O_DONO = Object.freeze({
   informar_preco: {
     titulo: 'Informar preço',
     explicacao:
-      'Diz ao cliente o preço dos produtos e serviços do seu catálogo, seguindo a política de preço de cada item (mostrar, só depois de entender a necessidade ou não mostrar). Em "Bloqueado", quando o cliente pergunta preço, o bot não responde e passa a conversa para a equipe.',
+      'Diz ao cliente o preço dos produtos e serviços do seu catálogo, seguindo a política de preço de cada item (mostrar, só depois de entender a necessidade ou não mostrar). Em "Passa para a equipe", quando o cliente pergunta preço, o bot não responde e passa a conversa para a equipe.',
   },
   aplicar_desconto: {
     titulo: 'Dar desconto',
     explicacao:
-      'Oferece desconto na conversa ou no orçamento. Em "Faz sozinho", só até o teto de desconto que você definiu. Em "Pede minha aprovação", todo desconto do orçamento espera você aprovar e o bot não promete desconto na conversa. Em "Bloqueado", quando o cliente pede desconto, o bot passa a conversa para a equipe.',
+      'Oferece desconto na conversa ou no orçamento. Em "Faz sozinho", só até o teto de desconto que você definiu. Em "Pede minha aprovação", todo desconto do orçamento espera você aprovar e o bot não promete desconto na conversa. Em "Passa para a equipe", quando o cliente pede desconto, o bot passa a conversa para a equipe.',
     casosQuePedemAprovacao:
       'Desconto acima do teto (ou sem teto definido) sempre pede aprovação, e só o dono pode aprovar.',
   },

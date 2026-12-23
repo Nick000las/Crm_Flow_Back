@@ -1,0 +1,203 @@
+# Produção em uma VM. Não use direto: deploy/scripts/compose.sh passa o .env.infra.
+# Passo a passo: docs/deploy-vm.md.
+name: flow-crm
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: 20m, max-file: '5' }
+
+x-app: &app
+  image: flow-crm-back
+  build:
+    context: ..
+    target: app
+  init: true
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  logging: *logs
+  env_file: .env.app
+  environment: &ambiente
+    NODE_ENV: production
+    TZ: UTC
+    HOST: 0.0.0.0
+    PORT: 3000
+    DATABASE_URL: postgresql://neondb_owner:${DB_OWNER_PASSWORD:?}@postgres:5432/flowcrm?schema=public&connection_limit=10
+    TENANT_DATABASE_URL: postgresql://app_tenant:${APP_TENANT_PASSWORD:?}@postgres:5432/flowcrm?schema=public&connection_limit=10
+    REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+    CORS_ORIGIN: https://${DOMINIO:?}
+    FRONTEND_URL: https://${DOMINIO:?}
+    # Só o IP fixo do serviço `web`: é dele que vem o X-Forwarded-For confiável.
+    TRUST_PROXY: ${IP_DO_PROXY:-172.30.90.10}
+  networks: [dados, borda]
+  depends_on: &dependencias
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+
+x-worker: &worker
+  <<: *app
+  # Dá tempo de terminar o job em andamento (chamada de IA, envio, importação).
+  stop_grace_period: 90s
+
+services:
+  # Proxy com HTTPS automático e o front já compilado.
+  web:
+    image: flow-crm-web
+    build:
+      context: ${FRONT_CONTEXT:-../../Crm_Flow_Front/Crm_Flow_Front}
+      args:
+        # Tem de ser absoluta: o tempo real do front não aceita só "/api".
+        VITE_API_URL: https://${DOMINIO:?}/api
+    environment:
+      DOMINIO: ${DOMINIO:?}
+    ports:
+      - '${PORTA_HTTP:-80}:80'
+      - '${PORTA_HTTPS:-443}:443'
+      - '${PORTA_HTTPS:-443}:443/udp'
+    volumes:
+      - caddy_dados:/data
+      - caddy_config:/config
+    networks:
+      borda:
+        ipv4_address: ${IP_DO_PROXY:-172.30.90.10}
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logs
+
+  api:
+    <<: *app
+    stop_grace_period: 90s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  worker-crm:
+    <<: *worker
+    command: [node, src/workers/crm.worker.js]
+
+  worker-kanban:
+    <<: *worker
+    command: [node, src/workers/kanban.worker.js]
+
+  worker-atendimento:
+    <<: *worker
+    command: [node, src/workers/atendimento.worker.js]
+
+  worker-agenda:
+    <<: *worker
+    command: [node, src/workers/agenda.worker.js]
+
+  # Aplica as migrations como dono do banco e termina.
+  migrate:
+    image: flow-crm-migrate
+    build:
+      context: ..
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://neondb_owner:${DB_OWNER_PASSWORD:?}@postgres:5432/flowcrm?schema=public
+    networks: [dados]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+    logging: *logs
+
+  postgres:
+    image: pgvector/pgvector:0.8.2-pg18
+    # As colunas são `timestamp` sem fuso: o servidor tem de ficar em UTC.
+    command: [postgres, -c, timezone=UTC, -c, log_timezone=UTC, -c, max_connections=200]
+    environment:
+      TZ: UTC
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: flowcrm
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?}
+      APP_TENANT_PASSWORD: ${APP_TENANT_PASSWORD:?}
+    volumes:
+      - postgres_dados:/var/lib/postgresql
+      # Só roda sozinho com o volume vazio; depois, use scripts/provisionar-banco.sh.
+      - ./postgres/10-provisionar.sh:/docker-entrypoint-initdb.d/10-provisionar.sh:ro
+      - ./postgres/provisionar.sql:/provisionar/provisionar.sql:ro
+      - ${BACKUP_DIR:-./backups}:/backups:ro
+    networks: [dados]
+    shm_size: 256m
+    stop_grace_period: 60s
+    healthcheck:
+      # Por TCP: durante a criação inicial o servidor só atende pelo socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, flowcrm]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    logging: *logs
+
+  redis:
+    image: redis:7-alpine
+    # noeviction: o BullMQ não pode perder chaves por falta de memória.
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --appendfsync everysec --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - redis_dados:/data
+    networks: [dados]
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    logging: *logs
+
+  backup:
+    image: pgvector/pgvector:0.8.2-pg18
+    init: true
+    entrypoint: [bash, /backup.sh]
+    command: [agendado]
+    environment:
+      TZ: UTC
+      PGHOST: postgres
+      PGUSER: neondb_owner
+      PGPASSWORD: ${DB_OWNER_PASSWORD:?}
+      PGDATABASE: flowcrm
+      BACKUP_HORA_UTC: ${BACKUP_HORA_UTC:-06}
+      BACKUP_DIAS: ${BACKUP_DIAS:-14}
+    volumes:
+      - ./backup/backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    networks: [dados]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      # Sem backup novo há 26 h, o serviço aparece como unhealthy.
+      test: [CMD-SHELL, "find /backups -name 'flow-*.dump' -mmin -1560 | grep -q ."]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10m
+    restart: unless-stopped
+    logging: *logs
+
+networks:
+  # Sem saída para a internet e sem porta publicada.
+  dados:
+    internal: true
+  borda:
+    ipam:
+      config:
+        - subnet: ${SUBREDE_BORDA:-172.30.90.0/24}
+
+volumes:
+  postgres_dados:
+  redis_dados:
+  caddy_dados:
+  caddy_config:

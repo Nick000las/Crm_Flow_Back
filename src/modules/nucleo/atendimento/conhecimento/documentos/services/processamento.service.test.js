@@ -15,13 +15,18 @@ import {
   marcarErro,
   marcarProcessando,
 } from '../adapters/documentos.repository.js';
-import { EMBEDDINGS, MOTIVOS_DE_ERRO } from '../constants.js';
+import { EMBEDDINGS, ISOLAMENTO_DO_PDF, MOTIVOS_DE_ERRO } from '../constants.js';
+import { pdfBomba, pdfDeTeste } from '../testing/amostras.js';
 import { criarProvedorDeEmbeddingsFalso } from '../testing/embeddings-falso.js';
+import { filhos, medindo } from '../testing/memoria.js';
 import { processarDocumento } from './processamento.service.js';
 
 const CENTO_E_OITENTA = 180;
 const DOIS = 2;
 const TRES = 3;
+const MB_DA_BOMBA = 900;
+const FOLGA_DO_WORKER_MB = 200;
+const PRAZO_DO_TESTE_MS = 120_000;
 
 vi.mock('#modules/nucleo/atendimento/services/ia.service.js', () => ({
   gerarEmbeddingsIA: vi.fn(),
@@ -85,6 +90,51 @@ beforeEach(() => {
   for (const metodo of ['info', 'warn', 'error']) {
     vi.spyOn(console, metodo).mockImplementation(() => {});
   }
+});
+
+describe('PDF, em processo à parte', () => {
+  beforeEach(() => {
+    vi.mocked(buscarDocumento).mockResolvedValue(documento({ tipo: 'pdf' }));
+  });
+
+  it('guarda os trechos com o número da página', async () => {
+    vi.mocked(lerOriginal).mockResolvedValue(pdfDeTeste(['Tabela de precos', '', 'Prazo']));
+
+    await expect(processarDocumento(JOB, { dormir })).resolves.toMatchObject({
+      resultado: 'pronto',
+    });
+
+    const [, , gravacao] = vi.mocked(gravarTrechos).mock.calls[0];
+
+    expect(gravacao.paginas).toBe(TRES);
+    expect(gravacao.trechos[0].texto).toContain('Tabela de precos');
+  });
+
+  it.runIf(process.platform === 'linux')(
+    'PDF-bomba: erro muito_grande sem encher a memória do worker',
+    async () => {
+      vi.mocked(lerOriginal).mockResolvedValue(pdfBomba(MB_DA_BOMBA));
+
+      const { extracao, daquiMb, doFilhoMb } = await medindo(() =>
+        processarDocumento(JOB, { dormir }),
+      );
+
+      expect(daquiMb).toBeLessThan(FOLGA_DO_WORKER_MB);
+      expect(doFilhoMb).toBeGreaterThan(0);
+      expect(doFilhoMb).toBeLessThan(ISOLAMENTO_DO_PDF.MEMORIA_MB);
+      expect(filhos()).toEqual([]);
+
+      expect(extracao).toEqual({ resultado: 'erro', motivo: MOTIVOS_DE_ERRO.MUITO_GRANDE });
+
+      expect(marcarErro).toHaveBeenCalledWith(
+        TENANT,
+        DOCUMENTO,
+        DOIS,
+        MOTIVOS_DE_ERRO.MUITO_GRANDE,
+      );
+    },
+    PRAZO_DO_TESTE_MS,
+  );
 });
 
 describe('processarDocumento', () => {

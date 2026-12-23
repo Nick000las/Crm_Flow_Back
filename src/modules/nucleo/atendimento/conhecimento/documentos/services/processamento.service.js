@@ -25,6 +25,7 @@ import {
 } from '../constants.js';
 import { dividirEmTrechos } from '../divisao.js';
 import { ErroDeExtracao, extrairTexto } from '../extracao/index.js';
+import { extrairPdfIsolado } from '../extracao/pdf-isolado.js';
 
 /**
  * Regras do job (fila `atendimento-conhecimento-documentos`, ator `sistema`):
@@ -38,6 +39,7 @@ import { ErroDeExtracao, extrairTexto } from '../extracao/index.js';
  *   cada lote de embeddings já tenta de novo com espera crescente; se ainda falhar, o job
  *   relança para o BullMQ repetir. Na última tentativa vira `erro` (`falha_na_ia` ou
  *   `falha_interna`) e não relança.
+ * - O PDF é extraído num processo à parte, com prazo e teto de memória: PDF-bomba vira `muito_grande`.
  * - O custo de cada lote vai para o C6 no ponto único (`gerarEmbeddingsIA`), por tenant.
  * - Log só com ids, contagens e códigos: nunca nome do documento nem texto.
  *
@@ -164,7 +166,11 @@ async function processar({ tenantId, documentoId, versao, tipo, arquivoId }, opc
 
   try {
     conteudo = await lerOriginal({ tenantId, arquivoId });
-    extraido = await extrairTexto({ tipo: /** @type {'pdf'} */ (tipo), conteudo });
+
+    extraido =
+      tipo === 'pdf'
+        ? await extrairPdfIsolado(conteudo)
+        : await extrairTexto({ tipo: /** @type {'docx' | 'txt'} */ (tipo), conteudo });
   } catch (erro) {
     relancar(erro);
   }

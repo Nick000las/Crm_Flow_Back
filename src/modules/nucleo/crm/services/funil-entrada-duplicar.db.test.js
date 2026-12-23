@@ -226,7 +226,7 @@ rodar('duplicar funil e etapa Entrada no banco (CRM_DB_TESTS=1)', { timeout: TIM
         atualizarPipeline(tenantId, copia.id, { automacao: { ativa: true } }, ator),
       ).rejects.toMatchObject({
         statusCode: HTTP_STATUS.BAD_REQUEST,
-        message: expect.stringContaining('já cria um card ao ganhar'),
+        message: expect.stringContaining('já cria um negócio ao ganhar'),
       });
 
       await atualizarPipeline(tenantId, posVendaId, { automacao: { ativa: false } }, ator);

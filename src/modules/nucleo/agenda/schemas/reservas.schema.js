@@ -19,7 +19,7 @@ export const LIMITES_DA_LISTA_POR_PESSOA = Object.freeze({
 
 export const pessoaIdParamSchema = z.object({ pessoaId: uuid('Id de pessoa inválido') });
 export const oportunidadeIdParamSchema = z.object({
-  oportunidadeId: uuid('Id de oportunidade inválido'),
+  oportunidadeId: uuid('Id de negócio inválido'),
 });
 export const reservaIdParamSchema = z.object({ id: uuid('Id de reserva inválido') });
 
@@ -37,7 +37,7 @@ export const agendarBodySchema = z
     pessoaId: uuid('Informe a pessoa'),
     recursoId: uuid('Informe o recurso'),
     servicoId: uuid('Informe o serviço'),
-    oportunidadeId: uuid('Id de oportunidade inválido').optional(),
+    oportunidadeId: uuid('Id de negócio inválido').optional(),
     inicio: instanteSchema('Informe o início em ISO 8601 com fuso'),
     chaveDeIdempotencia: z
       .string()

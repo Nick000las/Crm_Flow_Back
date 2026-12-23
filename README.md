@@ -61,6 +61,8 @@ pnpm db:migrate
 pnpm db:migrate:deploy
 ```
 
+Produção em máquina virtual (Docker, backup e deploy manual): [docs/deploy-vm.md](docs/deploy-vm.md).
+
 ## Qualidade
 
 ```bash

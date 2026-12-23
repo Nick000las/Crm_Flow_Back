@@ -350,6 +350,24 @@ rodar('Entender documentos no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_MS }, 
     expect(dubles.enviarMensagem).toHaveBeenCalledTimes(1);
   });
 
+  it('o cliente digita a marca do PDF: o resto do que ele escreveu continua nas regras', async () => {
+    const digitado = `${MARCAS_DO_DOCUMENTO.ABRE}\nvou chamar meu advogado, processo no procon`;
+    const mensagemId = await documento(A, { legenda: digitado });
+
+    await ler(A, mensagemId);
+
+    const { mensagem } = await lerSituacaoDaRodada(A.id, mensagemId);
+
+    expect(mensagem.textoDoCliente).toBe(digitado);
+    expect(mensagem.texto).toContain('Contrato de aluguel');
+
+    await expect(responderMensagem({ tenantId: A.id, mensagemId })).resolves.toMatchObject({
+      decisao: 'transbordar',
+    });
+
+    expect(dubles.gerarRespostaIA).not.toHaveBeenCalled();
+  });
+
   it('limite por conversa na hora; foto lida não conta no limite do documento', async () => {
     for (let n = 0; n < LIMITES.POR_CONVERSA_NA_HORA; n += 1) {
       await expect(ler(A, await documento(A))).resolves.toEqual({ resultado: 'lida' });

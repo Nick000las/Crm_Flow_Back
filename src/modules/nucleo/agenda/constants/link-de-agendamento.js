@@ -28,12 +28,15 @@ export const CHAVES_DO_TOKEN_DO_LINK = Object.freeze(['AGENDA_LINK_TOKEN_KEY', '
 
 /**
  * Limites de uso da página. O app já limita todo `/public` por IP (120 por minuto); aqui entram
- * o de leitura por link e os de reservar, por IP e por link, bem mais curtos.
+ * os de leitura e os de reservar. O de um IP no mesmo link é sempre uma fração pequena do limite do
+ * link: um IP sozinho não fecha o link para os outros clientes.
  */
 export const LIMITES_DO_LINK = Object.freeze({
-  LEITURA_POR_LINK: Object.freeze({ MAX: 120, JANELA: '1 minute' }),
+  LEITURA_POR_IP_E_LINK: Object.freeze({ MAX: 40, JANELA: '1 minute' }),
+  LEITURA_POR_LINK: Object.freeze({ MAX: 400, JANELA: '1 minute' }),
   RESERVAS_POR_IP: Object.freeze({ MAX: 5, JANELA: '15 minutes' }),
-  RESERVAS_POR_LINK: Object.freeze({ MAX: 30, JANELA: '1 hour' }),
+  RESERVAS_POR_IP_E_LINK: Object.freeze({ MAX: 6, JANELA: '1 hour' }),
+  RESERVAS_POR_LINK: Object.freeze({ MAX: 60, JANELA: '1 hour' }),
   /** Reservas futuras (pendentes ou confirmadas) feitas pela página para o mesmo telefone. */
   RESERVAS_ATIVAS_POR_TELEFONE: 2,
   /** Quanto a vaga de uma reserva em andamento fica presa (ela cai se o processo morrer). */
@@ -52,9 +55,10 @@ export const LIMITES_DO_LINK = Object.freeze({
   CHAVE_MAXIMA: 64,
   /** O campo-isca (honeypot) aceita texto para não dar erro ao robô, mas só vazio reserva. */
   ISCA_MAXIMA: 500,
-  /** Entrar na lista de espera pela página (S3-B02): por IP e por link, à parte das reservas. */
+  /** Entrar na lista de espera pela página (S3-B02): à parte das reservas. */
   ESPERAS_POR_IP: Object.freeze({ MAX: 5, JANELA: '15 minutes' }),
-  ESPERAS_POR_LINK: Object.freeze({ MAX: 30, JANELA: '1 hour' }),
+  ESPERAS_POR_IP_E_LINK: Object.freeze({ MAX: 6, JANELA: '1 hour' }),
+  ESPERAS_POR_LINK: Object.freeze({ MAX: 60, JANELA: '1 hour' }),
   /** Entradas ativas na lista de espera feitas pela página para o mesmo telefone. */
   ESPERAS_ATIVAS_POR_TELEFONE: 2,
   /** A trava da pessoa ao entrar na lista pela página (tentar sem bloquear a conexão). */

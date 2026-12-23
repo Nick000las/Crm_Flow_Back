@@ -250,6 +250,7 @@ rodar('API pública do CRM (B3) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
         'listarEventosDaPessoaNoCrm',
         'listarSinaisParaRecalculo',
         'pessoaVisivelParaOPapel',
+        'pessoasVisiveisParaOPapel',
         // S3-A02: vínculo da reserva da agenda com o negócio.
         'oportunidadeAbertaUnicaDaPessoa',
         'oportunidadeVisivelParaOPapel',

@@ -159,7 +159,7 @@ describe('notificacoes-pipeline.service', () => {
       expect.objectContaining({
         usuarioId: 'u-3',
         tipo: NOTIFICACOES_PIPELINE.OPORTUNIDADE_MOVIDA,
-        titulo: 'Oportunidade mudou de etapa',
+        titulo: 'Negócio mudou de etapa',
         corpo: '"Cliente B" foi para "Proposta enviada" (Vendas)',
       }),
     ]);

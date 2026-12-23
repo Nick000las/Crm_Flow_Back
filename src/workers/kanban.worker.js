@@ -8,6 +8,7 @@ import { Worker } from 'bullmq';
 import { MODULES } from '#api/modules.js';
 import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
+import { encerrarComErro, iniciarObservabilidade } from '#core/observabilidade/processo.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import { VARREDURA_VINCULOS } from '#modules/nucleo/kanban-universal/constants.js';
@@ -23,10 +24,10 @@ import {
  * módulos porque a varredura usa os provedores de entidade.
  */
 
-const FAILURE_EXIT_CODE = 1;
-
 async function main() {
   const config = loadEnv();
+
+  await iniciarObservabilidade('worker-kanban', config);
 
   registrarModulos(MODULES);
 
@@ -58,13 +59,17 @@ async function main() {
     await disconnectDatabase();
   };
 
-  process.once('SIGINT', () => void encerrar());
-  process.once('SIGTERM', () => void encerrar());
+  // Os agendamentos e as filas deixam conexões Redis abertas, que seguram o processo de pé.
+  // Depois do fechamento normal (que espera o job em andamento), sai de vez.
+  const sair = () =>
+    void encerrar()
+      .catch((erro) => console.error(erro))
+      .finally(() => process.exit(0));
+
+  process.once('SIGINT', sair);
+  process.once('SIGTERM', sair);
 
   console.info(`[kanban] aguardando jobs na fila "${VARREDURA_VINCULOS.FILA}"`);
 }
 
-main().catch((erro) => {
-  console.error(erro);
-  process.exit(FAILURE_EXIT_CODE);
-});
+main().catch(encerrarComErro);

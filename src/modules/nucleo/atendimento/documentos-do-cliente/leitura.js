@@ -1,6 +1,6 @@
 /**
  * @file Lógica pura da leitura do PDF do cliente (S3-F04): limpeza, mascaramento (C11), trecho para o
- * bot, nota para o atendente e o texto do cliente sem o documento. Sem banco e sem rede.
+ * bot e nota para o atendente. Sem banco e sem rede.
  */
 import { DELIMITADOR_DO_CLIENTE } from '#modules/nucleo/atendimento/bot/protecao/constants.js';
 import { mascararDadosSensiveis } from '#modules/nucleo/atendimento/bot/protecao/mascarar.js';
@@ -72,29 +72,4 @@ export function lerDocumento({ texto, paginas }) {
       MARCAS_DO_DOCUMENTO.FECHA,
     ].join('\n'),
   };
-}
-
-/**
- * O que o cliente escreveu, sem o texto do PDF: é por aqui que passam as regras que reagem a palavras
- * (transbordo, irritação, assunto bloqueado, busca na base, lacuna). Um contrato que cita "processo"
- * ou "cancelamento" não é o cliente pedindo isso.
- *
- * @param {string | null | undefined} texto
- * @returns {string | null}
- */
-export function semLeituraDeDocumento(texto) {
-  if (typeof texto !== 'string') {
-    return null;
-  }
-
-  const inicio = texto.indexOf(MARCAS_DO_DOCUMENTO.ABRE);
-
-  if (inicio < 0) {
-    return texto;
-  }
-
-  const fim = texto.indexOf(MARCAS_DO_DOCUMENTO.FECHA, inicio);
-  const depois = fim < 0 ? '' : texto.slice(fim + MARCAS_DO_DOCUMENTO.FECHA.length);
-
-  return `${texto.slice(0, inicio)}${depois}`.trim() || null;
 }

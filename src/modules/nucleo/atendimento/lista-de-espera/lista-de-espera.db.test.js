@@ -319,6 +319,8 @@ rodar('Lista de espera (S3-B02) no banco (CRM_DB_TESTS=1)', { timeout: TIMEOUT_M
     dublas.crm = {
       podeReceberMarketing: async (_tenant, pessoaId) =>
         optOut.has(pessoaId) ? { permitido: false, motivo: 'opt_out' } : { permitido: true },
+      pessoaVisivelParaOPapel: async () => true,
+      pessoasVisiveisParaOPapel: async (_tenant, ids) => new Set(ids),
       lerContextoPessoa: async () => ({ campos: { nome: 'Maria da Silva' } }),
       buscarPessoasParaVinculo: async (_ator, { ids }) => ({
         itens: ids.map((pessoaId) => ({ pessoaId, nome: 'Maria da Silva' })),

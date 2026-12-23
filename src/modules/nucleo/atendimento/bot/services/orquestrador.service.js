@@ -33,7 +33,6 @@ import {
   STATUS_DA_CONVERSA,
   TIPOS_DE_ENVIO,
 } from '#modules/nucleo/atendimento/constants.js';
-import { semLeituraDeDocumento } from '#modules/nucleo/atendimento/documentos-do-cliente/leitura.js';
 import { enviarMensagem } from '#modules/nucleo/atendimento/envio/services/envio.service.js';
 import { lerAutonomiasDoTenant } from '#modules/nucleo/atendimento/ferramentas/adapters/ferramentas.repository.js';
 import { comAgendaDoCliente } from '#modules/nucleo/atendimento/ferramentas/agenda/prompt-da-agenda.js';
@@ -988,6 +987,15 @@ async function lerMemoriaDaConversa(portas, tenantId, conversaId) {
 }
 
 /**
+ * O que o cliente escreveu, sem o texto do PDF que ele mandou: a porta separa pela origem gravada. Sem
+ * a separação (simulador), o texto inteiro passa pelas regras.
+ *
+ * @param {SituacaoDaRodada['mensagem']} mensagem
+ */
+const textoQueOClienteEscreveu = ({ texto, textoDoCliente }) =>
+  textoDoCliente === undefined ? texto : textoDoCliente;
+
+/**
  * Monta o contexto, chama a IA e valida a decisão. Barrada pelo teto ou flag (`semIA`),
  * falha definitiva ou JSON inválido viram transbordo; falha transitória lança.
  *
@@ -1004,7 +1012,7 @@ async function consultarIA(
 ) {
   const { conversa, mensagem } = situacao;
   // As regras por palavra olham o que o cliente escreveu, não o texto do PDF que ele mandou (S3-F04).
-  const textoDoCliente = semLeituraDeDocumento(mensagem.texto);
+  const textoDoCliente = textoQueOClienteEscreveu(mensagem);
   const loop = await portas.conferirLoop({
     tenantId,
     conversaId: conversa.id,
@@ -1680,7 +1688,7 @@ export async function responderMensagem(pedido, opcoes = {}) {
     typeof portas.lerComportamento === 'function'
       ? await portas.lerComportamento(tenantId)
       : PADRAO_DO_COMPORTAMENTO;
-  const textoDoCliente = semLeituraDeDocumento(situacao.mensagem.texto);
+  const textoDoCliente = textoQueOClienteEscreveu(situacao.mensagem);
   let decidida;
 
   try {

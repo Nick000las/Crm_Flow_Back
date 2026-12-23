@@ -163,7 +163,7 @@ export async function lerScoreDoLead(ator, pedido) {
     (await buscarPessoaDaOportunidade(tenantId, /** @type {string} */ (oportunidadeId)));
 
   if (!leadId) {
-    throw erroNaoEncontrado('Oportunidade não encontrada');
+    throw erroNaoEncontrado('Negócio não encontrado');
   }
 
   await garantirPessoaVisivel(tenantId, leadId, papel);

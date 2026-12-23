@@ -54,8 +54,7 @@ export const MENSAGENS_DESTINO_OPORTUNIDADE = Object.freeze({
   PIPELINE_INVALIDO: 'Escolha um funil ativo',
   PIPELINE_OCULTO: 'O Assistente não vê este funil: torne-o visível ao operador',
   ETAPA_INVALIDA: 'Escolha uma etapa aberta e ativa deste funil',
-  SEGUNDA_VENDA_OCUPADA:
-    'Outra conversa está registrando a oportunidade desta pessoa. Tente de novo.',
+  SEGUNDA_VENDA_OCUPADA: 'Outra conversa está registrando o negócio desta pessoa. Tente de novo.',
 });
 
 /**

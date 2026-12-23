@@ -86,7 +86,7 @@ export async function buscarPainelDaOportunidade(tenantId, id, { papel } = {}) {
   const ocultos = await pipelinesOcultos(tenantId, papel);
 
   if (!linha || ocultos.includes(linha.pipeline_id)) {
-    throw erroNaoEncontrado('Oportunidade não encontrada');
+    throw erroNaoEncontrado('Negócio não encontrado');
   }
 
   const [schema, pessoa, comAtividades] = await Promise.all([

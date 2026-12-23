@@ -4,11 +4,13 @@
 import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { limparNotificacoesDasConversas } from '#core/notificacoes/notificacoes.js';
 
 import {
   ANONIMIZACAO_DO_CONTATO,
   DIRECOES_DA_MENSAGEM,
   ERROS_DA_MENSAGEM,
+  MODULO_ATENDIMENTO,
   STATUS_DA_CONVERSA,
   TIPOS_COM_MIDIA,
 } from '../constants.js';
@@ -105,8 +107,9 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
  * Na transação de quem chama, apaga o dado pessoal das conversas:
  *
  * - mensagens: sem `conteudo`, sem `conteudo_saida` (a mensagem de saída
- *   guardada para o envio, 0074), sem `transcricao` e sem `arquivo_id`. A de
- *   entrada com mídia ainda sem `erro_codigo` fica `midia_indisponivel`, para
+ *   guardada para o envio, 0074), sem `transcricao`, sem `arquivo_id` e sem
+ *   `external_id` (o id da Meta traz o telefone codificado; o mesmo id sai da
+ *   pesquisa de satisfação). A de entrada com mídia ainda sem `erro_codigo` fica `midia_indisponivel`, para
  *   o job de mídia (ou um webhook repetido) não baixar de novo;
  * - conversas `aberta` ou `pausada` viram `resolvida` (decisão do dono, B8):
  *   não ficam na fila do atendimento com um contato que não existe mais. Cada uma
@@ -118,6 +121,8 @@ export function listarArquivosDoTitular(tenantId, pessoaId) {
  *   `motivo_texto`; o pedido e os passos ficam;
  * - leituras de imagem e de documento e notas internas saem; a nota da
  *   transferência e o texto da avaliação da resposta também;
+ * - notificações do sino sobre a conversa: sem o texto (a menção copia um trecho
+ *   da nota; o aviso de dados a revisar copia o que o cliente informou);
  * - `anonimizada_em` marca a conversa (0216), na primeira vez ou de novo se
  *   chegou mensagem depois da marca.
  *
@@ -152,6 +157,7 @@ export async function limparConversas(tx, tenantId, conversaIds, { em = new Date
               OR m.conteudo_saida IS NOT NULL
               OR m.transcricao IS NOT NULL
               OR m.arquivo_id IS NOT NULL
+              OR m.external_id IS NOT NULL
               OR (
                 m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
                 AND m.tipo = ANY (${[...TIPOS_COM_MIDIA]}::VARCHAR[])
@@ -168,6 +174,7 @@ export async function limparConversas(tx, tenantId, conversaIds, { em = new Date
             conteudo_saida = NULL,
             transcricao = NULL,
             arquivo_id = NULL,
+            external_id = NULL,
             erro_codigo = CASE
               WHEN m.direcao = ${DIRECOES_DA_MENSAGEM.ENTRADA}
               AND m.tipo = ANY (${[...TIPOS_COM_MIDIA]}::VARCHAR[])
@@ -232,6 +239,20 @@ export async function limparConversas(tx, tenantId, conversaIds, { em = new Date
     WHERE
       n.tenant_id = ${tenantId}::uuid
       AND n.conversa_id = ANY (${conversaIds}::UUID[])
+  `;
+
+  // O sino (menção na nota, dados a revisar) guarda cópia desses textos.
+  await limparNotificacoesDasConversas(tx, tenantId, { modulo: MODULO_ATENDIMENTO, conversaIds });
+
+  // Id da Meta da resposta à pesquisa (0192): traz o telefone, como o da mensagem.
+  await tx.$executeRaw`
+    UPDATE modulo_atendimento.pesquisas_de_satisfacao p
+    SET
+      resposta_external_id = NULL
+    WHERE
+      p.tenant_id = ${tenantId}::uuid
+      AND p.conversa_id = ANY (${conversaIds}::UUID[])
+      AND p.resposta_external_id IS NOT NULL
   `;
 
   // Texto que o bot redigiu (S1-C01, 0077): sai junto com as mensagens; a rodada fica.

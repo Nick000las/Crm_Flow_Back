@@ -1,0 +1,18 @@
+#!/bin/sh
+# Lint e Prettier só nos arquivos em stage. Ativação: "pnpm install" (script prepare) ou
+#   git config core.hooksPath .githooks
+# Pular em emergência: git commit --no-verify (o CI confere de novo).
+set -eu
+
+# O Git chama o hook na raiz do repositório; não use cd (GIT_INDEX_FILE é relativo).
+if ! command -v node >/dev/null 2>&1; then
+  echo 'pre-commit: "node" não está no PATH.' >&2
+  exit 1
+fi
+
+if [ ! -d "node_modules" ]; then
+  echo 'pre-commit: dependências ausentes; rode "pnpm install".' >&2
+  exit 1
+fi
+
+exec node "tooling/lint-em-stage.js"

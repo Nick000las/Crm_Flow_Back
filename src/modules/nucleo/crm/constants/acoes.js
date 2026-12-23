@@ -45,15 +45,15 @@ export const PREFIXO_ACAO_CONFIGURAR = 'configurar.';
  * @type {readonly { acao: string, label: string }[]}
  */
 export const ACOES_LIBERAVEIS_BOT = Object.freeze([
-  { acao: ACOES_CRM.PESSOA_LER, label: 'Ler pessoas' },
-  { acao: ACOES_CRM.PESSOA_CRIAR, label: 'Criar pessoas' },
-  { acao: ACOES_CRM.PESSOA_EDITAR, label: 'Editar pessoas' },
-  { acao: ACOES_CRM.OPORTUNIDADE_CRIAR, label: 'Criar oportunidades' },
-  { acao: ACOES_CRM.OPORTUNIDADE_MOVER, label: 'Mover oportunidades entre etapas' },
-  { acao: ACOES_CRM.OPORTUNIDADE_GANHAR, label: 'Marcar oportunidade como ganha' },
-  { acao: ACOES_CRM.OPORTUNIDADE_PERDER, label: 'Marcar oportunidade como perdida' },
+  { acao: ACOES_CRM.PESSOA_LER, label: 'Ler leads' },
+  { acao: ACOES_CRM.PESSOA_CRIAR, label: 'Criar leads' },
+  { acao: ACOES_CRM.PESSOA_EDITAR, label: 'Editar leads' },
+  { acao: ACOES_CRM.OPORTUNIDADE_CRIAR, label: 'Criar negócios' },
+  { acao: ACOES_CRM.OPORTUNIDADE_MOVER, label: 'Mover negócios entre etapas' },
+  { acao: ACOES_CRM.OPORTUNIDADE_GANHAR, label: 'Marcar negócio como ganho' },
+  { acao: ACOES_CRM.OPORTUNIDADE_PERDER, label: 'Marcar negócio como perdido' },
   { acao: ACOES_CRM.ATIVIDADE_CRIAR, label: 'Registrar atividades' },
-  { acao: ACOES_CRM.TAG_ALTERAR, label: 'Adicionar e remover tags' },
+  { acao: ACOES_CRM.TAG_ALTERAR, label: 'Adicionar e remover etiquetas' },
   { acao: ACOES_CRM.FORMULARIO_GERAR_LINK, label: 'Gerar link de formulário' },
   { acao: ACOES_CRM.RESPONSAVEL_ATRIBUIR, label: 'Atribuir responsável' },
   { acao: ACOES_CRM.ORCAMENTO_CRIAR, label: 'Montar orçamentos em rascunho' },
@@ -67,10 +67,10 @@ export const ACOES_LIBERAVEIS_BOT = Object.freeze([
  * @type {readonly { acao: string, label: string }[]}
  */
 export const ACOES_PROIBIDAS_BOT = Object.freeze([
-  { acao: ACOES_CRM.PESSOA_ARQUIVAR, label: 'Arquivar pessoas' },
-  { acao: ACOES_CRM.PESSOA_EXCLUIR, label: 'Excluir pessoas' },
-  { acao: ACOES_CRM.PESSOA_MESCLAR, label: 'Mesclar pessoas' },
-  { acao: ACOES_CRM.PESSOA_ANONIMIZAR, label: 'Anonimizar pessoas' },
+  { acao: ACOES_CRM.PESSOA_ARQUIVAR, label: 'Arquivar leads' },
+  { acao: ACOES_CRM.PESSOA_EXCLUIR, label: 'Excluir leads' },
+  { acao: ACOES_CRM.PESSOA_MESCLAR, label: 'Mesclar leads' },
+  { acao: ACOES_CRM.PESSOA_ANONIMIZAR, label: 'Anonimizar leads' },
   { acao: ACOES_CRM.IMPORTAR, label: 'Importar planilhas' },
   { acao: ACOES_CRM.EXPORTAR, label: 'Exportar dados' },
   { acao: ACOES_CRM.CONFIGURAR, label: 'Alterar configurações' },

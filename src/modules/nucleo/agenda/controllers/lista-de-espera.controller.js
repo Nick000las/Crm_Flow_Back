@@ -23,6 +23,7 @@ const autorDa = (req) => ({ usuarioId: req.tenantContext.userId, papel: req.tena
  * - `GET /agenda/lista-de-espera?estado=&pagina=&porPagina=`: `{ fuso, itens, total, pagina,
  *   porPagina }`, as entradas (padrão: as que aguardam), as mais novas primeiro, com os nomes do
  *   serviço, do profissional, da unidade e da pessoa. Qualquer papel.
+ *   Entrada de pessoa que o papel não vê (funil oculto) fica de fora, e removê-la dá 404.
  * - `POST /agenda/lista-de-espera/:id/remover`: tira a entrada da lista (`{ entrada, mudou }`).
  *   DONO, MASTER e OPERADOR.
  *
@@ -37,12 +38,12 @@ export function registrarRotasDaListaDeEspera(app) {
   });
 
   app.post('/agenda/lista-de-espera/:id/remover', EQUIPE, async (req, reply) => {
-    const { tenantId, userId } = req.tenantContext;
+    const { tenantId, userId, role } = req.tenantContext;
     const { id } = entradaIdParamSchema.parse(req.params);
 
     return sendSuccess(
       reply,
-      await removerDaListaDeEspera(tenantId, { entradaId: id, removidaPorId: userId }),
+      await removerDaListaDeEspera(tenantId, { entradaId: id, removidaPorId: userId, papel: role }),
     );
   });
 }

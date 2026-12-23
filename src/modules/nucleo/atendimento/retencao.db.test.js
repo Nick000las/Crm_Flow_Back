@@ -12,11 +12,13 @@ import { amostra } from '#core/armazenamento/testing/amostras.js';
 import { criarProvedorFalso } from '#core/armazenamento/testing/s3-falso.js';
 import { encerrarCache } from '#core/cache/cache.js';
 import { getAdminClient, getTenantClient } from '#core/db/tenantClient.js';
+import { criarNotificacoes } from '#core/notificacoes/notificacoes.js';
 
 import { gravarMensagemDeEntrada } from './adapters/entrada.repository.js';
 import { anonimizarConversasVencidas, simularExpurgo } from './adapters/retencao.repository.js';
 import { ANONIMIZACAO_DO_CONTATO, MODULO_ATENDIMENTO } from './constants.js';
 import { listarExecucoes } from './expurgo/adapters/expurgo.repository.js';
+import { anonimizarTitular } from './services/anonimizacao.service.js';
 import { aplicarRetencao, LOTE_DA_RETENCAO } from './services/retencao.service.js';
 
 /**
@@ -62,6 +64,7 @@ const ONTEM = 0.03;
 const TRINTA_MESES = 30;
 const DOIS_MESES = 2;
 const DOIS_ANOS = 24;
+const NOTA_DA_PESQUISA = 5;
 const AGORA = new Date('2026-11-30T12:00:00.000Z');
 
 /** Há `meses` meses de `AGORA` (aproximado em dias; as folgas dos casos são largas). @param {number} meses */
@@ -553,6 +556,125 @@ rodar('Expurgo de conversas (S3-F03) no banco (CRM_DB_TESTS=1)', { timeout: TIME
       comentario: null,
       trecho: '[removido]',
       usos: UMA,
+    });
+  });
+
+  /** O sino da equipe e a pesquisa respondida, com cópia do que é do cliente. */
+  const copiasNoSino = async (tenantId, { conversaId, contatoId }) => {
+    const usuarioId = randomUUID();
+
+    await prisma.usuario.create({
+      data: {
+        id: usuarioId,
+        tenantId,
+        nome: 'Bia',
+        email: `${usuarioId}@smoke.test`,
+        role: 'DONO',
+      },
+    });
+
+    await criarNotificacoes(
+      tenantId,
+      [
+        { tipo: 'mencao_na_nota', corpo: 'a Ana mora na rua X', dados: { conversaId } },
+        {
+          tipo: 'dados_para_revisar',
+          corpo: 'CPF: 1',
+          dados: { conversaId, itens: [{ valor: '1' }] },
+        },
+        { tipo: 'mencao_na_nota', corpo: 'outra conversa', dados: { conversaId: randomUUID() } },
+      ].map((item, i) => ({
+        ...item,
+        usuarioId,
+        modulo: MODULO_ATENDIMENTO,
+        titulo: 'Aviso',
+        chaveDedup: `${conversaId}:${i}`,
+      })),
+    );
+
+    await prisma.$executeRaw`
+      INSERT INTO modulo_atendimento.pesquisas_de_satisfacao
+        (tenant_id, conversa_id, contato_id, situacao, nota, enviada_em, respondida_em, fechada_em,
+         resposta_external_id)
+      VALUES (${tenantId}::uuid, ${conversaId}::uuid, ${contatoId}::uuid, 'respondida', ${NOTA_DA_PESQUISA}::smallint, now(),
+        now(), now(), ${`wamid.${randomUUID()}`})
+    `;
+
+    return async () => {
+      const avisos = await prisma.$queryRaw`
+        SELECT corpo, dados FROM public.notificacoes
+        WHERE usuario_id = ${usuarioId}::uuid ORDER BY chave_dedup
+      `;
+      const [pesquisa] = await prisma.$queryRaw`
+        SELECT nota, resposta_external_id AS "idDaMeta"
+        FROM modulo_atendimento.pesquisas_de_satisfacao WHERE conversa_id = ${conversaId}::uuid
+      `;
+
+      return { avisos, pesquisa };
+    };
+  };
+
+  /** O que deve restar em `copiasNoSino`. */
+  const semCopias = (conversaId) => ({
+    avisos: [
+      { corpo: null, dados: { conversaId } },
+      { corpo: null, dados: { conversaId } },
+      { corpo: 'outra conversa', dados: { conversaId: expect.any(String) } },
+    ],
+    pesquisa: { nota: NOTA_DA_PESQUISA, idDaMeta: null },
+  });
+
+  it('expurgo: o trecho da nota no sino e o id da Meta na pesquisa também saem', async () => {
+    const criada = await criarConversa(tenants.padrao, {
+      ultima: haMeses(MUITO_VENCIDA),
+      mensagens: UMA,
+    });
+    const ler = await copiasNoSino(tenants.padrao, criada);
+
+    await aplicarRetencao({ agora: AGORA });
+    expect(await ler()).toEqual(semCopias(criada.conversaId));
+
+    expect(await estadoDa(tenants.padrao, criada.conversaId)).toMatchObject({
+      comIdDaMeta: NENHUMA,
+    });
+  });
+
+  it('apagar o titular: o id da Meta das mensagens e o trecho da nota no sino saem', async () => {
+    const tenantId = tenants.vazio;
+    const [{ id: pessoaId }] = await prisma.$queryRaw`
+      INSERT INTO modulo_crm.leads (tenant_id, nome, telefone)
+      VALUES (${tenantId}::uuid, 'Ana SMOKE', '5511988886666') RETURNING id::text
+    `;
+    const criada = await criarConversa(tenantId, { ultima: AGORA, mensagens: DUAS });
+
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.conversas SET lead_id = ${pessoaId}::uuid
+      WHERE id = ${criada.conversaId}::uuid
+    `;
+
+    const ler = await copiasNoSino(tenantId, criada);
+
+    // Mensagem já sem texto (anonimizada antes desta regra): o id que ficou também sai.
+    await prisma.$executeRaw`
+      UPDATE modulo_atendimento.mensagens SET conteudo = NULL
+      WHERE id = (SELECT id FROM modulo_atendimento.mensagens
+        WHERE conversa_id = ${criada.conversaId}::uuid LIMIT 1)
+    `;
+
+    await expect(anonimizarTitular({ tenantId, pessoaId })).resolves.toMatchObject({
+      afetados: { mensagens: DUAS },
+    });
+
+    expect(await estadoDa(tenantId, criada.conversaId)).toMatchObject({
+      mensagens: DUAS,
+      comTexto: NENHUMA,
+      comIdDaMeta: NENHUMA,
+    });
+
+    expect(await ler()).toEqual(semCopias(criada.conversaId));
+
+    await expect(anonimizarTitular({ tenantId, pessoaId })).resolves.toMatchObject({
+      afetados: { mensagens: NENHUMA },
     });
   });
 

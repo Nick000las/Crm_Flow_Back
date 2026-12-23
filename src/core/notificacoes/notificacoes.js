@@ -6,6 +6,7 @@ import { erroNaoEncontrado } from '#core/errors/app-error.js';
 
 import {
   inserirNotificacoes,
+  limparTextoDasNotificacoes,
   listarDonosAtivos,
   listarNotificacoesDoUsuario,
   marcarNotificacaoLida,
@@ -31,6 +32,18 @@ import {
  */
 export function criarNotificacoes(tenantId, itens) {
   return inserirNotificacoes(tenantId, itens);
+}
+
+/**
+ * Tira o texto sobre o cliente das notificações destas conversas, na transação de quem anonimiza.
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {{ modulo: string, conversaIds: string[] }} alvo
+ * @returns {Promise<number>}
+ */
+export function limparNotificacoesDasConversas(tx, tenantId, alvo) {
+  return limparTextoDasNotificacoes(tx, tenantId, alvo);
 }
 
 /**

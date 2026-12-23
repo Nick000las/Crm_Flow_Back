@@ -158,6 +158,33 @@ export function marcarTodasLidas(tenantId, usuarioId) {
 }
 
 /**
+ * Na transação de quem chama, tira das notificações do módulo sobre estas conversas o que pode citar
+ * o cliente: o `corpo` (trecho de nota, dado informado na conversa) e os `itens` de `dados`. O aviso
+ * fica, com o título e o destino. Usa: a anonimização de conversas (LGPD).
+ *
+ * @param {Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {{ modulo: string, conversaIds: string[] }} alvo
+ * @returns {Promise<number>} quantas mudaram
+ */
+export function limparTextoDasNotificacoes(tx, tenantId, { modulo, conversaIds }) {
+  return tx.$executeRaw`
+    UPDATE notificacoes
+    SET
+      corpo = NULL,
+      dados = dados - 'itens'
+    WHERE
+      tenant_id = ${tenantId}::uuid
+      AND modulo = ${modulo}
+      AND dados ->> 'conversaId' = ANY (${conversaIds}::TEXT[])
+      AND (
+        corpo IS NOT NULL
+        OR jsonb_exists (dados, 'itens')
+      )
+  `;
+}
+
+/**
  * DONOs ativos do tenant: quem recebe o aviso que vem do core (ex.: evento
  * que foi para a lista de falhos, `#core/eventos`). O core não importa
  * módulo, então não usa a mesma busca do CRM.

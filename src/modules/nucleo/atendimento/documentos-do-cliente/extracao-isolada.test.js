@@ -3,13 +3,14 @@ import { Buffer } from 'node:buffer';
 
 import { describe, expect, it } from 'vitest';
 
-import { pdfCifrado, pdfDeTeste } from '../conhecimento/documentos/testing/amostras.js';
-import { LIMITES_DA_LEITURA_DE_DOCUMENTO as LIMITES } from './constants.js';
+import { pdfBomba, pdfCifrado, pdfDeTeste } from '../conhecimento/documentos/testing/amostras.js';
+import { filhos, medindo } from '../conhecimento/documentos/testing/memoria.js';
+import { ISOLAMENTO_DA_EXTRACAO, LIMITES_DA_LEITURA_DE_DOCUMENTO as LIMITES } from './constants.js';
 import { extrairPdfIsolado } from './extracao-isolada.js';
 
 const PAGINAS_ENORMES = 301;
 
-describe('extrairPdfIsolado (thread real)', () => {
+describe('extrairPdfIsolado (processo real)', () => {
   it('PDF normal: texto e páginas', async () => {
     const extracao = await extrairPdfIsolado(pdfDeTeste(['Pedido 10', 'Total 50 reais']));
 
@@ -35,9 +36,29 @@ describe('extrairPdfIsolado (thread real)', () => {
     expect(await extrairPdfIsolado(pdf)).toEqual({ motivo });
   });
 
-  it('passou do prazo: desiste e encerra a thread', async () => {
+  it('passou do prazo: desiste e encerra o processo', async () => {
     expect(await extrairPdfIsolado(pdfDeTeste(['x']), { prazoMs: 1 })).toEqual({
       motivo: 'documento_grande_demais',
     });
   });
+
+  it.runIf(process.platform === 'linux')(
+    'PDF-bomba (menos de 1 MB vira 900 MB): recusa sem passar do teto de memória',
+    async () => {
+      const bomba = pdfBomba(900);
+
+      expect(bomba.length).toBeLessThan(LIMITES.BYTES);
+
+      const { extracao, daquiMb, doFilhoMb } = await medindo(() => extrairPdfIsolado(bomba));
+
+      expect(extracao).toEqual({ motivo: 'documento_grande_demais' });
+      expect(daquiMb).toBeLessThan(200);
+      expect(doFilhoMb).toBeGreaterThan(0);
+      expect(doFilhoMb).toBeLessThan(ISOLAMENTO_DA_EXTRACAO.MEMORIA_MB);
+      expect(filhos()).toEqual([]);
+      // O processo seguinte funciona: nada ficou preso.
+      expect(await extrairPdfIsolado(pdfDeTeste(['Pedido 11']))).toMatchObject({ paginas: 1 });
+    },
+    60_000,
+  );
 });

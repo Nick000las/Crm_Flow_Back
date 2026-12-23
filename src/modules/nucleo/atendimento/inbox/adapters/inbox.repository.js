@@ -521,7 +521,18 @@ export function listarMensagensDaConversa(tenantId, { conversaId, posicao, quant
         li.tipo AS "leituraTipo",
         li.nota AS "leituraNota",
         li.origem AS "leituraOrigem",
-        ob.numero AS "orcamentoNumero"
+        ob.numero AS "orcamentoNumero",
+        -- "Ver fonte" (S2-C04) só existe quando uma rodada do bot enviou a mensagem.
+        EXISTS (
+          SELECT
+            1
+          FROM
+            modulo_atendimento.rodadas_bot rb
+          WHERE
+            rb.tenant_id = m.tenant_id
+            AND rb.conversa_id = m.conversa_id
+            AND rb.resposta_mensagem_id = m.id
+        ) AS "temFonte"
       FROM
         modulo_atendimento.mensagens m
         LEFT JOIN public.arquivos a ON a.tenant_id = m.tenant_id

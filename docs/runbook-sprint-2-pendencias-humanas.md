@@ -79,7 +79,7 @@ Fonte: `src/modules/atendimento/inbox/gravacao-constants.js` (`MIMES_DE_GRAVACAO
 - [ ] **Chave do link de agendamento:** o servidor precisa de `AGENDA_LINK_TOKEN_KEY` ou, na falta dela, `FORMS_TOKEN_KEY`. Sem nenhuma das duas, o dono recebe o erro 503 ao ligar o link. Confira no ambiente de produção.
 - [ ] **Ligar o link:** Agenda, Cadastro da agenda, aba Link de agendamento. Nasce desligado.
 - [ ] **Template da lista de espera na Meta:** nome `vaga_na_lista_de_espera`, categoria Utilidade, idioma `pt_BR`, sem botões. Variáveis nesta ordem: `nome`, `servico`, `data`, `hora`. Corpo: "Olá, {{1}}! Abriu um horário de {{2}} em {{3}} às {{4}}, como você pediu na nossa lista de espera. Se quiser, responda esta mensagem para agendar. O horário só fica reservado depois da nossa confirmação." Depois de aprovado, informar o nome em Agenda, Lista de espera, Avisos.
-- [ ] **Liberar o bot:** a ação "Pôr na lista de espera" em Autonomia (o padrão é pedir aprovação).
+- [ ] **Liberar o bot:** a ação "Pôr na lista de espera" em "O que o bot pode fazer" (o padrão é pedir aprovação).
 - [ ] **Saber:** quem nunca conversou pelo WhatsApp não recebe confirmação, lembrete nem aviso de vaga. O texto de privacidade da página ainda fala em confirmação e lembrete pelo WhatsApp e vale revisar.
 
 ## Sprint 3: qualidade do número

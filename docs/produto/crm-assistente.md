@@ -34,28 +34,28 @@ O Assistente nunca é responsável, nem como padrão nem escolhido. Isso vale na
 
 Liberáveis: o dono libera uma a uma. Todas nascem desligadas para o Assistente.
 
-| Ação                    | Rótulo                           |
-| ----------------------- | -------------------------------- |
-| `pessoa.ler`            | Ler pessoas                      |
-| `pessoa.criar`          | Criar pessoas                    |
-| `pessoa.editar`         | Editar pessoas                   |
-| `oportunidade.criar`    | Criar oportunidades              |
-| `oportunidade.mover`    | Mover oportunidades entre etapas |
-| `oportunidade.ganhar`   | Marcar oportunidade como ganha   |
-| `oportunidade.perder`   | Marcar oportunidade como perdida |
-| `atividade.criar`       | Registrar atividades             |
-| `tag.alterar`           | Adicionar e remover tags         |
-| `formulario.gerar_link` | Gerar link de formulário         |
-| `responsavel.atribuir`  | Atribuir responsável             |
+| Ação                    | Rótulo                        |
+| ----------------------- | ----------------------------- |
+| `pessoa.ler`            | Ler leads                     |
+| `pessoa.criar`          | Criar leads                   |
+| `pessoa.editar`         | Editar leads                  |
+| `oportunidade.criar`    | Criar negócios                |
+| `oportunidade.mover`    | Mover negócios entre etapas   |
+| `oportunidade.ganhar`   | Marcar negócio como ganho     |
+| `oportunidade.perder`   | Marcar negócio como perdido   |
+| `atividade.criar`       | Registrar atividades          |
+| `tag.alterar`           | Adicionar e remover etiquetas |
+| `formulario.gerar_link` | Gerar link de formulário      |
+| `responsavel.atribuir`  | Atribuir responsável          |
 
 Proibidas: sempre negadas ao Assistente, mesmo com linha gravada no banco. A tela as mostra só para leitura.
 
 | Ação                | Rótulo                |
 | ------------------- | --------------------- |
-| `pessoa.arquivar`   | Arquivar pessoas      |
-| `pessoa.excluir`    | Excluir pessoas       |
-| `pessoa.mesclar`    | Mesclar pessoas       |
-| `pessoa.anonimizar` | Anonimizar pessoas    |
+| `pessoa.arquivar`   | Arquivar leads        |
+| `pessoa.excluir`    | Excluir leads         |
+| `pessoa.mesclar`    | Mesclar leads         |
+| `pessoa.anonimizar` | Anonimizar leads      |
 | `importar`          | Importar planilhas    |
 | `exportar`          | Exportar dados        |
 | `configurar.*`      | Alterar configurações |

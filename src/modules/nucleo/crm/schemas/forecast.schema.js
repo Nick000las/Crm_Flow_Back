@@ -100,16 +100,13 @@ export const oportunidadesDoForecastQuerySchema = z
 export const dataPrevistaEmLoteBodySchema = z
   .object({
     oportunidadeIds: z
-      .array(z.string().uuid('Id de oportunidade inválido'), {
-        required_error: 'Informe as oportunidades',
-        invalid_type_error: 'Informe as oportunidades',
+      .array(z.string().uuid('Id de negócio inválido'), {
+        required_error: 'Informe os negócios',
+        invalid_type_error: 'Informe os negócios',
       })
-      .min(1, 'Informe ao menos uma oportunidade')
-      .max(
-        LIMITES_FORECAST.IDS_POR_LOTE,
-        `Use no máximo ${LIMITES_FORECAST.IDS_POR_LOTE} oportunidades`,
-      )
-      .refine((ids) => new Set(ids).size === ids.length, 'Não repita oportunidades'),
+      .min(1, 'Informe ao menos um negócio')
+      .max(LIMITES_FORECAST.IDS_POR_LOTE, `Use no máximo ${LIMITES_FORECAST.IDS_POR_LOTE} negócios`)
+      .refine((ids) => new Set(ids).size === ids.length, 'Não repita negócios'),
     dataPrevistaFechamento: z
       .string({
         required_error: 'Informe a data prevista',

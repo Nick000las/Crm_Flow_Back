@@ -169,7 +169,7 @@ function conferirFerramenta({ nome, autonomia }, { no, campo, catalogo, achados 
     achados.avisos.push(
       itemDoFluxo(
         A.FERRAMENTA_NAO_LIBERADA,
-        `"${doCatalogo.titulo}" não está liberada para o bot. Libere em Autonomia para ele usar`,
+        `"${doCatalogo.titulo}" não está liberada para o bot. Libere em "O que o bot pode fazer" para ele usar`,
         onde,
       ),
     );

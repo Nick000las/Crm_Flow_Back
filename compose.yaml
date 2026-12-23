@@ -8,7 +8,7 @@ services:
       - flow_redis:/data
     restart: unless-stopped
   postgres-test:
-    image: postgres:15
+    image: pgvector/pgvector:0.8.2-pg18
     profiles:
       - test
     environment:
@@ -18,12 +18,12 @@ services:
     ports:
       - '127.0.0.1:5433:5432'
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
 
   # Worker da fila de importação do CRM (BullMQ). Não sobe API nem Postgres:
   # o banco é o Neon, vindo do .env.
   worker-crm:
-    image: node:20-slim
+    image: node:22-slim
     working_dir: /app
     # Instala as dependências no volume próprio do worker e sobe o consumidor.
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm worker:crm"
@@ -40,7 +40,7 @@ services:
 
   # Varredura diária dos vínculos de card (Kanban), via `pnpm worker:kanban`.
   worker-kanban:
-    image: node:20-slim
+    image: node:22-slim
     working_dir: /app
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm worker:kanban"
     env_file: .env
@@ -54,7 +54,7 @@ services:
     restart: unless-stopped
   # Worker do atendimento. Neste marco só sobe o esqueleto: as filas entram no B6.
   worker-atendimento:
-    image: node:20-slim
+    image: node:22-slim
     working_dir: /app
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm worker:atendimento"
     env_file: .env

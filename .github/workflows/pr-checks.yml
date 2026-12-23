@@ -1,6 +1,7 @@
 name: PR Checks
 
 on:
+  push:
   pull_request:
     branches:
       - main
@@ -35,8 +36,12 @@ jobs:
         # `neondb_owner`, como no Neon: as migrations 0004 e 0006 dão os GRANTs
         # padrão ao `app_tenant` com `ALTER DEFAULT PRIVILEGES FOR ROLE
         # neondb_owner`, então quem aplica as migrations tem de ser ele.
-        image: pgvector/pgvector:pg15
+        # Mesma versão da produção (deploy/compose.prod.yaml): a base de conhecimento
+        # exige pgvector 0.8+ (migration 0121).
+        image: pgvector/pgvector:0.8.2-pg18
         env:
+          # As colunas são `timestamp` sem fuso: servidor, sessão e Node em UTC.
+          TZ: UTC
           POSTGRES_USER: neondb_owner
           POSTGRES_PASSWORD: tester_password
           POSTGRES_DB: swas_test
@@ -50,6 +55,7 @@ jobs:
 
     # Variáveis de ambiente injetadas no runner
     env:
+      TZ: UTC
       KANBAN_TEST_REDIS_URL: redis://127.0.0.1:6379
       DATABASE_URL: postgresql://neondb_owner:tester_password@localhost:5432/swas_test?schema=public
       # Role `app_tenant`, criado pela migration 0004 (o Postgres efêmero do
@@ -57,8 +63,10 @@ jobs:
       # não é no-op aqui — cria o role de verdade). Faz o gate de isolamento
       # validar o fix de RLS de ponta a ponta, não só em produção.
       TENANT_DATABASE_URL: postgresql://app_tenant:ci_local_dev_only_change_me@localhost:5432/swas_test?schema=public
-      JWT_SECRET: 'chave-mock-para-testes-123'
-      JWT_REFRESH_SECRET: 'chave-mock-para-testes-456'
+      JWT_SECRET: 'segredo-descartavel-do-ci-para-testes-0001'
+      JWT_REFRESH_SECRET: 'segredo-descartavel-do-ci-para-refresh-0002'
+      # 32 bytes em base64, só de teste: canais, mídia e copiloto cifram com ela.
+      CANAL_TOKEN_KEY: 'Y2hhdmUtZGVzY2FydGF2ZWwtZG8tY2ktMzItYnl0ZXM='
 
     steps:
       - name: Checkout do código
@@ -69,10 +77,10 @@ jobs:
         with:
           version: 11.8.0
 
-      - name: Configurar Node.js (20.19+)
+      - name: Configurar Node.js (o pnpm 11 exige 22.13+)
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.x'
           cache: 'pnpm'
 
       - name: Instalar dependências

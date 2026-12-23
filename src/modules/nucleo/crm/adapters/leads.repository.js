@@ -192,6 +192,31 @@ export function buscarLeadsComFiltro(
 }
 
 /**
+ * Destas pessoas, as que existem no tenant fora da lixeira.
+ *
+ * @param {string} tenantId
+ * @param {string[]} ids
+ * @returns {Promise<string[]>}
+ */
+export async function buscarPessoasForaDaLixeira(tenantId, ids) {
+  const linhas = await getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT
+        l.id::text
+      FROM
+        modulo_crm.leads l
+      WHERE
+        l.tenant_id = ${tenantId}::uuid
+        AND l.id = ANY (${ids}::UUID[])
+        AND l.deleted_at IS NULL
+    `,
+  );
+
+  return linhas.map((linha) => linha.id);
+}
+
+/**
  * @param {string} tenantId
  * @param {string[]} ids
  * @param {string[]} ocultos  não vazio

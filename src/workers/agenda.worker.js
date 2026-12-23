@@ -8,6 +8,11 @@ import { clearInterval, setInterval } from 'node:timers';
 import { MODULES } from '#api/modules.js';
 import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
+import {
+  encerrarComErro,
+  iniciarObservabilidade,
+  relatarFalha,
+} from '#core/observabilidade/processo.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import {
   CONSUMIDOR_DO_GOOGLE,
@@ -28,8 +33,6 @@ import {
 } from '#modules/nucleo/atendimento/lista-de-espera/constants.js';
 import { executarRodadaDaListaDeEspera } from '#modules/nucleo/atendimento/lista-de-espera/services/avisos.service.js';
 import { processarEventosDaListaDeEspera } from '#modules/nucleo/atendimento/lista-de-espera/services/consumidor.service.js';
-
-const FAILURE_EXIT_CODE = 1;
 
 /**
  * Entrypoint do worker da agenda: processo separado do HTTP.
@@ -65,7 +68,7 @@ async function rodarConsumidor() {
       console.info(`[agenda] google: ${falhas} falha(s) e ${falhos} falho(s) ao marcar reservas`);
     }
   } catch (erro) {
-    console.error('[agenda] consumidor do Google falhou:', codigoDoErro(erro));
+    relatarFalha(`[agenda] consumidor do Google falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     lendoEventos = false;
   }
@@ -87,7 +90,7 @@ async function rodarSincronizacao() {
       );
     }
   } catch (erro) {
-    console.error('[agenda] sincronização com o Google falhou:', codigoDoErro(erro));
+    relatarFalha(`[agenda] sincronização com o Google falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     sincronizando = false;
   }
@@ -110,7 +113,7 @@ async function rodarConsumidorDosLembretes() {
       console.info(`[agenda] lembretes: ${falhas} falha(s) e ${falhos} falho(s) nos eventos`);
     }
   } catch (erro) {
-    console.error('[agenda] consumidor dos lembretes falhou:', codigoDoErro(erro));
+    relatarFalha(`[agenda] consumidor dos lembretes falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     lendoEventosDosLembretes = false;
   }
@@ -132,7 +135,7 @@ async function rodarLembretes() {
       );
     }
   } catch (erro) {
-    console.error('[agenda] rodada dos lembretes falhou:', codigoDoErro(erro));
+    relatarFalha(`[agenda] rodada dos lembretes falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     rodandoLembretes = false;
   }
@@ -156,7 +159,7 @@ async function rodarConsumidorDaListaDeEspera() {
       console.info(`[agenda] lista de espera: ${falhas} falha(s) e ${falhos} falho(s) nos eventos`);
     }
   } catch (erro) {
-    console.error('[agenda] consumidor da lista de espera falhou:', codigoDoErro(erro));
+    relatarFalha(`[agenda] consumidor da lista de espera falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     lendoEventosDaEspera = false;
   }
@@ -179,14 +182,15 @@ async function rodarListaDeEspera() {
       );
     }
   } catch (erro) {
-    console.error('[agenda] rodada da lista de espera falhou:', codigoDoErro(erro));
+    relatarFalha(`[agenda] rodada da lista de espera falhou: ${codigoDoErro(erro)}`, erro);
   } finally {
     rodandoEspera = false;
   }
 }
 
 async function main() {
-  loadEnv();
+  await iniciarObservabilidade('worker-agenda', loadEnv());
+
   // O consumidor lê a fonte de eventos `agenda` pelo registro dos módulos.
   registrarModulos(MODULES);
 
@@ -234,7 +238,4 @@ async function main() {
   );
 }
 
-main().catch((erro) => {
-  console.error(erro);
-  process.exit(FAILURE_EXIT_CODE);
-});
+main().catch(encerrarComErro);

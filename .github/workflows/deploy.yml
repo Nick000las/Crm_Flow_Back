@@ -1,0 +1,99 @@
+# Deploy manual na VM. Preparação e segredos: docs/deploy-vm.md.
+name: Deploy na VM
+
+on:
+  workflow_dispatch:
+    inputs:
+      back_ref:
+        description: 'Back: branch, tag ou commit'
+        required: true
+        default: main
+      front_ref:
+        description: 'Front: branch, tag ou commit'
+        required: true
+        default: main
+      confirmar:
+        description: 'Digite PUBLICAR para confirmar'
+        required: true
+
+# Um deploy por vez, sem cancelar o que está no meio de uma migration.
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Publicar
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Em Settings > Environments dá para exigir aprovação antes de rodar.
+    environment: production
+    env:
+      # Entradas só por variável: nunca interpoladas dentro do script.
+      BACK_REF: ${{ inputs.back_ref }}
+      FRONT_REF: ${{ inputs.front_ref }}
+      CONFIRMAR: ${{ inputs.confirmar }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+    steps:
+      - name: Conferir confirmação, segredos e referências
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRMAR" != 'PUBLICAR' ]; then
+            echo '::error::Digite PUBLICAR para confirmar.'
+            exit 1
+          fi
+          for nome in DEPLOY_HOST DEPLOY_USER DEPLOY_PATH DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!nome}" ]; then
+              echo "::error::Falta o segredo $nome (docs/deploy-vm.md)."
+              exit 1
+            fi
+          done
+          for ref in "$BACK_REF" "$FRONT_REF"; do
+            if [[ ! "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+              echo '::error::Referência inválida: use letras sem acento, números, ponto, traço e barra.'
+              exit 1
+            fi
+          done
+          if [[ ! "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            echo '::error::DEPLOY_PATH tem de ser um caminho absoluto, sem espaços.'
+            exit 1
+          fi
+
+      - name: Preparar a chave SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy)
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Publicar na VM
+        run: |
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "$DEPLOY_USER@$DEPLOY_HOST" \
+            bash -s -- "$DEPLOY_PATH" "$BACK_REF" "$FRONT_REF" <<'REMOTO'
+          set -euo pipefail
+          atualizar_codigo() {
+            git -C "$1" fetch --prune --tags origin
+            # Branch vem do servidor; tag e commit valem como estão.
+            alvo=$(git -C "$1" rev-parse --verify --quiet "refs/remotes/origin/$2^{commit}" \
+              || git -C "$1" rev-parse --verify "$2^{commit}")
+            git -C "$1" checkout --detach "$alvo"
+          }
+          atualizar_codigo "$1/Crm_Flow_Back" "$2"
+          atualizar_codigo "$1/Crm_Flow_Front" "$3"
+          # </dev/null: o docker não pode consumir o resto deste script.
+          "$1/Crm_Flow_Back/deploy/scripts/atualizar.sh" </dev/null
+          REMOTO
+
+      - name: Apagar a chave SSH
+        if: always()
+        run: rm -f ~/.ssh/deploy

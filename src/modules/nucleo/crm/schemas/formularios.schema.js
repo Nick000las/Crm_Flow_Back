@@ -229,7 +229,7 @@ export const leadDoFormularioParamSchema = z.object({ id: id('Id de lead inváli
 
 // POST /crm/leads/:id/formularios/:formId/link — a oportunidade é só referência.
 export const criarLinkBodySchema = z
-  .object({ oportunidadeId: id('Id de oportunidade inválido').nullable().optional() })
+  .object({ oportunidadeId: id('Id de negócio inválido').nullable().optional() })
   .strict()
   .default({});
 

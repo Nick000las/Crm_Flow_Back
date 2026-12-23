@@ -44,7 +44,7 @@ const expectedUpdatedAt = z
   .datetime({ message: 'Informe uma versão válida', offset: true });
 
 export const oportunidadeParamSchema = z.object({
-  id: z.string({ required_error: 'Informe a oportunidade' }).uuid('Id de oportunidade inválido'),
+  id: z.string({ required_error: 'Informe o negócio' }).uuid('Id de negócio inválido'),
 });
 
 // GET /crm/leads/:id/oportunidades — sem filtro, fora da lixeira.

@@ -43,7 +43,7 @@ export const gravarScoreSchema = z
 export const lerScoreSchema = z
   .object({
     pessoaId: z.string().uuid('Id de pessoa inválido').optional(),
-    oportunidadeId: z.string().uuid('Id de oportunidade inválido').optional(),
+    oportunidadeId: z.string().uuid('Id de negócio inválido').optional(),
   })
   .strict()
   .refine((valor) => Boolean(valor.pessoaId) !== Boolean(valor.oportunidadeId), {

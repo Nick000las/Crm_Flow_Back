@@ -24,6 +24,8 @@ import { loadEnv, parseCorsOrigins } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
 import { registerErrorHandlers } from '#core/errors/error-handler.js';
+import { opcoesDeLogSeguras } from '#core/observabilidade/logger.js';
+import { redigirTexto } from '#core/observabilidade/redacao.js';
 import { assertProvedoresValidos } from '#core/quadros/registro.js';
 import { registerRealtime } from '#core/realtime/socket-server.js';
 import { registrarModulos } from '#core/registry/modules.js';
@@ -345,7 +347,8 @@ async function registrarWebhooks(app, modules, config) {
  * O caminho de uma rota pública carrega segredo (o token do link): o log
  * guarda só `/public/<recurso>` e troca o resto por `[oculto]`. Em
  * `/webhooks`, o segredo vem na query string (`hub.verify_token` da
- * verificação da Meta): o log guarda só o caminho.
+ * verificação da Meta): o log guarda só o caminho. Nas demais, vale a redação
+ * comum (`#core/observabilidade`): busca, telefone, e-mail, CNPJ, token.
  *
  * @param {string} url
  * @returns {string}
@@ -359,11 +362,13 @@ export function urlParaLog(url) {
 
   // S2-G04: o texto digitado na busca do inbox é dado de cliente e não vai para o log.
   if (caminho === PREFIXO_DAS_CONVERSAS && url.includes('?')) {
-    return `${caminho}?${url.split('?')[1].replace(/(^|&)busca=[^&]*/g, '$1busca=[oculto]')}`;
+    return `${caminho}?${redigirTexto(url)
+      .split('?')[1]
+      .replace(/(^|&)busca=[^&]*/g, '$1busca=[oculto]')}`;
   }
 
   if (!caminho.startsWith(`${PREFIXO_PUBLICO}/`)) {
-    return url;
+    return redigirTexto(url);
   }
 
   const [, , recurso, ...resto] = caminho.split('/');
@@ -372,7 +377,7 @@ export function urlParaLog(url) {
 }
 
 /**
- * Liga o serializador de requisição que não grava segredo da URL.
+ * Liga a redação do log e o serializador de requisição que não grava segredo da URL.
  *
  * @param {boolean | object} logger
  * @returns {boolean | object}
@@ -384,7 +389,7 @@ function comUrlSegura(logger) {
 
   const base = logger === true ? {} : /** @type {object} */ (logger);
 
-  return {
+  return opcoesDeLogSeguras({
     ...base,
     serializers: {
       .../** @type {{ serializers?: object }} */ (base).serializers,
@@ -395,7 +400,7 @@ function comUrlSegura(logger) {
         remoteAddress: request.ip,
       }),
     },
-  };
+  });
 }
 
 /** @param {import('#core/types/module.js').Module[]} modules */

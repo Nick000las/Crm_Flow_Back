@@ -311,7 +311,7 @@ function opcaoPedida(opcoes, { status, funilEstagioId }, statusAtual) {
  */
 function garantirDataDeConversao(dataConversao, categoria) {
   if (dataConversao && categoria !== CATEGORIAS_STATUS.GANHO) {
-    throw erroDeValidacao('dataConversao', 'A data de conversão só vale para oportunidade ganha');
+    throw erroDeValidacao('dataConversao', 'A data de conversão só vale para negócio ganho');
   }
 }
 

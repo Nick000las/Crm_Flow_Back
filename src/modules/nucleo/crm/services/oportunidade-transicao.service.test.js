@@ -291,14 +291,14 @@ describe('campos comerciais de /crm/leads', () => {
     expect(() => novaOportunidadeDoLead(OPCOES, { funilEstagioId: 'outro' })).toThrow('uma etapa');
   });
 
-  it('data de conversão só em oportunidade ganha', () => {
-    expect(() => novaOportunidadeDoLead(OPCOES, { dataConversao: AGORA })).toThrow('ganha');
+  it('data de conversão só em negócio ganho', () => {
+    expect(() => novaOportunidadeDoLead(OPCOES, { dataConversao: AGORA })).toThrow('negócio ganho');
 
     expect(novaOportunidadeDoLead(OPCOES, { status: 'ganho', dataConversao: ANTES }).ganhaEm).toBe(
       ANTES,
     );
 
-    expect(() => editar({ dataConversao: AGORA })).toThrow('ganha');
+    expect(() => editar({ dataConversao: AGORA })).toThrow('negócio ganho');
     expect(editar({ status: 'ganho', dataConversao: ANTES }).mudancas.won_at).toBe(ANTES);
   });
 

@@ -55,7 +55,7 @@ const NOME_DA_LISTA = Object.freeze({
   [TIPOS_LISTA.FONTE_LEAD]: 'Origem',
   [TIPOS_LISTA.MOTIVO_PERDA]: 'Motivo da perda',
   [TIPOS_LISTA.TIPO_ATIVIDADE]: 'Tipo de atividade',
-  [TIPOS_LISTA.TAG]: 'Tags',
+  [TIPOS_LISTA.TAG]: 'Etiquetas',
 });
 
 const KEY_PADRAO = 'opcao';

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LIMITES_DA_LEITURA_DE_DOCUMENTO as LIMITES, MARCAS_DO_DOCUMENTO } from './constants.js';
-import { lerDocumento, limparTextoDoDocumento, semLeituraDeDocumento } from './leitura.js';
+import { lerDocumento, limparTextoDoDocumento } from './leitura.js';
 
 const CPF = '529.982.247-25';
 const TETO_POR_MENSAGEM = 2_000;
@@ -64,16 +64,5 @@ describe('lerDocumento', () => {
 
   it('só espaços: sem leitura', () => {
     expect(lerDocumento({ texto: ' \n\n ', paginas: 1 })).toBeNull();
-  });
-});
-
-describe('semLeituraDeDocumento', () => {
-  it('devolve só o que o cliente escreveu', () => {
-    const { textoDoBot } = lerDocumento({ texto: 'cláusula de cancelamento', paginas: 1 });
-
-    expect(semLeituraDeDocumento(`segue o contrato\n${textoDoBot}`)).toBe('segue o contrato');
-    expect(semLeituraDeDocumento(textoDoBot)).toBeNull();
-    expect(semLeituraDeDocumento('oi')).toBe('oi');
-    expect(semLeituraDeDocumento(null)).toBeNull();
   });
 });

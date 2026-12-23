@@ -86,7 +86,7 @@ const EVENTOS_DA_SITUACAO = Object.freeze({
 });
 
 const naoEncontrado = () => erroNaoEncontrado(MENSAGENS_ORCAMENTO.NAO_ENCONTRADO);
-const negocioNaoEncontrado = () => erroNaoEncontrado('Oportunidade não encontrada');
+const negocioNaoEncontrado = () => erroNaoEncontrado('Negócio não encontrado');
 
 /**
  * 409 com `details.motivo` (o front decide pelo código).

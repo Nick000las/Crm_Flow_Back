@@ -82,7 +82,7 @@ const CAMPOS_NO_HISTORICO = Object.freeze({
   title: 'tituloOportunidade',
 });
 
-const naoEncontrada = () => erroNaoEncontrado('Oportunidade não encontrada');
+const naoEncontrada = () => erroNaoEncontrado('Negócio não encontrado');
 
 /** @param {Record<string, any>} lead */
 function garantirPessoaEditavel(lead) {
@@ -98,7 +98,7 @@ function garantirAtiva(deal) {
   }
 
   if (deal.archived_at) {
-    throw erroDeConflito('oportunidade', 'Restaure a oportunidade antes de alterá-la');
+    throw erroDeConflito('oportunidade', 'Restaure o negócio antes de alterá-lo');
   }
 }
 
@@ -111,7 +111,7 @@ function garantirStatusEsperado(deal, statusEsperado) {
     return;
   }
 
-  const mensagem = 'Esta oportunidade mudou de etapa enquanto era atualizada';
+  const mensagem = 'Este negócio mudou de etapa enquanto era atualizado';
 
   throw new AppError({
     statusCode: HTTP_STATUS.CONFLICT,
@@ -288,7 +288,7 @@ export async function atualizarLeadComOportunidade(
                 return null;
               }
 
-              throw erroDeConflito('oportunidade', 'A oportunidade desta pessoa não está visível');
+              throw erroDeConflito('oportunidade', 'O negócio desta pessoa não está visível');
             }
 
             const plano = planejarEdicaoDoLead(
@@ -924,8 +924,7 @@ export async function editarOportunidade(tenantId, id, dados, usuarioId, { papel
         dados.expectedUpdatedAt &&
         new Date(dados.expectedUpdatedAt).getTime() !== new Date(deal.updated_at).getTime()
       ) {
-        const mensagem =
-          'Esta oportunidade foi alterada por outra pessoa. Carregue a versão atual.';
+        const mensagem = 'Este negócio foi alterado por outra pessoa. Carregue a versão atual.';
 
         throw new AppError({
           statusCode: HTTP_STATUS.CONFLICT,

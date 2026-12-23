@@ -297,8 +297,7 @@ export function listarConversasVencidas(tenantId, { limite, ...filtro }) {
  * com conteúdo. Os contatos são travados primeiro (a entrada também começa por eles) e o vencimento é
  * conferido de novo sob a trava: a conversa que recebeu mensagem desde a listagem fica com o texto.
  *
- * O id da Meta (`external_id`) também sai: ele traz o telefone codificado, e nenhum status nem
- * reenvio chega para mensagem deste tempo.
+ * `mensagens` conta todas as das conversas limpas, como a simulação.
  *
  * @param {string} tenantId
  * @param {{ id: string, contatoId: string }[]} conversas
@@ -349,14 +348,17 @@ export function anonimizarConversasVencidas(tenantId, conversas, filtro) {
 
       await limparConversas(tx, tenantId, ids, { em: filtro.agora });
 
-      const mensagens = await tx.$executeRaw`
-        UPDATE modulo_atendimento.mensagens m
-        SET
-          external_id = NULL
-        WHERE
-          m.tenant_id = ${tenantId}::uuid
-          AND m.conversa_id = ANY (${ids}::UUID[])
-      `;
+      const [{ mensagens }] = /** @type {{ mensagens: number }[]} */ (
+        await tx.$queryRaw`
+          SELECT
+            count(*)::int AS mensagens
+          FROM
+            modulo_atendimento.mensagens m
+          WHERE
+            m.tenant_id = ${tenantId}::uuid
+            AND m.conversa_id = ANY (${ids}::UUID[])
+        `
+      );
 
       const semConteudo = /** @type {{ id: string }[]} */ (
         await tx.$queryRaw`

@@ -6,6 +6,7 @@
 import { Prisma } from '@prisma/client';
 
 import { getTenantClient } from '#core/db/tenantClient.js';
+import { ORIGENS_DA_LEITURA } from '#modules/nucleo/atendimento/imagens/constants.js';
 
 import { ESPERA_DA_TRANSCRICAO, MOTIVOS_DA_RODADA, TIPOS_EXTERNOS_DA_META } from '../constants.js';
 import {
@@ -19,7 +20,7 @@ import {
  * ou no PDF (S3-F04) que o bot entendeu (S2-D05), a leitura (já mascarada, entre marcas de dado) depois
  * da legenda. Mídia sem leitura (recurso desligado, limite, falha) fica como sempre: só a legenda.
  */
-const LEITURA_DA_IMAGEM = Prisma.sql`(
+const leituraDaMensagem = (filtro = Prisma.empty) => Prisma.sql`(
   SELECT
     l.texto_do_bot
   FROM
@@ -27,12 +28,24 @@ const LEITURA_DA_IMAGEM = Prisma.sql`(
   WHERE
     l.tenant_id = m.tenant_id
     AND l.mensagem_id = m.id
-    AND l.estado = 'lida'
+    AND l.estado = 'lida' ${filtro}
 )`;
-const TEXTO_DA_MENSAGEM = Prisma.sql`COALESCE(
-  NULLIF(btrim(concat_ws(chr(10), NULLIF(btrim(m.conteudo), ''), ${LEITURA_DA_IMAGEM})), ''),
+const LEITURA_DA_IMAGEM = leituraDaMensagem();
+/** @param {Prisma.Sql} leitura */
+const textoCom = (leitura) => Prisma.sql`COALESCE(
+  NULLIF(btrim(concat_ws(chr(10), NULLIF(btrim(m.conteudo), ''), ${leitura})), ''),
   NULLIF(btrim(m.transcricao), '')
 )`;
+const TEXTO_DA_MENSAGEM = textoCom(LEITURA_DA_IMAGEM);
+/**
+ * O mesmo sem o texto do PDF: é por aqui que passam as regras que reagem a palavras (transbordo,
+ * irritação, assunto bloqueado, busca na base, lacuna). Um contrato que cita "processo" ou
+ * "cancelamento" não é o cliente pedindo isso. Quem separa é a origem gravada da leitura, nunca as
+ * marcas do texto: o cliente pode digitar uma marca igual e tudo que ele escreveu continua valendo.
+ */
+const TEXTO_DO_CLIENTE = textoCom(
+  leituraDaMensagem(Prisma.sql`AND l.origem <> ${ORIGENS_DA_LEITURA.DOCUMENTO}`),
+);
 /** A mensagem tem leitura (de imagem ou de documento) entrando no prompt (a fonte `imagem` da auditoria). */
 const TEM_LEITURA_DE_IMAGEM = Prisma.sql`(${LEITURA_DA_IMAGEM} IS NOT NULL)`;
 
@@ -43,7 +56,7 @@ const TEM_LEITURA_DE_IMAGEM = Prisma.sql`(${LEITURA_DA_IMAGEM} IS NOT NULL)`;
  *
  * @typedef {{
  *   mensagem: { id: string, conversaId: string, direcao: string, tipo: string,
- *               texto: string | null },
+ *               texto: string | null, textoDoCliente?: string | null },
  *   conversa: { id: string, canalId: string, status: string, modoIa: string,
  *               leadId: string | null, janelaExpiraEm: Date | null },
  *   ultimaSaidaManual: boolean,
@@ -84,6 +97,7 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
           m.direcao,
           m.tipo,
           ${TEXTO_DA_MENSAGEM} AS texto,
+          ${TEXTO_DO_CLIENTE} AS "textoDoCliente",
           v.id::text AS "conversaId",
           v.canal_id::text AS "canalId",
           v.status,
@@ -233,6 +247,7 @@ export function lerSituacaoDaRodada(tenantId, mensagemId) {
         direcao: linha.direcao,
         tipo: linha.tipo,
         texto: linha.texto,
+        textoDoCliente: linha.textoDoCliente,
       },
       conversa: {
         id: linha.conversaId,

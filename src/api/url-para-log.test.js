@@ -21,8 +21,14 @@ describe('urlParaLog', () => {
     expect(urlParaLog('/webhooksx?x=1')).toBe('/webhooksx?x=1');
   });
 
-  it('as outras rotas saem como vieram', () => {
-    expect(urlParaLog('/crm/leads?busca=ana')).toBe('/crm/leads?busca=ana');
+  it('nas outras rotas some o dado de cliente e fica o resto', () => {
+    expect(urlParaLog('/crm/leads?busca=ana&pagina=2')).toBe('/crm/leads?busca=[oculto]&pagina=2');
+    expect(urlParaLog('/crm/cnpj/11222333000181')).toBe('/crm/cnpj/[oculto]');
+
+    expect(urlParaLog('/crm/leads/0b6f1d2e-1111-4222-8333-123456789012')).toBe(
+      '/crm/leads/0b6f1d2e-1111-4222-8333-123456789012',
+    );
+
     expect(urlParaLog('/publicar')).toBe('/publicar');
   });
 

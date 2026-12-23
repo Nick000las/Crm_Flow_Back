@@ -145,14 +145,14 @@ export async function oportunidadeDoPedido({ tenantId, papel }, { oportunidadeId
     const deal = await buscarOportunidade(tenantId, oportunidadeId);
 
     if (!deal || (pessoaId && deal.lead_id !== pessoaId)) {
-      throw erroNaoEncontrado('Oportunidade não encontrada');
+      throw erroNaoEncontrado('Negócio não encontrado');
     }
 
     return deal;
   }
 
   if (!pessoaId) {
-    throw erroNaoEncontrado('Oportunidade não encontrada');
+    throw erroNaoEncontrado('Negócio não encontrado');
   }
 
   await garantirPessoaVisivel(tenantId, pessoaId, papel);

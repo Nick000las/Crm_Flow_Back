@@ -29,7 +29,7 @@ export const PONTUACAO_DA_CONVERSA = Object.freeze({
 
 export const MENSAGENS_DA_PONTUACAO_DA_CONVERSA = Object.freeze({
   SOMENTE_BOT: 'A pontuação da conversa só é gravada pelo atendimento.',
-  PEDIR_PESSOA_OU_OPORTUNIDADE: 'Informe a pessoa ou a oportunidade.',
+  PEDIR_PESSOA_OU_OPORTUNIDADE: 'Informe a pessoa ou o negócio.',
   MUITOS_IDS: `Consulte no máximo ${PONTUACAO_DA_CONVERSA.CONSULTA_EM_LOTE} pessoas por vez.`,
   IDS_INVALIDOS: 'Envie ids de pessoa válidos, separados por vírgula.',
 });

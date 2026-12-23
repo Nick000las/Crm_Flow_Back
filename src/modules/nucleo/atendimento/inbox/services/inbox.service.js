@@ -625,6 +625,7 @@ function mensagemDaResposta(linha) {
     midia: midiaDaMensagem(linha),
     // S2-D04: o PDF do orçamento que o bot enviou (o rótulo 'Orçamento nº X enviado').
     orcamentoEnviado: linha.orcamentoNumero ? { numero: Number(linha.orcamentoNumero) } : null,
+    temFonte: Boolean(linha.temFonte),
     ofensiva: Boolean(linha.ofensivaEm),
     ofensivaEm: linha.ofensivaEm ?? null,
     autor: autorDaMensagem(linha),

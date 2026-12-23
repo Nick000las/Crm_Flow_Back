@@ -4,7 +4,7 @@
  */
 /* eslint-disable no-magic-numbers -- posições e tamanhos fixos dos formatos ZIP e PDF da amostra */
 import { Buffer } from 'node:buffer';
-import { deflateRawSync } from 'node:zlib';
+import { constants, deflateRawSync } from 'node:zlib';
 
 const ESPACO_DO_OFFSET = 10;
 const ZIP = Object.freeze({
@@ -66,6 +66,46 @@ export function pdfDeTeste(paginas, { trailer = '' } = {}) {
   saida += `trailer\n<< /Size ${objetos.length + 1} /Root 1 0 R ${trailer} >>\nstartxref\n${xref}\n%%EOF\n`;
 
   return Buffer.from(saida, 'latin1');
+}
+
+/**
+ * PDF-bomba: uma página cujo conteúdo comprimido (cerca de 1 KB por MB) vira `megabytes` de espaços.
+ * O bloco de 1 MB é comprimido uma vez e repetido, então montar a amostra não gasta a memória dela.
+ *
+ * @param {number} megabytes
+ */
+export function pdfBomba(megabytes) {
+  const mb = 1024 * 1024;
+  const espaco = 0x20;
+  const bloco = deflateRawSync(Buffer.alloc(mb, espaco), {
+    level: 9,
+    finishFlush: constants.Z_FULL_FLUSH,
+  });
+  // Adler-32 de n bytes iguais, pela soma da progressão.
+  const n = BigInt(megabytes * mb);
+  const modulo = 65_521n;
+  const a = (1n + n * BigInt(espaco)) % modulo;
+  const b = (n + BigInt(espaco) * ((n * (n + 1n)) / 2n)) % modulo;
+  const adler = Buffer.alloc(4);
+
+  adler.writeUInt32BE(Number(b * 65_536n + a));
+
+  const fluxo = Buffer.concat([
+    Buffer.from([0x78, 0xda]),
+    ...Array.from({ length: megabytes }, () => bloco),
+    Buffer.from([0x03, 0x00]),
+    adler,
+  ]);
+  const comeco = [
+    '%PDF-1.4',
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents 4 0 R /Resources << >> >>\nendobj',
+    `4 0 obj\n<< /Filter /FlateDecode /Length ${fluxo.length} >>\nstream\n`,
+  ].join('\n');
+  const fim = '\nendstream\nendobj\ntrailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n';
+
+  return Buffer.concat([Buffer.from(comeco), fluxo, Buffer.from(fim)]);
 }
 
 /** PDF com o dicionário `/Encrypt` do manipulador padrão: o pdf.js pede senha. */

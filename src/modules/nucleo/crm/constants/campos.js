@@ -153,7 +153,7 @@ export const CAMADA_2_METADADOS = Object.freeze({
   probabilidade_fechamento: { label: 'Probabilidade de fechamento', tipo: 'numero' },
   data_prevista_fechamento: { label: 'Data prevista de fechamento', tipo: 'data' },
   motivo_perda: { label: 'Motivo da perda', tipo: 'selecao', lista: TIPOS_LISTA.MOTIVO_PERDA },
-  lead_score: { label: 'Lead score', tipo: 'numero' },
+  lead_score: { label: 'Pontuação', tipo: 'numero' },
   proximo_followup: { label: 'Próximo follow-up', tipo: 'data' },
   // M15: opções fixas (categorias da lei, não lista do tenant); `somenteLeitura`
   // = o back grava, o payload não muda (o front trava no formulário).
@@ -208,7 +208,7 @@ export const CAMPOS_CAMADA_1 = Object.freeze([
   },
   {
     chave: 'tags',
-    label: 'Tags',
+    label: 'Etiquetas',
     tipo: 'selecao_multipla',
     obrigatorio: false,
     ordem: 5,

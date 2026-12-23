@@ -13,6 +13,7 @@ import { configurarArmazenamento } from '#core/armazenamento/armazenamento.js';
 import { loadEnv } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { limparEventosProcessados, sincronizarConsumidores } from '#core/eventos/eventos.js';
+import { encerrarComErro, iniciarObservabilidade } from '#core/observabilidade/processo.js';
 import { criarConexaoRedis } from '#core/queue/connection.js';
 import { registrarModulos } from '#core/registry/modules.js';
 import {
@@ -66,8 +67,6 @@ import {
  * gancho de cada módulo roda aqui, por isso o processo registra os módulos e
  * configura o armazenamento (a mídia do atendimento sai pelo provedor).
  */
-
-const FAILURE_EXIT_CODE = 1;
 
 /** Job agendado da fila de manutenção → o que roda e como sai no log. */
 const JOBS_DE_MANUTENCAO = Object.freeze({
@@ -124,6 +123,8 @@ async function processarAnonimizacoes() {
 
 async function main() {
   const config = loadEnv();
+
+  await iniciarObservabilidade('worker-crm', config);
 
   // A limpeza de eventos lê cada fonte pelo módulo dono (`Module.fonteDeEventos`),
   // e as pendências de anonimização chamam o gancho de cada módulo.
@@ -194,7 +195,7 @@ async function main() {
   });
 
   cnpj.on('failed', (job, erro) =>
-    console.error(`[crm-cnpj] lead ${job?.data.leadId} falhou:`, erro.message),
+    console.error(`[crm-cnpj] lead ${job?.data.leadId} falhou:`, erro),
   );
 
   cnpj.on('error', (erro) => console.error('[crm-cnpj] erro de conexão:', erro));
@@ -217,15 +218,19 @@ async function main() {
     await disconnectDatabase();
   };
 
-  process.once('SIGINT', () => void encerrar());
-  process.once('SIGTERM', () => void encerrar());
+  // Os agendamentos e as filas deixam conexões Redis abertas, que seguram o processo de pé.
+  // Depois do fechamento normal (que espera o job em andamento), sai de vez.
+  const sair = () =>
+    void encerrar()
+      .catch((erro) => console.error(erro))
+      .finally(() => process.exit(0));
+
+  process.once('SIGINT', sair);
+  process.once('SIGTERM', sair);
 
   console.info(
     `[crm] aguardando jobs nas filas "${IMPORT_FILA}", "${MANUTENCAO_FILA}" e "${CNPJ_FILA}"`,
   );
 }
 
-main().catch((erro) => {
-  console.error(erro);
-  process.exit(FAILURE_EXIT_CODE);
-});
+main().catch(encerrarComErro);

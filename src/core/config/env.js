@@ -170,6 +170,11 @@ const envSchema = z
     // onde getTenantClient() conecta pra RLS ser garantia real do Postgres.
     TENANT_DATABASE_URL: z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH).optional(),
     FRONTEND_URL: z.string().url().optional(),
+    // Monitoramento de erros (Sentry ou compatível). Sem ela, nada é enviado.
+    SENTRY_DSN: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z.string().url('SENTRY_DSN deve ser uma URL').optional(),
+    ),
     // Formulários (FM2): chave AES-256 do link guardado, 32 bytes em base64.
     // Opcional no bootstrap: sem ela, só gerar link responde 503.
     FORMS_TOKEN_KEY: chaveOpcional('FORMS_TOKEN_KEY'),

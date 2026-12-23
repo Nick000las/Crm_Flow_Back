@@ -12,6 +12,7 @@ import { HTTP_STATUS } from '#shared/constants/index.js';
 import { reconciliarTenant } from '../crm/services/reconcile.service.js';
 import { AGENDA_FEATURES, MODULO_AGENDA } from './constants.js';
 import { definirExpediente } from './services/expediente.service.js';
+import { entrarNaListaDeEspera } from './services/lista-de-espera.service.js';
 import { criarRecurso } from './services/recursos.service.js';
 import { criarServico, definirRecursosDoServico } from './services/servicos.service.js';
 
@@ -19,7 +20,7 @@ import { criarServico, definirRecursosDoServico } from './services/servicos.serv
  * S2-B08 no banco (CRM_DB_TESTS=1): as rotas da equipe sobre o C14 (listar por pessoa, agendar,
  * cancelar e remarcar), com a visibilidade da pessoa (funil oculto ao operador vira 404), o
  * isolamento entre tenants, a atividade na linha do tempo (melhor esforço), a idempotência e o
- * horário ocupado.
+ * horário ocupado. A lista de espera segue a mesma visibilidade.
  *
  * GRAVA no banco de `DATABASE_URL` (tenants SMOKE, apagados no fim).
  */
@@ -340,6 +341,37 @@ rodar('reservas da equipe na ficha da pessoa (CRM_DB_TESTS=1)', { timeout: TIMEO
         agendar({ pessoaId: pessoaOcultaId, inicio: emDias(5), chaveDeIdempotencia: 'oculta-1' }),
         HTTP_STATUS.CREATED,
       );
+
+      // Lista de espera (S3-B02): a entrada da pessoa oculta não aparece nem conta, e não sai da lista.
+      const naEspera = async (id) =>
+        (
+          await entrarNaListaDeEspera(tenantId, {
+            pessoaId: id,
+            servicoId: servico.id,
+            dataDe: emDias(8).slice(0, 10),
+            origem: 'equipe',
+            chaveDeIdempotencia: randomUUID(),
+          })
+        ).entrada.id;
+      const visivel = await naEspera(pessoaId);
+      const oculta = await naEspera(pessoaOcultaId);
+      const espera = async (opcoes, extra = '') => {
+        const dados = await ok(
+          chamar('GET', `/agenda/lista-de-espera?porPagina=1${extra}`, undefined, opcoes),
+        );
+
+        return { total: dados.total, ids: dados.itens.map((item) => item.id) };
+      };
+      const remover = (id, opcoes) =>
+        chamar('POST', `/agenda/lista-de-espera/${id}/remover`, undefined, opcoes);
+
+      expect(await espera(operador)).toEqual({ total: 1, ids: [visivel] });
+      expect(await espera(operador, '&pagina=2')).toEqual({ total: 1, ids: [] });
+      expect(await espera()).toEqual({ total: 2, ids: [oculta] });
+      expect((await remover(oculta, operador)).status).toBe(HTTP_STATUS.NOT_FOUND);
+      expect(await espera()).toEqual({ total: 2, ids: [oculta] });
+      expect((await ok(remover(visivel, operador))).mudou).toBe(true);
+      expect((await ok(remover(oculta))).mudou).toBe(true);
 
       expect((await lista(pessoaOcultaId, operador)).status).toBe(HTTP_STATUS.NOT_FOUND);
 

@@ -40,7 +40,7 @@ export const atorSchema = z.object({
 
 export const idDaPessoaSchema = uuid('Id de pessoa inválido');
 export const idDoTenantSchema = uuid('Id de tenant inválido');
-export const idDaOportunidadeSchema = uuid('Id de oportunidade inválido');
+export const idDaOportunidadeSchema = uuid('Id de negócio inválido');
 export const idDoFormularioSchema = uuid('Id de formulário inválido');
 
 const telefone = z
@@ -187,7 +187,7 @@ export const registrarAtividadeSchema = criarAtividadeBodySchema
   .strict();
 
 export const gerarLinkSchema = z
-  .object({ oportunidadeId: uuid('Id de oportunidade inválido').optional() })
+  .object({ oportunidadeId: uuid('Id de negócio inválido').optional() })
   .strict()
   .default({});
 

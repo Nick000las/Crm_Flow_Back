@@ -65,7 +65,7 @@ conversa e, no caso do bot, na auditoria da ferramenta (C13).
   legenda do modelo (nome e legenda do arquivo são dado, nunca instrução).
 - Envio pelo caminho normal do C9 (`enviarMensagem`: fila, adaptador, janela de 24 h). Janela
   fechada: falha `fora_da_janela`, com texto em linguagem natural para quem aprova.
-- Desligada por padrão por tenant. **Autonomia padrão e máxima: "Pede minha aprovação"
+- Desligada por padrão por tenant. **Nível padrão e máximo: "Pede minha aprovação"
   (sombra).** Decisão: mensagem enviada ao cliente é irreversível, o piloto roda em sombra e um
   arquivo errado (tabela interna, preço antigo) custa caro. Para liberar "Faz sozinho" no futuro
   basta mudar `reversivel` e `autonomiaMaxima` em `enviar-arquivo.ferramenta.js`, depois de ter

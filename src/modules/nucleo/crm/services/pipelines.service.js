@@ -432,7 +432,7 @@ function garantirOrigemSemConcorrente(id, pipelines, origemId) {
   if (concorrente) {
     throw erroDeValidacao(
       'automacao.origemId',
-      `O funil "${concorrente.nome}" já cria um card ao ganhar "${origem.nome}": com os dois ligados, cada venda ganha criaria dois cards. Desligue a automação de "${concorrente.nome}" ou escolha outro funil de origem`,
+      `O funil "${concorrente.nome}" já cria um negócio ao ganhar "${origem.nome}": com os dois ligados, cada venda ganha criaria dois negócios. Desligue a automação de "${concorrente.nome}" ou escolha outro funil de origem`,
     );
   }
 }
@@ -536,7 +536,7 @@ export async function atualizarPipeline(
 /** Por que um pipeline não pode ser apagado. */
 const BLOQUEIOS_DE_EXCLUSAO = Object.freeze({
   padrao: 'O funil padrão não pode ser excluído',
-  em_uso: 'Este funil tem oportunidades: desative em vez de excluir',
+  em_uso: 'Este funil tem negócios: desative em vez de excluir',
   origem: 'Outro funil nasce deste: mude a automação dele antes',
 });
 

@@ -129,7 +129,7 @@ registrarRegra({
           porQue:
             'O bot não consegue montar nem enviar o orçamento: a rotina vai travar nesse passo.',
           comoCorrigir:
-            'Em Autonomia, libere a ação de orçamento ("Pede minha aprovação" é o mais seguro) ou desative a rotina.',
+            'Em "O que o bot pode fazer", libere a ação de orçamento ("Pede minha aprovação" é o mais seguro) ou desative a rotina.',
           onde: ondeDaRotina(rotina),
         },
       ];
@@ -222,7 +222,7 @@ registrarRegra({
           porQue:
             'O bot nunca vai conseguir usar essa ação nessa rotina: o passo não será cumprido.',
           comoCorrigir:
-            'Em Autonomia, libere a ação ("Pede minha aprovação" é o mais seguro) ou tire-a da rotina.',
+            'Em "O que o bot pode fazer", libere a ação ("Pede minha aprovação" é o mais seguro) ou tire-a da rotina.',
           onde: ondeDaRotina(rotina),
         })),
     );
@@ -266,10 +266,10 @@ registrarRegra({
               oQue: `A rotina "${aprox(rotina.titulo)}" deixa "${definicao.titulo}" em "Faz sozinho", mas o limite dessa ação é "Pede minha aprovação".`,
               porQue: doTipo
                 ? 'Essa ação sempre pede aprovação, em qualquer rotina. A rotina nunca a fará sozinha.'
-                : 'A rotina só pode restringir a autonomia, nunca liberar mais que a tela Autonomia. A ação continuará pedindo aprovação.',
+                : 'A rotina só pode restringir a autonomia, nunca liberar mais do que está em "O que o bot pode fazer". A ação continuará pedindo aprovação.',
               comoCorrigir: doTipo
                 ? 'Troque a autonomia dessa ação na rotina para "Pede minha aprovação".'
-                : 'Em Autonomia, escolha "Faz sozinho" para a ação, ou troque na rotina para "Pede minha aprovação".',
+                : 'Em "O que o bot pode fazer", escolha "Faz sozinho" para a ação, ou troque na rotina para "Pede minha aprovação".',
               onde: ondeDaRotina(rotina),
             },
           ];
@@ -402,7 +402,7 @@ registrarRegra({
         oQue: `A ação "${ferramenta.titulo}" está liberada, mas não há teto de desconto definido.`,
         porQue: 'Sem teto, nenhum desconto passa: o bot recusa todo pedido de desconto dessa ação.',
         comoCorrigir:
-          'Em Autonomia, defina o teto de desconto (use 0 para não dar desconto) ou volte a ação para "Nunca faz".',
+          'Em "O que o bot pode fazer", defina o teto de desconto (use 0 para não dar desconto) ou volte a ação para "Nunca faz".',
         onde: ondeDaFerramenta(ferramenta.nome, ferramenta.titulo),
       }));
   },
@@ -465,7 +465,8 @@ registrarRegra({
         chaveDoItem: 'geografia',
         oQue: 'A regra geográfica está ligada, mas a lista de cidades atendidas está vazia.',
         porQue: 'Sem cidades, o bot não sabe onde a empresa atende.',
-        comoCorrigir: 'Em Políticas, informe ao menos uma cidade ou desligue a regra geográfica.',
+        comoCorrigir:
+          'Em "Sobre a empresa", informe ao menos uma cidade ou desligue "Atender só algumas cidades".',
         onde: { tela: TELAS.POLITICAS, itemId: 'geografia', itemNome: 'Regra geográfica' },
       },
     ];
@@ -491,7 +492,7 @@ registrarRegra({
         porQue:
           'Cliente de fora das cidades atendidas pode receber o convite da rotina, contra a política.',
         comoCorrigir:
-          'Em Políticas, ligue o convite para visita presencial, ou tire o convite da rotina.',
+          'Em "Sobre a empresa", ligue o convite para visita presencial, ou tire o convite da rotina.',
         onde: ondeDaRotina(rotina),
       }));
   },
@@ -515,7 +516,8 @@ registrarRegra({
         chaveDoItem: 'observacao',
         oQue: 'O modo observação está ligado.',
         porQue: 'Enquanto estiver ligado, o bot não responde nem age: só registra o que faria.',
-        comoCorrigir: 'Em Autonomia, desligue o modo observação quando quiser que o bot atenda.',
+        comoCorrigir:
+          'Em "O que o bot pode fazer", desligue o modo observação quando quiser que o bot atenda.',
         onde: { tela: TELAS.AUTONOMIA, itemId: 'observacao', itemNome: 'Modo observação' },
       },
     ];

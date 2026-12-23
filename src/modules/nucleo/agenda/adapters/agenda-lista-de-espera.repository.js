@@ -203,13 +203,40 @@ export function buscarAtivaIgual(tenantId, pedido) {
 }
 
 /**
- * A tela da equipe: uma página das entradas, as mais novas primeiro, com o total.
+ * As pessoas com entrada no estado pedido (ou em qualquer um), para conferir quem o papel enxerga.
  *
  * @param {string} tenantId
- * @param {{ estado: string | null, limite: number, deslocamento: number }} filtro
+ * @param {string | null} estado
+ * @returns {Promise<string[]>}
+ */
+export async function listarPessoasDasEntradas(tenantId, estado) {
+  const linhas = await getTenantClient(
+    tenantId,
+    (tx) => tx.$queryRaw`
+      SELECT DISTINCT
+        pessoa_id::text
+      FROM
+        modulo_agenda.lista_de_espera
+      WHERE
+        tenant_id = ${tenantId}::uuid
+        AND (
+          ${estado}::text IS NULL
+          OR estado = ${estado}
+        )
+    `,
+  );
+
+  return linhas.map((linha) => linha.pessoa_id);
+}
+
+/**
+ * A tela da equipe: uma página das entradas das pessoas dadas, as mais novas primeiro, com o total.
+ *
+ * @param {string} tenantId
+ * @param {{ estado: string | null, pessoaIds: string[], limite: number, deslocamento: number }} filtro
  * @returns {Promise<{ itens: EntradaRow[], total: number }>}
  */
-export function listarEntradas(tenantId, { estado, limite, deslocamento }) {
+export function listarEntradas(tenantId, { estado, pessoaIds, limite, deslocamento }) {
   return getTenantClient(tenantId, async (tx) => {
     const itens = await tx.$queryRaw`
       SELECT
@@ -218,6 +245,7 @@ export function listarEntradas(tenantId, { estado, limite, deslocamento }) {
         ${FONTE}
       WHERE
         e.tenant_id = ${tenantId}::uuid
+        AND e.pessoa_id = ANY (${pessoaIds}::UUID[])
         AND (
           ${estado}::text IS NULL
           OR e.estado = ${estado}
@@ -237,6 +265,7 @@ export function listarEntradas(tenantId, { estado, limite, deslocamento }) {
         modulo_agenda.lista_de_espera
       WHERE
         tenant_id = ${tenantId}::uuid
+        AND pessoa_id = ANY (${pessoaIds}::UUID[])
         AND (
           ${estado}::text IS NULL
           OR estado = ${estado}

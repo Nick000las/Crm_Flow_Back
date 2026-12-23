@@ -43,7 +43,8 @@ export const autonomiaBodySchema = z
       [AUTONOMIAS.DESLIGADO, AUTONOMIAS.BLOQUEADO, AUTONOMIAS.SOMBRA, AUTONOMIAS.AUTONOMO],
       {
         errorMap: () => ({
-          message: 'Escolha "Nunca faz", "Bloqueado", "Pede minha aprovação" ou "Faz sozinho"',
+          message:
+            'Escolha "Nunca faz", "Passa para a equipe", "Pede minha aprovação" ou "Faz sozinho"',
         }),
       },
     ),
