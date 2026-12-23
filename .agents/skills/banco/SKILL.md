@@ -15,7 +15,7 @@ description: Migrations, schema Prisma, tabelas novas, RLS e grants. Usar ao cri
 - Faça a migration funcionar com a versão anterior do código: o deploy migra antes de trocar os serviços.
 - Comece com um comentário: tarefa, o que muda e as decisões.
 - Tabela do núcleo (`public`) também muda em `prisma/schema.prisma`; depois rode `pnpm db:generate`. Tabela `modulo_*` é só SQL.
-- Configuração padrão por empresa entra por `reconciliar` do módulo, não por migration.
+- Configuração padrão por empresa entra por `reconciliar` do módulo, não por migration; se vale só para empresa nova, por `aoCriarTenant`.
 
 Toda tabela com dado de empresa:
 

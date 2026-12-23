@@ -2,9 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { registrarModulos } from '#core/registry/modules.js';
 
-import { avisarFeaturesLigadas, reconciliarModulos } from './reconcile.js';
+import { avisarFeaturesLigadas, avisarTenantCriado, reconciliarModulos } from './reconcile.js';
 
-const crm = { key: 'crm', reconciliar: vi.fn(), aoLigarFeatures: vi.fn() };
+const crm = {
+  key: 'crm',
+  reconciliar: vi.fn(),
+  aoCriarTenant: vi.fn(),
+  aoLigarFeatures: vi.fn(),
+};
 const kanban = { key: 'kanban_universal', reconciliar: vi.fn() };
 
 registrarModulos([crm, kanban, { key: 'agendamento' } /* sem reconciliar */]);
@@ -62,6 +67,35 @@ describe('avisarFeaturesLigadas', () => {
     const resultado = await avisarFeaturesLigadas('t-1', ['crm.forecast']);
 
     expect(resultado).toEqual([{ moduleKey: 'crm', ok: false, erro: 'banco fora' }]);
+    expect(aviso).toHaveBeenCalled();
+    aviso.mockRestore();
+  });
+});
+
+describe('avisarTenantCriado', () => {
+  it('chama só quem tem o gancho', async () => {
+    crm.aoCriarTenant.mockResolvedValue(undefined);
+
+    await expect(avisarTenantCriado('t-1')).resolves.toEqual([{ moduleKey: 'crm', ok: true }]);
+    expect(crm.aoCriarTenant).toHaveBeenCalledWith('t-1');
+  });
+
+  it('reconciliar uma empresa existente não dispara o gancho', async () => {
+    crm.aoCriarTenant.mockClear();
+    crm.reconciliar.mockResolvedValue([]);
+    await reconciliarModulos('t-1', ['crm']);
+    expect(crm.aoCriarTenant).not.toHaveBeenCalled();
+  });
+
+  it('nunca lança: a falha vira item com erro', async () => {
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    crm.aoCriarTenant.mockRejectedValue(new Error('banco fora'));
+
+    await expect(avisarTenantCriado('t-1')).resolves.toEqual([
+      { moduleKey: 'crm', ok: false, erro: 'banco fora' },
+    ]);
+
     expect(aviso).toHaveBeenCalled();
     aviso.mockRestore();
   });

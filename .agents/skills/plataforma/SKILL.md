@@ -22,7 +22,7 @@ Códigos e e-mail:
 
 - Guarde só o hash do código, com propósito próprio (ativação, MFA, `recuperacao_senha`), limite de tentativas e de reenvio.
 - Consuma o código e troque a senha na mesma transação.
-- Responda igual para e-mail desconhecido; redefinir senha não abre sessão nem desliga o MFA.
+- Na recuperação, responda igual para e-mail desconhecido e envie em segundo plano: erro ou demora de SMTP não chega ao cliente; redefinir senha não abre sessão nem desliga o MFA.
 - Use os templates de `src/core/email/`: tabelas, estilo inline, alternativa em texto, sem recurso remoto, dado dinâmico escapado.
 - Feche o transporte de e-mail após sucesso ou falha.
 

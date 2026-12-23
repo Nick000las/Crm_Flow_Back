@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as esperar } from 'node:timers/promises';
 
 import bcrypt from 'bcryptjs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,8 @@ vi.mock('#core/email/smtp.js', () => ({ sendPasswordRecoveryCode: vi.fn() }));
 
 // Opt-in explícito: fixtures nunca usam o banco remoto configurado na aplicação.
 const enabled = process.env.RUN_PASSWORD_RECOVERY_INTEGRATION === '1';
+const ESPERA_DO_ENVIO_MS = 10_000;
+const ESPERA_DO_SEGUNDO_PEDIDO_MS = 1_000;
 const tenantId = randomUUID();
 const userId = randomUUID();
 const email = `${userId}@example.invalid`;
@@ -60,7 +63,14 @@ describe.skipIf(!enabled)('recuperação com PostgreSQL isolado', () => {
   });
 
   async function requestCode() {
+    const enviados = sendPasswordRecoveryCode.mock.calls.length;
+
     await requestPasswordRecovery({ email, emailConfig: {} });
+
+    // O envio corre em segundo plano, depois da resposta.
+    await vi.waitFor(() => expect(sendPasswordRecoveryCode).toHaveBeenCalledTimes(enviados + 1), {
+      timeout: ESPERA_DO_ENVIO_MS,
+    });
 
     return sendPasswordRecoveryCode.mock.calls.at(-1)[1].code;
   }
@@ -92,6 +102,12 @@ describe.skipIf(!enabled)('recuperação com PostgreSQL isolado', () => {
       requestPasswordRecovery({ email, emailConfig: {} }),
     ]);
 
+    await vi.waitFor(() => expect(sendPasswordRecoveryCode).toHaveBeenCalled(), {
+      timeout: ESPERA_DO_ENVIO_MS,
+    });
+
+    // Tempo para o segundo pedido, que espera a trava do primeiro, terminar.
+    await esperar(ESPERA_DO_SEGUNDO_PEDIDO_MS);
     expect(sendPasswordRecoveryCode).toHaveBeenCalledTimes(1);
     expect(await prisma.codigoVerificacao.count({ where: { usuarioId: userId } })).toBe(1);
   });

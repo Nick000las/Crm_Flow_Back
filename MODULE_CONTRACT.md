@@ -195,6 +195,7 @@ Todo módulo exporta, do seu `index.js`, um objeto que satisfaz:
  * @property {(app: FastifyInstance) => void | Promise<void>} [registerAdminRoutes]  // equipe da plataforma (MASTER), sob /admin
  * @property {string[]} [featureFlags]     // catálogo de flags, prefixadas pela key
  * @property {(tenantId: string) => Promise<unknown>} [reconciliar]
+ * @property {(tenantId: string) => Promise<unknown>} [aoCriarTenant]  // só empresa nova
  * @property {(tenantId: string, chaves: string[]) => Promise<unknown>} [aoLigarFeatures]
  * @property {FonteDeEventos} [fonteDeEventos]  // eventos lidos por #core/eventos
  * @property {ApiPublica} [apiPublica]      // funções que outro módulo chama, por obterApiPublica(key)
@@ -216,6 +217,11 @@ Todo módulo exporta, do seu `index.js`, um objeto que satisfaz:
   padrão). Roda no deploy por `pnpm reconcile` (ou `pnpm crm:reconcile`) e
   pode rodar de novo sem efeito colateral. Dado de configuração por tenant
   entra por aqui, nunca como migration de dado.
+- **`aoCriarTenant(tenantId)`** — chamado uma vez, na criação da empresa
+  (`avisarTenantCriado`, `#core/tenant/reconcile.js`), em todo módulo que o
+  declara, contratado ou não. É o lugar do padrão que vale só para empresa
+  nova; o `reconciliar` roda também nas existentes. Ex.: o CRM libera
+  `pessoa.ler` ao BOT. Best-effort: um erro é logado e não é refeito.
 - **`aoLigarFeatures(tenantId, chaves)`** — chamado por
   `PUT /admin/tenants/:id/features` depois do commit, só com as flags do
   módulo que **acabaram** de ligar (`avisarFeaturesLigadas`,

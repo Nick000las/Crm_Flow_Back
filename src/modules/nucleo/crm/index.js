@@ -33,7 +33,7 @@ import { registrarRotasUsuarios } from './controllers/usuarios.controller.js';
 import { exigirVisibilidade } from './controllers/visibilidade.hook.js';
 import { apiPublicaDoCrm } from './public-api.js';
 import { CONFIGURACOES_DO_CRM } from './schemas/configuracoes-tenant.schema.js';
-import { aoLigarFeaturesDoCrm } from './services/assistente.service.js';
+import { aoCriarTenantNoCrm, aoLigarFeaturesDoCrm } from './services/assistente.service.js';
 import { fonteDeEventosDoCrm } from './services/eventos-fonte.service.js';
 import { provedorDePessoa } from './services/pessoa-entidade.service.js';
 import { provedorComercial, provedorDeOportunidade } from './services/quadro-comercial.service.js';
@@ -46,6 +46,8 @@ export const crmModule = {
   name: 'CRM de Vendas',
   featureFlags: Object.values(CRM_FEATURES),
   reconciliar: reconciliarTenant,
+  // Só empresa nova: o Assistente nasce podendo ler leads.
+  aoCriarTenant: aoCriarTenantNoCrm,
   // Ligar `crm.forecast` liga os campos de que o forecast precisa (FC1);
   // ligar `crm.assistente` cria o usuário técnico do Assistente (C2).
   aoLigarFeatures: aoLigarFeaturesDoCrm,

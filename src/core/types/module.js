@@ -39,6 +39,9 @@ import { assertChavesDeConfiguracao } from '#core/configuracao-tenant/registro.j
  * @property {(tenantId: string) => Promise<unknown>} [reconciliar]  ajustes
  *   idempotentes do estado do módulo num tenant (ex: semear configuração
  *   padrão). Pode rodar quantas vezes for preciso — `scripts/reconcile.js`
+ * @property {(tenantId: string) => Promise<unknown>} [aoCriarTenant]  chamado
+ *   uma vez, na criação da empresa, com o módulo contratado ou não: padrão que
+ *   vale só para empresa nova. Best-effort: erro é logado e não é refeito
  * @property {(tenantId: string, chaves: string[]) => Promise<unknown>} [aoLigarFeatures]
  *   chamado depois que o MASTER liga flags do módulo num tenant, só com as que
  *   estavam desligadas (ex.: `crm.forecast` liga os campos de que precisa).
@@ -313,6 +316,10 @@ export function assertModule(candidato) {
 
   if (mod.reconciliar !== undefined && typeof mod.reconciliar !== 'function') {
     throw new Error(`Módulo "${mod.key}" inválido: \`reconciliar(tenantId)\` deve ser função.`);
+  }
+
+  if (mod.aoCriarTenant !== undefined && typeof mod.aoCriarTenant !== 'function') {
+    throw new Error(`Módulo "${mod.key}" inválido: \`aoCriarTenant(tenantId)\` deve ser função.`);
   }
 
   if (mod.aoLigarFeatures !== undefined && typeof mod.aoLigarFeatures !== 'function') {

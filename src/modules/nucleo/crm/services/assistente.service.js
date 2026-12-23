@@ -4,7 +4,8 @@
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { garantirUsuarioBot } from '#core/tenant/usuario-bot.js';
 
-import { CRM_FEATURES } from '../constants.js';
+import { ACOES_INICIAIS_BOT, CRM_FEATURES } from '../constants.js';
+import { salvarAcoesDoAssistente } from './acoes.service.js';
 import { aoLigarForecast } from './forecast-flag.service.js';
 
 /**
@@ -31,6 +32,17 @@ export const PASSOS_ASSISTENTE = Object.freeze([
     }),
   },
 ]);
+
+/**
+ * `Module.aoCriarTenant` do CRM: libera ao BOT as ações iniciais. Só tem efeito
+ * quando `crm.assistente` ligar. Fica fora do `reconciliar` de propósito: ele
+ * roda nas empresas existentes, que não podem mudar.
+ *
+ * @param {string} tenantId
+ */
+export function aoCriarTenantNoCrm(tenantId) {
+  return salvarAcoesDoAssistente(tenantId, ACOES_INICIAIS_BOT);
+}
 
 /**
  * `Module.aoLigarFeatures` do CRM: cada flag que precisa de algo no tenant ao

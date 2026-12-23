@@ -14,6 +14,7 @@ O acesso nasce de um convite: o usuário é criado sem senha, informa o e-mail e
 
 - O código de ativação vale 10 minutos, aceita 5 tentativas e só pode ser reenviado depois de 1 minuto.
 - A senha tem no mínimo 8 caracteres.
+- Recuperação de senha: a resposta é a mesma com ou sem conta e não espera o envio. Falha do e-mail só aparece no log do servidor, com o id do usuário; o código é invalidado e a pessoa pode pedir outro.
 - O e-mail é único em toda a plataforma, sem diferenciar maiúsculas de minúsculas.
 - Usuário inativo ou sem convite recebe a resposta "convite não encontrado".
 
@@ -78,6 +79,7 @@ A empresa só usa os módulos contratados. A checagem acontece no servidor a cad
 
 - Desligar um módulo preserva o histórico (a linha fica marcada como desligada) e o módulo volta se for contratado de novo.
 - Contratar ou reativar um módulo roda o ajuste inicial dele (por exemplo, os campos padrão do CRM).
+- Criar a empresa também grava os padrões que valem só para empresa nova (o CRM libera "Ler leads" ao Assistente).
 
 ### Feature flags por empresa
 

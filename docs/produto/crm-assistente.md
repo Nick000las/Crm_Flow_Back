@@ -32,7 +32,7 @@ O Assistente nunca é responsável, nem como padrão nem escolhido. Isso vale na
 
 ### Ações
 
-Liberáveis: o dono libera uma a uma. Todas nascem desligadas para o Assistente.
+Liberáveis: o dono libera uma a uma. Empresa nova nasce só com `pessoa.ler` ligada (sem ela não há pontuação da conversa); as outras nascem desligadas. Empresa que já existia não muda: o dono liga na tela.
 
 | Ação                    | Rótulo                        |
 | ----------------------- | ----------------------------- |

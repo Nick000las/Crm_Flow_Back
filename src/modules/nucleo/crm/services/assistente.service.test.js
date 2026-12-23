@@ -3,12 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { garantirUsuarioBot } from '#core/tenant/usuario-bot.js';
 
-import { CRM_FEATURES } from '../constants.js';
-import { aoLigarFeaturesDoCrm, PASSOS_ASSISTENTE } from './assistente.service.js';
+import { ACOES_CRM, CRM_FEATURES } from '../constants.js';
+import { salvarAcoesDoAssistente } from './acoes.service.js';
+import {
+  aoCriarTenantNoCrm,
+  aoLigarFeaturesDoCrm,
+  PASSOS_ASSISTENTE,
+} from './assistente.service.js';
 import { aoLigarForecast } from './forecast-flag.service.js';
 
 vi.mock('#core/tenant/feature-flags.js', () => ({ featureAtiva: vi.fn() }));
 vi.mock('#core/tenant/usuario-bot.js', () => ({ garantirUsuarioBot: vi.fn() }));
+vi.mock('./acoes.service.js', () => ({ salvarAcoesDoAssistente: vi.fn() }));
 vi.mock('./forecast-flag.service.js', () => ({ aoLigarForecast: vi.fn() }));
 
 const TENANT = '00000000-0000-0000-0000-000000000001';
@@ -18,6 +24,23 @@ beforeEach(() => {
   vi.clearAllMocks();
   garantirUsuarioBot.mockResolvedValue(BOT_ID);
   aoLigarForecast.mockResolvedValue(undefined);
+});
+
+describe('aoCriarTenantNoCrm', () => {
+  it('empresa nova: o bot nasce só com "Ler leads" liberada', async () => {
+    await aoCriarTenantNoCrm(TENANT);
+
+    expect(salvarAcoesDoAssistente).toHaveBeenCalledExactlyOnceWith(TENANT, {
+      [ACOES_CRM.PESSOA_LER]: true,
+    });
+  });
+
+  it('empresa existente não muda: nem reconciliar nem ligar a flag liberam ação', async () => {
+    featureAtiva.mockResolvedValue(true);
+    await PASSOS_ASSISTENTE[0].executar(TENANT);
+    await aoLigarFeaturesDoCrm(TENANT, [CRM_FEATURES.ASSISTENTE]);
+    expect(salvarAcoesDoAssistente).not.toHaveBeenCalled();
+  });
 });
 
 describe('aoLigarFeaturesDoCrm', () => {

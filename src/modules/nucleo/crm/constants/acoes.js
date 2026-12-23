@@ -40,7 +40,8 @@ export const ACOES_CRM = Object.freeze({
 export const PREFIXO_ACAO_CONFIGURAR = 'configurar.';
 
 /**
- * O que o dono pode liberar para o BOT, na ordem da tela. Nasce tudo desligado.
+ * O que o dono pode liberar para o BOT, na ordem da tela. Sem linha, desligado;
+ * empresa nova nasce com `ACOES_INICIAIS_BOT`.
  *
  * @type {readonly { acao: string, label: string }[]}
  */
@@ -60,6 +61,12 @@ export const ACOES_LIBERAVEIS_BOT = Object.freeze([
   { acao: ACOES_CRM.ORCAMENTO_ENVIAR, label: 'Enviar orçamentos ao cliente' },
   { acao: ACOES_CRM.ORCAMENTO_ACEITAR, label: 'Registrar o aceite do orçamento pelo cliente' },
 ]);
+
+/**
+ * Liberadas ao BOT na criação da empresa. Sem ler o lead não há pontuação da
+ * conversa. Empresa que já existia não muda.
+ */
+export const ACOES_INICIAIS_BOT = Object.freeze({ [ACOES_CRM.PESSOA_LER]: true });
 
 /**
  * Sempre proibidas ao BOT, mesmo com linha no banco. A tela as mostra só leitura.

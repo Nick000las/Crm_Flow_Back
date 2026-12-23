@@ -109,7 +109,7 @@ exigir(ator, acao, contexto?)       // -> lança 403 com a ação negada
 
 **Regras:**
 
-- **Default-deny para o BOT:** nasce sem nenhuma ação e sem nenhum campo legível. O dono libera. (O OPERADOR continua com o comportamento atual: tudo liberado, exceto o que o dono ocultar.)
+- **Default-deny para o BOT:** sem linha liberada, negado; nenhum campo nasce legível. Empresa nova nasce só com `pessoa.ler` liberada (`Module.aoCriarTenant` do CRM); as existentes não mudam. O dono libera. (O OPERADOR continua com o comportamento atual: tudo liberado, exceto o que o dono ocultar.)
 - Permissão por campo do BOT é **lista de permitidos** (`bot pode ler`, `bot pode editar`). Campo sensível nunca vem liberado por padrão e exige liberação explícita.
 - `ganhar`/`perder` pelo BOT só se o dono habilitar (decisão já tomada).
 - A permissão por campo atual é indexada por papel ("a API já usa o papel como chave"), então adicionar `BOT` como chave deve ser pequeno (_verificar_ `crm_field_permission` e `permissoes.service.js`).

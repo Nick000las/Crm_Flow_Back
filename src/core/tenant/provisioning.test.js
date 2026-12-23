@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MODULES } from '#api/modules.js';
 import { registrarModulos } from '#core/registry/modules.js';
-import { reconciliarModulos } from '#core/tenant/reconcile.js';
+import { avisarTenantCriado, reconciliarModulos } from '#core/tenant/reconcile.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 import { provisionarTenant } from './provisioning.js';
@@ -17,7 +17,10 @@ const mockPrisma = {
   $transaction: vi.fn((callback) => callback(mockTx)),
 };
 
-vi.mock('#core/tenant/reconcile.js', () => ({ reconciliarModulos: vi.fn().mockResolvedValue([]) }));
+vi.mock('#core/tenant/reconcile.js', () => ({
+  reconciliarModulos: vi.fn().mockResolvedValue([]),
+  avisarTenantCriado: vi.fn().mockResolvedValue([]),
+}));
 
 vi.mock('#core/db/tenantClient.js', () => ({
   getAdminClient: () => mockPrisma,
@@ -102,9 +105,15 @@ describe('provisionarTenant', () => {
     expect(reconciliarModulos).toHaveBeenCalledWith('tenant-1', ['crm']);
   });
 
+  it('avisa os módulos de que a empresa é nova', async () => {
+    await provisionarTenant(inputValido);
+    expect(avisarTenantCriado).toHaveBeenCalledExactlyOnceWith('tenant-1');
+  });
+
   it('não reconcilia quando a criação falha', async () => {
     mockTx.tenant.create.mockRejectedValue(new Error('subdomain duplicado'));
     await expect(provisionarTenant(inputValido)).rejects.toThrow('subdomain duplicado');
     expect(reconciliarModulos).not.toHaveBeenCalled();
+    expect(avisarTenantCriado).not.toHaveBeenCalled();
   });
 });

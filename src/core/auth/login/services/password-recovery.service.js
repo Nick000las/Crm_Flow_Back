@@ -24,34 +24,52 @@ import { createRecoveryCode, replacePassword } from './password-recovery-transac
 const REQUEST_MESSAGE =
   'Se houver uma conta ativa com este e-mail, você receberá um código de recuperação.';
 
+/**
+ * Responde igual, e sem esperar o envio, exista a conta ou não: erro ou demora
+ * que só ocorre com conta existente revelaria quais e-mails estão cadastrados.
+ */
 export async function requestPasswordRecovery({ email, emailConfig }) {
   const usuario = await getUserEmailAndPassword({ email });
 
-  if (!canRecover(usuario)) {
-    return { message: REQUEST_MESSAGE };
+  if (canRecover(usuario)) {
+    void deliverRecoveryCode({ usuario, emailConfig }).catch((error) =>
+      logFailure('envio', usuario, error),
+    );
   }
 
+  return { message: REQUEST_MESSAGE };
+}
+
+async function deliverRecoveryCode({ usuario, emailConfig }) {
   const code = String(
     randomInt(PASSWORD_RECOVERY.CODE_MIN_VALUE, PASSWORD_RECOVERY.CODE_MAX_VALUE_EXCLUSIVE),
   );
   const codigoHash = await bcrypt.hash(code, PASSWORD_RECOVERY.CODE_HASH_ROUNDS);
   const registro = await createRecoveryCode({ usuario, codigoHash, now: new Date() });
 
-  if (registro) {
-    try {
-      await sendPasswordRecoveryCode(emailConfig, { to: usuario.email, code });
-    } catch (error) {
-      await invalidateCodigoVerificacao({
-        codigoId: registro.id,
-        usuarioId: usuario.id,
-        usadoEm: new Date(),
-      });
-
-      throw error;
-    }
+  if (!registro) {
+    return;
   }
 
-  return { message: REQUEST_MESSAGE };
+  try {
+    await sendPasswordRecoveryCode(emailConfig, { to: usuario.email, code });
+  } catch (error) {
+    logFailure('envio', usuario, error);
+
+    // Libera um novo pedido sem esperar o intervalo entre códigos.
+    await invalidateCodigoVerificacao({
+      codigoId: registro.id,
+      usuarioId: usuario.id,
+      usadoEm: new Date(),
+    }).catch((cleanupError) => logFailure('invalidação do código', usuario, cleanupError));
+  }
+}
+
+/** Só id e códigos: a mensagem do SMTP pode trazer o e-mail do destinatário. */
+function logFailure(etapa, usuario, error) {
+  const codes = [error?.code ?? error?.name, error?.cause?.code].filter(Boolean).join('/');
+
+  console.error(`[recuperacao-senha] ${etapa} falhou para o usuário ${usuario.id}: ${codes}`);
 }
 
 export async function resetPassword({ email, verificationCode, senha }) {

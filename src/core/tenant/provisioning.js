@@ -4,7 +4,7 @@
  */
 import { getAdminClient } from '#core/db/tenantClient.js';
 import { validarModuleKeys } from '#core/registry/modules.js';
-import { reconciliarModulos } from '#core/tenant/reconcile.js';
+import { avisarTenantCriado, reconciliarModulos } from '#core/tenant/reconcile.js';
 
 /**
  * @typedef {object} ProvisionarTenantInput
@@ -74,6 +74,8 @@ export async function provisionarTenant(input) {
   // Fora da transação: estado inicial dos módulos (ex: campos do sistema
   // do CRM). Best-effort — ver `reconciliarModulos`.
   await reconciliarModulos(criado.tenantId, modulosContratados);
+  // Padrões que valem só para empresa nova. Também best-effort.
+  await avisarTenantCriado(criado.tenantId);
 
   return criado;
 }
