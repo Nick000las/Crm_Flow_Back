@@ -4,7 +4,14 @@
  */
 import { Buffer } from 'node:buffer';
 
-import { CAMPOS_PESSOAIS, CAMPOS_SECRETOS, LIMITES_DO_LOG, OCULTO, TROCAS } from './constants.js';
+import {
+  CAMPOS_PESSOAIS,
+  CAMPOS_SECRETOS,
+  LIMITES_DO_LOG,
+  OCULTO,
+  PARAMETRO_OCULTO,
+  TROCAS,
+} from './constants.js';
 
 /** @param {string} texto */
 export function redigirTexto(texto) {
@@ -13,6 +20,55 @@ export function redigirTexto(texto) {
     (atual, [padrao, troca]) => atual.replace(padrao, troca),
     texto.slice(0, LIMITES_DO_LOG.TEXTO),
   );
+}
+
+/** Decodifica como a query string (`+` é espaço); `%` malformado fica como veio. @param {string} texto */
+function decodificar(texto) {
+  try {
+    return decodeURIComponent(texto.replaceAll('+', ' '));
+  } catch {
+    return texto;
+  }
+}
+
+/** O pedaço da URL, ou `[oculto]` se tiver dado pessoal, codificado ou não. @param {string} pedaco */
+function redigirPedaco(pedaco) {
+  const decodificado = decodificar(pedaco);
+
+  return redigirTexto(decodificado) === decodificado ? redigirTexto(pedaco) : OCULTO;
+}
+
+/** @param {string} parametro `nome=valor`, como veio na URL */
+function redigirParametro(parametro) {
+  const [nome, ...valor] = parametro.split('=');
+
+  if (valor.length === 0) {
+    return redigirPedaco(nome);
+  }
+
+  return `${redigirPedaco(nome)}=${
+    PARAMETRO_OCULTO.test(decodificar(nome)) ? OCULTO : redigirPedaco(valor.join('='))
+  }`;
+}
+
+/**
+ * Redige cada pedaço do caminho e cada parâmetro em separado: na URL inteira, o padrão de e-mail
+ * leva junto o caminho e os outros parâmetros (`/`, `?`, `&` e `=` valem antes do `@`).
+ *
+ * @param {string} url
+ */
+export function redigirUrl(url) {
+  const inicioDaQuery = url.indexOf('?');
+  const caminho = inicioDaQuery === -1 ? url : url.slice(0, inicioDaQuery);
+  const caminhoRedigido = caminho.split('/').map(redigirPedaco).join('/');
+
+  if (inicioDaQuery === -1) {
+    return caminhoRedigido;
+  }
+
+  const query = url.slice(inicioDaQuery + 1);
+
+  return `${caminhoRedigido}?${query.split('&').map(redigirParametro).join('&')}`;
 }
 
 /** @param {string} campo @param {unknown} valor */

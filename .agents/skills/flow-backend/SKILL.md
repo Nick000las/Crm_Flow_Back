@@ -42,7 +42,7 @@ Antes de planejar uma mudança de produto, consulte o índice em [docs/produto/R
 
 ## Logs, monitoramento e arquivos de terceiros
 
-- Log e Sentry (`SENTRY_DSN`; vazio não envia) passam pela redação de `src/core/observabilidade/` (`redacao.js`, `logger.js`, `monitoramento.js`). Não escreva nome de pessoa no meio da mensagem (a redação não o reconhece) nem crie outro logger ou redator. Worker novo usa `processo.js`.
+- Log e Sentry (`SENTRY_DSN`; vazio não envia) passam pela redação de `src/core/observabilidade/` (`redacao.js`, `logger.js`, `monitoramento.js`). Não escreva nome de pessoa no meio da mensagem (a redação não o reconhece) nem crie outro logger ou redator. URL usa `redigirUrl`, nunca `redigirTexto`; parâmetro de query novo com texto do cliente entra em `PARAMETROS` (`constants.js`). Serializador do pino não pode lançar: derruba o processo. Worker novo usa `processo.js`.
 - PDF de terceiro só é lido em processo filho com prazo e teto de CPU e memória ([pdf-isolado.js](../../../src/modules/nucleo/atendimento/conhecimento/documentos/extracao/pdf-isolado.js)); nunca no processo da API ou do worker, nem em thread.
 
 ## Legibilidade, lint e validação

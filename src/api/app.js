@@ -24,8 +24,9 @@ import { loadEnv, parseCorsOrigins } from '#core/config/env.js';
 import { disconnectDatabase } from '#core/db/tenantClient.js';
 import { AppError } from '#core/errors/app-error.js';
 import { registerErrorHandlers } from '#core/errors/error-handler.js';
+import { OCULTO } from '#core/observabilidade/constants.js';
 import { opcoesDeLogSeguras } from '#core/observabilidade/logger.js';
-import { redigirTexto } from '#core/observabilidade/redacao.js';
+import { redigirUrl } from '#core/observabilidade/redacao.js';
 import { assertProvedoresValidos } from '#core/quadros/registro.js';
 import { registerRealtime } from '#core/realtime/socket-server.js';
 import { registrarModulos } from '#core/registry/modules.js';
@@ -47,8 +48,6 @@ export const PREFIXO_ADMIN = '/admin';
 
 /** Prefixo das rotas chamadas por serviço de fora (`Module.registerWebhooks`). */
 export const PREFIXO_WEBHOOKS = '/webhooks';
-
-const PREFIXO_DAS_CONVERSAS = '/atendimento/conversas';
 
 /**
  * Limite por IP em todo `/webhooks`: a Meta manda de poucos IPs e em rajada
@@ -348,7 +347,7 @@ async function registrarWebhooks(app, modules, config) {
  * guarda só `/public/<recurso>` e troca o resto por `[oculto]`. Em
  * `/webhooks`, o segredo vem na query string (`hub.verify_token` da
  * verificação da Meta): o log guarda só o caminho. Nas demais, vale a redação
- * comum (`#core/observabilidade`): busca, telefone, e-mail, CNPJ, token.
+ * comum (`#core/observabilidade`): busca, filtros, telefone, e-mail, CNPJ, token.
  *
  * @param {string} url
  * @returns {string}
@@ -360,15 +359,8 @@ export function urlParaLog(url) {
     return caminho;
   }
 
-  // S2-G04: o texto digitado na busca do inbox é dado de cliente e não vai para o log.
-  if (caminho === PREFIXO_DAS_CONVERSAS && url.includes('?')) {
-    return `${caminho}?${redigirTexto(url)
-      .split('?')[1]
-      .replace(/(^|&)busca=[^&]*/g, '$1busca=[oculto]')}`;
-  }
-
   if (!caminho.startsWith(`${PREFIXO_PUBLICO}/`)) {
-    return redigirTexto(url);
+    return redigirUrl(url);
   }
 
   const [, , recurso, ...resto] = caminho.split('/');
@@ -377,12 +369,26 @@ export function urlParaLog(url) {
 }
 
 /**
+ * Erro dentro de um serializador do pino derruba o processo: na dúvida, a URL sai oculta.
+ *
+ * @param {string} url
+ * @returns {string}
+ */
+function urlParaLogSemLancar(url) {
+  try {
+    return urlParaLog(url);
+  } catch {
+    return OCULTO;
+  }
+}
+
+/**
  * Liga a redação do log e o serializador de requisição que não grava segredo da URL.
  *
  * @param {boolean | object} logger
  * @returns {boolean | object}
  */
-function comUrlSegura(logger) {
+export function comUrlSegura(logger) {
   if (!logger) {
     return logger;
   }
@@ -395,7 +401,7 @@ function comUrlSegura(logger) {
       .../** @type {{ serializers?: object }} */ (base).serializers,
       req: (request) => ({
         method: request.method,
-        url: urlParaLog(request.url),
+        url: urlParaLogSemLancar(request.url),
         host: request.host,
         remoteAddress: request.ip,
       }),

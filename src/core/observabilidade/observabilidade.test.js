@@ -80,6 +80,10 @@ describe('redigirTexto', () => {
       '/webhooks/x?hub.verify_token=[oculto]&hub.mode=subscribe',
     );
 
+    expect(redigirTexto('/crm/oportunidades?filtros=%7B%22busca%22%3A%22Ana%22%7D&pagina=2')).toBe(
+      '/crm/oportunidades?filtros=[oculto]&pagina=2',
+    );
+
     expect(redigirTexto('Authorization: Bearer abc.def-1')).toBe('Authorization: Bearer [oculto]');
     expect(redigirTexto('redis://:senha@redis:6379')).toBe('redis://[oculto]@redis:6379');
   });

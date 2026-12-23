@@ -20,7 +20,10 @@ export const LIMITES_DO_LOG = Object.freeze({
 
 /** Nomes de parâmetro da URL cujo valor é segredo ou dado de cliente. */
 const PARAMETROS =
-  'busca|q|termo|nome|e-?mail|telefone|celular|cpf|cnpj|documento|token|access_token|refresh_token|id_token|input_token|code|state|senha|password|secret|client_secret|key|api_key|signature|x-amz-[a-z-]+|hub\\.verify_token|hub\\.challenge';
+  'busca|filtros|q|termo|nome|e-?mail|telefone|celular|cpf|cnpj|documento|token|access_token|refresh_token|id_token|input_token|code|state|senha|password|secret|client_secret|key|api_key|signature|x-amz-[a-z-]+|hub\\.verify_token|hub\\.challenge';
+
+/** O mesmo, para conferir um nome de parâmetro já separado da URL. */
+export const PARAMETRO_OCULTO = new RegExp(`^(?:${PARAMETROS})$`, 'i');
 
 /**
  * Trocas em ordem: as que dependem de contexto (Prisma, Postgres, URL) antes das genéricas.

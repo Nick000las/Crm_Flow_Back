@@ -121,7 +121,7 @@ Voltar o código: rode de novo com o commit anterior. Migration não volta sozin
 - `SENTRY_DSN` no `deploy/.env.app` liga o envio de erros da API e dos quatro workers para o Sentry ou um compatível (ex.: GlitchTip). Vazia, nada é enviado. Depois de mudar: `deploy/scripts/compose.sh up -d`.
 - `VITE_SENTRY_DSN` liga o mesmo no front. Entra na hora do build: defina onde o compose lê `DOMINIO` e reconstrua o serviço do front.
 - Vai só tipo do erro, mensagem redigida, pilha, processo e `requestId`. Não vai corpo, cabeçalho, IP, usuário nem nome da máquina. O mesmo erro sai no máximo uma vez por minuto por processo.
-- Log e monitoramento usam a mesma redação (`src/core/observabilidade`): telefone, e-mail, CPF, CNPJ, token, cabeçalhos, busca na URL e argumentos do Prisma viram `[oculto]`. Nome de pessoa solto no meio de uma frase não é reconhecido: não escreva um no log.
+- Log e monitoramento usam a mesma redação (`src/core/observabilidade`): telefone, e-mail, CPF, CNPJ, token, cabeçalhos, busca e filtros na URL e argumentos do Prisma viram `[oculto]`. Nome de pessoa solto no meio de uma frase não é reconhecido: não escreva um no log.
 - O log da API guarda o IP de quem chama, para investigar abuso.
 
 ## Rotina
