@@ -43,7 +43,7 @@ services:
   web:
     image: flow-crm-web
     build:
-      context: ${FRONT_CONTEXT:-../../Crm_Flow_Front/Crm_Flow_Front}
+      context: ${FRONT_CONTEXT:-../../Crm_Flow_Front}
       args:
         # Tem de ser absoluta: o tempo real do front não aceita só "/api".
         VITE_API_URL: https://${DOMINIO:?}/api
