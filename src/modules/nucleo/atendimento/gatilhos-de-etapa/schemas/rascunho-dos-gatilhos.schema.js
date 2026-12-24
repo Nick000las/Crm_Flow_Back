@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { LIST_LIMITS } from '#shared/constants/index.js';
+
 const semRevisao = 'Recarregue o rascunho antes de salvar';
 
 const revisao = z
@@ -13,10 +15,12 @@ const revisao = z
 
 export const salvarRascunhoDosGatilhosSchema = z
   .object({
-    etapas: z.array(z.unknown(), {
-      required_error: 'Envie a lista de etapas',
-      invalid_type_error: 'Envie a lista de etapas',
-    }),
+    etapas: z
+      .array(z.unknown(), {
+        required_error: 'Envie a lista de etapas',
+        invalid_type_error: 'Envie a lista de etapas',
+      })
+      .max(LIST_LIMITS.GRANDE, 'A lista tem etapas demais'),
     revisao,
     // A versão em vigor que a tela leu: ao criar, impede partir de outra sem ver.
     versaoLida: z.number().int().min(0).optional(),

@@ -215,10 +215,11 @@ describe('aba Projetos', () => {
 
     await expect(listarCardsDaEntidade(context, entidade)).resolves.toEqual([{ cardId: 'c' }]);
 
-    expect(buscarCardsVinculados).toHaveBeenCalledWith(context, {
-      entidadeTipo: TIPO,
-      entidadeId: 'b',
-    });
+    expect(buscarCardsVinculados).toHaveBeenCalledWith(
+      context,
+      { entidadeTipo: TIPO, entidadeId: 'b' },
+      { todosOsQuadros: false },
+    );
   });
 
   it('registro que o usuário não vê: lista vazia, sem consultar cards', async () => {

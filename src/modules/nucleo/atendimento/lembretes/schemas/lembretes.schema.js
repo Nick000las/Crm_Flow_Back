@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 import {
   ANTECEDENCIAS_DO_LEMBRETE,
   LIMITES_DOS_LEMBRETES as L,
@@ -117,6 +119,7 @@ export const consultaPorReservasSchema = z
   .object({
     ids: z
       .string({ required_error: 'Informe as reservas' })
+      .max(TEXT_LIMITS.TEXTO_EXTENSO, 'Há reservas demais na consulta')
       .transform((texto) =>
         texto
           .split(',')

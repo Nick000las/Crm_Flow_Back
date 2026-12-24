@@ -24,7 +24,8 @@ const tipo = z
     invalid_type_error: 'Informe o tipo da atividade',
   })
   .trim()
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o tipo da atividade');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o tipo da atividade')
+  .max(TEXT_LIMITS.TEXTO_CURTO, 'Tipo de atividade inválido');
 
 const titulo = z
   .string({
@@ -76,6 +77,7 @@ export const historicoQuerySchema = z.object({
   // M16 (flag `crm.timeline`): `?categorias=campos,atribuicao` — vazio = todas.
   categorias: z
     .string()
+    .max(TEXT_LIMITS.TEXTO_LONGO, 'Lista de categorias longa demais')
     .optional()
     .transform((texto) => [
       ...new Set(

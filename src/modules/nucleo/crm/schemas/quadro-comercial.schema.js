@@ -3,6 +3,8 @@
  */
 import { z } from 'zod';
 
+import { LIST_LIMITS } from '#shared/constants/index.js';
+
 import {
   DIRECOES_DE_ORDEM,
   LISTA_CATEGORIAS_STATUS,
@@ -24,6 +26,7 @@ export const filtroDoQuadroSchema = filtroLeadsSchema.omit({ situacao: true }).e
       invalid_type_error: 'Informe as categorias da etapa em uma lista',
     })
     .min(1, 'Informe ao menos uma categoria da etapa')
+    .max(LIST_LIMITS.PEQUENA, 'Categorias demais')
     .optional(),
 });
 

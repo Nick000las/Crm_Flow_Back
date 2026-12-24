@@ -50,6 +50,11 @@ vi.mock('../../canais/canal-com-erro.js', () => ({
 
 vi.mock('../../canais/adaptadores.js', () => ({ obterAdaptador: mocks.obterAdaptador }));
 
+// Sem assinatura configurada: o texto manual sai como foi digitado.
+vi.mock('../../assinatura/adapters/assinatura.repository.js', () => ({
+  lerSituacaoDaAssinatura: vi.fn(async () => null),
+}));
+
 vi.mock('../adapters/envio.repository.js', () => ({
   buscarConversaParaEnvio: mocks.buscarConversaParaEnvio,
   buscarUltimaRecebida: mocks.buscarUltimaRecebida,

@@ -1,8 +1,6 @@
 /**
  * @file SERVICE: pontuação de leads (M14).
  */
-import { Prisma } from '@prisma/client';
-
 import { erroDeValidacao } from '#core/errors/app-error.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { slugify } from '#shared/text/slugify.js';
@@ -17,6 +15,7 @@ import {
   registrarProgressoRecalculo,
   salvarRegrasEFaixas,
 } from '../adapters/crm-score.repository.js';
+import { somaDasRegrasSql } from '../adapters/crm-score.sql.js';
 import {
   CHAVE_CAMPO_SCORE,
   CONTEXTOS_VISIBILIDADE,
@@ -55,7 +54,7 @@ const OPERADORES_SEM_VALOR = new Set(['vazio', 'nao_vazio']);
  *
  * @param {Pick<RegraScoreLinha, 'ativo' | 'pontos' | 'condicoes'>[]} regras
  * @param {CampoDoSchema[]} campos
- * @returns {Prisma.Sql}
+ * @returns {import('@prisma/client').Prisma.Sql}
  */
 export function expressaoDoScore(regras, campos) {
   const campoPorId = new Map(campos.filter((campo) => campo.id).map((campo) => [campo.id, campo]));
@@ -74,22 +73,21 @@ export function expressaoDoScore(regras, campos) {
 
         return condicaoDoCampo(campo, { chave: campo.chave, operador, valor });
       });
-      const casa = condicoes.length > 0 ? Prisma.join(condicoes, ' AND ') : Prisma.sql`TRUE`;
 
-      return [Prisma.sql`CASE WHEN ${casa} THEN ${regra.pontos}::int ELSE 0 END`];
+      return [{ condicoes, pontos: regra.pontos }];
     } catch {
       return [];
     }
   });
 
-  return parcelas.length > 0 ? Prisma.join(parcelas, ' + ') : Prisma.sql`0`;
+  return somaDasRegrasSql(parcelas);
 }
 
 /**
  * A expressão do tenant — `null` com a flag desligada (score manual).
  *
  * @param {string} tenantId
- * @returns {Promise<Prisma.Sql | null>}
+ * @returns {Promise<import('@prisma/client').Prisma.Sql | null>}
  */
 async function expressaoDoTenant(tenantId) {
   if (!(await featureAtiva(tenantId, CRM_FEATURES.SCORE))) {

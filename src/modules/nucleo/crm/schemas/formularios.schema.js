@@ -18,6 +18,7 @@ import {
   QUEM_PREENCHE,
   TIPOS_PERGUNTA,
 } from '../constants.js';
+import { mapaDeValores, valorLivre } from './limites.schema.js';
 
 const id = (mensagem) => z.string({ required_error: mensagem }).uuid(mensagem);
 const booleano = z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' });
@@ -144,7 +145,7 @@ const alerta = z
     operador: z.enum(/** @type {[string, ...string[]]} */ ([...FILTRO_OPERADORES]), {
       errorMap: () => ({ message: `Operador deve ser um de: ${FILTRO_OPERADORES.join(', ')}` }),
     }),
-    valor: z.unknown().optional(),
+    valor: valorLivre.optional(),
     nivel: z.enum(/** @type {[string, ...string[]]} */ ([...LISTA_NIVEIS_ALERTA]), {
       errorMap: () => ({ message: 'Nível deve ser info, warning ou critical' }),
     }),
@@ -243,9 +244,11 @@ export const respostaParamSchema = z.object({
 // a versão do link no service; aqui, a forma e o aceite do termo.
 export const enviarRespostaBodySchema = z
   .object({
-    respostas: z.record(z.string(), z.unknown(), {
-      invalid_type_error: 'Envie as respostas como um objeto',
-    }),
+    respostas: mapaDeValores(
+      { invalid_type_error: 'Envie as respostas como um objeto' },
+      // Teto: um formulário com todas as seções cheias.
+      LIMITES_FORMULARIO.SECOES * LIMITES_FORMULARIO.ITENS,
+    ),
     aceite: z.literal(true, {
       errorMap: () => ({ message: 'É preciso aceitar o termo para enviar' }),
     }),

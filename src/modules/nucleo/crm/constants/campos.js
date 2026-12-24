@@ -395,3 +395,11 @@ export const BUSCA_LEADS = Object.freeze({
 export const EDICAO_EM_MASSA = Object.freeze({
   MAX_LEADS: 200,
 });
+
+/** Tetos de entrada do CRM que passam dos gerais de `#shared/constants`. */
+export const LIMITES_DE_ENTRADA = Object.freeze({
+  /** A reordenação manda a lista inteira, e a de tags cresce com as importações. */
+  ORDEM_DA_LISTA: 10_000,
+  /** JSON do mapeamento da planilha (cabeçalho e campo de cada coluna). */
+  MAPEAMENTO_JSON: 200_000,
+});

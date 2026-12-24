@@ -7,41 +7,67 @@ import { z } from 'zod';
 import { authenticateHook, requireRole } from '#core/auth/rbac.js';
 import { listarCatalogoFeatures, TenantManagement } from '#core/tenant/management.js';
 import { provisionarTenant } from '#core/tenant/provisioning.js';
-import { HTTP_STATUS, TENANT_STATUS } from '#shared/constants/index.js';
+import { HTTP_STATUS, LIST_LIMITS, TENANT_STATUS, TEXT_LIMITS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 import { fusoHorarioSchema } from '#shared/validators/index.js';
 
+/** Texto obrigatório com teto e mensagem do campo. */
+const texto = (obrigatorio, maximo) =>
+  z
+    .string({ required_error: obrigatorio, invalid_type_error: obrigatorio })
+    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, obrigatorio)
+    .max(maximo, `Use até ${maximo} caracteres`);
+
+const modulos = z
+  .array(texto('Módulo inválido', TEXT_LIMITS.CHAVE), {
+    required_error: 'Escolha os módulos contratados',
+    invalid_type_error: 'Escolha os módulos contratados',
+  })
+  .min(1, 'Escolha ao menos um módulo')
+  .max(LIST_LIMITS.PEQUENA, `Escolha no máximo ${LIST_LIMITS.PEQUENA} módulos`);
+
 const criarTenantBodySchema = z.object({
-  nome: z.string().min(1),
-  subdomain: z
-    .string()
-    .min(1)
-    .regex(/^[a-z0-9-]+$/),
+  nome: texto('Informe o nome da empresa', TEXT_LIMITS.TEXTO_CURTO),
+  subdomain: texto('Informe o subdomínio', TEXT_LIMITS.CHAVE).regex(
+    /^[a-z0-9-]+$/,
+    'Use só letras minúsculas, números e hífen no subdomínio',
+  ),
   owner: z.object({
-    nome: z.string().min(1),
+    nome: texto('Informe o nome do responsável', TEXT_LIMITS.TEXTO_CURTO),
     // e-mail é único globalmente via índice case-insensitive (migration
     // 0003) — normaliza na escrita pra bater com a busca do login (mode:
     // 'insensitive'), mesmo padrão de login.schema.js.
-    email: z
-      .string()
-      .email()
+    email: texto('Informe o e-mail do responsável', TEXT_LIMITS.EMAIL)
+      .email('Informe um e-mail válido')
       .transform((email) => email.toLowerCase()),
   }),
-  modulosContratados: z.array(z.string()).min(1),
+  modulosContratados: modulos,
 });
 
-const idParamSchema = z.object({ id: z.string().uuid() });
+const idDoTenant = z.string().uuid('Empresa inválida');
 
-const moduleKeyParamSchema = z.object({ id: z.string().uuid(), moduleKey: z.string().min(1) });
+const idParamSchema = z.object({ id: idDoTenant });
+
+const moduleKeyParamSchema = z.object({
+  id: idDoTenant,
+  moduleKey: texto('Informe o módulo', TEXT_LIMITS.CHAVE),
+});
+
+const temaSchema = z
+  .record(z.string().max(TEXT_LIMITS.CHAVE, 'Nome de item do tema longo demais'), z.unknown())
+  .refine(
+    (tema) => Object.keys(tema).length <= LIST_LIMITS.MEDIA,
+    `O tema aceita no máximo ${LIST_LIMITS.MEDIA} itens`,
+  );
 
 // .strict() — rejeita campos desconhecidos no body, ex: status ou subdomain
 // enviados por engano aqui. Essas duas mudanças têm rota própria, de propósito.
 const atualizarTenantBodySchema = z
   .object({
-    nome: z.string().min(1).optional(),
-    dominioCustomizado: z.string().min(1).optional(),
-    temaJson: z.record(z.unknown()).optional(),
-    dataRegion: z.string().min(1).optional(),
+    nome: texto('Informe o nome da empresa', TEXT_LIMITS.TEXTO_CURTO).optional(),
+    dominioCustomizado: texto('Informe o domínio', TEXT_LIMITS.TEXTO_CURTO).optional(),
+    temaJson: temaSchema.optional(),
+    dataRegion: texto('Informe a região dos dados', TEXT_LIMITS.CHAVE).optional(),
     retencaoConversaMeses: z.coerce.number().int().positive().optional(),
     fusoHorario: fusoHorarioSchema.optional(),
   })
@@ -53,12 +79,12 @@ const atualizarStatusBodySchema = z.object({
 
 // Lista vazia é válida: desliga todas as flags do tenant (kill switch).
 const atualizarFeaturesBodySchema = z.object({
-  features: z.array(z.string().min(1)),
+  features: z
+    .array(texto('Recurso inválido', TEXT_LIMITS.CHAVE))
+    .max(LIST_LIMITS.MEDIA, `Escolha no máximo ${LIST_LIMITS.MEDIA} recursos`),
 });
 
-const atualizarModulosBodySchema = z.object({
-  modulosContratados: z.array(z.string()).min(1),
-});
+const atualizarModulosBodySchema = z.object({ modulosContratados: modulos });
 
 /**
  * Rotas administrativas de tenant (Bloco 1.1.5) — não são produto de nenhum

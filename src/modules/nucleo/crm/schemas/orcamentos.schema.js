@@ -62,6 +62,8 @@ const data = z
 
 const nomeDoItem = z
   .string({ invalid_type_error: 'Informe um nome válido' })
+  // Teto do texto bruto; o limite do nome vale depois de saneado.
+  .max(TEXT_LIMITS.TEXTO_EXTENSO, 'Nome do item longo demais')
   .transform(sanearTexto)
   .pipe(
     z
@@ -97,6 +99,7 @@ export const itemDoOrcamentoSchema = z
 
 const observacoes = z
   .string({ invalid_type_error: 'Informe observações em texto' })
+  .max(TEXT_LIMITS.TEXTO_EXTENSO, 'Observações longas demais')
   .transform(sanearTexto)
   .pipe(
     z

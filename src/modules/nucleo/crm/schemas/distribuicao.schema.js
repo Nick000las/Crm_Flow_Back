@@ -4,13 +4,14 @@
  */
 import { z } from 'zod';
 
-import { TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
   FILTRO_OPERADORES,
   LISTA_FALLBACK_DISTRIBUICAO,
   LISTA_TIPOS_DESTINO,
 } from '../constants.js';
+import { valorLivre } from './limites.schema.js';
 
 // Distribuição automática (M12). Forma só: se o campo existe, se o operador
 // serve pro tipo dele, se usuário/grupo existem e os limites são regra por
@@ -28,13 +29,14 @@ const nome = (mensagem) =>
   z
     .string({ required_error: mensagem, invalid_type_error: mensagem })
     .trim()
-    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, mensagem);
+    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, mensagem)
+    .max(TEXT_LIMITS.NOME, 'Nome longo demais');
 
 const condicao = z
   .object({
     campoId: uuid('Escolha o campo da condição'),
     operador: enumDe(FILTRO_OPERADORES, `Operador deve ser um de: ${FILTRO_OPERADORES.join(', ')}`),
-    valor: z.unknown().optional(),
+    valor: valorLivre.optional(),
   })
   .strict();
 
@@ -43,7 +45,7 @@ const regra = z
     id: uuid('Id de regra inválido').optional(),
     nome: nome('Dê um nome à regra'),
     ativo: z.boolean({ required_error: 'Informe se a regra está ligada' }),
-    condicoes: z.array(condicao),
+    condicoes: z.array(condicao).max(LIST_LIMITS.MEDIA, 'Condições demais'),
     destino: z
       .object({
         tipo: enumDe(LISTA_TIPOS_DESTINO, 'Destino deve ser "usuario" ou "grupo"'),
@@ -62,7 +64,7 @@ export const salvarDistribuicaoBodySchema = z
       LISTA_FALLBACK_DISTRIBUICAO,
       'Sem regra que case: "rodizio_geral" ou "sem_responsavel"',
     ),
-    regras: z.array(regra),
+    regras: z.array(regra).max(LIST_LIMITS.MEDIA, 'Regras demais'),
   })
   .strict();
 
@@ -70,7 +72,7 @@ export const salvarDistribuicaoBodySchema = z
 export const grupoBodySchema = z
   .object({
     nome: nome('Dê um nome ao grupo'),
-    membros: z.array(uuid('Membro inválido')),
+    membros: z.array(uuid('Membro inválido')).max(LIST_LIMITS.GRANDE, 'Membros demais'),
   })
   .strict();
 

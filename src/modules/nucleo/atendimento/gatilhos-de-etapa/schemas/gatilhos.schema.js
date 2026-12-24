@@ -4,12 +4,16 @@
  */
 import { z } from 'zod';
 
+import { LIST_LIMITS } from '#shared/constants/index.js';
+
 export const salvarGatilhosBodySchema = z
   .object({
-    etapas: z.array(z.unknown(), {
-      required_error: 'Envie a lista de etapas',
-      invalid_type_error: 'Envie a lista de etapas',
-    }),
+    etapas: z
+      .array(z.unknown(), {
+        required_error: 'Envie a lista de etapas',
+        invalid_type_error: 'Envie a lista de etapas',
+      })
+      .max(LIST_LIMITS.GRANDE, 'A lista tem etapas demais'),
     versaoAtual: z.number().int().min(0).optional(),
   })
   .strict();

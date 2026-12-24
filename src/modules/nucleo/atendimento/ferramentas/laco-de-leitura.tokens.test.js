@@ -46,6 +46,16 @@ const mocks = vi.hoisted(() => ({
   registrarUsoIA: vi.fn(),
 }));
 
+vi.mock('../conhecimento/busca-hibrida/adapters/busca-hibrida.repository.js', () => ({
+  temTrechosAtivos: vi.fn(async () => false),
+  buscarCandidatos: vi.fn(async () => ({ porVetor: [], porTexto: [] })),
+}));
+
+vi.mock('./adapters/ferramentas.repository.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  lerAutonomiasDoTenant: vi.fn(async () => new Map()),
+}));
+
 // Rotinas (S2-A02): nenhuma ativa.
 vi.mock('../rotinas/adapters/rotinas.repository.js', () => ({
   listarRotinasAtivas: async () => [],

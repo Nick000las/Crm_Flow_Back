@@ -57,6 +57,11 @@ const mocks = vi.hoisted(() => ({
   lerAutonomias: vi.fn(),
 }));
 
+vi.mock('../../conhecimento/busca-hibrida/adapters/busca-hibrida.repository.js', () => ({
+  temTrechosAtivos: vi.fn(async () => false),
+  buscarCandidatos: vi.fn(async () => ({ porVetor: [], porTexto: [] })),
+}));
+
 vi.mock('../../ferramentas/services/configuracao.service.js', () => ({
   modoObservacaoLigado: mocks.modoObservacaoLigado,
 }));

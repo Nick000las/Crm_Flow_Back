@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { PAGINATION } from '#shared/constants/index.js';
+import { PAGINATION, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
   AGRUPAMENTOS_FORECAST,
@@ -112,6 +112,7 @@ export const dataPrevistaEmLoteBodySchema = z
         required_error: 'Informe a data prevista',
         invalid_type_error: 'Informe uma data válida',
       })
+      .max(TEXT_LIMITS.DATA, 'Informe uma data válida')
       .pipe(z.coerce.date({ errorMap: () => ({ message: 'Informe uma data válida' }) })),
   })
   .strict();

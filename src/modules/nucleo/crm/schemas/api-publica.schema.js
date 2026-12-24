@@ -3,7 +3,7 @@
  */
 import { z } from 'zod';
 
-import { ROLES, TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, ROLES, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
   BUSCA_PARA_VINCULO,
@@ -21,6 +21,7 @@ import {
 } from '../constants.js';
 import { criarAtividadeBodySchema } from './atividades.schema.js';
 import { atualizarLeadBodySchema } from './leads.schema.js';
+import { valorLivre } from './limites.schema.js';
 import { criarOportunidadeBodySchema, mudarStatusBodySchema } from './oportunidades.schema.js';
 
 /**
@@ -50,7 +51,8 @@ const telefone = z
     invalid_type_error: MENSAGENS_API_PUBLICA.TELEFONE_INVALIDO,
   })
   .trim()
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, MENSAGENS_API_PUBLICA.TELEFONE_OBRIGATORIO);
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, MENSAGENS_API_PUBLICA.TELEFONE_OBRIGATORIO)
+  .max(TEXT_LIMITS.TELEFONE, MENSAGENS_API_PUBLICA.TELEFONE_INVALIDO);
 
 const canal = z.enum(/** @type {[string, ...string[]]} */ ([...CANAIS_DO_ATENDIMENTO]), {
   errorMap: () => ({ message: `Use um destes canais: ${CANAIS_DO_ATENDIMENTO.join(', ')}` }),
@@ -77,12 +79,13 @@ export const origemDaPessoaSchema = z.object({
 export const identificarOuCriarPessoaSchema = z.object({
   canal,
   telefone,
-  handle: z.string().optional(),
+  handle: z.string().max(TEXT_LIMITS.NOME, 'Identificador do contato longo demais').optional(),
   origem: origemDaPessoaSchema.optional(),
   nome: z
     .string({ invalid_type_error: 'Informe um nome válido' })
     .trim()
     .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe um nome válido')
+    .max(TEXT_LIMITS.TEXTO_CURTO, 'Nome longo demais')
     .optional(),
 });
 
@@ -93,12 +96,18 @@ export const identificarOuCriarPessoaPeloAgendamentoSchema = z
     nome: z
       .string({ invalid_type_error: 'Informe um nome válido' })
       .trim()
-      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe um nome válido'),
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe um nome válido')
+      .max(TEXT_LIMITS.TEXTO_CURTO, 'Nome longo demais'),
   })
   .strict();
 
 export const lerContextoSchema = z
-  .object({ campos: z.array(z.string()).optional() })
+  .object({
+    campos: z
+      .array(z.string().max(TEXT_LIMITS.TEXTO_CURTO, 'Campo inválido'))
+      .max(LIST_LIMITS.GRANDE, 'Campos demais')
+      .optional(),
+  })
   .strict()
   .default({});
 
@@ -141,10 +150,12 @@ export const tagsSchema = z
     z
       .string({ invalid_type_error: 'Informe tags válidas' })
       .trim()
-      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe tags válidas'),
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe tags válidas')
+      .max(TEXT_LIMITS.NOME, 'Tag longa demais'),
     { required_error: 'Informe as tags', invalid_type_error: 'Informe as tags numa lista' },
   )
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe ao menos uma tag');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe ao menos uma tag')
+  .max(LIST_LIMITS.MEDIA, 'Tags demais de uma vez');
 
 /** S1-B09: o bot aplica tags existentes; desconhecida não é erro (vira `ignoradas`). */
 export const aplicarTagsSchema = z.object({ tags: tagsSchema }).strict();
@@ -160,7 +171,8 @@ export const criarOportunidadeSchema = criarOportunidadeBodySchema
 const acaoDoBot = z
   .string({ required_error: 'Informe a ação', invalid_type_error: 'Informe a ação como texto' })
   .trim()
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a ação');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a ação')
+  .max(TEXT_LIMITS.CHAVE, 'Ação inválida');
 
 /** `obterDestinoOportunidade` (S1-B07): a ação do bot. Ação sem destino devolve `null`. */
 export const obterDestinoSchema = z.object({ acao: acaoDoBot }).strict();
@@ -208,6 +220,7 @@ export const buscarParaVinculoSchema = z
       .string({ invalid_type_error: 'Informe a busca como texto' })
       .trim()
       .min(BUSCA_PARA_VINCULO.BUSCA_MIN_LENGTH, 'Informe ao menos 2 caracteres na busca')
+      .max(TEXT_LIMITS.BUSCA, 'Busca muito longa')
       .optional(),
     ids: z
       .array(uuid('Id de pessoa inválido'))
@@ -232,7 +245,7 @@ export const buscarParaVinculoSchema = z
  * a permissão e o tipo de cada campo são conferidos um a um no service.
  */
 export const camposExtraidosSchema = z
-  .record(z.unknown(), {
+  .record(z.string().max(TEXT_LIMITS.TEXTO_CURTO, 'Nome de campo longo demais'), valorLivre, {
     required_error: MENSAGENS_CAMPOS_DO_BOT.CAMPOS_OBRIGATORIOS,
     invalid_type_error: MENSAGENS_CAMPOS_DO_BOT.CAMPOS_EM_OBJETO,
   })

@@ -15,7 +15,8 @@ export const salvarViewBodySchema = z.object({
       invalid_type_error: 'Informe um nome válido',
     })
     .trim()
-    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome da view'),
+    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome da view')
+    .max(TEXT_LIMITS.NOME, 'Nome da view longo demais'),
   filtros: filtroLeadsSchema,
 });
 

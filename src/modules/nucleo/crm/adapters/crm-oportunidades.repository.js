@@ -7,9 +7,9 @@ import { getTenantClient } from '#core/db/tenantClient.js';
 
 import { CATEGORIAS_STATUS, TIPOS_EVENTO_LEAD, TIPOS_PIPELINE } from '../constants.js';
 import { ENTIDADE_OPORTUNIDADE, EVENTOS_OPORTUNIDADE } from '../constants/oportunidades.js';
-import { inserirEvento } from './crm-lead-events.repository.js';
+import { inserirEvento, inserirEventos } from './crm-lead-events.repository.js';
 import { statusDoPipeline } from './crm-options.repository.js';
-import { publicarEvento } from './crm-outbox.repository.js';
+import { publicarEvento, publicarEventos } from './crm-outbox.repository.js';
 import { pipelinePadraoSql } from './crm-pipelines.repository.js';
 
 /**
@@ -182,7 +182,15 @@ async function registrar(
     });
   }
 
-  await publicarEvento(tx, tenantId, {
+  await publicarEvento(tx, tenantId, eventoDaOportunidade(deal, { evento, autorId, extras }));
+}
+
+/**
+ * @param {{ id: string, lead_id: string, pipeline_id: string, status: string }} deal
+ * @param {{ evento: string, autorId: string | null, extras?: Record<string, unknown> }} dados
+ */
+function eventoDaOportunidade(deal, { evento, autorId, extras = {} }) {
+  return {
     tipo: evento,
     entidade: ENTIDADE_OPORTUNIDADE,
     entidadeId: deal.id,
@@ -194,7 +202,7 @@ async function registrar(
       // S2-A09 (C15 v0): quem mudou (id; nulo = sistema). O atendimento separa a pessoa do BOT.
       ...(autorId ? { autorId } : {}),
     },
-  });
+  };
 }
 
 /**
@@ -292,14 +300,36 @@ async function criarAtendimentos(tx, tenantId, venda, responsavelDaPessoa, autor
       AND op.key = i.status
   `;
 
-  for (const atendimento of criados) {
-    await registrar(tx, tenantId, atendimento, {
-      tipoHistorico: TIPOS_EVENTO_LEAD.OPORTUNIDADE_CRIADA,
-      evento: EVENTOS_OPORTUNIDADE.CRIADA,
-      autorId,
-      extras: { origemId: venda.id },
-    });
+  const extras = { origemId: venda.id };
 
+  await inserirEventos(
+    tx,
+    tenantId,
+    criados.map((atendimento) => ({
+      leadId: atendimento.lead_id,
+      tipo: TIPOS_EVENTO_LEAD.OPORTUNIDADE_CRIADA,
+      autorId,
+      detalhes: {
+        oportunidadeId: atendimento.id,
+        pipelineId: atendimento.pipeline_id,
+        ...extras,
+      },
+    })),
+  );
+
+  await publicarEventos(
+    tx,
+    tenantId,
+    criados.map((atendimento) =>
+      eventoDaOportunidade(atendimento, {
+        evento: EVENTOS_OPORTUNIDADE.CRIADA,
+        autorId,
+        extras,
+      }),
+    ),
+  );
+
+  for (const atendimento of criados) {
     efeitos?.atendimentosCriados.push({
       id: atendimento.id,
       leadId: atendimento.lead_id,
@@ -770,9 +800,13 @@ export async function moverOportunidades(tx, tenantId, { principalId, secundario
       status
   `;
 
-  for (const deal of movidas) {
-    await registrar(tx, tenantId, deal, { evento: EVENTOS_OPORTUNIDADE.ATUALIZADA, autorId });
-  }
+  await publicarEventos(
+    tx,
+    tenantId,
+    movidas.map((deal) =>
+      eventoDaOportunidade(deal, { evento: EVENTOS_OPORTUNIDADE.ATUALIZADA, autorId }),
+    ),
+  );
 
   await recalcularPessoa(tx, tenantId, principalId);
   await recalcularPessoa(tx, tenantId, secundarioId);
@@ -821,9 +855,13 @@ export async function excluirOportunidadesDoLead(tx, tenantId, leadId, autorId) 
       d.status
   `;
 
-  for (const deal of excluidas) {
-    await registrar(tx, tenantId, deal, { evento: EVENTOS_OPORTUNIDADE.EXCLUIDA, autorId });
-  }
+  await publicarEventos(
+    tx,
+    tenantId,
+    excluidas.map((deal) =>
+      eventoDaOportunidade(deal, { evento: EVENTOS_OPORTUNIDADE.EXCLUIDA, autorId }),
+    ),
+  );
 }
 
 /**
@@ -849,9 +887,13 @@ export async function restaurarOportunidadesDoLead(tx, tenantId, leadId, excluid
       status
   `;
 
-  for (const deal of restauradas) {
-    await registrar(tx, tenantId, deal, { evento: EVENTOS_OPORTUNIDADE.RESTAURADA, autorId });
-  }
+  await publicarEventos(
+    tx,
+    tenantId,
+    restauradas.map((deal) =>
+      eventoDaOportunidade(deal, { evento: EVENTOS_OPORTUNIDADE.RESTAURADA, autorId }),
+    ),
+  );
 }
 
 /**

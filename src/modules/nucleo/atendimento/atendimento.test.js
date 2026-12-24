@@ -33,6 +33,10 @@ vi.mock('./inbox/adapters/midia.repository.js', () => ({
   buscarMidiaDaMensagem: vi.fn(),
 }));
 
+vi.mock('./exportacao-do-titular/adapters/exportacao-do-titular.repository.js', () => ({
+  solicitanteDoArquivo: vi.fn(async () => null),
+}));
+
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const BOT_ID = '00000000-0000-4000-8000-0000000000b0';
 const QUATRO_FLAGS = 4;

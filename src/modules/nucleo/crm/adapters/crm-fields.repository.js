@@ -101,29 +101,75 @@ export function buscarCamposDoTenant(tenantId) {
  * @returns {Promise<number>} quantos campos foram criados
  */
 export function inserirCamposSistema(tenantId, campos) {
+  if (campos.length === 0) {
+    return Promise.resolve(0);
+  }
+
+  const linhas = campos.map((campo) => ({
+    system_key: campo.systemKey,
+    label: campo.label,
+    tipo: campo.tipo,
+    position: campo.position,
+    is_required: campo.isRequired,
+    visivel: campo.visivel,
+  }));
+
   return getTenantClient(tenantId, async (tx) => {
-    let criados = 0;
-
-    for (const campo of campos) {
-      const [linha] = await tx.$queryRaw`
-        INSERT INTO
-          modulo_crm.crm_field (tenant_id, system_key, chave, label, type, position, is_required)
-        VALUES
-          (${tenantId}::uuid, ${campo.systemKey}, ${campo.systemKey}, ${campo.label}, ${campo.tipo}, ${campo.position}, ${campo.isRequired})
-        ON CONFLICT (tenant_id, system_key)
-        WHERE
-          system_key IS NOT NULL DO NOTHING
-        RETURNING
-          id
-      `;
-
-      if (!linha) {
-        continue;
-      }
-
-      criados += 1;
-      await inserirVisibilidade(tx, tenantId, linha.id, campo.visivel);
-    }
+    // Um comando só: a visibilidade sai do `RETURNING`, então só o campo recém-criado a ganha.
+    const [{ criados }] = await tx.$queryRaw`
+      WITH
+        dados AS (
+          SELECT
+            *
+          FROM
+            jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS d (
+              system_key text,
+              label text,
+              tipo text,
+              position int,
+              is_required boolean,
+              visivel boolean
+            )
+        ),
+        novos AS (
+          INSERT INTO
+            modulo_crm.crm_field (tenant_id, system_key, chave, label, type, position, is_required)
+          SELECT
+            ${tenantId}::uuid,
+            d.system_key,
+            d.system_key,
+            d.label,
+            d.tipo,
+            d.position,
+            d.is_required
+          FROM
+            dados d
+          ON CONFLICT (tenant_id, system_key)
+          WHERE
+            system_key IS NOT NULL DO NOTHING
+          RETURNING
+            id,
+            system_key
+        ),
+        visibilidades AS (
+          INSERT INTO
+            modulo_crm.crm_field_visibility (tenant_id, field_id, context, visible)
+          SELECT
+            ${tenantId}::uuid,
+            n.id,
+            contexto,
+            d.visivel
+          FROM
+            novos n
+            JOIN dados d ON d.system_key = n.system_key
+            CROSS JOIN unnest(${LISTA_CONTEXTOS_VISIBILIDADE}::VARCHAR[]) AS contexto
+          ON CONFLICT (field_id, context) DO NOTHING
+        )
+      SELECT
+        count(*)::int AS criados
+      FROM
+        novos
+    `;
 
     return criados;
   });
@@ -319,17 +365,26 @@ export function atualizarCampoConfigurado(
         AND tenant_id = ${tenantId}::uuid
     `;
 
-    for (const [contexto, visivel] of Object.entries(visibilidade)) {
-      await tx.$executeRaw`
-        INSERT INTO
-          modulo_crm.crm_field_visibility (tenant_id, field_id, context, visible)
-        VALUES
-          (${tenantId}::uuid, ${fieldId}::uuid, ${contexto}, ${visivel})
-        ON CONFLICT (field_id, context) DO UPDATE
-        SET
-          visible = EXCLUDED.visible
-      `;
+    const contextos = Object.keys(visibilidade);
+
+    if (contextos.length === 0) {
+      return;
     }
+
+    await tx.$executeRaw`
+      INSERT INTO
+        modulo_crm.crm_field_visibility (tenant_id, field_id, context, visible)
+      SELECT
+        ${tenantId}::uuid,
+        ${fieldId}::uuid,
+        t.context,
+        t.visible
+      FROM
+        unnest(${contextos}::VARCHAR[], ${Object.values(visibilidade)}::BOOLEAN[]) AS t (context, visible)
+      ON CONFLICT (field_id, context) DO UPDATE
+      SET
+        visible = EXCLUDED.visible
+    `;
   });
 }
 

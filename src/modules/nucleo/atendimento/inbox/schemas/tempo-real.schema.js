@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 import { CODIGOS_DE_AVISO, ENTREGA_DE_AVISOS, TIPOS_DE_AVISO } from '../constants.js';
 
 const id = z.string().uuid();
@@ -12,7 +14,7 @@ const id = z.string().uuid();
 export const identidadeDoSocketSchema = z.object({
   tenantId: id,
   userId: id,
-  role: z.string().min(1),
+  role: z.string().min(1).max(TEXT_LIMITS.CHAVE, 'Papel inválido'),
   exp: z.number().int().positive(),
 });
 

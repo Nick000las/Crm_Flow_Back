@@ -16,6 +16,7 @@ import {
   oportunidadesAbertasSql,
   ultimaCompraSql,
 } from '../adapters/crm-lead-ciclo.sql.js';
+import { semResponsavelSql } from '../adapters/crm-lead-filtro.sql.js';
 import { condicaoPessoaVisivel } from '../adapters/crm-lead-read-model.js';
 import {
   CAMADA,
@@ -240,9 +241,7 @@ export function montarCondicoes(
   if (filtro.semResponsavel) {
     // Mesmo critério de `contarEsfriandoPorResponsavel`: responsável
     // desativado conta como sem responsável.
-    condicoes.push(
-      Prisma.sql`NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.id = ${colunaResponsavel} AND u.ativo)`,
-    );
+    condicoes.push(semResponsavelSql(colunaResponsavel));
   }
 
   if (filtro.valorMin !== undefined) {

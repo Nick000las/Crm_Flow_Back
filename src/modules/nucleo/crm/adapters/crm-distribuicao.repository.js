@@ -107,48 +107,76 @@ export function salvarConfigERegras(tenantId, { ativo, fallback }, regras) {
         AND NOT (id = ANY (${mantidas}::UUID[]))
     `;
 
-    for (const [posicao, regra] of regras.entries()) {
-      const condicoes = JSON.stringify(regra.condicoes);
+    const linhas = regras.map((regra, posicao) => ({
+      id: regra.id ?? null,
+      nome: regra.nome,
+      posicao,
+      ativo: regra.ativo,
+      condicoes: regra.condicoes,
+      destino_usuario_id: regra.destinoUsuarioId,
+      destino_grupo_id: regra.destinoGrupoId,
+    }));
+    const existentes = linhas.filter((linha) => linha.id);
+    const novas = linhas.filter((linha) => !linha.id);
 
-      if (regra.id) {
-        await tx.$executeRaw`
-          UPDATE modulo_crm.crm_assignment_rule
-          SET
-            nome = ${regra.nome},
-            posicao = ${posicao},
-            ativo = ${regra.ativo},
-            condicoes = ${condicoes}::jsonb,
-            destino_usuario_id = ${regra.destinoUsuarioId}::uuid,
-            destino_grupo_id = ${regra.destinoGrupoId}::uuid,
-            updated_at = now()
-          WHERE
-            id = ${regra.id}::uuid
-            AND tenant_id = ${tenantId}::uuid
-        `;
-      } else {
-        await tx.$executeRaw`
-          INSERT INTO
-            modulo_crm.crm_assignment_rule (
-              tenant_id,
-              nome,
-              posicao,
-              ativo,
-              condicoes,
-              destino_usuario_id,
-              destino_grupo_id
-            )
-          VALUES
-            (
-              ${tenantId}::uuid,
-              ${regra.nome},
-              ${posicao},
-              ${regra.ativo},
-              ${condicoes}::jsonb,
-              ${regra.destinoUsuarioId}::uuid,
-              ${regra.destinoGrupoId}::uuid
-            )
-        `;
-      }
+    // O service recusa id repetido: cada regra casa com uma linha só.
+    if (existentes.length > 0) {
+      await tx.$executeRaw`
+        UPDATE modulo_crm.crm_assignment_rule a
+        SET
+          nome = r.nome,
+          posicao = r.posicao,
+          ativo = r.ativo,
+          condicoes = r.condicoes,
+          destino_usuario_id = r.destino_usuario_id,
+          destino_grupo_id = r.destino_grupo_id,
+          updated_at = now()
+        FROM
+          jsonb_to_recordset(${JSON.stringify(existentes)}::jsonb) AS r (
+            id uuid,
+            nome text,
+            posicao int,
+            ativo boolean,
+            condicoes jsonb,
+            destino_usuario_id uuid,
+            destino_grupo_id uuid
+          )
+        WHERE
+          a.id = r.id
+          AND a.tenant_id = ${tenantId}::uuid
+      `;
+    }
+
+    if (novas.length > 0) {
+      await tx.$executeRaw`
+        INSERT INTO
+          modulo_crm.crm_assignment_rule (
+            tenant_id,
+            nome,
+            posicao,
+            ativo,
+            condicoes,
+            destino_usuario_id,
+            destino_grupo_id
+          )
+        SELECT
+          ${tenantId}::uuid,
+          r.nome,
+          r.posicao,
+          r.ativo,
+          r.condicoes,
+          r.destino_usuario_id,
+          r.destino_grupo_id
+        FROM
+          jsonb_to_recordset(${JSON.stringify(novas)}::jsonb) AS r (
+            nome text,
+            posicao int,
+            ativo boolean,
+            condicoes jsonb,
+            destino_usuario_id uuid,
+            destino_grupo_id uuid
+          )
+      `;
     }
   });
 }

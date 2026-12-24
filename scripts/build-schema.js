@@ -3,13 +3,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Como este repositório NÃO publica cada módulo como pacote separado, não existe
- * "migration que vem dentro do pacote instalado" (cenário multi-repo). Em vez disso,
- * este script varre `src/modules/**\/prisma/schema.prisma.part` e concatena tudo num
- * único arquivo SQL, aplicado via `prisma db execute` depois do `prisma migrate dev`
- * cuidar das tabelas do core (que são modeladas via Prisma normalmente).
- *
- * Rodar via `npm run db:build-schema` (chamado automaticamente por `npm run db:migrate`).
+ * Sem uso: nenhum script do `package.json` chama este arquivo, e o SQL que ele gera a partir dos
+ * `schema.prisma.part` não é aplicado. O schema é o das migrations em `prisma/migrations/`,
+ * aplicadas com `pnpm db:migrate:deploy` (`pnpm db:migrate` é proibido).
  */
 
 const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');

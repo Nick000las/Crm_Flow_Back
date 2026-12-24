@@ -36,18 +36,58 @@ export function publicarEvento(tx, tenantId, { tipo, entidade, entidadeId, paylo
 }
 
 /**
+ * Vários eventos num comando só, na ordem dada (é a ordem do `seq`).
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {EventoCrm[]} eventos
+ */
+export async function publicarEventos(tx, tenantId, eventos) {
+  if (eventos.length === 0) {
+    return;
+  }
+
+  const linhas = eventos.map(({ tipo, entidade, entidadeId, payload }, ordem) => ({
+    ordem,
+    tipo,
+    entidade,
+    entidade_id: entidadeId,
+    payload,
+  }));
+
+  await tx.$executeRaw`
+    INSERT INTO
+      modulo_crm.crm_event (tenant_id, tipo, entidade, entidade_id, payload)
+    SELECT
+      ${tenantId}::uuid,
+      e.tipo,
+      e.entidade,
+      e.entidade_id,
+      e.payload
+    FROM
+      jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS e (ordem int, tipo text, entidade text, entidade_id uuid, payload jsonb)
+    ORDER BY
+      e.ordem
+  `;
+}
+
+/**
  * @param {import('@prisma/client').Prisma.TransactionClient} tx
  * @param {string} tenantId
  * @param {string} leadId
  * @param {string} tipo
  */
 export function publicarEventoDaPessoa(tx, tenantId, leadId, tipo) {
-  return publicarEvento(tx, tenantId, {
-    tipo,
-    entidade: ENTIDADE_DO_EVENTO_DA_PESSOA,
-    entidadeId: leadId,
-    payload: {},
-  });
+  return publicarEvento(tx, tenantId, eventoDaPessoa(leadId, tipo));
+}
+
+/**
+ * @param {string} leadId
+ * @param {string} tipo
+ * @returns {EventoCrm}
+ */
+export function eventoDaPessoa(leadId, tipo) {
+  return { tipo, entidade: ENTIDADE_DO_EVENTO_DA_PESSOA, entidadeId: leadId, payload: {} };
 }
 
 /** Colunas de `paraEventoCRM`. Texto fixo deste arquivo: único motivo pra `Prisma.raw`. */

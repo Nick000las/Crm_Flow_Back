@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import { LIMITES_LAYOUT } from '../constants.js';
 
@@ -12,7 +12,8 @@ import { LIMITES_LAYOUT } from '../constants.js';
 // regra de negócio por tenant — `layout.service.js`.
 const referencia = z
   .string({ invalid_type_error: 'Referência de campo inválida' })
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Referência de campo inválida');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Referência de campo inválida')
+  .max(TEXT_LIMITS.TEXTO_CURTO, 'Referência de campo inválida');
 
 const secao = z
   .object({
@@ -27,7 +28,7 @@ const secao = z
         LIMITES_LAYOUT.NOME_SECAO,
         `O nome da seção vai até ${LIMITES_LAYOUT.NOME_SECAO} caracteres`,
       ),
-    campos: z.array(referencia),
+    campos: z.array(referencia).max(LIST_LIMITS.GRANDE, 'Campos demais na seção'),
   })
   .strict();
 
@@ -40,7 +41,7 @@ const propriedades = {
     .array(referencia)
     .max(LIMITES_LAYOUT.DESTAQUES, `Destaques: até ${LIMITES_LAYOUT.DESTAQUES} campos`),
   secoes: z.array(secao).max(LIMITES_LAYOUT.SECOES, `Até ${LIMITES_LAYOUT.SECOES} seções`),
-  colunas: z.array(referencia),
+  colunas: z.array(referencia).max(LIST_LIMITS.GRANDE, 'Colunas demais'),
 };
 
 // PUT /crm/layout/padrao — completo.

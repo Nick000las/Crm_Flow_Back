@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 import {
   COR_PADRAO_DA_ETIQUETA,
   LIMITES_DAS_ETIQUETAS,
@@ -67,6 +69,7 @@ export const listarEtiquetasQuerySchema = z
 export const filtroDeEtiquetasSchema = {
   etiquetas: z
     .string()
+    .max(TEXT_LIMITS.TEXTO_EXTENSO, 'Etiquetas inválidas')
     .optional()
     .transform((texto) => {
       const lista = texto

@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { LIST_LIMITS } from '#shared/constants/index.js';
+
 import { LISTA_ACESSOS_CAMPO, PAPEIS_DA_MATRIZ } from '../constants.js';
 
 // PUT /crm/configuracoes/permissoes (M13): por papel configurável, o mapa
@@ -11,12 +13,14 @@ import { LISTA_ACESSOS_CAMPO, PAPEIS_DA_MATRIZ } from '../constants.js';
 // do papel: edit para o OPERADOR, hidden para o BOT). Se o campo existe, se pode
 // ser restringido e se a flag do papel está ligada é regra por tenant (service).
 
-const acessosDoPapel = z.record(
-  z.string().uuid('Campo inválido'),
-  z.enum(/** @type {[string, ...string[]]} */ ([...LISTA_ACESSOS_CAMPO]), {
-    errorMap: () => ({ message: 'Acesso deve ser "edit", "view" ou "hidden"' }),
-  }),
-);
+const acessosDoPapel = z
+  .record(
+    z.string().uuid('Campo inválido'),
+    z.enum(/** @type {[string, ...string[]]} */ ([...LISTA_ACESSOS_CAMPO]), {
+      errorMap: () => ({ message: 'Acesso deve ser "edit", "view" ou "hidden"' }),
+    }),
+  )
+  .refine((mapa) => Object.keys(mapa).length <= LIST_LIMITS.GRANDE, 'Campos demais');
 
 export const salvarPermissoesBodySchema = z
   .object(Object.fromEntries(PAPEIS_DA_MATRIZ.map((papel) => [papel, acessosDoPapel.optional()])))

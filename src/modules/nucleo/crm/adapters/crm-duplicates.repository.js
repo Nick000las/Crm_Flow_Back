@@ -42,21 +42,29 @@ export function buscarRegras(tenantId) {
  * @param {{ campo: string, acao: string, ativo: boolean }[]} regras
  */
 export function salvarRegras(tenantId, regras) {
-  return getTenantClient(tenantId, async (tx) => {
-    for (const regra of regras) {
-      await tx.$executeRaw`
-        INSERT INTO
-          modulo_crm.crm_duplicate_rule (tenant_id, campo, acao, ativo)
-        VALUES
-          (${tenantId}::uuid, ${regra.campo}, ${regra.acao}, ${regra.ativo})
-        ON CONFLICT (tenant_id, campo) DO UPDATE
-        SET
-          acao = EXCLUDED.acao,
-          ativo = EXCLUDED.ativo,
-          updated_at = now()
-      `;
-    }
-  });
+  if (regras.length === 0) {
+    return Promise.resolve(0);
+  }
+
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$executeRaw`
+      INSERT INTO
+        modulo_crm.crm_duplicate_rule (tenant_id, campo, acao, ativo)
+      SELECT
+        ${tenantId}::uuid,
+        r.campo,
+        r.acao,
+        r.ativo
+      FROM
+        unnest(${regras.map((regra) => regra.campo)}::VARCHAR[], ${regras.map((regra) => regra.acao)}::VARCHAR[], ${regras.map((regra) => regra.ativo)}::BOOLEAN[]) AS r (campo, acao, ativo)
+      ON CONFLICT (tenant_id, campo) DO UPDATE
+      SET
+        acao = EXCLUDED.acao,
+        ativo = EXCLUDED.ativo,
+        updated_at = now()
+    `,
+  );
 }
 
 /**

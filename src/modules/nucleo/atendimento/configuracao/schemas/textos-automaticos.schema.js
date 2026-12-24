@@ -4,11 +4,15 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 const texto = (campo) =>
-  z.string({
-    required_error: `Informe ${campo} como texto (vazio desliga)`,
-    invalid_type_error: `Informe ${campo} como texto (vazio desliga)`,
-  });
+  z
+    .string({
+      required_error: `Informe ${campo} como texto (vazio desliga)`,
+      invalid_type_error: `Informe ${campo} como texto (vazio desliga)`,
+    })
+    .max(TEXT_LIMITS.TEXTO_LONGO, `O texto de ${campo} é longo demais`);
 
 export const textosAutomaticosBodySchema = z
   .object({

@@ -242,7 +242,7 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
   2. Clique no quadro.
 - Criar um quadro (Proprietário)
   1. Clique em **Novo quadro**.
-  2. Preencha **Nome do quadro**, escolha as colunas iniciais e os participantes.
+  2. Preencha **Nome do quadro**, escolha um modelo em **Como começar** (já vem com colunas prontas, que você pode mudar depois) e os participantes.
   3. Para cada participante, escolha **Pode editar** ou **Somente leitura**.
   4. Salve em **Salvar quadro**.
 - Configurar ou excluir (Proprietário)
@@ -268,6 +268,7 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
   2. Digite o título e pressione Enter. Para preencher tudo, use **Mais detalhes**.
 - Mover um card
   1. Arraste para outra coluna ou use o menu do card em **Mover para**.
+  2. Se o card chegar à coluna final com o prazo em aberto, o sistema pergunta **Concluir também o prazo?**. Escolha **Concluir prazo** ou **Deixar em aberto**.
 - Editar um card
   1. Clique no card.
   2. Ajuste **Responsável**, **Prioridade**, **Prazo de entrega**, etiquetas, checklist ou comentários.
@@ -366,13 +367,14 @@ No sistema há dois perfis para a sua empresa: **Proprietário** (quem faz a ges
   1. Na aba **Dados**, veja as informações. Use **Mostrar … campos vazios** se precisar.
   2. Clique em **Editar**, no topo.
   3. Altere e clique em **Salvar alterações**.
+- Falar com o lead: ao lado do telefone, use **WhatsApp** (abre a conversa em outra aba) ou **Ligar**.
 - Cuidar dos negócios do lead (aba **Negócios**)
   1. Clique em **Novo negócio** (ou **Preencher negócio**), preencha e clique em **Criar negócio**.
   2. Para avançar, ganhar, perder ou reabrir, clique em **Mudar etapa**, escolha a **Etapa** e confirme.
   3. No menu de três pontos do negócio, use **Arquivar** ou **Mover para a lixeira**. Para recuperar um excluído, clique em **Ver a lixeira** e em **Restaurar**.
 - Registrar uma atividade (aba **Atividades**, se a sua empresa tiver esse recurso)
   1. Escolha o tipo, escreva o título e, se for algo já feito, marque **Já aconteceu**.
-  2. Clique em **Registrar**. Para informar data ou notas, use **Com data / notas**.
+  2. Clique em **Registrar**. Para informar data ou notas, use **Com data / notas**: o que você já digitou vai junto, e os botões **Hoje**, **Amanhã** e **Em 3 dias** preenchem a data.
   3. Marque a caixa ao lado da atividade para concluí-la. Use o lápis para editar e a lixeira para remover.
 - Agendar (se a sua empresa tiver a Agenda)
   1. Na seção **Agendamentos** (dentro de **Atividades** ou em aba própria), clique em **Agendar**.
@@ -502,6 +504,13 @@ _Atualizar o contato_
 1. Na parte **Lead**, clique em **Editar lead**.
 2. Altere os dados e salve.
 
+3. Para falar com a pessoa, use **WhatsApp** ou **Ligar**, ao lado do telefone.
+
+_Criar a próxima tarefa (se a sua empresa tiver as atividades)_
+
+1. Em **Próxima tarefa**, clique em **Criar tarefa**.
+2. Escreva o título, escolha a data (há os botões **Hoje**, **Amanhã** e **Em 3 dias**) e clique em **Criar tarefa**.
+
 _Ir além do resumo_
 
 - **Abrir ficha completa** abre todos os dados do lead.
@@ -593,8 +602,8 @@ _Criar e publicar (Proprietário)_
 2. Informe **Nome** e **Validade do link (dias)** e clique em **Criar e montar**.
 3. Em cada seção, use **Adicionar campo do CRM…** ou **Adicionar pergunta**. Use **Nova seção** para separar os assuntos.
 4. Marque o que for **Obrigatório neste formulário**.
-5. Escreva o **Termo de aceite**.
-6. Clique em **Salvar e publicar**.
+5. Escreva o **Termo de aceite**, ou clique em **Usar texto sugerido** e ajuste.
+6. Clique em **Salvar e publicar**. Se algo impedir, o rodapé mostra **Falta para publicar** e leva até o que falta.
 
 _Criar alertas (Proprietário)_
 
@@ -626,7 +635,7 @@ _O que o cliente faz_
 
 **Fique atento**
 
-- Só formulários ativos e publicados podem ser enviados.
+- Só formulários ativos e publicados podem ser enviados. Para publicar, é preciso ter ao menos uma pergunta e o termo de aceite.
 - Depois de editar, publique de novo; sem isso, os envios continuam usando a versão anterior.
 - O link vale por um prazo e só pode ser respondido uma vez. Vencido ou cancelado, use **Gerar novo**.
 - **Abrir no WhatsApp** só abre a conversa com a mensagem pronta; você ainda precisa enviá-la. O lead precisa ter um telefone do Brasil cadastrado.
@@ -637,7 +646,7 @@ _O que o cliente faz_
 
 A tela **Configurações do CRM** é dividida em grupos: **Ficha e campos**, **Funis**, **Automação comercial**, **Dados e privacidade** e **Marca do orçamento**. Quando o grupo tem várias partes, elas aparecem como abas. Em telas menores, escolha o grupo numa lista no topo. Você só vê o que o seu papel e os recursos da sua empresa permitem.
 
-Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descartar** desfaz. Se você tentar trocar de aba sem salvar, o sistema pergunta se deve **Descartar alterações** ou **Continuar editando**.
+Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descartar** desfaz. Se você tentar trocar de aba, ou usar o botão voltar do navegador, sem salvar, o sistema pergunta se deve **Descartar alterações** ou **Continuar editando**.
 
 ### Campos
 
@@ -693,10 +702,10 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
 
 - Criar uma regra:
   1. Clique em **Nova regra**.
-  2. Escolha o tipo: **Obrigatório por etapa** ou **Condicional**.
-  3. Escolha o **Campo afetado**.
-  4. Por etapa: marque as etapas ou categorias. Condicional: monte a **Condição** e marque **Fica obrigatório** e/ou **Só aparece quando a condição vale**.
-  5. Clique em **Criar regra**.
+  2. Escolha a aba: **Por etapa** ou **Depende de outro campo**.
+  3. Em **Por etapa**: em **Para entrar em**, marque as etapas (ou qualquer etapa aberta, de ganho ou de perda) e, em **Exigir o campo**, escolha o campo.
+  4. Em **Depende de outro campo**: monte a condição, escolha o campo em **Então o campo** e, em **O que acontece com ele**, marque **Fica obrigatório** e/ou **Só aparece quando a condição vale**.
+  5. Leia a frase que resume a regra e clique em **Criar regra**.
 - Ligar ou desligar: use a chave ao lado da regra.
 
 **Fique atento:** regras marcadas como **Sistema** só podem ser ligadas ou desligadas.
@@ -747,23 +756,25 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
 - Ajustar etapas:
   1. Clique em **Editar** no funil.
   2. Na aba **Etapas**, insira, renomeie, reordene, edite ou desative etapas.
-  3. Na edição da etapa, ajuste nome, cor e probabilidade e clique em **Salvar etapa**. Se a sua empresa tiver esse recurso, defina também em **Esfria após** quantos dias sem contato fazem o lead esfriar.
+  3. Na edição da etapa, ajuste nome, cor e probabilidade e clique em **Salvar etapa**. Em etapas abertas há também o **Texto para o cliente**, que o Assistente usa para responder sobre o andamento. Se a sua empresa tiver esse recurso, defina também em **Esfria após** quantos dias sem contato fazem o lead esfriar.
 - Triagem de negócios novos: na aba **Etapas**, use a chave **Etapa Entrada**.
 - Enviar vendas ganhas para o pós-venda: na aba **Automações** do funil de vendas, ligue **Ao ganhar, criar negócio no pós-venda**, escolha as opções e clique em **Salvar automação**.
-- Ações automáticas, se a sua empresa tiver esse recurso:
-  1. Na aba **Automações**, adicione um gatilho em **Gatilhos por etapa**.
-  2. Defina **Quando**, a etapa e o que fazer (criar tarefa ou enviar template do WhatsApp).
-  3. Clique em **Salvar gatilhos**.
+- Tarefas e mensagens automáticas, se a sua empresa tiver esse recurso:
+  1. Na aba **Automações**, em **Tarefas e mensagens automáticas**, clique em **Nova automação** e escolha: **Cobrar quem não respondeu**, **Quando o negócio muda de etapa**, **Mensagem depois da venda**, **3 mensagens depois da venda**, **Lembrar de uma data do cliente** ou **Chamar de volta quem sumiu**. Em um funil sem automações, dá para começar por **Usar este exemplo**.
+  2. Preencha o cartão: a etapa, o prazo e a mensagem ou a tarefa. Só aparecem mensagens já aprovadas pelo WhatsApp, da tela **Mensagens prontas**.
+  3. Em **Quem envia?** (ou **Quem cria a tarefa?**), escolha **O CRM, sozinho**, **O CRM, depois que eu aprovar** ou **Ninguém (pausado)**.
+  4. Confira se a chave do cartão está em **Ligada** e clique em **Salvar automações**.
+  5. O limite de mensagens por pessoa por dia fica em **Avançado**; o que o sistema sempre respeita, em **Regras de segurança**.
 - Esconder o funil dos operadores: na aba **Acesso**, desligue **Visível para operadores**.
 - Outras ações: **Duplicar**, desligar **Ativo** ou excluir pelo menu do funil.
 
 **Fique atento**
 
-- Nas etapas, cada alteração é salva na hora. **Ganho** e **Perdido** ficam sempre no fim.
+- Nas etapas, inserir, renomear, reordenar e desativar são salvos na hora. Só a edição aberta pelo lápis espera o **Salvar etapa**: se você sair antes, o sistema pergunta se deve descartar o que foi digitado. **Ganho** e **Perdido** ficam sempre no fim.
 - Ao desativar uma etapa com negócios, o sistema pede para movê-los.
 - Excluir um funil não pode ser desfeito. Um funil desativado não recebe negócios novos.
 - A quantidade de funis pode ser limitada pelo plano.
-- Em **Últimas ações dos gatilhos**, o que aguarda aprovação pode ser feito em **Aprovar e fazer agora** ou cancelado em **Descartar**.
+- Em **Últimas ações das automações**, o que aguarda aprovação pode ser feito em **Aprovar e fazer agora** ou cancelado em **Descartar**.
 
 ### Distribuição
 
@@ -777,9 +788,13 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
 2. Em **Se nenhuma regra se aplicar**, escolha o rodízio geral ou deixar sem responsável.
 3. Se quiser dividir entre várias pessoas, clique em **Novo grupo**, marque os **Membros** e clique em **Criar grupo**.
 4. Clique em **Nova regra**, preencha o nome, as condições e **Vai para**, e clique em **Salvar regra**.
-5. Para mudanças na chave geral, na ordem ou nas chaves das regras, clique em **Salvar**.
+5. Para mudar a prioridade, arraste a regra ou use as setas. Para pausar uma regra, desligue a chave dela.
 
-**Fique atento:** vale a primeira regra, de cima para baixo, que se aplicar. Os grupos são salvos na hora.
+**Fique atento**
+
+- Cada mudança é salva na hora; não há botão **Salvar** no fim da tela.
+- Vale a primeira regra, de cima para baixo, que se aplicar.
+- Com a distribuição desligada, as regras ficam guardadas, mas nenhum lead é distribuído. O aviso da tela tem o botão **Ligar agora**.
 
 ### Pontuação
 
@@ -789,9 +804,10 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
 
 **Como fazer**
 
-1. Clique em **Nova regra**, informe o nome, os **Pontos** (podem ser negativos) e as condições, e clique em **Salvar regra**.
-2. Em **Faixas**, ajuste nome, **De**, **Até** e **Cor**, ou use **Nova faixa**.
-3. Clique em **Salvar**.
+1. Se ainda não houver regras, clique em **Usar um modelo** para começar com regras prontas, ou em **Nova regra**.
+2. Na regra, informe o nome, os **Pontos** (podem ser negativos) e as condições, e clique em **Salvar regra**.
+3. Em **Faixas**, ajuste o nome, **A partir de** quantos pontos ela começa e a **Cor**, ou use **Nova faixa**. O fim de cada faixa é calculado sozinho.
+4. Clique em **Salvar**.
 
 **Fique atento:** salvar recalcula a pontuação de todos os leads. Há também o botão **Recalcular agora**.
 
@@ -931,7 +947,7 @@ Nas telas com botão **Salvar**, a mudança só vale depois de salvar; **Descart
   1. Clique no botão com a situação (por exemplo, **Aberta**) no topo da conversa.
   2. Escolha **Marcar como pendente**, **Adiar 1 hora**, **Adiar até amanhã, 9h**, **Adiar até a próxima semana, segunda 9h** ou **Encerrar conversa**.
 - Trabalhar junto com o bot (se a sua empresa usa o bot)
-  1. Quando houver **Rascunho do bot**, escolha **Aprovar**, **Editar** ou **Assumir**.
+  1. Quando houver **Rascunho do bot**, escolha **Aprovar**, **Editar** ou **Assumir**. O texto acima da resposta diz até quando ela espera e o que acontece depois do prazo.
   2. Quando aparecer **O bot sugeriu uma ação**, use **Aprovar** ou **Rejeitar** (ao rejeitar, diga o motivo).
   3. No topo da conversa, use **Pausar bot** ou **Devolver ao bot**.
 - Pedir ajuda à IA ao escrever (se a sua empresa usa IA)
@@ -1024,6 +1040,7 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 
 **Como fazer**
 
+- Começar do zero: enquanto o bot não responde em nenhum número, a tela mostra o convite **Ligue o seu bot de atendimento**, que abre a configuração guiada.
 - Ligar o bot
   1. Ative a chave **Bot ligado**.
   2. Em **Onde o bot responde**, ative cada número desejado. Se não houver nenhum, clique em **Conectar número**.
@@ -1045,10 +1062,12 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 
 **Como fazer**
 
-1. Clique no botão do passo (por exemplo, **Conectar número**), faça o ajuste e clique em **Voltar à configuração guiada**.
-2. No teste, clique em **Já testei** depois de conversar com o bot, ou rode os testes salvos.
-3. Use **Próximo** e **Voltar**. Nos três passos do meio, dá para usar **Pular este passo** e confirmar em **Pular mesmo assim**.
-4. No último passo, confira os avisos, marque **Li os avisos e quero ligar assim mesmo** (se aparecer) e clique em **Ligar o bot**.
+1. Clique no botão do passo (por exemplo, **Conectar número**), faça o ajuste e volte pela faixa no alto da tela.
+2. Em **Dados da empresa**, escreva o texto ali mesmo e salve. O nome e o tom do bot ficam em **Escolher nome e tom**.
+3. Em **Escolher um exemplo de rotina**, o passo só fica pronto com uma rotina ativa. Se já houver uma salva, use **Ativar agora**.
+4. No teste, clique em **Já testei** depois de conversar com o bot, ou rode os testes salvos.
+5. Use **Próximo** e **Voltar**. Nos três passos do meio, dá para usar **Pular este passo** e confirmar em **Pular mesmo assim**.
+6. No último passo, confira os avisos, marque **Li os avisos e quero ligar assim mesmo** (se aparecer) e clique em **Ligar o bot**.
 
 **Fique atento**
 
@@ -1154,22 +1173,23 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 - Criar uma rotina
   1. Clique em **Nova rotina**, ou em **Ver exemplos prontos** e **Usar este exemplo**.
   2. Siga os passos **Nome e quando usar**, **Passo a passo**, **O que pode fazer** e **Revisar e salvar**.
-  3. Clique em **Salvar rotina** e depois ative a rotina na lista.
-- Alterar ou excluir: no menu da rotina, use **Editar**, **Histórico** ou **Excluir**.
+  3. Clique em **Salvar e ativar** para o bot já usar a rotina, ou em **Salvar desativada** para ativar depois, na lista.
+- Alterar ou excluir: no menu da rotina, use **Editar**, **Histórico**, **Desenho (avançado)** ou **Excluir**.
 
 **Fique atento**
 
-- Toda rotina nova nasce desativada.
+- O bot só usa rotina ativa.
+- **Editar** abre sempre o texto. Se a rotina usa um desenho publicado, salvar o texto apaga o desenho, e o sistema pede confirmação antes.
 
 ### Desenho do fluxo de uma rotina (grupo Como o bot age)
 
-**Para que serve:** montar o caminho da conversa em passos ligados.
+**Para que serve:** montar o caminho da conversa em passos ligados. É opcional: para a maioria dos casos, o texto da rotina basta.
 
 **Quem acessa:** Proprietário.
 
 **Como fazer**
 
-1. Ao editar uma rotina, clique em **Ver como desenho**. Rotina que já usa desenho abre direto nele.
+1. No menu da rotina, escolha **Desenho (avançado)**. Ou, ao editar a rotina, abra **Avançado** e clique em **Ver como desenho**.
 2. Se ainda não houver desenho, clique em **Montar o desenho a partir do texto**.
 3. Escolha o **Tipo do passo novo** e clique em **Adicionar passo**. Selecione um passo para editar e defina para onde ele vai.
 4. Clique em **Salvar rascunho**.
@@ -1347,13 +1367,14 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 
 - Conectar
   1. Clique em **Conectar número**.
-  2. Preencha **Nome**, **ID do número (Phone number ID)**, **ID da conta (WABA ID)** e **Token de acesso**. A ajuda **Onde encontro esses dados na Meta?** mostra onde buscar.
+  2. Preencha **Nome**, **ID do número (Phone number ID)**, **ID da conta (WABA ID)** e **Token de acesso**. A ajuda **Onde encontro esses dados na Meta?** mostra onde buscar e abre o painel da Meta. O **Número de exibição** é opcional.
   3. Se quiser, marque **Ativar agora** e clique em **Salvar**.
 - No menu do número, use **Editar**, **Ativar**, **Desativar**, **Remover token** ou **Gerar link de WhatsApp**.
 - No link, escolha a **Origem** e use **Copiar link**, para saber de onde veio cada contato.
 
 **Fique atento**
 
+- Número inativo não recebe mensagens. Se você salvar sem ativar, a tela oferece **Ativar agora** ou **Completar dados**.
 - Sem token e WABA ID o número não ativa. Para remover o token, desative o número antes.
 
 ### Lembretes (grupo WhatsApp e avisos)
@@ -1366,7 +1387,8 @@ Em muitas telas, ao mudar algo aparece a barra **Alterações não salvas**: cli
 
 - Ligue **Enviar a confirmação ao agendar**.
 - Marque o lembrete **24 horas antes**, **2 horas antes** ou os dois.
-- Em **Mensagem para quem não escreve há mais de 24 horas**, escolha a **Mensagem aprovada** pela Meta. Se ainda não houver, abra o texto sugerido e use **Criar com o texto sugerido**.
+- Em **Mensagem para quem não escreve há mais de 24 horas**, escolha a **Mensagem aprovada** pela Meta. Se o texto tiver lacunas, diga o que entra em cada uma (nome, data, hora e outros).
+- Se ainda não houver mensagem aprovada, use **Criar com o texto sugerido** e envie para a Meta aprovar, o que leva de minutos a dias. **Avançado** só é preciso para uma mensagem aprovada que não aparece na lista.
 - Em **Anamnese antes da consulta**, escolha um formulário publicado para enviar ao cliente.
 - Salve.
 
@@ -1428,8 +1450,9 @@ As telas abaixo aparecem se a sua empresa tiver esse recurso.
 - Agendar
   1. Clique em **Novo agendamento** ou em um horário livre.
   2. Busque o cliente por nome, telefone ou e-mail. Se não existir, use **Cadastrar novo cliente** e **Cadastrar e usar**.
-  3. Escolha o serviço, quem atende e o horário.
+  3. Escolha o serviço, quem atende e o horário. Quando só há uma opção, ela já vem escolhida.
   4. Clique em **Confirmar agendamento**.
+  5. Se ainda não houver serviço ativo, o Proprietário vai direto ao cadastro em **Cadastrar serviço**.
 - Remarcar
   1. Clique no agendamento e em **Remarcar**.
   2. Escolha o horário e clique em **Confirmar novo horário**.
@@ -1454,7 +1477,7 @@ As telas abaixo aparecem se a sua empresa tiver esse recurso.
 
 Abra **Cadastro da agenda** na tela da Agenda.
 
-- Começar (nesta ordem)
+- Começar (nesta ordem): até a agenda poder oferecer horários, a tela mostra os três passos ao Proprietário, com o que já está pronto e o botão **Próximo passo**
   1. Em **Equipe e salas**, clique em **Novo profissional ou sala** e em **Cadastrar**.
   2. Em **Serviços**, clique em **Novo serviço**, informe a duração, marque **Quem atende** e clique em **Criar serviço**.
   3. Em **Expediente**, escolha quem atende, use **Adicionar turno** e clique em **Salvar expediente**.
@@ -1509,12 +1532,12 @@ Abra **Cadastro da agenda** na tela da Agenda.
   2. Preencher **Nome** e **WhatsApp com DDD**.
   3. Marcar **Li e aceito o aviso de privacidade** e clicar em **Agendar**.
 - Sem horário na semana
-  1. Ver a próxima semana.
+  1. A página procura sozinha o próximo horário livre nas semanas seguintes. Se não achar, clicar em **Ver próximo horário livre**, quando aparecer.
   2. Se a opção aparecer, clicar em **Entrar na lista de espera**, informar o período desejado e os dados, e clicar em **Entrar na lista**.
 
 **Fique atento**
 
-- A reserva já entra na agenda confirmada.
+- A reserva já entra na agenda confirmada. Depois de agendar, o cliente pode usar **Adicionar ao calendário** para guardar o horário no celular ou no computador.
 - Para mudar ou cancelar, o cliente precisa falar com a sua empresa.
 
 ## Minha conta

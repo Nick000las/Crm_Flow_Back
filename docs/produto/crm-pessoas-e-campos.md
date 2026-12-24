@@ -109,8 +109,9 @@ O dono marca um campo como sensível para escondê-lo do operador, por exemplo u
 
 O dono cria regras que tornam um campo obrigatório ou visível conforme a situação da pessoa. Com a flag desligada, nenhuma regra vale, nem a do sistema.
 
-- **Por status:** campo obrigatório a partir de status escolhidos ou de uma categoria (aberto, ganho, perdido). A categoria evita quebrar a regra quando o cliente renomeia "Perdido".
-- **Condicional:** campo obrigatório e/ou visível quando outro campo cumpre uma condição, com os mesmos operadores do filtro. A condição precisa ser sobre outro campo.
+- **Por status (na tela, "Por etapa"):** campo obrigatório para entrar nos status escolhidos ou em qualquer um de uma categoria (aberto, ganho, perdido). A categoria evita quebrar a regra quando o cliente renomeia "Perdido".
+- **Condicional (na tela, "Depende de outro campo"):** campo obrigatório e/ou visível quando outro campo cumpre uma condição, com os mesmos operadores do filtro. A condição precisa ser sobre outro campo.
+- **Como a tela mostra:** cada regra é uma frase, como "Para entrar em Proposta, exigir Empresa".
 - **Regra do sistema:** "Motivo da perda obrigatório em Perdido". Só liga e desliga, não se exclui. Só vale com o campo Motivo da perda ligado.
 - **Onde vale:** criação, edição (conferida contra a pessoa resultante), edição em massa, import e criação pelo quadro.
 - **Quem cumpre:** a regra não vale para o papel que não pode preencher o campo (decisão do dono).

@@ -405,38 +405,62 @@ export async function gravarItens(tx, tenantId, orcamentoId, itens) {
       AND orcamento_id = ${orcamentoId}::uuid
   `;
 
-  for (const [posicao, item] of itens.entries()) {
-    await tx.$executeRaw`
-      INSERT INTO
-        modulo_crm.crm_orcamento_item (
-          tenant_id,
-          orcamento_id,
-          posicao,
-          catalogo_item_id,
-          nome,
-          quantidade,
-          preco_unitario_centavos,
-          desconto_centesimos,
-          bruto_centavos,
-          desconto_centavos,
-          total_centavos
-        )
-      VALUES
-        (
-          ${tenantId}::uuid,
-          ${orcamentoId}::uuid,
-          ${posicao},
-          ${item.catalogoItemId}::uuid,
-          ${item.nome},
-          ${item.quantidade},
-          ${item.precoUnitarioCentavos}::bigint,
-          ${item.descontoCentesimos},
-          ${item.brutoCentavos}::bigint,
-          ${item.descontoCentavos}::bigint,
-          ${item.totalCentavos}::bigint
-        )
-    `;
+  if (itens.length === 0) {
+    return;
   }
+
+  const linhas = itens.map((item, posicao) => ({
+    posicao,
+    catalogo_item_id: item.catalogoItemId,
+    nome: item.nome,
+    quantidade: item.quantidade,
+    preco_unitario_centavos: item.precoUnitarioCentavos,
+    desconto_centesimos: item.descontoCentesimos,
+    bruto_centavos: item.brutoCentavos,
+    desconto_centavos: item.descontoCentavos,
+    total_centavos: item.totalCentavos,
+  }));
+
+  await tx.$executeRaw`
+    INSERT INTO
+      modulo_crm.crm_orcamento_item (
+        tenant_id,
+        orcamento_id,
+        posicao,
+        catalogo_item_id,
+        nome,
+        quantidade,
+        preco_unitario_centavos,
+        desconto_centesimos,
+        bruto_centavos,
+        desconto_centavos,
+        total_centavos
+      )
+    SELECT
+      ${tenantId}::uuid,
+      ${orcamentoId}::uuid,
+      i.posicao,
+      i.catalogo_item_id,
+      i.nome,
+      i.quantidade,
+      i.preco_unitario_centavos,
+      i.desconto_centesimos,
+      i.bruto_centavos,
+      i.desconto_centavos,
+      i.total_centavos
+    FROM
+      jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS i (
+        posicao smallint,
+        catalogo_item_id uuid,
+        nome text,
+        quantidade int,
+        preco_unitario_centavos bigint,
+        desconto_centesimos int,
+        bruto_centavos bigint,
+        desconto_centavos bigint,
+        total_centavos bigint
+      )
+  `;
 }
 
 /**

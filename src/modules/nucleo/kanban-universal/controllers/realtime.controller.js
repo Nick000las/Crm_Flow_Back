@@ -7,6 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import { clearInterval, clearTimeout, setInterval, setTimeout } from 'node:timers';
 
+import { ERROR_CODES } from '#shared/http/error-codes.js';
+
 import { DESPACHO_DE_QUADROS } from '../constants.js';
 import {
   quadroWatchSchema,
@@ -80,7 +82,7 @@ export function registrarSocketsKanban(app) {
 
   namespace.use(async (socket, next) => {
     if (!app.realtime.isReady()) {
-      return next(socketError('REALTIME_UNAVAILABLE', 'Tempo real indisponível.'));
+      return next(socketError(ERROR_CODES.REALTIME_UNAVAILABLE, 'Tempo real indisponível.'));
     }
 
     let payload;
@@ -90,7 +92,7 @@ export function registrarSocketsKanban(app) {
         app.jwt.access.verify(socket.handshake.auth?.accessToken),
       );
     } catch {
-      return next(socketError('AUTH_TOKEN_INVALID', 'Sessão inválida ou expirada.'));
+      return next(socketError(ERROR_CODES.AUTH_TOKEN_INVALID, 'Sessão inválida ou expirada.'));
     }
 
     try {
@@ -99,7 +101,9 @@ export function registrarSocketsKanban(app) {
     } catch (error) {
       next(
         socketError(
-          error.code === 'FORBIDDEN' ? 'FORBIDDEN' : 'REALTIME_UNAVAILABLE',
+          error.code === ERROR_CODES.FORBIDDEN
+            ? ERROR_CODES.FORBIDDEN
+            : ERROR_CODES.REALTIME_UNAVAILABLE,
           'Acesso ao Kanban indisponível.',
         ),
       );
@@ -130,7 +134,7 @@ export function registrarSocketsKanban(app) {
       const parsed = watchSchema.safeParse(input);
 
       if (!parsed.success) {
-        return acknowledge({ ok: false, code: 'VALIDATION_ERROR' });
+        return acknowledge({ ok: false, code: ERROR_CODES.VALIDATION_ERROR });
       }
 
       try {
@@ -150,7 +154,7 @@ export function registrarSocketsKanban(app) {
 
         acknowledge({ ok: true });
       } catch (error) {
-        acknowledge({ ok: false, code: error.code ?? 'REALTIME_UNAVAILABLE' });
+        acknowledge({ ok: false, code: error.code ?? ERROR_CODES.REALTIME_UNAVAILABLE });
       }
     });
 
@@ -162,7 +166,7 @@ export function registrarSocketsKanban(app) {
       const parsed = quadroWatchSchema.safeParse(input);
 
       if (!parsed.success) {
-        return acknowledge({ ok: false, code: 'VALIDATION_ERROR' });
+        return acknowledge({ ok: false, code: ERROR_CODES.VALIDATION_ERROR });
       }
 
       try {
@@ -177,7 +181,7 @@ export function registrarSocketsKanban(app) {
         await socket.join(quadroRoom(context.tenantId, boardType, quadroRef));
         acknowledge({ ok: true });
       } catch (error) {
-        acknowledge({ ok: false, code: error.code ?? 'REALTIME_UNAVAILABLE' });
+        acknowledge({ ok: false, code: error.code ?? ERROR_CODES.REALTIME_UNAVAILABLE });
       }
     });
 

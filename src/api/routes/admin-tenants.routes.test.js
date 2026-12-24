@@ -4,6 +4,7 @@ import { buildApp } from '#api/app.js';
 import { signAccessToken } from '#core/auth/jwt.js';
 import { loadEnv } from '#core/config/env.js';
 import { TenantManagement } from '#core/tenant/management.js';
+import { provisionarTenant } from '#core/tenant/provisioning.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
 
 vi.mock('#core/db/tenantClient.js', () => ({
@@ -17,9 +18,20 @@ vi.mock('#core/tenant/management.js', async (importOriginal) => {
 
   return {
     ...original,
-    TenantManagement: { atualizarTenant: vi.fn(), atualizarFeaturesTenant: vi.fn() },
+    TenantManagement: {
+      atualizarTenant: vi.fn(),
+      atualizarFeaturesTenant: vi.fn(),
+      listTenants: vi.fn(),
+      getTenantById: vi.fn(),
+      atualizarStatusTenant: vi.fn(),
+      atualizarModulosTenant: vi.fn(),
+      desligarModuleTenant: vi.fn(),
+      deleteTenant: vi.fn(),
+    },
   };
 });
+
+vi.mock('#core/tenant/provisioning.js', () => ({ provisionarTenant: vi.fn() }));
 
 const TENANT = '00000000-0000-0000-0000-000000000001';
 
@@ -128,5 +140,105 @@ describe('fuso horário do tenant', () => {
     expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
     expect(resposta.json().error.fields).toHaveProperty('fusoHorario');
     expect(TenantManagement.atualizarTenant).not.toHaveBeenCalled();
+  });
+});
+
+const NOVA_EMPRESA = {
+  nome: 'Empresa',
+  subdomain: 'empresa',
+  owner: { nome: 'Responsável', email: 'Dono@Exemplo.com' },
+  modulosContratados: ['crm'],
+};
+
+/** método, URL, payload, função chamada, argumentos esperados, status de sucesso. */
+const ROTAS = [
+  ['GET', '/admin/tenants', undefined, () => TenantManagement.listTenants, [], HTTP_STATUS.OK],
+  [
+    'POST',
+    '/admin/tenants',
+    NOVA_EMPRESA,
+    () => provisionarTenant,
+    [{ ...NOVA_EMPRESA, owner: { nome: 'Responsável', email: 'dono@exemplo.com' } }],
+    HTTP_STATUS.CREATED,
+  ],
+  [
+    'GET',
+    `/admin/tenants/${TENANT}`,
+    undefined,
+    () => TenantManagement.getTenantById,
+    [TENANT],
+    HTTP_STATUS.OK,
+  ],
+  [
+    'PUT',
+    `/admin/tenants/${TENANT}/status`,
+    { status: 'active' },
+    () => TenantManagement.atualizarStatusTenant,
+    [TENANT, 'active'],
+    HTTP_STATUS.OK,
+  ],
+  [
+    'PUT',
+    `/admin/tenants/${TENANT}/modules`,
+    { modulosContratados: ['crm'] },
+    () => TenantManagement.atualizarModulosTenant,
+    [TENANT, ['crm']],
+    HTTP_STATUS.OK,
+  ],
+  [
+    'DELETE',
+    `/admin/tenants/${TENANT}/modules/crm`,
+    undefined,
+    () => TenantManagement.desligarModuleTenant,
+    [TENANT, 'crm'],
+    HTTP_STATUS.OK,
+  ],
+  [
+    'DELETE',
+    `/admin/tenants/${TENANT}`,
+    undefined,
+    () => TenantManagement.deleteTenant,
+    [TENANT],
+    HTTP_STATUS.OK,
+  ],
+];
+
+describe.each(ROTAS)('%s %s', (method, url, payload, funcao, argumentos, sucesso) => {
+  it('o MASTER consegue', async () => {
+    funcao().mockResolvedValue({ id: TENANT });
+
+    const resposta = await app.inject({ method, url, payload, headers: comoMaster() });
+
+    expect(resposta.statusCode).toBe(sucesso);
+    expect(funcao()).toHaveBeenCalledWith(...argumentos);
+  });
+
+  it('o DONO é barrado', async () => {
+    const resposta = await app.inject({
+      method,
+      url,
+      payload,
+      headers: { authorization: `Bearer ${tokenDono}` },
+    });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.FORBIDDEN);
+    expect(funcao()).not.toHaveBeenCalled();
+  });
+});
+
+describe('entrada inválida no admin de empresas → 400', () => {
+  it.each([
+    ['POST', '/admin/tenants', { ...NOVA_EMPRESA, subdomain: 'Com Espaço' }],
+    ['GET', '/admin/tenants/abc', undefined],
+    ['PUT', `/admin/tenants/${TENANT}/status`, { status: 'QUALQUER' }],
+    ['PUT', `/admin/tenants/${TENANT}/modules`, { modulosContratados: [] }],
+    ['DELETE', '/admin/tenants/abc/modules/crm', undefined],
+    ['DELETE', '/admin/tenants/abc', undefined],
+  ])('%s %s', async (method, url, payload) => {
+    const resposta = await app.inject({ method, url, payload, headers: comoMaster() });
+
+    expect(resposta.statusCode).toBe(HTTP_STATUS.BAD_REQUEST);
+    expect(provisionarTenant).not.toHaveBeenCalled();
+    expect(TenantManagement.deleteTenant).not.toHaveBeenCalled();
   });
 });

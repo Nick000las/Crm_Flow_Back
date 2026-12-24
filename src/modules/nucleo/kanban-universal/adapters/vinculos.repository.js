@@ -3,7 +3,7 @@
  */
 import { getTenantClient } from '#core/db/tenantClient.js';
 
-import { PAPEIS_GESTAO_KANBAN, VINCULO } from '../constants.js';
+import { VINCULO } from '../constants.js';
 
 /**
  * ADAPTER: leitura e limpeza dos vínculos de card (M6). Só a referência
@@ -14,14 +14,18 @@ import { PAPEIS_GESTAO_KANBAN, VINCULO } from '../constants.js';
  */
 
 /**
- * Cards ativos ligados a um registro, só dos quadros que o usuário vê.
+ * Cards ativos ligados a um registro. Sem `todosOsQuadros`, só dos quadros de que o usuário é
+ * membro.
  *
  * @param {import('#core/types/module.js').TenantContext} context
  * @param {{ entidadeTipo: string, entidadeId: string }} entidade
+ * @param {{ todosOsQuadros: boolean }} alcance  decidido pelo service
  */
-export function buscarCardsVinculados({ tenantId, userId, role }, { entidadeTipo, entidadeId }) {
-  const gestao = PAPEIS_GESTAO_KANBAN.includes(role);
-
+export function buscarCardsVinculados(
+  { tenantId, userId },
+  { entidadeTipo, entidadeId },
+  { todosOsQuadros },
+) {
   return getTenantClient(
     tenantId,
     (tx) => tx.$queryRaw`
@@ -44,7 +48,7 @@ export function buscarCardsVinculados({ tenantId, userId, role }, { entidadeTipo
         AND c.entidade_id = ${entidadeId}::uuid
         AND c.archived_at IS NULL
         AND (
-          ${gestao}
+          ${todosOsQuadros}
           OR EXISTS (
             SELECT
               1

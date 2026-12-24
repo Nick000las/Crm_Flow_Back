@@ -31,9 +31,11 @@ const responsavelId = z
 const status = z
   .string({ required_error: 'Informe a etapa', invalid_type_error: 'Informe uma etapa válida' })
   .trim()
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a etapa');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a etapa')
+  .max(TEXT_LIMITS.TEXTO_CURTO, 'Etapa inválida');
 const motivoPerda = z
   .string({ invalid_type_error: 'Informe um motivo válido' })
+  .max(TEXT_LIMITS.TEXTO_CURTO, 'Motivo da perda longo demais')
   .nullable()
   .optional();
 const expectedUpdatedAt = z

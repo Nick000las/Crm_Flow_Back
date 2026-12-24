@@ -103,14 +103,21 @@ export function substituirHorarioSemanal(tenantId, intervalos) {
         tenant_id = ${tenantId}::uuid
     `;
 
-    for (const { dia, inicio, fim } of intervalos) {
-      await tx.$executeRaw`
-        INSERT INTO
-          modulo_atendimento.horario_atendimento (tenant_id, dia, inicio, fim)
-        VALUES
-          (${tenantId}::uuid, ${dia}::smallint, ${inicio}::time, ${fim}::time)
-      `;
+    if (intervalos.length === 0) {
+      return;
     }
+
+    await tx.$executeRaw`
+      INSERT INTO
+        modulo_atendimento.horario_atendimento (tenant_id, dia, inicio, fim)
+      SELECT
+        ${tenantId}::uuid,
+        t.dia,
+        t.inicio::time,
+        t.fim::time
+      FROM
+        unnest(${intervalos.map((item) => item.dia)}::SMALLINT[], ${intervalos.map((item) => item.inicio)}::TEXT[], ${intervalos.map((item) => item.fim)}::TEXT[]) AS t (dia, inicio, fim)
+    `;
   });
 }
 
@@ -129,14 +136,21 @@ export function substituirFeriados(tenantId, feriados) {
         tenant_id = ${tenantId}::uuid
     `;
 
-    for (const { data, nome, repetir } of feriados) {
-      await tx.$executeRaw`
-        INSERT INTO
-          modulo_atendimento.feriados (tenant_id, data, nome, repetir)
-        VALUES
-          (${tenantId}::uuid, ${data}::date, ${nome}, ${repetir})
-      `;
+    if (feriados.length === 0) {
+      return;
     }
+
+    await tx.$executeRaw`
+      INSERT INTO
+        modulo_atendimento.feriados (tenant_id, data, nome, repetir)
+      SELECT
+        ${tenantId}::uuid,
+        t.data::date,
+        t.nome,
+        t.repetir
+      FROM
+        unnest(${feriados.map((item) => item.data)}::TEXT[], ${feriados.map((item) => item.nome)}::TEXT[], ${feriados.map((item) => item.repetir)}::BOOLEAN[]) AS t (data, nome, repetir)
+    `;
   });
 }
 

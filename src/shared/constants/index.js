@@ -50,8 +50,34 @@ export const TIME_UNITS = Object.freeze({
 /** Fuso padrão de tenant novo (espelha o DEFAULT de `tenants.fuso_horario`). */
 export const FUSO_HORARIO_PADRAO = 'America/Sao_Paulo';
 
+/**
+ * Tetos de tamanho das entradas. São folgados de propósito: barram abuso sem recusar o que já
+ * está gravado. Coluna VARCHAR ou tela com limite menor mandam no limite do próprio campo.
+ */
 export const TEXT_LIMITS = Object.freeze({
   NON_EMPTY_MIN_LENGTH: 1,
+  /** Chave, identificador de campo, slug, status e tipo. */
+  CHAVE: 100,
+  TELEFONE: 40,
+  /** Data ou instante em texto. */
+  DATA: 40,
+  NOME: 200,
+  BUSCA: 200,
+  EMAIL: 320,
+  TEXTO_CURTO: 500,
+  SENHA: 1_000,
+  CURSOR: 1_000,
+  URL: 2_048,
+  TEXTO_LONGO: 5_000,
+  TOKEN: 8_192,
+  TEXTO_EXTENSO: 20_000,
+});
+
+/** Tetos de quantidade de itens em lista de entrada. */
+export const LIST_LIMITS = Object.freeze({
+  PEQUENA: 50,
+  MEDIA: 200,
+  GRANDE: 1_000,
 });
 
 export const PAGINATION = Object.freeze({

@@ -51,13 +51,20 @@ export function substituirPromessasProibidas(tenantId, { promessas, usuarioId })
         tenant_id = ${tenantId}::uuid
     `;
 
-    for (const [ordem, texto] of promessas.entries()) {
-      await tx.$executeRaw`
-        INSERT INTO
-          modulo_atendimento.promessas_proibidas (tenant_id, ordem, texto, atualizado_por)
-        VALUES
-          (${tenantId}::uuid, ${ordem}::smallint, ${texto}, ${usuarioId}::uuid)
-      `;
+    if (promessas.length === 0) {
+      return;
     }
+
+    await tx.$executeRaw`
+      INSERT INTO
+        modulo_atendimento.promessas_proibidas (tenant_id, ordem, texto, atualizado_por)
+      SELECT
+        ${tenantId}::uuid,
+        (t.posicao - 1)::smallint,
+        t.texto,
+        ${usuarioId}::uuid
+      FROM
+        unnest(${promessas}::TEXT[]) WITH ORDINALITY AS t (texto, posicao)
+    `;
   });
 }

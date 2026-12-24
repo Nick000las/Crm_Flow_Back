@@ -4,6 +4,7 @@
  */
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import { buscarDadosDaSala, buscarUsuarioDaConexao } from '../adapters/realtime.repository.js';
 import { validarParticipacao } from './board-members.service.js';
@@ -15,7 +16,7 @@ export async function autenticarConexao(context) {
 
   if (!user) {
     throw new AppError({
-      code: 'FORBIDDEN',
+      code: ERROR_CODES.FORBIDDEN,
       statusCode: HTTP_STATUS.FORBIDDEN,
       message: 'Acesso ao Kanban indisponível.',
     });
@@ -29,7 +30,7 @@ export async function autorizarSala(context, boardId, cardId) {
 
   if (!snapshot.boards.length) {
     throw new AppError({
-      code: 'RESOURCE_NOT_FOUND',
+      code: ERROR_CODES.RESOURCE_NOT_FOUND,
       statusCode: HTTP_STATUS.NOT_FOUND,
       message: 'Quadro não encontrado.',
     });
@@ -39,7 +40,7 @@ export async function autorizarSala(context, boardId, cardId) {
 
   if (cardId && !snapshot.cards.length) {
     throw new AppError({
-      code: 'RESOURCE_NOT_FOUND',
+      code: ERROR_CODES.RESOURCE_NOT_FOUND,
       statusCode: HTTP_STATUS.NOT_FOUND,
       message: 'Card não encontrado.',
     });

@@ -1,11 +1,22 @@
 /**
  * @file SERVICE: a lista de oportunidades (S2-012, `GET /crm/oportunidades`).
  */
-import { Prisma } from '@prisma/client';
-
 import { erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { garantirFeature } from '#core/tenant/feature-flags.js';
 
+import {
+  buscaOuTituloSql,
+  categoriaDaEtapaSql,
+  doTenantSql,
+  faixaDaPontuacaoSql,
+  foraDosPipelinesSql,
+  naCategoriaSql,
+  naEtapaSql,
+  noPipelineSql,
+  oportunidadeArquivadaSql,
+  oportunidadeAtivaSql,
+  oportunidadeNaLixeiraSql,
+} from '../adapters/crm-oportunidades-filtro.sql.js';
 import {
   contarOportunidadesDaLista,
   listarOportunidadesDaLista,
@@ -44,18 +55,18 @@ const CHAVE_RESPONSAVEL = 'usuarioResponsavelId';
 
 /**
  * @param {string} situacao
- * @returns {Prisma.Sql}
+ * @returns {import('@prisma/client').Prisma.Sql}
  */
 function condicaoDaSituacao(situacao) {
   if (situacao === SITUACOES_DA_LISTA.LIXEIRA) {
-    return Prisma.sql`l.deal_excluida_em IS NOT NULL`;
+    return oportunidadeNaLixeiraSql();
   }
 
   if (situacao === SITUACOES_DA_LISTA.ARQUIVADAS) {
-    return Prisma.sql`l.deal_excluida_em IS NULL AND l.deal_arquivada_em IS NOT NULL`;
+    return oportunidadeArquivadaSql();
   }
 
-  return Prisma.sql`l.deal_excluida_em IS NULL AND l.deal_arquivada_em IS NULL`;
+  return oportunidadeAtivaSql();
 }
 
 /**
@@ -64,7 +75,7 @@ function condicaoDaSituacao(situacao) {
  *
  * @param {string | undefined} chave
  * @param {{ chave: string, minimo: number }[]} faixas  crescentes por `minimo`
- * @returns {Prisma.Sql[]}
+ * @returns {import('@prisma/client').Prisma.Sql[]}
  */
 function condicaoDaFaixa(chave, faixas) {
   if (!chave) {
@@ -83,13 +94,7 @@ function condicaoDaFaixa(chave, faixas) {
       ? faixas[indice + 1].minimo - 1
       : LIMITES_DA_GRAVACAO_DA_PONTUACAO.NOTA_MAXIMA;
 
-  return [
-    Prisma.sql`EXISTS (
-      SELECT 1 FROM modulo_crm.lead_pontuacao_conversa pc
-      WHERE pc.tenant_id = l.tenant_id AND pc.lead_id = l.id
-        AND pc.score BETWEEN ${minimo} AND ${maximo}
-    )`,
-  ];
+  return [faixaDaPontuacaoSql(minimo, maximo)];
 }
 
 /**
@@ -120,7 +125,7 @@ async function condicoesDePessoas(tenantId, papel, { busca, responsavelId }) {
  * @param {string} tenantId
  * @param {string | undefined} papel
  * @param {Record<string, unknown> | undefined} filtros
- * @returns {Promise<Prisma.Sql[]>}
+ * @returns {Promise<import('@prisma/client').Prisma.Sql[]>}
  */
 async function condicoesDaTela(tenantId, papel, filtros) {
   if (!filtros) {
@@ -135,9 +140,7 @@ async function condicoesDaTela(tenantId, papel, filtros) {
     colunaResponsavel: RESPONSAVEL_DO_CARD,
   });
 
-  return categoriaDaEtapa
-    ? [...condicoes, Prisma.sql`l.status_category = ANY(${categoriaDaEtapa}::text[])`]
-    : condicoes;
+  return categoriaDaEtapa ? [...condicoes, categoriaDaEtapaSql(categoriaDaEtapa)] : condicoes;
 }
 
 /**
@@ -145,7 +148,7 @@ async function condicoesDaTela(tenantId, papel, filtros) {
  * @param {string | undefined} papel
  * @param {ConsultaDaLista} consulta
  * @param {{ chave: string, minimo: number }[]} faixas  da pontuação da conversa (S2-E06)
- * @returns {Promise<Prisma.Sql[]>}
+ * @returns {Promise<import('@prisma/client').Prisma.Sql[]>}
  */
 async function condicoesDaLista(tenantId, papel, consulta, faixas) {
   const { busca, responsavelId, pipelineId, etapa, categoria, situacao, faixaPontuacao } = consulta;
@@ -158,20 +161,18 @@ async function condicoesDaLista(tenantId, papel, consulta, faixas) {
     const comBusca = await condicoesDePessoas(tenantId, papel, { busca, responsavelId });
     const padrao = `%${escaparLike(busca)}%`;
 
-    daPessoa = [
-      Prisma.sql`((${Prisma.join(comBusca, ' AND ')}) OR (${Prisma.join(semBusca, ' AND ')} AND l.deal_titulo ILIKE ${padrao}))`,
-    ];
+    daPessoa = [buscaOuTituloSql(comBusca, semBusca, padrao)];
   }
 
   const ocultos = await pipelinesOcultos(tenantId, papel);
 
   return [
-    Prisma.sql`l.tenant_id = ${tenantId}::uuid`,
+    doTenantSql(tenantId),
     condicaoDaSituacao(situacao),
-    ...(ocultos.length > 0 ? [Prisma.sql`l.pipeline_id <> ALL(${ocultos}::uuid[])`] : []),
-    ...(pipelineId ? [Prisma.sql`l.pipeline_id = ${pipelineId}::uuid`] : []),
-    ...(etapa ? [Prisma.sql`l.status = ${etapa}`] : []),
-    ...(categoria ? [Prisma.sql`l.status_category = ${categoria}`] : []),
+    ...(ocultos.length > 0 ? [foraDosPipelinesSql(ocultos)] : []),
+    ...(pipelineId ? [noPipelineSql(pipelineId)] : []),
+    ...(etapa ? [naEtapaSql(etapa)] : []),
+    ...(categoria ? [naCategoriaSql(categoria)] : []),
     ...condicaoDaFaixa(faixaPontuacao, faixas),
     ...daPessoa,
     ...(await condicoesDaTela(tenantId, papel, consulta.filtros)),

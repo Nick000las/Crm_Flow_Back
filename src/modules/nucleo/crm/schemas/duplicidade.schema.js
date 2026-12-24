@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import { LISTA_ACOES_DUPLICIDADE, LISTA_CAMPOS_DUPLICIDADE } from '../constants.js';
 
@@ -33,6 +33,7 @@ export const salvarRegrasDuplicidadeBodySchema = z
     regras: z
       .array(regra)
       .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe ao menos uma regra')
+      .max(LIST_LIMITS.PEQUENA, 'Regras demais')
       .refine(
         (regras) => new Set(regras.map((item) => item.campo)).size === regras.length,
         'Cada campo aparece uma vez só',

@@ -42,6 +42,15 @@ const mocks = vi.hoisted(() => ({
   registrarLacuna: vi.fn(),
 }));
 
+vi.mock('../adapters/intencao.repository.js', () => ({
+  gravarIntencaoDaConversa: vi.fn(async () => false),
+}));
+
+vi.mock('../../ferramentas/adapters/ferramentas.repository.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  lerAutonomiasDoTenant: vi.fn(async () => new Map()),
+}));
+
 vi.mock(
   '#modules/nucleo/atendimento/conhecimento/busca-hibrida/adapters/busca-hibrida.repository.js',
   () => ({

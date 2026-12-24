@@ -168,14 +168,24 @@ export function gravarConfiguracao(tenantId, dados) {
         tenant_id = ${tenantId}::uuid
     `;
 
-    for (const item of dados.servicos) {
-      await tx.$executeRaw`
-        INSERT INTO
-          modulo_atendimento.lembretes_anamnese_servico (tenant_id, servico_id, formulario_id, antecedencia_horas, ativo)
-        VALUES
-          (${tenantId}::uuid, ${item.servicoId}::uuid, ${item.formularioId}::uuid, ${item.antecedenciaHoras}::int, ${item.ativo})
-      `;
+    const { servicos } = dados;
+
+    if (servicos.length === 0) {
+      return;
     }
+
+    await tx.$executeRaw`
+      INSERT INTO
+        modulo_atendimento.lembretes_anamnese_servico (tenant_id, servico_id, formulario_id, antecedencia_horas, ativo)
+      SELECT
+        ${tenantId}::uuid,
+        t.servico_id,
+        t.formulario_id,
+        t.antecedencia_horas,
+        t.ativo
+      FROM
+        unnest(${servicos.map((item) => item.servicoId)}::UUID[], ${servicos.map((item) => item.formularioId)}::UUID[], ${servicos.map((item) => item.antecedenciaHoras)}::INT[], ${servicos.map((item) => item.ativo)}::BOOLEAN[]) AS t (servico_id, formulario_id, antecedencia_horas, ativo)
+    `;
   });
 }
 

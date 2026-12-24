@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 import {
   LIMITES_DA_GRAVACAO_DA_PONTUACAO as GRAVACAO,
   MENSAGENS_DA_PONTUACAO_DA_CONVERSA as MENSAGENS,
@@ -59,6 +61,7 @@ export const idsDasPessoasSchema = z
 export const consultaEmLoteQuerySchema = z.object({
   leadIds: z
     .string({ required_error: MENSAGENS.IDS_INVALIDOS })
+    .max(TEXT_LIMITS.TEXTO_LONGO, MENSAGENS.MUITOS_IDS)
     .transform((texto) =>
       texto
         .split(',')

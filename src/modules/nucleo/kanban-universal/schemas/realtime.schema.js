@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 import { QUADRO_ENTIDADE } from '../constants.js';
 
 export const socketIdentitySchema = z.object({
@@ -15,7 +17,10 @@ export const socketIdentitySchema = z.object({
 
 export const quadroWatchSchema = z
   .object({
-    boardType: z.string().regex(/^[a-z0-9_]+$/),
+    boardType: z
+      .string()
+      .max(TEXT_LIMITS.CHAVE, 'Tipo de quadro longo demais')
+      .regex(/^[a-z0-9_]+$/),
     quadroRef: z.string().trim().min(1).max(QUADRO_ENTIDADE.MAX_REFERENCIA),
   })
   .strict();

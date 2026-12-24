@@ -46,6 +46,44 @@ export function inserirEvento(tx, tenantId, leadId, evento) {
 }
 
 /**
+ * Vários eventos num comando só, na mesma transação da mudança.
+ *
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} tenantId
+ * @param {(NovoEvento & { leadId: string })[]} eventos
+ */
+export async function inserirEventos(tx, tenantId, eventos) {
+  if (eventos.length === 0) {
+    return;
+  }
+
+  const linhas = eventos.map((evento, ordem) => ({
+    ordem,
+    lead_id: evento.leadId,
+    tipo: evento.tipo,
+    autor_id: evento.autorId ?? null,
+    diff: evento.diff ?? [],
+    detalhes: evento.detalhes ?? {},
+  }));
+
+  await tx.$executeRaw`
+    INSERT INTO
+      modulo_crm.crm_lead_event (tenant_id, lead_id, tipo, autor_id, diff, detalhes)
+    SELECT
+      ${tenantId}::uuid,
+      e.lead_id,
+      e.tipo,
+      e.autor_id,
+      e.diff,
+      e.detalhes
+    FROM
+      jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS e (ordem int, lead_id uuid, tipo text, autor_id uuid, diff jsonb, detalhes jsonb)
+    ORDER BY
+      e.ordem
+  `;
+}
+
+/**
  * Predicado SQL de cada categoria do filtro (M16), sobre `e` = crm_lead_event.
  * Só das constantes — nunca texto do cliente.
  */

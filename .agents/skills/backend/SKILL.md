@@ -22,6 +22,7 @@ Camadas:
 Entrada e saída:
 
 - Valide body, params e query com Zod, com limite de tamanho em todo texto e lista.
+- Tire o teto de `TEXT_LIMITS` e `LIST_LIMITS` (`src/shared/constants/index.js`); coluna ou tela com limite menor manda no do campo, e nunca recuse dado já gravado.
 - Escreva a mensagem de validação por campo e em português: o front mostra `error.fields` junto do campo.
 - Use código de `src/shared/http/error-codes.js`; código novo entra lá, código existente não muda.
 - Limite e texto de negócio que o dono pode mudar viram chave em `Module.configuracoes`, não constante.

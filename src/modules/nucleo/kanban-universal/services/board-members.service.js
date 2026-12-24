@@ -4,6 +4,7 @@
  */
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 import {
   buscarUsuariosAtivos,
@@ -21,7 +22,7 @@ export function validarParticipacao(participants, context, writing = false) {
   if (!participants.some((user) => user.id === context.userId && user.ativo)) {
     // Evita revelar a existência de quadros aos quais o operador não tem acesso.
     throw new AppError({
-      code: 'RESOURCE_NOT_FOUND',
+      code: ERROR_CODES.RESOURCE_NOT_FOUND,
       statusCode: HTTP_STATUS.NOT_FOUND,
       message: 'Quadro não encontrado.',
     });
@@ -29,7 +30,7 @@ export function validarParticipacao(participants, context, writing = false) {
 
   if (writing && participants.find((user) => user.id === context.userId)?.permissao === 'leitor') {
     throw new AppError({
-      code: 'FORBIDDEN',
+      code: ERROR_CODES.FORBIDDEN,
       statusCode: HTTP_STATUS.FORBIDDEN,
       message: 'Seu acesso a este quadro permite apenas leitura.',
     });
@@ -49,7 +50,7 @@ export async function salvarParticipantes(tx, tenantId, boardId, ids, permission
 
   if (users.length !== ids.length) {
     throw new AppError({
-      code: 'RESOURCE_CONFLICT',
+      code: ERROR_CODES.RESOURCE_CONFLICT,
       statusCode: HTTP_STATUS.CONFLICT,
       message: 'Selecione apenas usuários ativos desta empresa.',
     });
@@ -61,7 +62,7 @@ export async function salvarParticipantes(tx, tenantId, boardId, ids, permission
       permissions.some((item) => !ids.includes(item.id))
     ) {
       throw new AppError({
-        code: 'RESOURCE_CONFLICT',
+        code: ERROR_CODES.RESOURCE_CONFLICT,
         statusCode: HTTP_STATUS.CONFLICT,
         message: 'Permissões devem corresponder aos participantes selecionados.',
       });

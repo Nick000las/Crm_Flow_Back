@@ -21,7 +21,8 @@ const nome = z
     invalid_type_error: 'Informe um nome válido',
   })
   .trim()
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome do funil');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome do funil')
+  .max(TEXT_LIMITS.NOME, 'Nome do funil longo demais');
 
 export const pipelineParamSchema = z.object({ id: id('Id de funil inválido') });
 
@@ -63,7 +64,11 @@ export const atualizarPipelineBodySchema = z
       .object({
         ativa: z.boolean({ invalid_type_error: 'Informe verdadeiro ou falso' }).optional(),
         origemId: id('Id de funil inválido').nullable().optional(),
-        statusInicial: z.string().nullable().optional(),
+        statusInicial: z
+          .string()
+          .max(TEXT_LIMITS.TEXTO_CURTO, 'Etapa inválida')
+          .nullable()
+          .optional(),
         regraDoDono: enumDe(
           Object.values(REGRAS_DONO_ATENDIMENTO),
           `Regra deve ser uma de: ${Object.values(REGRAS_DONO_ATENDIMENTO).join(', ')}`,
@@ -87,6 +92,7 @@ export const moverNegociosBodySchema = z
           .string({ invalid_type_error: 'Informe um motivo válido' })
           .trim()
           .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o motivo da perda')
+          .max(TEXT_LIMITS.TEXTO_CURTO, 'Motivo da perda longo demais')
           .optional(),
       })
       .strict()

@@ -28,6 +28,11 @@ const mocks = vi.hoisted(() => ({
   lerEstadoDoEnvio: vi.fn(),
 }));
 
+vi.mock('../../inbox/adapters/tempo-real.repository.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  buscarResponsavelDaConversa: vi.fn(async () => null),
+}));
+
 vi.mock('../../canais/canal-com-erro.js', () => ({
   marcarCanalComErro: vi.fn(),
   desconectaOCanal: (codigo) => ['token_invalido', 'conta_restrita'].includes(codigo),
@@ -57,6 +62,11 @@ vi.mock('#modules/nucleo/atendimento/inbox/adapters/midia.repository.js', () => 
 
 vi.mock('../../canais/arquivo-de-saida.js', () => ({
   lerArquivoDeSaida: mocks.lerArquivoDeSaida,
+}));
+
+// Sem assinatura configurada: o texto manual sai como foi digitado.
+vi.mock('../../assinatura/adapters/assinatura.repository.js', () => ({
+  lerSituacaoDaAssinatura: vi.fn(async () => null),
 }));
 
 vi.mock('../adapters/envio.repository.js', () => ({

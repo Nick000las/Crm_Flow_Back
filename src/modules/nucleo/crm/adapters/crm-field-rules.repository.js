@@ -51,33 +51,39 @@ export function buscarRegrasDoTenant(tenantId) {
  * @returns {Promise<number>} quantas foram criadas
  */
 export function semearRegrasDoSistema(tenantId, regras) {
-  return getTenantClient(tenantId, async (tx) => {
-    let criadas = 0;
+  if (regras.length === 0) {
+    return Promise.resolve(0);
+  }
 
-    for (const regra of regras) {
-      criadas += await tx.$executeRaw`
-        INSERT INTO
-          modulo_crm.crm_field_rule (tenant_id, field_id, kind, condition, effect, system_key)
-        SELECT
-          ${tenantId}::uuid,
-          f.id,
-          ${regra.kind},
-          ${JSON.stringify(regra.condicao)}::jsonb,
-          ${JSON.stringify(regra.efeito)}::jsonb,
-          ${regra.systemKey}
-        FROM
-          modulo_crm.crm_field f
-        WHERE
-          f.tenant_id = ${tenantId}::uuid
-          AND f.system_key = ${regra.campoSystemKey}
-        ON CONFLICT (tenant_id, system_key)
-        WHERE
-          system_key IS NOT NULL DO NOTHING
-      `;
-    }
+  const linhas = regras.map((regra) => ({
+    system_key: regra.systemKey,
+    campo_system_key: regra.campoSystemKey,
+    kind: regra.kind,
+    condicao: regra.condicao,
+    efeito: regra.efeito,
+  }));
 
-    return criadas;
-  });
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$executeRaw`
+      INSERT INTO
+        modulo_crm.crm_field_rule (tenant_id, field_id, kind, condition, effect, system_key)
+      SELECT
+        ${tenantId}::uuid,
+        f.id,
+        r.kind,
+        r.condicao,
+        r.efeito,
+        r.system_key
+      FROM
+        jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS r (system_key text, campo_system_key text, kind text, condicao jsonb, efeito jsonb)
+        JOIN modulo_crm.crm_field f ON f.tenant_id = ${tenantId}::uuid
+        AND f.system_key = r.campo_system_key
+      ON CONFLICT (tenant_id, system_key)
+      WHERE
+        system_key IS NOT NULL DO NOTHING
+    `,
+  );
 }
 
 /**

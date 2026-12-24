@@ -81,7 +81,7 @@ describe('montarCondicoes', () => {
     const sql = sqlDe(montarCondicoes({ semResponsavel: true }, CAMPOS));
 
     expect(sql).toContain(
-      'NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.id = l.usuario_responsavel_id AND u.ativo)',
+      'NOT EXISTS (SELECT 1 FROM usuarios u WHERE u.tenant_id = l.tenant_id AND u.id = l.usuario_responsavel_id AND u.ativo)',
     );
   });
 

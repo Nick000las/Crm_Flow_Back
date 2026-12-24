@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import { EDICAO_EM_MASSA } from '../constants.js';
 import { opcaoDeLista, usuarioResponsavelIdSchema } from './leads.schema.js';
@@ -14,8 +14,10 @@ const listaDeTags = z
     z
       .string({ invalid_type_error: 'Tag inválida' })
       .trim()
-      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Tag vazia'),
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Tag vazia')
+      .max(TEXT_LIMITS.NOME, 'Tag longa demais'),
   )
+  .max(LIST_LIMITS.MEDIA, 'Tags demais de uma vez')
   .optional();
 
 // PATCH /crm/leads/bulk (M10). Mesma forma do PUT de um lead para Status,

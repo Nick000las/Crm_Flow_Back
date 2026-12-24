@@ -46,6 +46,11 @@ const mocks = vi.hoisted(() => ({
   registrarUsoIA: vi.fn(),
 }));
 
+vi.mock('../ferramentas/adapters/ferramentas.repository.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  lerAutonomiasDoTenant: vi.fn(async () => new Map()),
+}));
+
 vi.mock('./adapters/rotinas.repository.js', () => ({
   listarRotinasAtivas: mocks.listarRotinasAtivas,
   lerUsoRecente: mocks.lerUsoRecente,

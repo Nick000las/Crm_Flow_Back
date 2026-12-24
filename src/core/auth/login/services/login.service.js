@@ -77,21 +77,27 @@ export async function identifyEmail({ email, emailConfig }) {
         usadoEm: new Date(),
       });
     } catch (cleanupError) {
-      console.error(
-        new AggregateError(
-          [emailError, cleanupError],
-          'Falha no envio do e-mail e na invalidação do código',
-        ),
-      );
+      // Só ids e códigos: o erro do SMTP carrega o destinatário.
+      console.error('Falha no envio do e-mail e na invalidação do código', {
+        usuarioId: usuario.id,
+        envio: codigoDoErro(emailError),
+        invalidacao: codigoDoErro(cleanupError),
+      });
 
       return;
     }
 
-    console.error(emailError);
+    console.error('Falha no envio do e-mail de ativação', {
+      usuarioId: usuario.id,
+      envio: codigoDoErro(emailError),
+    });
   });
 
   return { nextStep: 'verificationCode' };
 }
+
+/** @param {{ code?: string, name?: string }} erro */
+const codigoDoErro = (erro) => erro?.code ?? erro?.name;
 
 /**
  * @param {{ email: string, senha: string, emailConfig: Parameters<typeof sendLoginMfaCode>[0] }} input

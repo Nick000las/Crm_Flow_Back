@@ -5,7 +5,12 @@
  */
 import { z } from 'zod';
 
-import { BRAZIL_DOCUMENTS, BRAZIL_PHONE, PAGINATION } from '#shared/constants/index.js';
+import {
+  BRAZIL_DOCUMENTS,
+  BRAZIL_PHONE,
+  PAGINATION,
+  TEXT_LIMITS,
+} from '#shared/constants/index.js';
 
 const { CHAR_OFFSET, CHECK_DIGITS, MIN_REMAINDER, MODULO } = BRAZIL_DOCUMENTS;
 
@@ -94,7 +99,7 @@ export const telefoneSchema = z
 
 export const uuidSchema = z.string().uuid();
 
-export const emailSchema = z.string().email();
+export const emailSchema = z.string().max(TEXT_LIMITS.EMAIL, 'E-mail longo demais').email();
 
 export const paginacaoSchema = z.object({
   page: z.coerce.number().int().min(PAGINATION.MIN_PAGE).default(PAGINATION.DEFAULT_PAGE),
@@ -125,6 +130,7 @@ export function normalizarFusoHorario(fuso) {
 export const fusoHorarioSchema = z
   .string()
   .trim()
+  .max(TEXT_LIMITS.CHAVE, 'Fuso horário longo demais')
   .transform((fuso, ctx) => {
     const canonico = normalizarFusoHorario(fuso);
 

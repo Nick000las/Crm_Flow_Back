@@ -32,17 +32,36 @@ import { ENTIDADE_DO_EVENTO_DA_AGENDA } from '../constants.js';
  * @param {EventoDaAgenda[]} eventos
  */
 export async function publicarEventosDaAgenda(tx, tenantId, eventos) {
-  for (const evento of eventos) {
-    await tx.$executeRaw`
-      INSERT INTO
-        modulo_agenda.agenda_event (tenant_id, tipo, entidade, entidade_id, payload, chave_idempotencia)
-      VALUES
-        (${tenantId}::uuid, ${evento.tipo}, ${ENTIDADE_DO_EVENTO_DA_AGENDA}, ${evento.reservaId}::uuid, ${JSON.stringify(evento.payload)}::jsonb, ${evento.chave})
-      ON CONFLICT (tenant_id, chave_idempotencia)
-      WHERE
-        chave_idempotencia IS NOT NULL DO NOTHING
-    `;
+  if (eventos.length === 0) {
+    return;
   }
+
+  const linhas = eventos.map((evento, ordem) => ({
+    ordem,
+    tipo: evento.tipo,
+    entidade_id: evento.reservaId,
+    payload: evento.payload,
+    chave: evento.chave,
+  }));
+
+  await tx.$executeRaw`
+    INSERT INTO
+      modulo_agenda.agenda_event (tenant_id, tipo, entidade, entidade_id, payload, chave_idempotencia)
+    SELECT
+      ${tenantId}::uuid,
+      e.tipo,
+      ${ENTIDADE_DO_EVENTO_DA_AGENDA},
+      e.entidade_id,
+      e.payload,
+      e.chave
+    FROM
+      jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS e (ordem int, tipo text, entidade_id uuid, payload jsonb, chave text)
+    ORDER BY
+      e.ordem
+    ON CONFLICT (tenant_id, chave_idempotencia)
+    WHERE
+      chave_idempotencia IS NOT NULL DO NOTHING
+  `;
 }
 
 /**

@@ -22,6 +22,21 @@ const mocks = vi.hoisted(() => ({
   gerarRespostaIA: vi.fn(),
 }));
 
+vi.mock('../configuracao/adapters/espera.repository.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  lerEsperaParaAgrupar: vi.fn(async () => null),
+}));
+
+vi.mock('../conhecimento/busca-hibrida/adapters/busca-hibrida.repository.js', () => ({
+  temTrechosAtivos: vi.fn(async () => false),
+  buscarCandidatos: vi.fn(async () => ({ porVetor: [], porTexto: [] })),
+}));
+
+vi.mock('../ferramentas/adapters/ferramentas.repository.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  lerAutonomiasDoTenant: vi.fn(async () => new Map()),
+}));
+
 // Rotinas (S2-A02): nenhuma ativa, a rodada fica como antes (e o teste não toca o banco).
 vi.mock('#modules/nucleo/atendimento/rotinas/adapters/rotinas.repository.js', () => ({
   listarRotinasAtivas: async () => [],

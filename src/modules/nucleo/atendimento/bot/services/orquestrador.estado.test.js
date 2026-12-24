@@ -63,6 +63,14 @@ vi.mock('../services/ganchos-do-bloco-d.service.js', () => ({
   transbordoAntesDaIA: vi.fn(async () => null),
 }));
 
+// Sem banco: leituras que o orquestrador não exige (autonomias, busca de trechos) caem no padrão
+// na hora, em vez de esperar a conexão do banco do `.env` a cada turno.
+vi.mock('#core/db/tenantClient.js', () => ({
+  getTenantClient: vi.fn(async () => {
+    throw new Error('teste sem banco');
+  }),
+}));
+
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const AGORA = new Date('2026-12-06T12:00:00Z');
 const CONTEXTO = {
@@ -234,9 +242,6 @@ describe('S2-AJ01: estado atual do lead no pedido', () => {
   });
 });
 
-// Duas conversas de 60 mensagens (31 turnos cada) pelo orquestrador: leva cerca de 7,5s.
-const TIMEOUT_DO_CUSTO = 30_000;
-
 describe('S2-AJ01: custo por conversa (C6), 60 mensagens, tokens estimados', () => {
   /** Cada fala do cliente é um turno; mede o pedido inteiro de cada turno e soma. */
   async function custoDaConversa(pessoa) {
@@ -268,22 +273,18 @@ describe('S2-AJ01: custo por conversa (C6), 60 mensagens, tokens estimados', () 
     return { total, turnos, bloco, janela };
   }
 
-  it(
-    'mede antes (janela de 20) e depois (bloco + janela de 12) e o bloco respeita o teto',
-    async () => {
-      const antes = await custoDaConversa(undefined);
-      const depois = await custoDaConversa({ campos: { nome: NOME }, situacao: 'ativa' });
+  it('mede antes (janela de 20) e depois (bloco + janela de 12) e o bloco respeita o teto', async () => {
+    const antes = await custoDaConversa(undefined);
+    const depois = await custoDaConversa({ campos: { nome: NOME }, situacao: 'ativa' });
 
-      expect(antes.turnos).toBe(31);
+    expect(antes.turnos).toBe(31);
 
-      // O bloco custa no máximo BLOCO_MAX/4 tokens por turno; a janela menor devolve parte.
-      const tetoDoBloco = Math.ceil(LIMITES_DO_ESTADO.BLOCO_MAX / 4);
+    // O bloco custa no máximo BLOCO_MAX/4 tokens por turno; a janela menor devolve parte.
+    const tetoDoBloco = Math.ceil(LIMITES_DO_ESTADO.BLOCO_MAX / 4);
 
-      expect(depois.total - antes.total).toBeLessThanOrEqual(depois.turnos * tetoDoBloco);
-      // Medido (docs/bot/contratos.md, C6): a janela menor devolve metade do que o bloco custa.
-      expect(depois.janela).toBeLessThan(antes.janela);
-      expect(depois.total / antes.total).toBeLessThan(1.2);
-    },
-    TIMEOUT_DO_CUSTO,
-  );
+    expect(depois.total - antes.total).toBeLessThanOrEqual(depois.turnos * tetoDoBloco);
+    // Medido (docs/bot/contratos.md, C6): a janela menor devolve metade do que o bloco custa.
+    expect(depois.janela).toBeLessThan(antes.janela);
+    expect(depois.total / antes.total).toBeLessThan(1.2);
+  });
 });

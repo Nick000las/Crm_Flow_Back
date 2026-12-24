@@ -58,43 +58,51 @@ export function existeSnapshotDaSemana(tenantId, semana) {
 export function gravarSnapshot(tenantId, semana, tiradoEm, linhas) {
   const instante = tiradoEm.toISOString();
 
-  return getTenantClient(tenantId, async (tx) => {
-    let gravadas = 0;
+  if (linhas.length === 0) {
+    return Promise.resolve(0);
+  }
 
-    for (const linha of linhas) {
-      gravadas += await tx.$executeRaw`
-        INSERT INTO
-          modulo_crm.crm_forecast_snapshot (
-            tenant_id,
-            week_start,
-            MONTH,
-            realized,
-            weighted,
-            best_case,
-            won_count,
-            open_count,
-            by_owner,
-            taken_at
-          )
-        VALUES
-          (
-            ${tenantId}::uuid,
-            ${semana}::date,
-            ${linha.mes}::date,
-            ${linha.realized}::numeric,
-            ${linha.weighted}::numeric,
-            ${linha.best_case}::numeric,
-            ${linha.won_count}::int,
-            ${linha.open_count}::int,
-            ${JSON.stringify(linha.by_owner)}::jsonb,
-            ${instante}::timestamptz AT TIME ZONE 'UTC'
-          )
-        ON CONFLICT (tenant_id, week_start, MONTH) DO NOTHING
-      `;
-    }
-
-    return gravadas;
-  });
+  // Com `ON CONFLICT DO NOTHING`, a contagem devolvida é só a das linhas realmente gravadas.
+  return getTenantClient(
+    tenantId,
+    (tx) => tx.$executeRaw`
+      INSERT INTO
+        modulo_crm.crm_forecast_snapshot (
+          tenant_id,
+          week_start,
+          MONTH,
+          realized,
+          weighted,
+          best_case,
+          won_count,
+          open_count,
+          by_owner,
+          taken_at
+        )
+      SELECT
+        ${tenantId}::uuid,
+        ${semana}::date,
+        l.mes,
+        l.realized,
+        l.weighted,
+        l.best_case,
+        l.won_count,
+        l.open_count,
+        l.by_owner,
+        ${instante}::timestamptz AT TIME ZONE 'UTC'
+      FROM
+        jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS l (
+          mes date,
+          realized numeric,
+          weighted numeric,
+          best_case numeric,
+          won_count int,
+          open_count int,
+          by_owner jsonb
+        )
+      ON CONFLICT (tenant_id, week_start, MONTH) DO NOTHING
+    `,
+  );
 }
 
 /**

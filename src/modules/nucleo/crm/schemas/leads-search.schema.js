@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { PAGINATION, TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, PAGINATION, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
   BUSCA_LEADS,
@@ -12,6 +12,7 @@ import {
   LISTA_CICLOS_DE_VIDA,
   LISTA_SITUACOES_LEAD,
 } from '../constants.js';
+import { valorLivre } from './limites.schema.js';
 
 // Forma só — `chave`/`valor` dependem dos campos ativos do tenant (Camadas
 // 2/3 são dado de banco), então tipo do valor e compatibilidade com o
@@ -22,12 +23,13 @@ const filtroCampoSchema = z.object({
       required_error: 'Informe o campo do filtro',
       invalid_type_error: 'Campo de filtro inválido',
     })
-    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o campo do filtro'),
+    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o campo do filtro')
+    .max(TEXT_LIMITS.TEXTO_CURTO, 'Campo de filtro inválido'),
   operador: z.enum(FILTRO_OPERADORES, {
     required_error: 'Informe o operador do filtro',
     invalid_type_error: 'Operador de filtro inválido',
   }),
-  valor: z.unknown().optional(),
+  valor: valorLivre.optional(),
 });
 
 /** `AAAA-MM-DD`. */
@@ -74,6 +76,7 @@ export const filtroLeadsSchema = z.object({
     .string({ invalid_type_error: 'Informe um texto de busca válido' })
     .trim()
     .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH)
+    .max(TEXT_LIMITS.BUSCA, 'Busca muito longa')
     .optional(),
   funilEstagioId: z.string().uuid('Informe um estágio de funil válido').optional(),
   usuarioResponsavelId: z.string().uuid('Informe um responsável válido').optional(),
@@ -99,6 +102,7 @@ export const filtroLeadsSchema = z.object({
     .string({ invalid_type_error: 'Faixa de score inválida' })
     .trim()
     .min(1, 'Faixa de score inválida')
+    .max(TEXT_LIMITS.CHAVE, 'Faixa de score inválida')
     .optional(),
   // FC4: ciclo de vida calculado das oportunidades visíveis ("é um dos").
   cicloDeVida: z
@@ -111,6 +115,7 @@ export const filtroLeadsSchema = z.object({
       { invalid_type_error: 'Informe uma lista de ciclos de vida' },
     )
     .min(1, 'Escolha ao menos um ciclo de vida')
+    .max(LIST_LIMITS.PEQUENA, 'Ciclos de vida demais')
     .refine((lista) => new Set(lista).size === lista.length, 'Ciclo de vida repetido')
     .optional(),
   // FC4: "Cliente desde" e "Última compra". `De > Ate` é conferido no filtro.

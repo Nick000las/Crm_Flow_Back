@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 const uuid = (mensagem) => z.string({ required_error: mensagem }).uuid(mensagem);
 
 /** `:conversaId` das rotas do inbox. */
@@ -17,9 +19,10 @@ export const conversaParamSchema = z
  */
 export const buscarPessoasQuerySchema = z
   .object({
-    busca: z.string().optional(),
+    busca: z.string().max(TEXT_LIMITS.TEXTO_CURTO, 'A busca é longa demais').optional(),
     ids: z
       .string()
+      .max(TEXT_LIMITS.TEXTO_EXTENSO, 'Há ids demais na busca')
       .optional()
       .transform((texto) =>
         texto

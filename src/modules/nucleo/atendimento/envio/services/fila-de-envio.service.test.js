@@ -193,6 +193,12 @@ const mocks = vi.hoisted(() => ({
   avisarConversa: vi.fn(),
 }));
 
+vi.mock('../../qualidade/adapters/qualidade.repository.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  contarSaidasDoCanal: vi.fn(async () => ({ envios: 0, recusas: 0, bloqueios: 0 })),
+  comQualidadeTravada: vi.fn(async () => null),
+}));
+
 vi.mock('#modules/nucleo/atendimento/inbox/tempo-real.publico.js', async (importOriginal) => ({
   ...(await importOriginal()),
   avisarConversa: mocks.avisarConversa,
@@ -201,6 +207,11 @@ vi.mock('#modules/nucleo/atendimento/inbox/tempo-real.publico.js', async (import
 vi.mock('../../canais/adaptadores.js', () => ({ obterAdaptador: mocks.obterAdaptador }));
 
 vi.mock('../../adapters/filas.repository.js', () => ({ enfileirarEnvio: mocks.enfileirarEnvio }));
+
+// Sem assinatura configurada: o texto manual sai como foi digitado.
+vi.mock('../../assinatura/adapters/assinatura.repository.js', () => ({
+  lerSituacaoDaAssinatura: vi.fn(async () => null),
+}));
 
 vi.mock('../adapters/envio.repository.js', () => ({
   buscarConversaParaEnvio: mocks.buscarConversaParaEnvio,

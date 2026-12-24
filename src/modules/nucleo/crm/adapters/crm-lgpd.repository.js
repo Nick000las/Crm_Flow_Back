@@ -11,7 +11,7 @@ import { ANONIMIZACAO, EVENTOS_PESSOA, TIPOS_EVENTO_LEAD } from '../constants.js
 import { anonimizarFormulariosDasPessoas } from './crm-form-ciclo.repository.js';
 import { inserirEvento } from './crm-lead-events.repository.js';
 import { apagarObservacoesDasPessoas } from './crm-orcamentos.repository.js';
-import { publicarEventoDaPessoa } from './crm-outbox.repository.js';
+import { eventoDaPessoa, publicarEventos } from './crm-outbox.repository.js';
 import { apagarPontuacoesDasPessoas } from './crm-pontuacao-conversa.repository.js';
 
 const FIRST_RESULT_INDEX = 0;
@@ -257,9 +257,11 @@ export function anonimizarLead(tenantId, leadId, { autorId, mantidos }) {
 
     const resumo = { leads: ids.length, atividades, eventos };
 
-    for (const id of ids) {
-      await publicarEventoDaPessoa(tx, tenantId, id, EVENTOS_PESSOA.ANONIMIZADA);
-    }
+    await publicarEventos(
+      tx,
+      tenantId,
+      ids.map((id) => eventoDaPessoa(id, EVENTOS_PESSOA.ANONIMIZADA)),
+    );
 
     // C4: os outros módulos apagam o que guardam desta pessoa pelo job do core.
     await registrarPendencias(tx, { tenantId, pessoaIds: ids });

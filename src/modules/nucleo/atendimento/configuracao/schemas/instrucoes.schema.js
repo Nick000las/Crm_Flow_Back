@@ -4,11 +4,15 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 export const instrucoesBodySchema = z
   .object({
-    instrucoes: z.string({
-      required_error: 'Informe instrucoes.',
-      invalid_type_error: 'instrucoes deve ser um texto.',
-    }),
+    instrucoes: z
+      .string({
+        required_error: 'Informe instrucoes.',
+        invalid_type_error: 'instrucoes deve ser um texto.',
+      })
+      .max(TEXT_LIMITS.TEXTO_EXTENSO, 'As instruções são longas demais.'),
   })
   .strict();

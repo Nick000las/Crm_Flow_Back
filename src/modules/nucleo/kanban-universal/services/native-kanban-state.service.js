@@ -4,13 +4,14 @@
  */
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 
 export const MAX_LABELS = 12;
 export const HOURS_MS = 3600000;
 export const METRICS_DAYS = 30;
 export function fail(message, conflict = false) {
   throw new AppError({
-    code: conflict ? 'RESOURCE_CONFLICT' : 'RESOURCE_NOT_FOUND',
+    code: conflict ? ERROR_CODES.RESOURCE_CONFLICT : ERROR_CODES.RESOURCE_NOT_FOUND,
     statusCode: conflict ? HTTP_STATUS.CONFLICT : HTTP_STATUS.NOT_FOUND,
     message,
   });

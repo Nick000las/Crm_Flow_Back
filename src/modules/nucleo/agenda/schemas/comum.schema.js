@@ -54,6 +54,7 @@ const MENSAGEM_DO_LINK = `Informe um link que comece com https:// e tenha até $
 export const linkDoMapaSchema = z
   .string({ invalid_type_error: MENSAGEM_DO_LINK })
   .trim()
+  .max(TEXT_LIMITS.URL, MENSAGEM_DO_LINK)
   .transform((texto, ctx) => {
     if (!texto) {
       return null;

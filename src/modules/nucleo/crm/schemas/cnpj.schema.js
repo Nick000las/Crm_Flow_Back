@@ -13,7 +13,8 @@ export const cnpjParamSchema = z.object({
   cnpj: z
     .string({ required_error: 'Informe o CNPJ' })
     .trim()
-    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o CNPJ'),
+    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o CNPJ')
+    .max(TEXT_LIMITS.CHAVE, 'CNPJ longo demais'),
 });
 
 const chaveReceita = z.enum(/** @type {[string, ...string[]]} */ ([...CHAVES_RECEITA]), {

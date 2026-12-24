@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { STATUS_DA_CONVERSA } from '#modules/nucleo/atendimento/constants.js';
 import { filtroDeEtiquetasSchema } from '#modules/nucleo/atendimento/etiquetas/schemas/etiquetas.schema.js';
+import { TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
   BUSCA_DO_INBOX,
@@ -27,7 +28,12 @@ const limite = (padrao, maximo) =>
     .max(maximo, `O limite máximo é ${maximo}`)
     .default(padrao);
 
-const cursor = z.string().trim().min(1, 'Cursor inválido').optional();
+const cursor = z
+  .string()
+  .trim()
+  .min(1, 'Cursor inválido')
+  .max(TEXT_LIMITS.CURSOR, 'Cursor inválido')
+  .optional();
 
 /**
  * `?escopo=minhas|sem_dono|todas&status=aberta,pausada&etiquetas=id,id&etiquetasModo=e|ou&limite=20
@@ -49,6 +55,7 @@ export const listarConversasQuerySchema = z
       .optional(),
     status: z
       .string()
+      .max(TEXT_LIMITS.TEXTO_CURTO, 'Status inválido')
       .optional()
       .transform((texto) => {
         const lista = texto

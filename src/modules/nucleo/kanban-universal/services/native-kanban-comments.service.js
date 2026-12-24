@@ -4,7 +4,9 @@
  */
 import { AppError } from '#core/errors/app-error.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
+import { ERROR_CODES } from '#shared/http/error-codes.js';
 
+import { filtrarComAcessoAoQuadro } from '../adapters/board-members.repository.js';
 import * as queries from '../adapters/kanban.repository.js';
 import { montarNotificacoesComentario } from './kanban-notifications.service.js';
 import { fail, present } from './native-kanban-state.service.js';
@@ -22,6 +24,12 @@ export async function commentCreateOperation(operation) {
 
   requireCard();
 
+  // Menção avisa com o título do card e o nome do quadro: só vale para quem pode abri-lo.
+  const pedidos = data.mencionados ?? [];
+  const mencionados = pedidos.length
+    ? (await filtrarComAcessoAoQuadro(tx, tenantId, card.board_id, pedidos)).map((user) => user.id)
+    : [];
+
   const created = present(
     (
       await queries.insertComment(tx, {
@@ -29,7 +37,7 @@ export async function commentCreateOperation(operation) {
         cardId: id,
         userId: context.userId,
         content: data.conteudo,
-        mentionedIds: data.mencionados ?? [],
+        mentionedIds: mencionados,
       })
     )[0],
   );
@@ -40,7 +48,7 @@ export async function commentCreateOperation(operation) {
       board: currentBoard,
       card,
       comment: created,
-      mencionados: data.mencionados ?? [],
+      mencionados,
       actorId: context?.userId,
     }),
   );
@@ -62,7 +70,7 @@ export async function commentDeleteOperation(operation) {
     comment.usuario_id !== context.userId
   ) {
     throw new AppError({
-      code: 'FORBIDDEN',
+      code: ERROR_CODES.FORBIDDEN,
       statusCode: HTTP_STATUS.FORBIDDEN,
       message: 'Você só pode excluir seus comentários.',
     });

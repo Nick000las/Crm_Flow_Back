@@ -29,6 +29,7 @@
 ## Armadilhas
 
 - Importar o Prisma carrega o `.env`: `pnpm test` e `pnpm check` rodam `src/core/db/__tests__` no banco configurado.
+- Teste unitário que deixa leitura sem simular vai ao banco do `.env` e fica lento ou instável: simule o repository ou o `#core/db/tenantClient.js`.
 - Sem a variável, o teste de banco é pulado e a suíte fica verde: diga no relatório que não rodou.
 - O ponta a ponta com o back real está no repositório do front (`test:e2e:real`): mudança de contrato pode quebrá-lo.
 

@@ -10,7 +10,7 @@ import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { moduloAtivo } from '#core/tenant/module-access.js';
 
 import { buscarCardsVinculados } from '../adapters/vinculos.repository.js';
-import { KANBAN_FEATURES } from '../constants.js';
+import { KANBAN_FEATURES, PAPEIS_GESTAO_KANBAN } from '../constants.js';
 import { operarKanban } from './kanban.service.js';
 
 /**
@@ -190,9 +190,15 @@ export async function listarCardsDaEntidade(context, { entidadeTipo, entidadeId 
   const [descricao] = provedor ? await provedor.descrever(context, [entidadeId]) : [];
 
   return descricao
-    ? buscarCardsVinculados(context, {
-        entidadeTipo,
-        entidadeId: descricao.idAtual ?? entidadeId,
-      })
+    ? buscarCardsVinculados(
+        context,
+        {
+          entidadeTipo,
+          entidadeId: descricao.idAtual ?? entidadeId,
+        },
+        {
+          todosOsQuadros: PAPEIS_GESTAO_KANBAN.includes(context.role),
+        },
+      )
     : [];
 }

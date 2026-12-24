@@ -3,7 +3,7 @@
  */
 import { z } from 'zod';
 
-import { PAGINATION } from '#shared/constants/index.js';
+import { LIST_LIMITS, PAGINATION } from '#shared/constants/index.js';
 
 import {
   DIRECOES_DE_ORDEM,
@@ -14,6 +14,7 @@ import {
   ORDENS_DA_LISTA,
   SITUACOES_DA_LISTA,
 } from '../constants.js';
+import { mapaDeValores } from './limites.schema.js';
 
 /** `?busca=` em branco é o mesmo que sem busca: a URL do front pode deixar o parâmetro vazio. */
 const vazioVira = (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor);
@@ -54,7 +55,7 @@ export const listarOportunidadesDaListaQuerySchema = z.object({
   // O mesmo filtro do quadro (inclusive `categoriaDaEtapa`); o conteúdo é validado no service.
   filtros: z.preprocess(
     deJson,
-    z.record(z.unknown(), { invalid_type_error: 'Filtro inválido' }).optional(),
+    mapaDeValores({ invalid_type_error: 'Filtro inválido' }, LIST_LIMITS.PEQUENA).optional(),
   ),
   busca: opcional(z.string().trim().max(LIMITES_DA_LISTA.BUSCA, 'Busca muito longa')),
   situacao: z.preprocess(

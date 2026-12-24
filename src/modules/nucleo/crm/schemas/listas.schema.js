@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
+  LIMITES_DE_ENTRADA,
   LIMITES_OPORTUNIDADE,
   LISTA_CATEGORIAS_STATUS,
   LISTA_TIPOS_LISTA,
@@ -28,7 +29,8 @@ const nome = z
     invalid_type_error: 'Informe um nome válido',
   })
   .trim()
-  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome da opção');
+  .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome da opção')
+  .max(TEXT_LIMITS.NOME, 'Nome da opção longo demais');
 
 const cor = z
   .string({ invalid_type_error: 'Informe uma cor válida' })
@@ -92,5 +94,6 @@ export const atualizarOpcaoBodySchema = z
 export const reordenarListaBodySchema = z.object({
   ids: z
     .array(z.string().uuid('Id de opção inválido'))
-    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a ordem das opções'),
+    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a ordem das opções')
+    .max(LIMITES_DE_ENTRADA.ORDEM_DA_LISTA, 'Opções demais'),
 });

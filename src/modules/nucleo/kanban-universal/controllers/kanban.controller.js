@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 
+import { LIST_LIMITS } from '#shared/constants/index.js';
 import { sendSuccess } from '#shared/http/response.js';
 
 import { TIPOS_QUADRO } from '../constants.js';
@@ -17,9 +18,9 @@ const MAX_INITIAL_COLUMNS = 10;
 const MAX_COMMENT = 10000;
 const MAX_WIP_LIMIT = 10000;
 const uuid = z.string().uuid();
-const permissions = z.array(
-  z.object({ id: uuid, permissao: z.enum(['editor', 'leitor']) }).strict(),
-);
+const permissions = z
+  .array(z.object({ id: uuid, permissao: z.enum(['editor', 'leitor']) }).strict())
+  .max(LIST_LIMITS.GRANDE, `Envie no máximo ${LIST_LIMITS.GRANDE} permissões`);
 const columnSchema = z
   .object({
     nome: z.string().trim().min(1).max(MAX_NAME),
@@ -30,6 +31,7 @@ const columnSchema = z
 const name = z.string().trim().min(1).max(MAX_NAME);
 const participantes = z
   .array(uuid)
+  .max(LIST_LIMITS.GRANDE, `Escolha no máximo ${LIST_LIMITS.GRANDE} participantes`)
   .refine((ids) => new Set(ids).size === ids.length, { message: 'Não repita participantes.' });
 
 export function registrarRotasKanbanCompleto(app) {
@@ -142,7 +144,11 @@ export function registrarRotasKanbanCompleto(app) {
     'patch',
     '/kanban/boards/:id/colunas/reordenar',
     'column.reorder',
-    z.object({ ids: z.array(uuid) }).strict(),
+    z
+      .object({
+        ids: z.array(uuid).max(LIST_LIMITS.GRANDE, `Envie no máximo ${LIST_LIMITS.GRANDE} colunas`),
+      })
+      .strict(),
   );
 
   route('patch', '/kanban/colunas/:id', 'column.update', columnSchema);

@@ -361,7 +361,14 @@ export async function montarOrcamentoPeloBot(ator, entrada) {
     ? await obterOrcamento(valido.tenantId, {
         orcamentoId: dados.orcamentoId,
         dealId: deal.id,
-      }).catch(() => null)
+      }).catch((erro) => {
+        // Só "não existe" cria outro; falha passageira sobe, senão o orçamento duplica.
+        if (erro?.statusCode !== HTTP_STATUS.NOT_FOUND) {
+          throw erro;
+        }
+
+        return null;
+      })
     : null;
 
   if (anterior && anterior.situacaoGravada === SITUACOES_GRAVADAS_ORCAMENTO.RASCUNHO) {

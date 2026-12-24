@@ -5,7 +5,7 @@ Este documento é o contrato único de como um módulo (`src/modules/nucleo/*` o
 duas pessoas trabalhando em módulos diferentes nunca precisem se perguntar
 nada uma à outra sobre arquitetura — as respostas estão todas aqui.
 
-Backend em **JavaScript puro (ESM, Node >= 20.11)** — sem TypeScript, sem
+Backend em **JavaScript puro (ESM, Node `^20.19.0 || ^22.13.0 || >=24`)** — sem TypeScript, sem
 build step. Tipagem é documental via JSDoc; garantias reais são impostas em
 runtime (`assertModule`, Zod na borda HTTP) e estaticamente pelo
 `eslint.config.js` (`eslint-plugin-boundaries` + `no-restricted-imports`).
@@ -20,9 +20,10 @@ CRM, kanban, agendamento, pagamento in-chat e os módulos verticais
 O que **não** é módulo — mesmo sendo backend, mesmo tendo rota HTTP:
 
 - **Infraestrutura de plataforma**, sem `tenant_id` para escopar, sem
-  toggle por tenant. Exemplos já existentes: `/health` (`src/api/routes/health.js`)
-  e `/admin/tenants` (`src/api/routes/admin-tenants.js`, usa `getAdminClient()`
-  porque roda sem tenant existente ainda). Isso mora em `src/api/routes/`.
+  toggle por tenant. Exemplos já existentes: `/health` (`src/api/routes/health.routes.js`)
+  e `/admin/tenants` (`src/api/routes/admin-tenants.routes.js`, da equipe da
+  plataforma, cria empresa sem tenant existente ainda). Isso mora em
+  `src/api/routes/`.
 - **Infraestrutura compartilhada** que mais de um módulo usa (auth, gateway de
   banco, config, error handling). Isso mora em `src/core/`.
 
@@ -35,6 +36,8 @@ para um tenant específico, enquanto outro tenant continua usando?". Se sim,
 ```
 src/modules/<categoria>/<nome-do-modulo>/
 ├── index.js                    # exporta o objeto Module (contrato, seção 7)
+├── constants.js ou constants/  # constantes do módulo
+├── public-api.js               # opcional — funções de `apiPublica` (seção 7)
 ├── controllers/
 │   └── <recurso>.controller.js # HTTP fino — ver seção 3
 ├── services/
@@ -44,23 +47,27 @@ src/modules/<categoria>/<nome-do-modulo>/
 │   └── <recurso>.repository.js # único ponto de acesso a dado — ver seção 4
 ├── schemas/                    # opcional — ver critério abaixo
 │   └── <recurso>.schema.js
-├── types/
+├── types/                      # opcional
 │   └── index.js                # @typedef do módulo (JSDoc)
-└── prisma/
-    └── schema.prisma.part      # DDL cru do schema deste módulo (ver seção 5)
+├── testing/                    # opcional — dublês e fixtures de teste
+└── <assunto>/                  # opcional — módulo grande dividido por assunto
 ```
 
-`<categoria>` é `nucleo` ou `verticais`. Um módulo sem alguma dessas pastas
-(ex: um módulo sem estado próprio, só orquestração) pode omitir a pasta que
-não usa — mas nunca pode inventar uma pasta nova fora deste conjunto sem
-atualizar este documento.
+`<categoria>` é `nucleo` ou `verticais`. Um módulo omite a pasta que não usa.
+Módulo grande divide por assunto (`atendimento/sla/`, `agenda/google/`), e cada
+subpasta repete as camadas de que precisa (`controllers/`, `services/`,
+`adapters/`, `schemas/`); as regras da seção 3 valem lá do mesmo jeito.
+
+`agendamento`, `pagamento-inchat` e os verticais são stubs, só com `index.js`.
+A pasta `prisma/schema.prisma.part` que sobrou em `crm` e `kanban-universal`
+não é usada: o schema é o das migrations (seção 5). Não crie outra.
 
 `schemas/` concentra contratos Zod complexos, reutilizáveis ou com testes
 próprios. Validações pequenas e locais podem continuar inline no controller.
 O Kanban já utiliza essa pasta para contratos de cards e eventos em tempo real.
 
-Exemplo real: `src/modules/nucleo/crm/` segue essa estrutura à risca — vale
-usar como referência sempre que tiver dúvida de onde algo vai.
+Exemplo real: `src/modules/nucleo/crm/` segue essa estrutura — vale usar como
+referência sempre que tiver dúvida de onde algo vai.
 
 ## 3. Camadas: direção de dependência
 
@@ -123,47 +130,60 @@ Duas regras não-negociáveis aqui:
 Tabelas de módulo (`modulo_crm.*`, `modulo_kanban_universal.*`, etc.) não são
 `model` do Prisma — são SQL cru, acessado via `$queryRaw`/`$executeRaw`
 dentro do `adapter`. Isso é proposital: RLS, triggers e alguns `CHECK` não
-são representáveis em Prisma Schema Language (ver comentário no topo de
-`prisma/schema.prisma`). `getAdminClient()` é uso restrito para operações de plataforma sem contexto de
-tenant (ex: provisionamento). O worker de e-mails do Kanban pode usá-lo somente
-para descobrir IDs de tenants elegíveis; fila e conteúdo de módulos continuam
-obrigatoriamente em `getTenantClient()` com RLS.
+são representáveis em Prisma Schema Language (ver comentário em
+`prisma/schema.prisma`).
+
+`getAdminClient()` ignora a RLS e é de uso restrito ao que não tem contexto de
+tenant: provisionamento, resolver um token de link público e jobs que varrem
+várias empresas (eventos, filas, expurgo). No trabalho de uma empresa, o
+conteúdo do módulo continua em `getTenantClient()`.
 
 ## 5. Toda tabela nova precisa de `tenant_id` + RLS + policy
 
-Copie `prisma/templates/rls-tenant-isolation.sql` como ponto de partida.
+A mudança de schema é uma migration SQL escrita à mão em
+`prisma/migrations/NNNN_area_descricao/migration.sql`. As regras de numeração,
+grants e aplicação estão na [skill de banco](.agents/skills/banco/SKILL.md).
 Toda `CREATE TABLE` de um módulo segue este modelo:
 
 ```sql
-CREATE SCHEMA IF NOT EXISTS modulo_<nome>;
-
 CREATE TABLE modulo_<nome>.<tabela> (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  <pai>_id UUID NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, <pai>_id)
+    REFERENCES modulo_<nome>.<pai> (tenant_id, id) ON DELETE CASCADE
 );
+
+CREATE INDEX idx_<tabela>_<pai> ON modulo_<nome>.<tabela> (tenant_id, <pai>_id);
 
 ALTER TABLE modulo_<nome>.<tabela> ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON modulo_<nome>.<tabela>
-  USING (tenant_id = current_setting('app.current_tenant', true)::uuid);
-
-CREATE INDEX idx_<tabela>_tenant_id ON modulo_<nome>.<tabela>(tenant_id);
+  USING (tenant_id = current_setting('app.current_tenant', true)::uuid)
+  WITH CHECK (tenant_id = current_setting('app.current_tenant', true)::uuid);
 ```
 
-Depois de qualquer mudança de schema:
+FK só dentro do próprio módulo ou para o núcleo (`public`), sempre composta com
+`tenant_id`. Referência a outro módulo é id solto, sem FK. Schema `modulo_*`
+novo também precisa de grants para o `app_tenant` (exemplar:
+`prisma/migrations/0116_agenda_base/migration.sql`).
+
+Aplique com `pnpm db:migrate:deploy`; `pnpm db:migrate`, `prisma migrate dev`,
+`migrate reset` e `db push` são proibidos. Depois, **em banco de teste**
+([testes](.agents/patterns/testes.md)):
 
 ```bash
-npm run test:rls-coverage       # bloqueador de merge — varre TODO o banco
-npm run test:tenant-isolation   # bloqueador de merge — tenta vazar dado ativamente
+pnpm test:rls-coverage       # bloqueador de merge — varre TODO o banco
+pnpm test:fk-coverage        # bloqueador de merge — FK para tenants
+pnpm test:tenant-isolation   # bloqueador de merge — tenta vazar dado ativamente
 ```
 
-Os dois têm que passar antes de considerar a mudança pronta. Se
-`test:rls-coverage` passar mas você não confia nele: ele só confere
-`ENABLE ROW LEVEL SECURITY`, não `FORCE ROW LEVEL SECURITY` — se o role de
-conexão do app for dono das tabelas, RLS pode estar "habilitado" e mesmo
-assim não fazer nada. Confirme com `test:tenant-isolation`, que testa o
-comportamento de verdade, não só a flag.
+Todos têm que passar antes de considerar a mudança pronta.
+`test:rls-coverage` só confere `ENABLE ROW LEVEL SECURITY`; quem testa o
+comportamento de verdade, com o role `app_tenant`, é `test:tenant-isolation`.
 
 ## 6. Imports
 
@@ -243,9 +263,10 @@ token — MASTER_DOCUMENT §1.1.2). Um tenant sem o módulo contratado (ou com
 `disabled_at` preenchido) recebe 403 `MODULE_NOT_ENABLED` em qualquer rota
 do módulo. O módulo não registra nenhum dos dois por conta própria;
 restrição por papel continua sendo por rota, com `requireRole`
-(`#core/auth/rbac.js`).
+(`#core/auth/rbac.js`). Os stubs ainda registram `authenticateHook` por conta
+própria; não copie.
 
-Exemplo real:
+Forma mínima (o `crm/index.js` real tem bem mais campos):
 
 ```js
 // modules/nucleo/crm/index.js
@@ -514,10 +535,10 @@ No mínimo, todo `service` tem teste unitário mockando o próprio `adapter`
 (nunca o banco real) — ver [`leads.service.test.js`](src/modules/nucleo/crm/services/leads.service.test.js)
 como referência: `vi.mock('../adapters/xxx.repository.js', () => ({ ... }))`.
 
-Módulo novo não precisa de teste de RLS próprio — os dois bloqueadores de
-CI (`test:rls-coverage`, `test:tenant-isolation`, seção 5) já cobrem
-**qualquer** tabela de **qualquer** schema automaticamente, contanto que a
-tabela siga o modelo de RLS obrigatório.
+Módulo novo não precisa de teste de RLS próprio — os bloqueadores de CI
+(seção 5) já cobrem **qualquer** tabela de **qualquer** schema
+automaticamente, contanto que a tabela siga o modelo de RLS obrigatório.
+Testes que usam banco se chamam `*.db.test.js`.
 
 ## 9. Registrando um módulo novo
 
@@ -536,7 +557,7 @@ export const MODULES = [
 ];
 ```
 
-Nada em `api/app.js` precisa mudar — o loop que registra módulos já itera
+Nada em `src/api/app.js` precisa mudar — o loop que registra módulos já itera
 `MODULES` genericamente, chamando `assertModule` e `registerRoutes` para
 cada um. `assertUniqueModuleKeys` garante que duas `key` iguais quebram o
 boot, não silenciosamente sobrescrevem uma rota.
@@ -554,11 +575,12 @@ de `#core/registry/modules.js`, que `buildApp` preenche com
 - [ ] `getTenantClient()` só aparece em `adapters/`, sempre com
       `WHERE tenant_id = ...` explícito e `$queryRaw`/`$executeRaw` como
       tagged template
-- [ ] Toda tabela nova tem RLS + policy (seção 5) e
-      `npm run test:rls-coverage && npm run test:tenant-isolation` passam
+- [ ] Toda tabela nova tem RLS + policy (seção 5) e `pnpm test:rls-coverage`,
+      `pnpm test:fk-coverage` e `pnpm test:tenant-isolation` passam em banco de
+      teste
 - [ ] Nenhum import relativo sai da pasta do módulo; nenhum import de outro
       módulo
 - [ ] `index.js` exporta um objeto `Module` válido e está listado em
       `api/modules.js`
 - [ ] `service` tem teste unitário mockando o `adapter`
-- [ ] `npm run lint` passa sem erro
+- [ ] `pnpm lint` passa sem erro

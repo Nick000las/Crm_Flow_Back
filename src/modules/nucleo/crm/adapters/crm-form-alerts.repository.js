@@ -28,23 +28,32 @@ import { LISTA_NIVEIS_ALERTA } from '../constants/formularios.js';
  * @param {{ regraId: string, nivel: string, texto: string, sensivel: boolean }[]} alertas
  */
 export async function inserirAlertas(tx, tenantId, origem, alertas) {
-  for (const alerta of alertas) {
-    await tx.$executeRaw`
-      INSERT INTO
-        modulo_crm.crm_form_alert (tenant_id, lead_id, submission_id, form_id, rule_id, level, text, sensitive)
-      VALUES
-        (
-          ${tenantId}::uuid,
-          ${origem.leadId}::uuid,
-          ${origem.respostaId}::uuid,
-          ${origem.formularioId}::uuid,
-          ${alerta.regraId},
-          ${alerta.nivel},
-          ${alerta.texto},
-          ${alerta.sensivel}
-        )
-    `;
+  if (alertas.length === 0) {
+    return;
   }
+
+  const linhas = alertas.map(({ regraId, nivel, texto, sensivel }) => ({
+    rule_id: regraId,
+    level: nivel,
+    text: texto,
+    sensitive: sensivel,
+  }));
+
+  await tx.$executeRaw`
+    INSERT INTO
+      modulo_crm.crm_form_alert (tenant_id, lead_id, submission_id, form_id, rule_id, level, text, sensitive)
+    SELECT
+      ${tenantId}::uuid,
+      ${origem.leadId}::uuid,
+      ${origem.respostaId}::uuid,
+      ${origem.formularioId}::uuid,
+      a.rule_id,
+      a.level,
+      a.text,
+      a.sensitive
+    FROM
+      jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS a (rule_id text, level text, text text, sensitive boolean)
+  `;
 }
 
 /**

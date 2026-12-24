@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import { LISTA_CONTEXTOS_VISIBILIDADE } from '../constants.js';
 
@@ -36,6 +36,7 @@ export const atualizarCampoBodySchema = z
       .string({ invalid_type_error: 'Informe um nome válido' })
       .trim()
       .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome do campo')
+      .max(TEXT_LIMITS.NOME, 'Nome do campo longo demais')
       .nullable()
       .optional(),
     obrigatorio: booleano('Informe se o campo é obrigatório').optional(),
@@ -52,7 +53,8 @@ export const atualizarCampoBodySchema = z
 export const reordenarCamposBodySchema = z.object({
   ids: z
     .array(z.string().uuid('Id de campo inválido'))
-    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a ordem dos campos'),
+    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe a ordem dos campos')
+    .max(LIST_LIMITS.GRANDE, 'Campos demais'),
 });
 
 // GET /crm/leads/fields?contexto= — campos de uma tela só (M2).

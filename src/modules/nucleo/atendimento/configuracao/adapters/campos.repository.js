@@ -47,13 +47,20 @@ export function substituirCamposMarcados(tenantId, { campos, usuarioId }) {
         tenant_id = ${tenantId}::uuid
     `;
 
-    for (const { chave, obrigatorio } of campos) {
-      await tx.$executeRaw`
-        INSERT INTO
-          modulo_atendimento.campos_coletados (tenant_id, chave, obrigatorio, atualizado_por)
-        VALUES
-          (${tenantId}::uuid, ${chave}, ${obrigatorio}, ${usuarioId}::uuid)
-      `;
+    if (campos.length === 0) {
+      return;
     }
+
+    await tx.$executeRaw`
+      INSERT INTO
+        modulo_atendimento.campos_coletados (tenant_id, chave, obrigatorio, atualizado_por)
+      SELECT
+        ${tenantId}::uuid,
+        t.chave,
+        t.obrigatorio,
+        ${usuarioId}::uuid
+      FROM
+        unnest(${campos.map((campo) => campo.chave)}::VARCHAR[], ${campos.map((campo) => campo.obrigatorio)}::BOOLEAN[]) AS t (chave, obrigatorio)
+    `;
   });
 }

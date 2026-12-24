@@ -5,11 +5,13 @@
  */
 import { z } from 'zod';
 
-import { TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import {
   ESTRATEGIAS_DUPLICATA,
   FORMATOS_EXPORTACAO,
+  IMPORTACAO,
+  LIMITES_DE_ENTRADA,
   LISTA_BASES_LEGAIS,
   LISTA_FORMATOS_EXPORTACAO,
   SITUACOES_LEAD,
@@ -24,6 +26,7 @@ import { filtroLeadsSchema } from './leads-search.schema.js';
 export const validarImportacaoCamposSchema = z.object({
   mapeamento: z
     .string({ required_error: 'Informe o mapeamento das colunas' })
+    .max(LIMITES_DE_ENTRADA.MAPEAMENTO_JSON, 'Mapeamento grande demais')
     .transform((texto, ctx) => {
       try {
         return JSON.parse(texto);
@@ -38,8 +41,15 @@ export const validarImportacaoCamposSchema = z.object({
     })
     .pipe(
       z
-        .record(z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH))
-        .refine((mapa) => Object.keys(mapa).length > 0, 'Mapeie ao menos uma coluna'),
+        .record(
+          z.string().max(TEXT_LIMITS.TEXTO_LONGO, 'Nome de coluna longo demais'),
+          z
+            .string()
+            .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH)
+            .max(TEXT_LIMITS.TEXTO_CURTO, 'Campo inválido'),
+        )
+        .refine((mapa) => Object.keys(mapa).length > 0, 'Mapeie ao menos uma coluna')
+        .refine((mapa) => Object.keys(mapa).length <= LIST_LIMITS.GRANDE, 'Colunas demais'),
     ),
   estrategiaDuplicata: z.enum(ESTRATEGIAS_DUPLICATA, {
     required_error: 'Informe o que fazer com leads duplicados',
@@ -65,11 +75,15 @@ export const confirmarImportacaoBodySchema = z
   .object({
     acoes: z
       .record(
-        z.string().regex(/^\d+$/, 'Informe o número da linha'),
+        z
+          .string()
+          .max(TEXT_LIMITS.CHAVE, 'Informe o número da linha')
+          .regex(/^\d+$/, 'Informe o número da linha'),
         z.enum(ESTRATEGIAS_DUPLICATA, {
           errorMap: () => ({ message: 'Ação deve ser pular, atualizar ou criar' }),
         }),
       )
+      .refine((acoes) => Object.keys(acoes).length <= IMPORTACAO.MAX_LINHAS, 'Ações demais')
       .optional(),
   })
   .strict();
@@ -84,8 +98,14 @@ export const exportarLeadsBodySchema = z.object({
   // Omitidas (M10, `crm.massa`): as colunas da tabela do usuário — o service
   // resolve pelo layout; sem a flag, continua obrigatório escolher.
   colunas: z
-    .array(z.string().min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH))
+    .array(
+      z
+        .string()
+        .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH)
+        .max(TEXT_LIMITS.TEXTO_CURTO, 'Coluna inválida'),
+    )
     .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Escolha ao menos uma coluna')
+    .max(LIST_LIMITS.GRANDE, 'Colunas demais')
     .optional(),
   // `csv` (M10) exige `crm.massa`.
   formato: z

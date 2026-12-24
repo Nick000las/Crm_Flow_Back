@@ -3,6 +3,8 @@
  */
 import { z } from 'zod';
 
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
+
 import { DIAS_ESFRIAR } from '../constants.js';
 
 // Lead esfriando (M9). Forma só: se a key existe e se o status esfria
@@ -25,7 +27,11 @@ export const inatividadeQuerySchema = z.object({
 export const salvarInatividadeBodySchema = z
   .object({
     status: z
-      .record(z.string().min(1), diasParaEsfriarSchema)
-      .refine((mapa) => Object.keys(mapa).length > 0, 'Informe ao menos uma etapa'),
+      .record(
+        z.string().min(1).max(TEXT_LIMITS.TEXTO_CURTO, 'Etapa inválida'),
+        diasParaEsfriarSchema,
+      )
+      .refine((mapa) => Object.keys(mapa).length > 0, 'Informe ao menos uma etapa')
+      .refine((mapa) => Object.keys(mapa).length <= LIST_LIMITS.MEDIA, 'Etapas demais'),
   })
   .strict();

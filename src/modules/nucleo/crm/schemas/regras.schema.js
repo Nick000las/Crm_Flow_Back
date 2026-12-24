@@ -4,7 +4,10 @@
  */
 import { z } from 'zod';
 
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
+
 import { FILTRO_OPERADORES, LISTA_CATEGORIAS_STATUS, LISTA_TIPOS_REGRA } from '../constants.js';
+import { valorLivre } from './limites.schema.js';
 
 // Regras de campo (M8). Forma só: se o campo existe, se o operador serve
 // pro tipo dele e se os status existem é regra por tenant (`regras.service.js`).
@@ -19,9 +22,13 @@ const uuid = (mensagem) =>
 
 const condicaoPorStatus = z
   .object({
-    status: z.array(z.string().min(1)).optional(),
+    status: z
+      .array(z.string().min(1).max(TEXT_LIMITS.TEXTO_CURTO, 'Etapa inválida'))
+      .max(LIST_LIMITS.MEDIA, 'Etapas demais')
+      .optional(),
     categorias: z
       .array(enumDe(LISTA_CATEGORIAS_STATUS, 'Categoria deve ser aberto, ganho ou perdido'))
+      .max(LIST_LIMITS.PEQUENA, 'Categorias demais')
       .optional(),
   })
   .strict();
@@ -30,7 +37,7 @@ const condicaoCondicional = z
   .object({
     campoId: uuid('Escolha o campo da condição'),
     operador: enumDe(FILTRO_OPERADORES, `Operador deve ser um de: ${FILTRO_OPERADORES.join(', ')}`),
-    valor: z.unknown().optional(),
+    valor: valorLivre.optional(),
   })
   .strict();
 

@@ -3,6 +3,8 @@
  */
 import { z } from 'zod';
 
+import { TEXT_LIMITS } from '#shared/constants/index.js';
+
 import { ACOES_LIBERAVEIS_BOT, ACOES_PROIBIDAS_BOT } from '../constants.js';
 
 // PUT /crm/configuracoes/assistente/acoes (C2): `{ acoes: { [acao]: boolean } }`,
@@ -17,7 +19,7 @@ export const salvarAcoesAssistenteBodySchema = z
   .object({
     acoes: z
       .record(
-        z.string(),
+        z.string().max(TEXT_LIMITS.CHAVE, 'Ação desconhecida'),
         z.boolean({ required_error: MENSAGEM_BOOLEANO, invalid_type_error: MENSAGEM_BOOLEANO }),
         { required_error: 'Informe as ações', invalid_type_error: 'Informe as ações' },
       )

@@ -23,6 +23,33 @@ export async function listarParticipantes(tx, tenantId, boardId) {
   `;
 }
 
+/** Dos `ids`, quem abre o quadro: usuário ativo que é da equipe, ou gestão (vê todos). */
+export async function filtrarComAcessoAoQuadro(tx, tenantId, boardId, ids) {
+  return tx.$queryRaw`
+    SELECT
+      u.id
+    FROM
+      public.usuarios u
+    WHERE
+      u.tenant_id = ${tenantId}::uuid
+      AND u.ativo = TRUE
+      AND u.id = ANY (${ids}::UUID[])
+      AND (
+        u.role IN ('DONO', 'MASTER')
+        OR EXISTS (
+          SELECT
+            1
+          FROM
+            modulo_kanban_universal.board_members m
+          WHERE
+            m.tenant_id = u.tenant_id
+            AND m.board_id = ${boardId}::uuid
+            AND m.usuario_id = u.id
+        )
+      )
+  `;
+}
+
 export async function buscarUsuariosAtivos(tx, tenantId, ids) {
   return tx.$queryRaw`
     SELECT

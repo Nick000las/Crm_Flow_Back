@@ -10,7 +10,7 @@ import {
   RESPOSTA_ANONIMIZADA,
   STATUS_LINK,
 } from '../constants/formularios.js';
-import { publicarEvento } from './crm-outbox.repository.js';
+import { publicarEventos } from './crm-outbox.repository.js';
 
 /**
  * ADAPTER: formulários no ciclo de vida da pessoa (FM6). Tudo aqui recebe a
@@ -44,14 +44,16 @@ export async function revogarLinksAtivosDasPessoas(tx, tenantId, leadIds) {
       lead_id::text
   `;
 
-  for (const link of revogados) {
-    await publicarEvento(tx, tenantId, {
+  await publicarEventos(
+    tx,
+    tenantId,
+    revogados.map((link) => ({
       tipo: EVENTOS_FORMULARIO.LINK_REVOGADO,
       entidade: ENTIDADE_LINK_FORMULARIO,
       entidadeId: link.id,
       payload: { formularioId: link.formulario_id, leadId: link.lead_id },
-    });
-  }
+    })),
+  );
 
   return revogados.length;
 }
@@ -93,14 +95,16 @@ export async function moverFormulariosNaMesclagem(tx, tenantId, { principalId, s
       k.form_id::text AS formulario_id
   `;
 
-  for (const link of duplicados) {
-    await publicarEvento(tx, tenantId, {
+  await publicarEventos(
+    tx,
+    tenantId,
+    duplicados.map((link) => ({
       tipo: EVENTOS_FORMULARIO.LINK_REVOGADO,
       entidade: ENTIDADE_LINK_FORMULARIO,
       entidadeId: link.id,
       payload: { formularioId: link.formulario_id, leadId: principalId },
-    });
-  }
+    })),
+  );
 
   await tx.$executeRaw`
     UPDATE modulo_crm.crm_form_link

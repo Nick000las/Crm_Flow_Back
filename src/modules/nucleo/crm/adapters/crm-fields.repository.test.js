@@ -105,7 +105,7 @@ describe('campos personalizados', () => {
 
 describe('inserirCamposSistema (reconcile)', () => {
   it('só cria visibilidade pro campo que acabou de nascer — o existente não é sobrescrito', async () => {
-    respostasQuery.push([{ id: 'novo' }], []); // 1º criado, 2º já existia (ON CONFLICT DO NOTHING)
+    respostasQuery.push([{ criados: 1 }]); // 1 criado, o outro já existia (ON CONFLICT DO NOTHING)
 
     const criados = await inserirCamposSistema(TENANT, [
       {
@@ -127,7 +127,9 @@ describe('inserirCamposSistema (reconcile)', () => {
     ]);
 
     expect(criados).toBe(1);
-    expect(sqls().filter((sql) => sql.includes('crm_field_visibility'))).toHaveLength(1);
+    // Visibilidade no mesmo comando, só do que o `RETURNING` devolveu.
+    expect(sqls()).toHaveLength(1);
+    expect(sqls()[0]).toContain('FROM novos n JOIN dados d');
 
     expect(sqls()[0]).toContain(
       'ON CONFLICT (tenant_id, system_key) WHERE system_key IS NOT NULL DO NOTHING',
@@ -144,7 +146,7 @@ describe('área Configurações (M2)', () => {
 
     expect(getTenantClient).toHaveBeenCalledTimes(1);
     expect(sqls()[0]).toContain('SET label = COALESCE(?, label)');
-    expect(chamadas[1].values).toEqual(expect.arrayContaining([ID, 'table', false]));
+    expect(chamadas[1].values).toEqual(expect.arrayContaining([ID, ['table'], [false]]));
     expect(sqls()).toHaveLength(['crm_field', 'contexto table'].length);
   });
 

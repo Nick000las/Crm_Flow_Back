@@ -95,12 +95,27 @@ export function salvarRegrasEFaixas(tenantId, regras, faixas) {
         tenant_id = ${tenantId}::uuid
     `;
 
-    for (const [posicao, regra] of regras.entries()) {
+    if (regras.length > 0) {
+      const linhas = regras.map(({ nome, ativo, condicoes, pontos }, posicao) => ({
+        nome,
+        posicao,
+        ativo,
+        condicoes,
+        pontos,
+      }));
+
       await tx.$executeRaw`
         INSERT INTO
           modulo_crm.crm_score_rule (tenant_id, nome, posicao, ativo, condicoes, pontos)
-        VALUES
-          (${tenantId}::uuid, ${regra.nome}, ${posicao}, ${regra.ativo}, ${JSON.stringify(regra.condicoes)}::jsonb, ${regra.pontos})
+        SELECT
+          ${tenantId}::uuid,
+          r.nome,
+          r.posicao,
+          r.ativo,
+          r.condicoes,
+          r.pontos
+        FROM
+          jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS r (nome text, posicao int, ativo boolean, condicoes jsonb, pontos int)
       `;
     }
 
@@ -110,12 +125,29 @@ export function salvarRegrasEFaixas(tenantId, regras, faixas) {
         tenant_id = ${tenantId}::uuid
     `;
 
-    for (const [posicao, faixa] of faixas.entries()) {
+    if (faixas.length > 0) {
+      const linhas = faixas.map(({ chave, rotulo, minimo, maximo, cor }, posicao) => ({
+        chave,
+        rotulo,
+        minimo,
+        maximo,
+        cor,
+        posicao,
+      }));
+
       await tx.$executeRaw`
         INSERT INTO
           modulo_crm.crm_score_band (tenant_id, chave, rotulo, minimo, maximo, cor, posicao)
-        VALUES
-          (${tenantId}::uuid, ${faixa.chave}, ${faixa.rotulo}, ${faixa.minimo}, ${faixa.maximo}, ${faixa.cor}, ${posicao})
+        SELECT
+          ${tenantId}::uuid,
+          f.chave,
+          f.rotulo,
+          f.minimo,
+          f.maximo,
+          f.cor,
+          f.posicao
+        FROM
+          jsonb_to_recordset(${JSON.stringify(linhas)}::jsonb) AS f (chave text, rotulo text, minimo int, maximo int, cor text, posicao int)
       `;
     }
   });

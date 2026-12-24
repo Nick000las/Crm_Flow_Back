@@ -5,9 +5,10 @@
  */
 import { z } from 'zod';
 
-import { E164_PHONE, TEXT_LIMITS } from '#shared/constants/index.js';
+import { E164_PHONE, LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import { LISTA_BASES_LEGAIS } from '../constants.js';
+import { mapaDeValores } from './limites.schema.js';
 
 // Menor E.164 válido ("+" e 8 dígitos); a regra fina é de `normalizarTelefone`.
 const TELEFONE_MIN_CARACTERES = E164_PHONE.MIN_DIGITS;
@@ -22,6 +23,7 @@ export const opcaoDeLista = (mensagem) =>
     .string({ invalid_type_error: mensagem })
     .trim()
     .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, mensagem)
+    .max(TEXT_LIMITS.TEXTO_CURTO, 'Valor longo demais')
     .optional();
 
 const camposCamada1 = {
@@ -29,10 +31,12 @@ const camposCamada1 = {
     .string({ invalid_type_error: 'Informe um e-mail válido' })
     .trim()
     .email('Informe um e-mail válido')
+    .max(TEXT_LIMITS.EMAIL, 'E-mail longo demais')
     .optional(),
   telefone: z
     .string({ invalid_type_error: 'Informe um telefone válido' })
     .min(TELEFONE_MIN_CARACTERES, 'Informe um telefone válido')
+    .max(TEXT_LIMITS.CHAVE, 'Telefone longo demais')
     .optional(),
   // Listas configuráveis (M3): a opção válida depende do tenant, então só a
   // forma é checada aqui; `leads.service.js` confere contra `crm_option`.
@@ -43,8 +47,10 @@ const camposCamada1 = {
       z
         .string({ invalid_type_error: 'Tag inválida' })
         .trim()
-        .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Tag vazia'),
+        .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Tag vazia')
+        .max(TEXT_LIMITS.NOME, 'Tag longa demais'),
     )
+    .max(LIST_LIMITS.GRANDE, 'Tags demais')
     .optional(),
   ultimaInteracaoEm: z.coerce.date({ invalid_type_error: 'Informe uma data válida' }).optional(),
   // M10: omitido (ou vazio) → a primeira palavra do nome; `null` na edição
@@ -52,22 +58,27 @@ const camposCamada1 = {
   primeiroNome: z
     .string({ invalid_type_error: 'Informe um primeiro nome válido' })
     .trim()
+    .max(TEXT_LIMITS.TEXTO_CURTO, 'Primeiro nome longo demais')
     .optional(),
 };
 
 // Camada 2 — nativa, mas só visível/obrigatória se o tenant ligar (ver
 // configuração em `crm_field`, via field-schema.service.js). O `service`
 // valida a obrigatoriedade dinâmica; aqui é só forma/tipo de cada campo.
+/** @param {number} maximo @param {string} mensagem */
+const texto = (maximo, mensagem) =>
+  z.string({ invalid_type_error: 'Informe um valor válido' }).max(maximo, mensagem).optional();
+
 const camposCamada2 = {
-  empresa: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
-  cargo: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
-  cpf: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
-  cnpj: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
-  cidade: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
-  uf: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
-  cep: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
-  endereco: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
-  campanhaUtm: z.string({ invalid_type_error: 'Informe um valor válido' }).optional(),
+  empresa: texto(TEXT_LIMITS.TEXTO_CURTO, 'Nome de empresa longo demais'),
+  cargo: texto(TEXT_LIMITS.TEXTO_CURTO, 'Cargo longo demais'),
+  cpf: texto(TEXT_LIMITS.CHAVE, 'CPF longo demais'),
+  cnpj: texto(TEXT_LIMITS.CHAVE, 'CNPJ longo demais'),
+  cidade: texto(TEXT_LIMITS.TEXTO_CURTO, 'Cidade longa demais'),
+  uf: texto(TEXT_LIMITS.CHAVE, 'UF longa demais'),
+  cep: texto(TEXT_LIMITS.CHAVE, 'CEP longo demais'),
+  endereco: texto(TEXT_LIMITS.TEXTO_LONGO, 'Endereço longo demais'),
+  campanhaUtm: texto(TEXT_LIMITS.URL, 'Campanha longa demais'),
   dataConversao: z.coerce.date({ invalid_type_error: 'Informe uma data válida' }).optional(),
   probabilidadeFechamento: z.number({ invalid_type_error: 'Informe um número válido' }).optional(),
   dataPrevistaFechamento: z.coerce
@@ -121,7 +132,8 @@ export const criarLeadBodySchema = z
         invalid_type_error: 'Informe um nome válido',
       })
       .trim()
-      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome do lead'),
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome do lead')
+      .max(TEXT_LIMITS.TEXTO_CURTO, 'Nome longo demais'),
     // Opcional: é o id da opção de status, como a leitura devolve. Sem ele e
     // sem `status`, o lead nasce no primeiro status aberto do pipeline padrão.
     funilEstagioId: z
@@ -132,7 +144,7 @@ export const criarLeadBodySchema = z
     // Validação de forma só ("é um objeto") — obrigatoriedade/tipo por
     // chave depende dos campos personalizados (`crm_field`), que é dado de
     // banco por tenant, então só o service consegue validar isso de verdade.
-    customFields: z.record(z.unknown()).optional(),
+    customFields: mapaDeValores().optional(),
     // Omitido → o próprio usuário que está criando (ver leads.service.js).
     usuarioResponsavelId: usuarioResponsavelIdSchema.optional(),
     ignorarDuplicados,
@@ -163,6 +175,7 @@ export const atualizarLeadBodySchema = z.object({
     .string({ invalid_type_error: 'Informe um nome válido' })
     .trim()
     .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Informe o nome do lead')
+    .max(TEXT_LIMITS.TEXTO_CURTO, 'Nome longo demais')
     .optional(),
   funilEstagioId: z
     .string({ invalid_type_error: 'Informe um estágio de funil válido' })
@@ -170,7 +183,7 @@ export const atualizarLeadBodySchema = z.object({
     .optional(),
   valor: z.number({ invalid_type_error: 'Informe um valor válido' }).nullable().optional(),
   usuarioResponsavelId: usuarioResponsavelIdSchema.nullable().optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: mapaDeValores().optional(),
   ignorarDuplicados,
   optOutMarketing,
   ...aceitandoNull(camposCamada1),
@@ -190,10 +203,12 @@ export const mesclarLeadsBodySchema = z
       .uuid('Id de lead inválido'),
     escolhas: z
       .record(
+        z.string().max(TEXT_LIMITS.TEXTO_CURTO, 'Nome de campo longo demais'),
         z.enum(['principal', 'secundario'], {
           errorMap: () => ({ message: 'Escolha "principal" ou "secundario"' }),
         }),
       )
+      .refine((mapa) => Object.keys(mapa).length <= LIST_LIMITS.GRANDE, 'Escolhas demais')
       .optional(),
   })
   .strict();
@@ -203,10 +218,10 @@ export const mesclarLeadsBodySchema = z
 export const checarDuplicadosBodySchema = z
   .object({
     leadId: z.string().uuid('Id de lead inválido').optional(),
-    email: z.string().optional(),
-    telefone: z.string().optional(),
-    cnpj: z.string().optional(),
-    cpf: z.string().optional(),
+    email: z.string().max(TEXT_LIMITS.EMAIL, 'E-mail longo demais').optional(),
+    telefone: z.string().max(TEXT_LIMITS.CHAVE, 'Telefone longo demais').optional(),
+    cnpj: z.string().max(TEXT_LIMITS.CHAVE, 'CNPJ longo demais').optional(),
+    cpf: z.string().max(TEXT_LIMITS.CHAVE, 'CPF longo demais').optional(),
   })
   .strict();
 

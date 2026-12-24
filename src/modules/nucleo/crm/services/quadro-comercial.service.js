@@ -3,8 +3,6 @@
  */
 import { Buffer } from 'node:buffer';
 
-import { Prisma } from '@prisma/client';
-
 import { AppError, erroDeValidacao, erroNaoEncontrado } from '#core/errors/app-error.js';
 import { featureAtiva } from '#core/tenant/feature-flags.js';
 import { HTTP_STATUS } from '#shared/constants/index.js';
@@ -15,6 +13,7 @@ import {
   buscarOportunidade,
   buscarOportunidadesDaPessoa,
 } from '../adapters/crm-oportunidades.repository.js';
+import { categoriaDaEtapaSql } from '../adapters/crm-oportunidades-filtro.sql.js';
 import { buscarStatusDoPipeline, contarUsos } from '../adapters/crm-options.repository.js';
 import { buscarPipelines } from '../adapters/crm-pipelines.repository.js';
 import {
@@ -96,10 +95,6 @@ async function pipelineDoQuadro({ tenantId, role }, quadroRef) {
   return pipeline;
 }
 
-/** @param {string[]} categorias */
-const condicaoDaCategoriaDaEtapa = (categorias) =>
-  Prisma.sql`l.status_category = ANY(${categorias}::text[])`;
-
 /**
  * @param {string} tenantId
  * @param {unknown} filtros  o corpo salvo numa view, ou o da tabela
@@ -112,9 +107,7 @@ async function condicoesDoQuadro(tenantId, filtros, papel) {
   });
 
   // S2-014: a categoria vem da etapa em que o card está (ganho/perdido/aberto).
-  return categoriaDaEtapa
-    ? [...condicoes, condicaoDaCategoriaDaEtapa(categoriaDaEtapa)]
-    : condicoes;
+  return categoriaDaEtapa ? [...condicoes, categoriaDaEtapaSql(categoriaDaEtapa)] : condicoes;
 }
 
 /**

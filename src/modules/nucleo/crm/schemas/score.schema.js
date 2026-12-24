@@ -4,9 +4,10 @@
  */
 import { z } from 'zod';
 
-import { TEXT_LIMITS } from '#shared/constants/index.js';
+import { LIST_LIMITS, TEXT_LIMITS } from '#shared/constants/index.js';
 
 import { FILTRO_OPERADORES, LIMITES_SCORE } from '../constants.js';
+import { valorLivre } from './limites.schema.js';
 
 // Pontuação de leads (M14). Forma só: se o campo existe, se o operador
 // serve pro tipo dele, sobreposição de faixas e os limites são regra por
@@ -16,7 +17,8 @@ const nome = (mensagem) =>
   z
     .string({ required_error: mensagem, invalid_type_error: mensagem })
     .trim()
-    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, mensagem);
+    .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, mensagem)
+    .max(TEXT_LIMITS.NOME, 'Nome longo demais');
 
 const inteiro = (mensagem) => z.number({ invalid_type_error: mensagem }).int(mensagem);
 
@@ -28,7 +30,7 @@ const condicao = z
     operador: z.enum(/** @type {[string, ...string[]]} */ ([...FILTRO_OPERADORES]), {
       errorMap: () => ({ message: `Operador deve ser um de: ${FILTRO_OPERADORES.join(', ')}` }),
     }),
-    valor: z.unknown().optional(),
+    valor: valorLivre.optional(),
   })
   .strict();
 
@@ -45,13 +47,13 @@ const regra = z
         LIMITES_SCORE.PONTOS_MAX,
         `Pontos entre -${LIMITES_SCORE.PONTOS_MAX} e ${LIMITES_SCORE.PONTOS_MAX}`,
       ),
-    condicoes: z.array(condicao),
+    condicoes: z.array(condicao).max(LIST_LIMITS.MEDIA, 'Condições demais'),
   })
   .strict();
 
 const faixa = z
   .object({
-    chave: z.string().trim().optional(),
+    chave: z.string().trim().max(TEXT_LIMITS.CHAVE, 'Faixa inválida').optional(),
     rotulo: nome('Dê um nome à faixa'),
     minimo: inteiro('Mínimo deve ser um número inteiro').nullable(),
     maximo: inteiro('Máximo deve ser um número inteiro').nullable(),
@@ -64,7 +66,10 @@ const faixa = z
 // PUT /crm/configuracoes/score — regras e faixas inteiras.
 export const salvarScoreBodySchema = z
   .object({
-    regras: z.array(regra),
-    faixas: z.array(faixa).min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Defina ao menos uma faixa'),
+    regras: z.array(regra).max(LIST_LIMITS.MEDIA, 'Regras demais'),
+    faixas: z
+      .array(faixa)
+      .min(TEXT_LIMITS.NON_EMPTY_MIN_LENGTH, 'Defina ao menos uma faixa')
+      .max(LIST_LIMITS.MEDIA, 'Faixas demais'),
   })
   .strict();
